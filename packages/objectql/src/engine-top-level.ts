@@ -23,7 +23,7 @@ import { mapRelationConditions, narrowNumberComparands } from './number-comparan
 import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-lowering.js';
 import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import type { RelationFilterSite } from './relation-filter-lowering.js';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { SystemFieldName, appSettingsFindings } from '@objectstack/spec/system';
 import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { permissionExtensionsInstallRefusal } from './permission-extension-install-refusal.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -5814,6 +5814,21 @@ export function packageBodySeedDataRefusal(manifest: any, ownerId: string): Erro
     if (refusal) return refusal;
   }
   return undefined;
+}
+
+/**
+ * The refusal of a package whose `settings` page cannot be served as declared
+ * (`appSettingsFindings`, the judge `defineStack` asks too), or `undefined`.
+ * Asked before anything of the package registers, so an install on a running
+ * server and a start from an artifact refuse it alike: `INVALID_METADATA` / 422.
+ */
+export function packageBodySettingsRefusal(manifest: any, ownerId: string): Error | undefined {
+  const [finding] = appSettingsFindings(ownerId, manifest?.settings);
+  if (!finding) return undefined;
+  const at = ['settings', ...finding.path.map(String)].join('.');
+  return Object.assign(new Error(`Invalid \`${at}\` in package '${ownerId}': ${finding.message}`), {
+    code: 'INVALID_METADATA', status: 422, httpStatus: 422,
+  });
 }
 
 /**

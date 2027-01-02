@@ -76,6 +76,7 @@ import {
   registerAiModelRules,
 } from './manifests/index.js';
 import { settingsBuiltinTranslations } from './translations/index.js';
+import { followAppSettingsPages, type AppSettingsPackageRegistry } from './app-settings-pages.js';
 
 /**
  * Namespaces offered only where no organization wall stands (#24766, the
@@ -232,6 +233,8 @@ export class SettingsServicePlugin implements Plugin {
    * judged at `kernel:bootstrapped` (`localization-currency-record.ts`).
    */
   private homeCurrency: HomeCurrencyRecord | null = null;
+  /** Ends the following of the app packages ({@link followAppSettingsPages}). */
+  private stopAppSettingsPages?: () => void;
   /** The local data key, where the host handed no provider of its own. */
   private localKey: DeferredLocalCryptoProvider | undefined;
 
@@ -369,6 +372,12 @@ export class SettingsServicePlugin implements Plugin {
     // reads the chosen one. Settings WRITES are still refused until the
     // `kernel:ready` hook below calls `bindEngine`.
     const boundAtStart = startEngine ? this.bindDataEngine(ctx, startEngine) : undefined;
+
+    // The pages that app packages declare: of the packages registered so far, and of each that comes, goes or changes.
+    this.stopAppSettingsPages = followAppSettingsPages(
+      (startEngine as { registry?: Partial<AppSettingsPackageRegistry> } | null)?.registry,
+      this.service,
+    );
 
     // Every `kernel:ready` handler has run: the lists the option sources read
     // are whole, so an `OS_*` override they still do not admit is reported now
@@ -689,6 +698,7 @@ export class SettingsServicePlugin implements Plugin {
   /** Teardown: every engine hook the home-currency record bound. */
   async destroy(): Promise<void> {
     this.homeCurrency?.dispose();
+    this.stopAppSettingsPages?.();
   }
 
   /**

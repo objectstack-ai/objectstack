@@ -132,7 +132,7 @@ describe('ScriptConfigSchema — the step carries its script (#47329)', () => {
     for (const [capability, step] of [
       ['api.read', 'get_record'], ['api.write', 'update_record'], ['api.transaction', 'create_record'],
       ['email.send', 'notify'], ['activity.append', 'a step of the flow'], ['calendar.read', 'addWorkingDays'],
-      ['notification.send', 'notify'],
+      ['notification.send', 'notify'], ['settings.read', 'in a hook, an action or a job'],
     ]) {
       const [[path, message], ...rest] = refusals({ language: 'js', source, capabilities: ['log', capability] });
       expect(rest).toEqual([]);

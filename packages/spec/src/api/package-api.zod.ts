@@ -231,6 +231,16 @@ export const PackageInstallManifestSchema = lazySchema(() => ManifestSchema.exte
   scope: z.enum(['project'], { error: (iss) => packageInstallScopeRefusal(iss.input) })
     .default('project')
     .describe('Deployment scope — an authored install is always `project`; `cloud` / `system` are refused (platform-shipped, read-only scopes)'),
+  /**
+   * Refused: the page belongs to an app the platform loads from its artifact,
+   * and a package written through this door, a duplicate of an app included,
+   * is the environment's own. Registered here it would be declared and never
+   * served.
+   */
+  settings: z.never({
+    error: '`manifest.settings` is the settings page of an app built with `os build` and installed from its package. '
+      + 'A package created here, or copied from an app, cannot carry it. Remove `settings`.',
+  }).optional().describe('Not accepted here: only an app installed from its built package has a settings page'),
 }).describe('Package manifest installed through POST /api/v1/packages (AUTHORING stage; scope is project)'));
 export type PackageInstallManifest = z.input<typeof PackageInstallManifestSchema>;
 /** Post-parse shape of {@link PackageInstallManifest} — defaults applied, transforms run (ADR-0122). */

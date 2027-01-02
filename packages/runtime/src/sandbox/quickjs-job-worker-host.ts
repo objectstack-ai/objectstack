@@ -28,8 +28,8 @@
  *    process, as hooks and actions do, said once at `warn` with the reason.
  *
  * What crosses is the surface a job body has: `api`, `log`, `crypto`, `email`,
- * `activity`, `workCalendar` and the plain values of its context. `ctx.crypto.randomUUID()`
- * answers from the worker's own generator, because the call is synchronous.
+ * `activity`, `workCalendar`, `notification`, `settings` and the plain values of its
+ * context. `ctx.crypto.randomUUID()` answers from the worker's own generator, because the call is synchronous.
  */
 
 import { AsyncResource } from 'node:async_hooks';
@@ -80,6 +80,7 @@ export interface JobRunSeams {
   activity: boolean;
   workCalendar: boolean;
   notification: boolean;
+  settings: boolean;
 }
 
 /** The one message a worker is started for. */
@@ -96,10 +97,10 @@ export type JobHostCall =
   | { on: 'api'; object: string; method: string; args: unknown[]; tx?: number }
   | { on: 'begin' }
   | { on: 'commit' | 'rollback'; tx: number }
-  | { on: 'email' | 'activity' | 'workCalendar' | 'notification'; input: unknown };
+  | { on: 'email' | 'activity' | 'workCalendar' | 'notification' | 'settings'; input: unknown };
 
 /** The one function of each door. */
-const DOOR_FUNCTION = { email: 'send', activity: 'append', workCalendar: 'workingDays', notification: 'send' } as const;
+const DOOR_FUNCTION = { email: 'send', activity: 'append', workCalendar: 'workingDays', notification: 'send', settings: 'read' } as const;
 
 /** What a host call came to. */
 export type JobHostAnswer =
@@ -355,6 +356,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         activity: seamIs(ctx.activity, 'append'),
         workCalendar: seamIs(ctx.workCalendar, 'workingDays'),
         notification: seamIs(ctx.notification, 'send'),
+        settings: seamIs(ctx.settings, 'read'),
       },
       wasm,
     } satisfies JobHostMessage);

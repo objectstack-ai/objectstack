@@ -43,6 +43,11 @@ export interface BodyContext {
   workCalendar: { workingDays(input: BodyWorkingDaysInput): Promise<BodyWorkingDays> };
   /** Send one notification to the in-app inbox of people of the organization, for example to `position:NAME`. Needs the `notification.send` capability. */
   notification: { send(input: BodyNotificationSendInput): Promise<BodyNotificationSendResult> };
+  /**
+   * Read the settings this package declares in `manifest.settings`, as the organization set them: one value for
+   * each declared key. Needs the `settings.read` capability.
+   */
+  settings: { read(): Promise<Record<string, boolean | number>> };
 }
 
 /** The members an action or a job body has beyond {@link BodyContext}. A hook body cannot send mail. */

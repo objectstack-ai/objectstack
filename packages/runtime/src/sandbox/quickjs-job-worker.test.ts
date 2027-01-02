@@ -37,7 +37,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(workdir, { recursive: true, force: true }));
 
-const ALL = ['api.read', 'api.write', 'api.transaction', 'log', 'crypto.uuid', 'email.send', 'calendar.read'] as const;
+const ALL = ['api.read', 'api.write', 'api.transaction', 'log', 'crypto.uuid', 'email.send', 'calendar.read', 'settings.read'] as const;
 const NOTHING: ScriptContext = { input: undefined };
 
 function job(source: string, ctx: ScriptContext = NOTHING, over: { timeoutMs?: number; capabilities?: string[] } = {}): Promise<ScriptResult> {
@@ -229,6 +229,12 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
       isSandboxError: true, message: "job 'nightly' threw: InternalError: out of memory (its memory limit is 32 MB)", own: { innerMessage: 'InternalError: out of memory' },
     });
     expect(onWorker[1]).toMatchObject({ isSandboxError: true, own: { code: 'VALIDATION_FAILED', status: 400, fields: invalid.fields }, fromHost: true });
+  });
+
+  it("reads the app's settings on the server thread", async () => {
+    const ctx: ScriptContext = { input: undefined, settings: { read: async (input) => ({ auto_close_days: 21, asked: input === undefined || input === null }) } };
+    expect((await job('return await ctx.settings.read();', ctx)).value).toEqual({ auto_close_days: 21, asked: true });
+    expect(jobWorkersStarted()).toBe(1);
   });
 
   it('reads the working calendar on the server thread, and the refusal of a span keeps the two days it is maintained for', async () => {

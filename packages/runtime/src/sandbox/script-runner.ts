@@ -570,6 +570,11 @@ export interface ScriptContext {
    * behind the `notification.send` capability. Same provenance as {@link email}.
    */
   notification?: { send: (input: unknown) => Promise<unknown> };
+  /**
+   * The settings door (`body-settings.ts`): `ctx.settings.read()`, behind the
+   * `settings.read` capability. The package and the organization are the host's.
+   */
+  settings?: { read: (input?: unknown) => Promise<unknown> };
 }
 
 /**

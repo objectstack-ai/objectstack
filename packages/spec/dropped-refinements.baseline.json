@@ -2,9 +2,9 @@
   "description": "Shrink-only ledger of every PUBLISHED JSON Schema that is STILL WIDER than the Zod type it was generated from, because a rule written as `.refine()` reaches the runtime and not the file (#18670). `z.toJSONSchema()` has no arm for a `custom` check: a plain record, the same record with a `.refine()`, and the same record with an ABORTING `.refine()` all project byte-identically (measured on zod 4.4.3, the version packages/spec resolves). So a document one of these files ACCEPTS can still be refused at parse time, and an author -- or an AI -- validating against packages/spec/json-schema/** finds out a release later. Each `sites` path is a position under that schema at which a refinement is dropped; the same paths are written onto the artifact itself as `x-dropped-refinements`. Item 2 closed the first patterns: a refinement DECLARED through the closed list in src/shared/refinement-projection.ts is emitted into the published file, reads `projected` rather than `dropped`, and its row LEAVES this ledger in the same PR -- which is why the ledger shrinks and never grows on a repair. Every refinement outside that closed list stays here, and adding an arm to the list is a public-contract decision, not a refactor. Hand-edited on purpose and with no `gen:` script: a generator would let a new gap be admitted by running a command instead of by a decision, which is the silence this ledger exists to end. Adding, removing or moving a site fails packages/spec/scripts/build-schemas.ts until the line moves with it, and the failure prints the corrected entry in full. ⛔ Do not delete or weaken a refinement to shorten this file -- the runtime rule is correct; it is the projection that is silent, and the remedy is to teach the closed list a NAMED pattern, never to drop the rule.",
   "measured": {
     "zod": "4.4.3",
-    "publishedSchemasWithDroppedRefinements": 299,
-    "droppedRefinementSites": 1350,
-    "refinementSitesThatDidProject": 893,
+    "publishedSchemasWithDroppedRefinements": 302,
+    "droppedRefinementSites": 1374,
+    "refinementSitesThatDidProject": 906,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
   "entries": {
@@ -223,15 +223,17 @@
         "manifest.mappings.element.connectorSource.paging",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
         "manifest.objectExtensions.element",
         "manifest.objects.element",
         "manifest.objects.element.actionLayout.list",
-        "manifest.objects.element.actionLayout.record", "manifest.objects.element.actionLayout.selection",
+        "manifest.objects.element.actionLayout.record",
+        "manifest.objects.element.actionLayout.selection",
         "manifest.objects.element.defaultRowScope",
         "manifest.objects.element.fieldGroups",
+        "manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "manifest.objects.element.fields.out.valueType",
         "manifest.objects.element.fields.out.valueType.currencyConfig",
-        "manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "manifest.objects.element.fields.out.valueType.lookupFilters.element",
         "manifest.objects.element.fields.out.valueType.summaryOperations",
         "manifest.objects.element.lifecycle",
@@ -252,6 +254,7 @@
         "manifest.reports.element.blocks.element.runtimeFilter",
         "manifest.reports.element.runtimeFilter",
         "manifest.reports.element.runtimeFilter.lazy",
+        "manifest.settings",
         "manifest.sharingRules.element.sharedWith",
         "manifest.skills.element",
         "manifest.skills.element.triggerConditions.element",
@@ -272,8 +275,7 @@
         "manifest.views.element.list.gantt.groupByField",
         "manifest.views.element.list.grouping.fields.element.field",
         "manifest.views.element.list.kanban.groupByField",
-        "manifest.views.element.list.timeline.groupByField",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.views.element.list.timeline.groupByField"
       ]
     },
     "api/AuthFeaturesConfig": {
@@ -339,7 +341,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "api/EnablePackageResponse": {
@@ -347,7 +350,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "api/ExportRequest": {
@@ -381,6 +385,8 @@
         "data.options[0].manifest.data.element.records.element.valueType",
         "data.options[0].manifest.navigationContributions.element.items.element.lazy",
         "data.options[0].manifest.navigationContributions.element.items.element.lazy.options[0]",
+        "data.options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "data.options[0].manifest.settings",
         "data.options[1].manifest.actions.element.in",
         "data.options[1].manifest.actions.element.in.ai.outputSchema",
         "data.options[1].manifest.actions.element.in.onSuccess",
@@ -439,12 +445,13 @@
         "data.options[1].manifest.objectExtensions.element",
         "data.options[1].manifest.objects.element",
         "data.options[1].manifest.objects.element.actionLayout.list",
-        "data.options[1].manifest.objects.element.actionLayout.record", "data.options[1].manifest.objects.element.actionLayout.selection",
+        "data.options[1].manifest.objects.element.actionLayout.record",
+        "data.options[1].manifest.objects.element.actionLayout.selection",
         "data.options[1].manifest.objects.element.defaultRowScope",
         "data.options[1].manifest.objects.element.fieldGroups",
+        "data.options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "data.options[1].manifest.objects.element.fields.out.valueType",
         "data.options[1].manifest.objects.element.fields.out.valueType.currencyConfig",
-        "data.options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "data.options[1].manifest.objects.element.fields.out.valueType.lookupFilters.element",
         "data.options[1].manifest.objects.element.fields.out.valueType.summaryOperations",
         "data.options[1].manifest.objects.element.lifecycle",
@@ -485,8 +492,7 @@
         "data.options[1].manifest.views.element.list.gantt.groupByField",
         "data.options[1].manifest.views.element.list.grouping.fields.element.field",
         "data.options[1].manifest.views.element.list.kanban.groupByField",
-        "data.options[1].manifest.views.element.list.timeline.groupByField",
-        "data.options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "data.options[1].manifest.views.element.list.timeline.groupByField"
       ]
     },
     "api/GetMetaTypesResponse": {
@@ -518,7 +524,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "api/GetTranslationsResponse": {
@@ -560,7 +567,8 @@
         "manifest.data.element.records.element.valueType",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "manifest.settings"
       ]
     },
     "api/InstallPackageResponse": {
@@ -568,7 +576,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "api/InstalledPackageAtEitherStage": {
@@ -576,6 +585,8 @@
         "options[0].manifest.data.element.records.element.valueType",
         "options[0].manifest.navigationContributions.element.items.element.lazy",
         "options[0].manifest.navigationContributions.element.items.element.lazy.options[0]",
+        "options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "options[0].manifest.settings",
         "options[1].manifest.actions.element.in",
         "options[1].manifest.actions.element.in.ai.outputSchema",
         "options[1].manifest.actions.element.in.onSuccess",
@@ -634,12 +645,13 @@
         "options[1].manifest.objectExtensions.element",
         "options[1].manifest.objects.element",
         "options[1].manifest.objects.element.actionLayout.list",
-        "options[1].manifest.objects.element.actionLayout.record", "options[1].manifest.objects.element.actionLayout.selection",
+        "options[1].manifest.objects.element.actionLayout.record",
+        "options[1].manifest.objects.element.actionLayout.selection",
         "options[1].manifest.objects.element.defaultRowScope",
         "options[1].manifest.objects.element.fieldGroups",
+        "options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "options[1].manifest.objects.element.fields.out.valueType",
         "options[1].manifest.objects.element.fields.out.valueType.currencyConfig",
-        "options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "options[1].manifest.objects.element.fields.out.valueType.lookupFilters.element",
         "options[1].manifest.objects.element.fields.out.valueType.summaryOperations",
         "options[1].manifest.objects.element.lifecycle",
@@ -680,8 +692,7 @@
         "options[1].manifest.views.element.list.gantt.groupByField",
         "options[1].manifest.views.element.list.grouping.fields.element.field",
         "options[1].manifest.views.element.list.kanban.groupByField",
-        "options[1].manifest.views.element.list.timeline.groupByField",
-        "options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "options[1].manifest.views.element.list.timeline.groupByField"
       ]
     },
     "api/ListAiSavedQuestionsResponse": {
@@ -694,6 +705,8 @@
         "data.packages.element.options[0].manifest.data.element.records.element.valueType",
         "data.packages.element.options[0].manifest.navigationContributions.element.items.element.lazy",
         "data.packages.element.options[0].manifest.navigationContributions.element.items.element.lazy.options[0]",
+        "data.packages.element.options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "data.packages.element.options[0].manifest.settings",
         "data.packages.element.options[1].manifest.actions.element.in",
         "data.packages.element.options[1].manifest.actions.element.in.ai.outputSchema",
         "data.packages.element.options[1].manifest.actions.element.in.onSuccess",
@@ -752,12 +765,13 @@
         "data.packages.element.options[1].manifest.objectExtensions.element",
         "data.packages.element.options[1].manifest.objects.element",
         "data.packages.element.options[1].manifest.objects.element.actionLayout.list",
-        "data.packages.element.options[1].manifest.objects.element.actionLayout.record", "data.packages.element.options[1].manifest.objects.element.actionLayout.selection",
+        "data.packages.element.options[1].manifest.objects.element.actionLayout.record",
+        "data.packages.element.options[1].manifest.objects.element.actionLayout.selection",
         "data.packages.element.options[1].manifest.objects.element.defaultRowScope",
         "data.packages.element.options[1].manifest.objects.element.fieldGroups",
+        "data.packages.element.options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "data.packages.element.options[1].manifest.objects.element.fields.out.valueType",
         "data.packages.element.options[1].manifest.objects.element.fields.out.valueType.currencyConfig",
-        "data.packages.element.options[1].manifest.objects.element.fieldGroups.element.in.formColumns.element",
         "data.packages.element.options[1].manifest.objects.element.fields.out.valueType.lookupFilters.element",
         "data.packages.element.options[1].manifest.objects.element.fields.out.valueType.summaryOperations",
         "data.packages.element.options[1].manifest.objects.element.lifecycle",
@@ -798,8 +812,7 @@
         "data.packages.element.options[1].manifest.views.element.list.gantt.groupByField",
         "data.packages.element.options[1].manifest.views.element.list.grouping.fields.element.field",
         "data.packages.element.options[1].manifest.views.element.list.kanban.groupByField",
-        "data.packages.element.options[1].manifest.views.element.list.timeline.groupByField",
-        "data.packages.element.options[0].manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "data.packages.element.options[1].manifest.views.element.list.timeline.groupByField"
       ]
     },
     "api/ListPackagesResponse": {
@@ -807,7 +820,8 @@
         "packages.element.manifest.data.element.records.element.valueType",
         "packages.element.manifest.navigationContributions.element.items.element.lazy",
         "packages.element.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "packages.element.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "packages.element.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "packages.element.manifest.settings"
       ]
     },
     "api/MetadataTypeInfoResponse": {
@@ -862,6 +876,16 @@
         "data.actionLayout.record", "data.actionLayout.selection"
       ]
     },
+    "api/PackageExportBundle": {
+      "sites": [
+        "packages.element.settings"
+      ]
+    },
+    "api/PackageExportManifest": {
+      "sites": [
+        "settings"
+      ]
+    },
     "api/PackageInstallBody": {
       "sites": [
         "options[1].data.element.records.element.valueType",
@@ -891,7 +915,8 @@
         "data.manifest.data.element.records.element.valueType",
         "data.manifest.navigationContributions.element.items.element.lazy",
         "data.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "data.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "data.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "data.manifest.settings"
       ]
     },
     "api/PackageUpgradeRequest": {
@@ -899,7 +924,8 @@
         "manifest.data.element.records.element.valueType",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "manifest.settings"
       ]
     },
     "api/ResolveDependenciesRequest": {
@@ -907,7 +933,8 @@
         "manifest.data.element.records.element.valueType",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "manifest.settings"
       ]
     },
     "api/UpdateFlowRequest": {
@@ -1575,7 +1602,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "kernel/EnablePackageResponse": {
@@ -1583,7 +1611,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "kernel/GetPackageResponse": {
@@ -1591,7 +1620,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "kernel/InstallPackageRequest": {
@@ -1599,7 +1629,8 @@
         "manifest.data.element.records.element.valueType",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "manifest.settings"
       ]
     },
     "kernel/InstallPackageResponse": {
@@ -1607,7 +1638,8 @@
         "package.manifest.data.element.records.element.valueType",
         "package.manifest.navigationContributions.element.items.element.lazy",
         "package.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "package.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "package.manifest.settings"
       ]
     },
     "kernel/InstalledPackage": {
@@ -1615,7 +1647,8 @@
         "manifest.data.element.records.element.valueType",
         "manifest.navigationContributions.element.items.element.lazy",
         "manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "manifest.settings"
       ]
     },
     "kernel/ListPackagesResponse": {
@@ -1623,7 +1656,8 @@
         "packages.element.manifest.data.element.records.element.valueType",
         "packages.element.manifest.navigationContributions.element.items.element.lazy",
         "packages.element.manifest.navigationContributions.element.items.element.lazy.options[0]",
-        "packages.element.manifest.navigationContributions.element.items.element.lazy.options[3].url"
+        "packages.element.manifest.navigationContributions.element.items.element.lazy.options[3].url",
+        "packages.element.manifest.settings"
       ]
     },
     "kernel/Manifest": {
@@ -1631,7 +1665,8 @@
         "data.element.records.element.valueType",
         "navigationContributions.element.items.element.lazy",
         "navigationContributions.element.items.element.lazy.options[0]",
-        "navigationContributions.element.items.element.lazy.options[3].url"
+        "navigationContributions.element.items.element.lazy.options[3].url",
+        "settings"
       ]
     },
     "kernel/MetadataTypeRegistryEntry": {
@@ -1751,6 +1786,11 @@
         "field.lookupFilters.element",
         "field.relatedListFilter.lazy",
         "field.summaryOperations"
+      ]
+    },
+    "system/AppSettings": {
+      "sites": [
+        ""
       ]
     },
     "system/AudienceConfig": {

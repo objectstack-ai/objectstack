@@ -8,6 +8,7 @@ import { DEFAULT_METADATA_TYPE_REGISTRY } from './kernel/metadata-plugin.zod';
 import {
   UNMANAGED_INSTALL_KEY_DISPOSITIONS,
   UNMANAGED_INSTALL_REFUSING_DISPOSITIONS,
+  uncopyableKeyReason,
   unmanagedInstallValueCarries,
 } from './kernel/unmanaged-install';
 import { pluralToSingular } from './meta-spelling/manifest-collection-spelling';
@@ -22,6 +23,7 @@ import {
   isRecordPointerRelationship,
   relatedListEntryName,
 } from './data/related-list-entry';
+import { appSettingsIdFindings } from './system/app-settings.zod';
 import { TranslationBundleSchema, TranslationConfigSchema } from './system/translation.zod';
 import { StackServerConfigSchema } from './system/stack-server.zod';
 import { StackEmailConfigSchema } from './system/email-config.zod';
@@ -515,6 +517,34 @@ function refuseSyncablePackageInStack(
   config.packages.forEach((entry: unknown, i: number) => {
     if (typeof entry !== 'object' || entry === null) return;
     judge((entry as { manifest?: unknown }).manifest, ['packages', i, 'manifest']);
+  });
+}
+
+/**
+ * A package whose id cannot carry `manifest.settings` ({@link appSettingsIdFindings}):
+ * a paired customization package, and an id too long for its saved values. The
+ * engine asks the same as it registers a package. Asked here only: a package
+ * with settings states `engines.platform`, since a platform from before the key
+ * accepts the package at an install and says nothing of it. Judged per package,
+ * as {@link refuseSyncablePackageInStack} is.
+ */
+function refuseSettingsOnUnfitPackageInStack(
+  config: { manifest?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const judge = (manifest: unknown, path: (string | number)[]): void => {
+    if (!isRecord(manifest) || manifest.settings === undefined) return;
+    const refuse = (message: string) => ctx.addIssue({ code: 'custom', path: [...path, 'settings'], message });
+    for (const { message } of appSettingsIdFindings(manifest.id)) refuse(message);
+    if (!isRecord(manifest.engines) || !manifest.engines.platform) {
+      refuse('A package with `settings` must name the ObjectStack release it needs, because an older one installs it '
+        + 'without its settings page. Set `engines.platform` to a range that starts at the release you build with.');
+    }
+  };
+  judge(config.manifest, ['manifest']);
+  if (!Array.isArray(config.packages)) return;
+  config.packages.forEach((entry: unknown, i: number) => {
+    if (isRecord(entry)) judge(entry.manifest, ['packages', i, 'manifest']);
   });
 }
 
@@ -2688,7 +2718,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
   .superRefine(applyPermissionExtensionPairGate)
-  .superRefine(refuseSyncablePackageInStack));
+  .superRefine(refuseSyncablePackageInStack)
+  .superRefine(refuseSettingsOnUnfitPackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3191,7 +3222,7 @@ function validateUnmanagedInstallMode(config: ObjectStackDefinition): string[] {
       disposition === 'code'
         ? `\`${where}\` is code, which has no metadata form an unmanaged install can copy into the environment.`
         : disposition === 'uncopyable'
-          ? `\`${where}\` extends items another package owns, and an unmanaged install has no environment row for that.`
+          ? `\`${where}\` cannot be copied by an unmanaged install: ${uncopyableKeyReason(key)}.`
           : `\`${where}\` describes an artifact of several packages, and an unmanaged install copies one package.`,
     );
   };

@@ -547,6 +547,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **scope** | `Enum<'cloud' \| 'system' \| 'project'>` | optional | The deployment scope the manifest declares. |
 | **description** | `string` | optional | The package's description, when it has one. |
 | **defaultDatasource** | `string` | optional | The name of the datasource the package's objects use when they name none, as the manifest declares it. A name only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use the default one. |
+| **settings** | `{ label: string; description?: string; icon?: string; specifiers: (object \| object)[] }` | optional | The settings page the package declares: its switches and numbers with their limits and defaults. Never a value an organization saved. |
 | **engines** | `{ platform?: string; protocol?: string }` | optional | The protocol and platform versions the package supports, as its manifest declares them. An install checks them before it loads the package. |
 | **engine** | `{ objectstack: string }` | optional | The older spelling of `engines`, when the manifest declares it. |
 | **installModes** | `Enum<'managed' \| 'unmanaged'>[]` | optional | The install modes the package permits, as its manifest declares them. Absent means `managed` only. |
@@ -575,6 +576,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **scope** | `Enum<'cloud' \| 'system' \| 'project'>` | optional | The deployment scope the manifest declares. |
 | **description** | `string` | optional | The package's description, when it has one. |
 | **defaultDatasource** | `string` | optional | The name of the datasource the package's objects use when they name none, as the manifest declares it. A name only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use the default one. |
+| **settings** | `{ label: string; description?: string; icon?: string; specifiers: (object \| object)[] }` | optional | The settings page the package declares: its switches and numbers with their limits and defaults. Never a value an organization saved. |
 | **engines** | `{ platform?: string; protocol?: string }` | optional | The protocol and platform versions the package supports, as its manifest declares them. An install checks them before it loads the package. |
 | **engine** | `{ objectstack: string }` | optional | The older spelling of `engines`, when the manifest declares it. |
 | **installModes** | `Enum<'managed' \| 'unmanaged'>[]` | optional | The install modes the package permits, as its manifest declares them. Absent means `managed` only. |
@@ -583,6 +585,15 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **navigationContributions** | `any[]` | optional | The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the entries the reading account is served, as an app's own menu is. A managed install adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged install refuses a package that has them. |
 | **withheldMaps** | `{ type: 'connector'; name: string; path: Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …> }[]` | optional | Every map the export withheld WHOLE because a served read never carries it: a connector's header and environment-variable maps. The item is written with that map absent, so an import reads this list to tell an incomplete map from one the package never had, and names each one for an operator to re-enter. Positions only: no header or variable name is listed. Absence says nothing about what was withheld when the exporter predates this key; from an exporter that writes it, absence means nothing was withheld. |
 | **leftOut** | `{ type: string; count: integer; names?: string[]; reason: Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …> }[]` | optional | What the package holds and this export does not carry, or carries only in part, one entry per metadata type or manifest key and reason. Every other item and key of the package is whole in the export, save the credentials no export carries. An entry never holds a value: no setting, credential, code or record. Business records, users and position assignments are not part of a package and are not listed. An install accepts the key and does not act on it. Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items only, and no manifest key, and does not say which items it carries in part. |
+
+### Nested Shape: `PackageExportManifest.settings`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | ✅ | Title of the page |
+| **description** | `string` | optional | Short description |
+| **icon** | `string` | optional | Icon (Lucide) |
+| **specifiers** | `({ type: 'toggle'; key: string; label: string; description?: string; … } \| { type: 'number'; key: string; label: string; description?: string; … })[]` | ✅ | The settings, in the order the page shows them |
 
 ### Nested Shape: `PackageExportManifest.engines`
 

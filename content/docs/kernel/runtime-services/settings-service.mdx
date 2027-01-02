@@ -17,6 +17,8 @@ services.settings.set(namespace: string, key: string, value: unknown, ctx?: Sett
 services.settings.setMany(namespace: string, patch: Record<string, unknown>, ctx?: SettingsContext): Promise<Record<string, ResolvedSettingValue>>
 services.settings.runAction(namespace: string, actionId: string, payload: unknown, ctx?: SettingsContext): Promise<SettingsActionResult>
 services.settings.registerManifest(manifest: SettingsManifest): void
+services.settings.unregisterManifest(namespace: string): void
+services.settings.readAppSettings(query: { packageId: string; organizationId?: string }): Promise<Record<string, boolean | number>>
 services.settings.listManifests(ctx?: SettingsContext): SettingsManifest[]
 services.settings.subscribe(namespace: string | undefined, handler: SettingsChangeHandler): SettingsUnsubscribe
 ```
@@ -35,4 +37,5 @@ Over REST, each of these puts its context in the declared `error.details` slot â
 
 - Effective resolution order: **OS_* env > Global > Tenant > User > Default**
 - On a cloud-managed process (`OS_CLOUD_MANAGED=1`), a stored row of a key the hosting platform manages is left out of that order: the key answers from its `OS_*` variable, else its default. The row is not deleted. A reset clears no such key.
+- Namespaces that start with `app_` belong to the [settings of app packages](/docs/plugins/app-settings). `registerManifest` refuses one; the platform registers those pages with the package.
 - Encrypted keys are supported through crypto adapters/providers.

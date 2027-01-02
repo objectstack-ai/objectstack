@@ -21,11 +21,12 @@ async function refusalOf(run: () => Promise<unknown>): Promise<SandboxError> {
   return e!;
 }
 
-describe('the door capabilities gate ctx.email.send, ctx.activity.append and ctx.notification.send', () => {
+describe('the door capabilities gate ctx.email.send, ctx.activity.append, ctx.notification.send and ctx.settings.read', () => {
   for (const [token, call] of [
     ['email.send', "ctx.email.send({ to: 'pat@example.test', subject: 'Hi', text: 'x' })"],
     ['activity.append', "ctx.activity.append({ object: 'crm_contact', recordId: 'c1', type: 'completed', summary: 'x' })"],
     ['notification.send', "ctx.notification.send({ recipients: 'position:support', title: 'x' })"],
+    ['settings.read', 'ctx.settings.read()'],
   ] as const) {
     it(`refuses ${call.split('(')[0]} without '${token}', and never reaches the door`, async () => {
       let reached = false;
@@ -36,7 +37,7 @@ describe('the door capabilities gate ctx.email.send, ctx.activity.append and ctx
       const err = await refusalOf(() =>
         runner.runScript(
           { language: 'js', source: `return await ${call};`, capabilities: [] },
-          { input: {}, email: { send: seam }, activity: { append: seam }, notification: { send: seam } },
+          { input: {}, email: { send: seam }, activity: { append: seam }, notification: { send: seam }, settings: { read: seam } },
           actionOpts,
         ),
       );

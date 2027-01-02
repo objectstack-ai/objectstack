@@ -125,6 +125,7 @@ export * from './supplier-security.zod';
 // Settings (ADR-0007: Manifest + K/V Store + Resolver)
 export * from './settings-manifest.zod';
 export * from './settings-client.zod';
+export * from './app-settings.zod';
 
 // Runtime Services
 export * from './job.zod';

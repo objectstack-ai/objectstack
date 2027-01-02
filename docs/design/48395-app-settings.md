@@ -79,18 +79,23 @@ Every way ends in `ObjectQL.registerApp`, which tells its listeners once the pac
 | `os dev` | builds the same artifact, then the same path | read |
 | Install on a running server of one's own | `marketplace-install-local-plugin.ts:4734` | ran with the package in the request, not from the marketplace; the page was there without a restart |
 | The next start of that server | the same file, line 2756, from `OS_HOME/installed-packages` | ran |
-| Hosted environment | not in this repository | questions below |
+| Hosted environment | `app-plugin.ts`, as above | answered by triage, see below |
 
 **Older platforms.** The start from an artifact refuses the unknown key `settings` by name. The install with the package in the request accepted it and said nothing. So `os build` must refuse an app with settings that does not name the platform release it needs (`engines.platform`); the install already checks that range.
 
-**Questions for the cloud repository**
-1. Does a hosted environment register an installed app through `ObjectQL.registerApp` (the `manifest` service or `AppPlugin`), or does it load parts of the package itself?
-2. Does publishing, storing and serving a package keep a top-level key that the cloud does not know, or is there a list of known keys?
-3. Does every environment start the settings plugin of this repository, and does *Setup* there show the "Apps & AI" group?
-4. Which tenancy mode does a hosted environment run in: one organization, or several with a wall between them? Do the jobs of an installed app run there?
-5. Does an install there compare the release that the app needs (`engines.platform`) with the release of the environment?
+**The hosted environment** (triage's answers on the card, 8307710639)
 
-If 1 to 3 are "yes", the cloud has nothing to build and only takes the new release. Otherwise the cloud half is: hand the package body over whole.
+| Question | Answer |
+|---|---|
+| How is an installed app registered there? | Through `AppPlugin` of this repository, so the page comes up as on a server of one's own. |
+| Is a key kept that the cloud does not know? | Not in a flat app: its publish stores a fixed list of manifest keys, and `manifest.settings` is dropped. An app of several packages keeps it. objectstack-ai/cloud#6682 adds the key. |
+| Is the settings plugin started, and is *Setup* the same one? | Yes, in every environment. |
+| One organization, or several? | One. Jobs of an installed app run on the plans with scheduled work, and not on Free. |
+| Is the release in `engines.platform` compared? | No. The install and the publish judge the protocol major only, this one and the one before. |
+
+So until the cloud card is done, a flat app published there has no page, and `ctx.settings.read()` in its scripts is refused with a sentence that says so.
+
+**An older hosted environment** takes an app with settings, because nothing there compares the release (read, not run). It shows no page. A hook, an action or a job that names `settings.read` is not registered there, because that release does not know the capability: the server's log has a warning, and the script never runs. The rest of the app works. So an author publishes an app with settings there only once the environments have the release.
 
 #48351 touches this at one point. It is about keys at the top of the built stack that the start from an artifact drops. `settings` stands in the manifest of its package and does not take that road, so neither card waits for the other.
 
@@ -150,7 +155,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 
 **Flows and formulas: later.** HotService can close tickets in a job. A formula is also computed in lists and reports, where a changed setting would have to recompute stored results. A flow could get a read step as its own small card.
 
-**The limit of jobs.** A job carries the organization that its declaration names. An app from the marketplace cannot know that id. With one organization this does no harm. With a wall between several, such a job is not scheduled (`isolated`) or runs for no organization (`group`), and then has no settings to read. That is the standing rule for scheduled work, and this design does not change it. So question 4 above decides whether a job can meet the card on a hosted environment.
+**The limit of jobs.** A job carries the organization that its declaration names. An app from the marketplace cannot know that id. With one organization this does no harm. With a wall between several, such a job is not scheduled (`isolated`) or runs for no organization (`group`), and then has no settings to read. That is the standing rule for scheduled work, and this design does not change it. A hosted environment has one organization, so a job reads its settings there on a plan with scheduled work.
 
 ## 7. Where the page stands, and its words
 
@@ -163,7 +168,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 
 ## 8. Acceptance
 
-1. **Both settings under *Setup* in English and Chinese; an administrator changes them, somebody else cannot.** Met by sections 1, 3, 5 and 7. Shown on a server of one's own with a scratch registration. For a hosted environment it depends on questions 1 to 3.
+1. **Both settings under *Setup* in English and Chinese; an administrator changes them, somebody else cannot.** Met by sections 1, 3, 5 and 7. Shown on a server of one's own with a scratch registration. On a hosted environment a flat app needs objectstack-ai/cloud#6682 first (section 3).
 2. **A hook and a job read the values of their organization, and the default.** Met by section 6 for a hook everywhere, and for a job where the installation has one organization. It cannot be met for a job of a marketplace app where several organizations are walled off, because that job has no organization.
 3. **An update keeps what was saved.** Met by section 4. Today's storage already does it.
 
@@ -182,6 +187,6 @@ Ruling 8307242369 on the card, 2027-01-02: all three as proposed (「都按建�
 | 1 | A dated note in ADR-0007: an app package declares one page, its namespace comes from the package id, and a saved value outside the declaration is judged in the resolver | `docs/adr/0007-…md` | S, 30 lines | no | Contract review, then the maintainer lands it |
 | 2 | The key, the registration with install, update, disable and uninstall, `unregisterManifest`, the refusal of copies, the judged value with its state, and `ctx.settings.read()`. Useful alone: set under "All settings", read by the app | `packages/spec` (schema, package body, capability, generated lists), `service-settings`, `metadata-protocol` (duplicate), `runtime/src/sandbox`, `cli` (build, inferred capability), `lint`, docs, changeset | L, about 1,450 lines | no (narrowing): `app_` is reserved, which refuses a namespace accepted before | L1, contract review, dogfood run; `Metadata-protocol: added` |
 | 3 | The menu entry, the words of an app in every language, the section "Apps", the note beside a value that no longer counts, `os i18n check` | `packages/spec` (translation), `service-i18n`, `service-settings`, `platform-objects`, `cli`, `ui/apps/console`, `ui/packages/i18n` | M, about 700 lines | yes (widening) | L1, contract review, browser check |
-| 4 | Only if the answers in section 3 ask for it: the cloud half | cloud repository | not known | not known | its own card |
+| 4 | The cloud half: keep `manifest.settings` at the publish of a flat app | cloud repository | S | its own | objectstack-ai/cloud#6682, after number 2 |
 
 Order: 1, 2, 3. Numbers 2 and 3 should go out in one release, so that no release offers an app's page in one language only. The skill text for app authors follows as its own card, as usual for `skills/`.

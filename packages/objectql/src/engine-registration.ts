@@ -47,7 +47,7 @@ import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, isAggregatedView
 import { createExternalDriverFloor, isExternalDriverFloor, needsExternalDriverFloor, unwrapExternalDriverFloor } from './external-driver-floor.js';
 import {
   METADATA_ARRAY_KEYS, assembledViewItemRefusal, noteRegistrationStamp, packageBodyCollectionRefusal,
-  packageBodyObjectAndAppOwnerStampRefusal, packageBodySeedDataRefusal, registerAppNotingStamp,
+  packageBodyObjectAndAppOwnerStampRefusal, packageBodySeedDataRefusal, packageBodySettingsRefusal, registerAppNotingStamp,
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
@@ -267,6 +267,8 @@ export class RegistrationFacet {
           if (collections) throw collections;
           const seed = packageBodySeedDataRefusal(manifest, id);
           if (seed) throw seed;
+          const settings = packageBodySettingsRefusal(manifest, id);
+          if (settings) throw settings;
           if (Array.isArray(manifest.plugins)) {
               for (const plugin of manifest.plugins) {
                   if (!plugin || typeof plugin !== 'object') continue;

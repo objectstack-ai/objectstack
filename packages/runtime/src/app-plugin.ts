@@ -45,7 +45,7 @@ import { readServiceSelfInfo } from '@objectstack/spec/api';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
-import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
+import { hookBodyRunnerFactory, actionBodyRunnerFactory, RUNTIME_AUTHORED_APP_ID } from './sandbox/body-runner.js';
 import { flowScriptRunnerFactory } from './sandbox/flow-script-runner.js';
 import { hookRefusalI18nReader } from './sandbox/hook-refusal-catalogue.js';
 import { bindAppArtifactHandlers, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
@@ -1014,7 +1014,7 @@ export class AppPlugin implements Plugin {
         const installed = ql.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), {
             ql,
             logger: ctx.logger,
-            appId: 'runtime-authored',
+            appId: RUNTIME_AUTHORED_APP_ID,
             i18n: hookRefusalI18nReader(ctx),
             getService: (name) => ctx.getService(name),
         }));
@@ -1056,7 +1056,7 @@ export class AppPlugin implements Plugin {
         const installed = ql.setDefaultActionRunner(actionBodyRunnerFactory(new QuickJSScriptRunner(), {
             ql,
             logger: ctx.logger,
-            appId: 'runtime-authored',
+            appId: RUNTIME_AUTHORED_APP_ID,
             // [#34273] An action's declared refusal is translated as a hook's is.
             i18n: hookRefusalI18nReader(ctx),
             getService: (name) => ctx.getService(name),
@@ -1095,7 +1095,7 @@ export class AppPlugin implements Plugin {
         ctx.registerService(FLOW_SCRIPT_RUNNER_SERVICE, flowScriptRunnerFactory(new QuickJSScriptRunner(), {
             ql,
             logger: ctx.logger,
-            appId: 'runtime-authored',
+            appId: RUNTIME_AUTHORED_APP_ID,
             getService: (name) => ctx.getService(name),
         }, { runsAuthoredScripts }));
     }

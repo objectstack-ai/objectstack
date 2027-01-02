@@ -4237,7 +4237,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "ケイパビリティ",
-        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read、notification.send。"
+        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read、notification.send、settings.read。"
       },
       "body.memoryMb": {
         label: "メモリ上限（MB）",

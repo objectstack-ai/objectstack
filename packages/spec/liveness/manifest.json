@@ -259,6 +259,70 @@
         }
       }
     },
+    "settings": {
+      "children": {
+        "label": {
+          "status": "live",
+          "evidence": "ui/apps/console/src/pages/settings/SettingsView.tsx#SettingsView (`labels.title(resolveLabel(manifest.label))`, the title of the page)",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "note": "Seen on a running server. The declaration reaches it through the settings manifest made by `appSettingsManifestOf` (packages/spec/src/system/app-settings.zod.ts)."
+        },
+        "description": {
+          "status": "live",
+          "evidence": "ui/apps/console/src/pages/settings/SettingsView.tsx#SettingsView (`labels.description(manifest.description)`, the line under the title)",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "note": "Seen on a running server. The declaration reaches it through the settings manifest made by `appSettingsManifestOf` (packages/spec/src/system/app-settings.zod.ts)."
+        },
+        "icon": {
+          "status": "live",
+          "evidence": "ui/apps/console/src/pages/settings/SettingsView.tsx#SettingsView (`getLazyIcon(manifest.icon)`)",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "note": "Seen on a running server. The declaration reaches it through the settings manifest made by `appSettingsManifestOf` (packages/spec/src/system/app-settings.zod.ts)."
+        },
+        "specifiers": {
+          "children": {
+            "type": {
+              "status": "live",
+              "evidence": "packages/services/service-settings/src/settings-service.ts#enterManifest (keeps each declaration, by which a save and a read judge the value: a switch or a number)",
+              "verifiedAt": "2027-01-02",
+              "evidenceScope": "in-repo",
+              "note": "A value of another type is refused at a save; one saved before the type changed counts as the default (app-setting-value.ts)."
+            },
+            "key": {
+              "status": "live",
+              "evidence": "packages/services/service-settings/src/settings-service.ts#enterManifest (the name a value is saved and resolved under)",
+              "verifiedAt": "2027-01-02",
+              "evidenceScope": "in-repo",
+              "note": "`ctx.settings.read()` answers one value for each key. Two settings of one key, or a key with a double underscore, refuse the package."
+            },
+            "label": {
+              "status": "live",
+              "evidence": "ui/apps/console/src/pages/settings/SettingsView.tsx#refusedSettingLabels (names the setting a refused save met); the row draws it too",
+              "verifiedAt": "2027-01-02",
+              "evidenceScope": "in-repo",
+              "note": "Seen on a running server. The declaration reaches it through the settings manifest made by `appSettingsManifestOf` (packages/spec/src/system/app-settings.zod.ts)."
+            },
+            "description": {
+              "status": "live",
+              "evidence": "ui/apps/console/src/pages/settings/SettingsField.tsx#SettingsField (`labels.fieldHelp(spec.key, spec.description)`, the help beside the control)",
+              "verifiedAt": "2027-01-02",
+              "evidenceScope": "in-repo",
+              "note": "Seen on a running server. The declaration reaches it through the settings manifest made by `appSettingsManifestOf` (packages/spec/src/system/app-settings.zod.ts)."
+            },
+            "default": {
+              "status": "live",
+              "evidence": "packages/services/service-settings/src/settings-service.ts#enterManifest (`defaults.set(spec.key, spec.default)`)",
+              "verifiedAt": "2027-01-02",
+              "evidenceScope": "in-repo",
+              "note": "What counts while nobody saved a value, and where a saved one is of another type."
+            }
+          }
+        }
+      }
+    },
     "engine": {
       "children": {
         "objectstack": {

@@ -1,0 +1,82 @@
+---
+title: Settings of an app
+navTitle: App settings
+description: Let each company switch a behavior of your app on or off, or set a number, and read the value in a script.
+---
+
+Companies that use the same app often want it to behave a little differently: one closes a solved ticket after 7 days, another after 30, a third never. An app package declares such switches and numbers in its manifest. The platform gives them a page under **Setup → All settings**, keeps one value for each organization, and hands the values to the app's scripts.
+
+## Declare the settings
+
+```ts
+// src/help-desk.settings.ts
+import { defineAppSettings } from '@objectstack/spec/system';
+
+export const helpDeskSettings = defineAppSettings({
+  label: 'Help Desk',
+  description: 'How solved tickets are closed.',
+  icon: 'timer',
+  specifiers: [
+    { type: 'toggle', key: 'auto_close', label: 'Close solved tickets by themselves', default: false },
+    {
+      type: 'number', key: 'auto_close_days', label: 'Days until a solved ticket closes',
+      description: 'Counted from the day it was solved.', default: 7, min: 1, max: 90, step: 1,
+    },
+  ],
+});
+```
+
+```ts
+// objectstack.config.ts
+export default defineStack({
+  manifest: {
+    id: 'com.example.help',
+    // … name, version, type, namespace
+    engines: { platform: '>=19.2.0' },
+    settings: helpDeskSettings,
+  },
+});
+```
+
+- A setting is a `toggle` or a `number`, and always has a `default`. A number may have `min`, `max` and `step`.
+- A key is lowercase words joined by single underscores.
+- You write no namespace, scope or permission. The value belongs to the organization; who may open **Setup** sees the page, and who may save there changes it.
+- `engines.platform` is required beside `settings`, because an older release would install the app without its page. Name the release you build with.
+- The package id may have at most 59 characters, and a hyphen counts as two.
+
+`os validate` and `os build` refuse a declaration that breaks one of these, and so does the install. Never put a password or a key in a setting: scripts of the app read every value.
+
+Each package has one page. In an app of several packages, put a setting in the package whose script reads it. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
+
+## Read them in a script
+
+A hook, an action or a job body reads all of them with one call, under the capability `settings.read` (`os build` adds it where it sees the call):
+
+```js
+const { auto_close, auto_close_days } = await ctx.settings.read();
+if (!auto_close) return;
+```
+
+Every declared key is there: the value the organization saved, or the `default`. See [the app's settings in a script body](/docs/automation/hook-bodies#the-apps-own-settings--ctxsettings) for whose organization is read, and where the call is refused.
+
+## What happens to saved values
+
+| Event | The page | The saved values |
+|---|---|---|
+| The app is updated | shows the new declaration | stay |
+| A module of the app is disabled | is gone until it is enabled | stay |
+| The app is uninstalled | is gone | stay, and count again after a new install |
+
+A new version may no longer admit what an organization saved. The saved value is not rewritten, and what counts instead is:
+
+- **Narrower limits:** the nearest allowed value. A saved 60 counts as 30 when the maximum is now 30. Halfway between two steps, the lower one counts.
+- **Another type:** the `default`.
+- **A renamed key:** it is a new setting, so the `default` counts.
+
+## Pin a value on a server
+
+The operator of a server can set any setting with an environment variable, and the page then shows it as locked. The name is `OS_APP_`, the package id in capitals with `.` as `_` and `-` as `__`, two underscores, and the key in capitals:
+
+```bash
+OS_APP_COM_EXAMPLE_HELP__AUTO_CLOSE_DAYS=14
+```

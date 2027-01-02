@@ -56,6 +56,8 @@ describe('a member token is inferred through a body-local alias of ctx.MEMBER', 
     { token: 'activity.append', shape: 'a destructure off ctx', body: "const { activity } = ctx; await activity.append({ kind: 'note' });", faces: ['hook', 'action'] },
     { token: 'calendar.read', shape: 'a local bound to ctx.workCalendar', body: "const w = ctx.workCalendar; await w.workingDays({ from: '2027-01-01', through: '2027-01-31' });", faces: ['hook', 'action'] },
     { token: 'calendar.read', shape: 'a destructure off ctx', body: "const { workCalendar } = ctx; await workCalendar.workingDays({ from: '2027-01-01', through: '2027-01-31' });", faces: ['hook', 'action'] },
+    { token: 'settings.read', shape: 'a local bound to ctx.settings', body: 'const s = ctx.settings; ctx.input.days = (await s.read()).days;', faces: ['hook', 'action'] },
+    { token: 'settings.read', shape: 'a destructure off ctx', body: 'const { settings } = ctx; ctx.input.days = (await settings.read()).days;', faces: ['hook', 'action'] },
     { token: 'api.read', shape: 'a local bound to ctx.title', body: "const t = ctx.title; ctx.input.label = await t('account_id');", faces: ['hook'] },
     { token: 'api.read', shape: 'a destructure off ctx', body: "const { title } = ctx; ctx.input.label = await title('account_id');", faces: ['hook'] },
   ];
@@ -111,6 +113,7 @@ const EVERY_TOKEN = {
   'activity.append': true,
   'calendar.read': true,
   'notification.send': true,
+  'settings.read': true,
 } as const satisfies Record<Token, true>;
 
 /**

@@ -556,6 +556,7 @@
     "restoreWithheldPackageValues (function)",
     "strayOrganizationTranslationKeys (function)",
     "stripReadDecorations (function)",
+    "uncopyableKeyReason (function)",
     "unmanagedInstallValueCarries (function)",
     "validateNamespaceNotAddressLiteral (function)",
     "validateObjectNamespacePrefix (function)"

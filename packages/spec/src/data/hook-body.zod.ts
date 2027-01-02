@@ -53,6 +53,10 @@ const CRYPTO_HASH_RETIRED =
  *   audience names is decided, by the platform
  *   (`BodyNotificationSendInputSchema`). It commits or rolls back with the
  *   write that runs the body.
+ * - `settings.read` — `ctx.settings.read()`: read the settings the body's own
+ *   package declares (`manifest.settings`), as the organization set them. The
+ *   package and the organization are stamped by the platform; the call takes
+ *   no argument.
  *
  * `http.fetch` is intentionally absent — outbound calls go through Connector
  * recipes (separate spec) so they remain auditable and replayable.
@@ -74,6 +78,7 @@ export const HookBodyCapability = z.enum([
   'activity.append',
   'calendar.read',
   'notification.send',
+  'settings.read',
 ], {
   // Only the value that USED to be legal gets the retirement prescription —
   // telling the author of `crypto.hsah` that their value "was removed" would

@@ -108,9 +108,13 @@ import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller, type BodyDoorTransaction } from './body-doors.js';
+import { buildSettingsDoor } from './body-settings.js';
 import { buildWorkCalendarDoor } from './body-work-calendar.js';
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
+
+/** The {@link FactoryOptions.appId} of the runners for bodies written in the environment: no package shipped them. */
+export const RUNTIME_AUTHORED_APP_ID = 'runtime-authored';
 
 export interface FactoryOptions {
   ql: any;
@@ -126,8 +130,8 @@ export interface FactoryOptions {
   /**
    * Kernel service lookup for the platform doors a body reaches
    * (`ctx.email.send`, `ctx.activity.append`, `ctx.notification.send`; `body-doors.ts`, and
-   * `ctx.workCalendar.workingDays`; `body-work-calendar.ts`), read at call
-   * time. Absent, a body that calls a door is told it is unavailable.
+   * `ctx.workCalendar.workingDays`; `body-work-calendar.ts`, and
+   * `ctx.settings.read`; `body-settings.ts`), read at call time. Absent, a body that calls a door is told it is unavailable.
    */
   getService?: (name: string) => unknown;
   /**
@@ -1655,10 +1659,11 @@ function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
  * deletes enter the recycle bin, whatever envelope the body runs under.
  */
 /**
- * Install the platform doors (`body-doors.ts`, `body-work-calendar.ts`) on a
- * body's sandbox context, built with the caller the HOST resolved for this
- * invocation. `calendar` is what a hook says of its own; an action and a job
- * read the calendar of the caller's organization.
+ * Install the platform doors (`body-doors.ts`, `body-work-calendar.ts`,
+ * `body-settings.ts`) on a body's sandbox context, built with the caller the
+ * HOST resolved for this invocation. `reads` is what a hook says of its own; an
+ * action and a job read the calendar and the settings of the caller's
+ * organization.
  */
 function installBodyDoors(
   sandboxCtx: ScriptContext,
@@ -1666,7 +1671,7 @@ function installBodyDoors(
   origin: { kind: 'hook' | 'action' | 'job'; name: string },
   caller: BodyDoorCaller,
   threadedTransaction?: unknown,
-  calendar: { organizationId: string | undefined; underPlatformRead: boolean } = {
+  reads: { organizationId: string | undefined; underPlatformRead: boolean } = {
     organizationId: caller.organizationId,
     underPlatformRead: false,
   },
@@ -1689,17 +1694,22 @@ function installBodyDoors(
   sandboxCtx.email = doors.email;
   sandboxCtx.activity = doors.activity;
   sandboxCtx.notification = doors.notification;
-  sandboxCtx.workCalendar = buildWorkCalendarDoor({
+  const reading = {
     getService: opts.getService,
-    organizationId: calendar.organizationId,
+    organizationId: reads.organizationId,
     openTransaction,
     // A body that a hook on such a read set off holds that read up as well.
-    underPlatformRead: calendar.underPlatformRead || NO_ZONE_WAIT.getStore() === true,
+    underPlatformRead: reads.underPlatformRead || NO_ZONE_WAIT.getStore() === true,
+  };
+  sandboxCtx.workCalendar = buildWorkCalendarDoor(reading);
+  sandboxCtx.settings = buildSettingsDoor({
+    ...reading,
+    packageId: opts.originPackageId ?? (opts.appId === RUNTIME_AUTHORED_APP_ID ? undefined : opts.appId),
   });
 }
 
 /**
- * The organization whose working calendar a hook body reads: the record's own
+ * The organization whose working calendar and settings a hook body reads: the record's own
  * (ADR-0157 open point 4), never one a body can write.
  *
  * `previous` is the stored record as the engine read it, and no body writes to

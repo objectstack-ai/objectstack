@@ -1369,7 +1369,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     vm.setProp(ctxObj, 'crypto', cryptoObj);
     cryptoObj.dispose();
 
-    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.workCalendar.workingDays` and `ctx.notification.send` ──
+    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.workCalendar.workingDays`, `ctx.notification.send` and `ctx.settings.read` ──
     //
     // Each behind its own token, checked before anything else. The host seam
     // (`body-doors.ts`) is built with the caller the HOST resolved, so a body
@@ -1383,15 +1383,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // RESOURCE_CONFLICT`): a door reads and writes outside the body's
     // transaction, so what it wrote would outlive a rollback and what the body
     // wrote inside it is not yet readable to it. Called after the transaction
-    // settles, it acts on what was committed. The calendar door only reads, and
-    // is refused there too: its read would ask for a connection beside the one
+    // settles, it acts on what was committed. The calendar and the settings
+    // door only read, and are refused there too: the read would ask for a connection beside the one
     // the transaction holds.
     const installDoor = (
-      member: 'email' | 'activity' | 'workCalendar' | 'notification',
-      fnName: 'send' | 'append' | 'workingDays',
-      token: 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send',
+      member: 'email' | 'activity' | 'workCalendar' | 'notification' | 'settings',
+      fnName: 'send' | 'append' | 'workingDays' | 'read',
+      token: 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send' | 'settings.read',
     ): void => {
-      const reads = token === 'calendar.read';
+      const reads = token === 'calendar.read' || token === 'settings.read';
       const doorObj = vm.newObject();
       const doorFn = vm.newFunction(fnName, (inputH) => {
         if (!caps.has(token)) {
@@ -1412,7 +1412,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                 new Error(
                   `ctx.${member}.${fnName} cannot be called inside ctx.api.transaction: ` +
                     (reads
-                      ? 'its read cannot join the transaction. Call it before the transaction starts, and use the days inside it.'
+                      ? 'its read cannot join the transaction. Call it before the transaction starts, and use its answer inside it.'
                       : 'the door acts outside the transaction, so a rollback would not undo it. Call it after the transaction commits.'),
                 ),
                 { code: 'RESOURCE_CONFLICT', status: 409, statusCode: 409 },
@@ -1450,6 +1450,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     installDoor('activity', 'append', 'activity.append');
     installDoor('workCalendar', 'workingDays', 'calendar.read');
     installDoor('notification', 'send', 'notification.send');
+    installDoor('settings', 'read', 'settings.read');
 
     // ── [#11293] `ctx.title(field?)` — "what is this record called?" ────────
     //

@@ -13,6 +13,7 @@ import { closedObject, strictObject, strictObjectError } from '../shared/strict-
 import { formatSuggestion } from '../shared/suggestions.zod';
 import { SeedSchema } from '../data/seed.zod';
 import { NavigationContributionSchema } from '../ui/app.zod';
+import { AppSettingsSchema } from '../system/app-settings.zod';
 
 // ─────────────────────────────────────────────────────────────────────
 // Plugin distribution (ADR-0025 §3.2) — authoritative shapes.
@@ -784,8 +785,7 @@ export const ManifestSchema = strictObject({
     'credential handling. Delete the key. A plugin is configured by the host that ' +
     'composes it: pass options to its constructor in ' +
     '`defineStack({ plugins: [new MyPlugin({ … })] })`, which is the enforced channel. ' +
-    'A declarative settings surface must be designed with an enforcing reader first, ' +
-    'not revived here.',
+    'The switches and numbers each organization sets for an app go in `manifest.settings`.',
   ),
 
   /**
@@ -1030,6 +1030,18 @@ export const ManifestSchema = strictObject({
    */
   navigationContributions: z.array(NavigationContributionSchema).optional()
     .describe('Navigation items this package contributes into apps owned by other packages'),
+
+  /**
+   * The settings page of this package: switches and numbers that an
+   * administrator of each organization changes under Setup, and that the
+   * package's own script bodies read with `ctx.settings.read()` (capability
+   * `settings.read`). Each package of an artifact has its own page and reads
+   * its own values only. A paired customization package cannot carry it, and a
+   * package that does cannot be installed as an editable copy. See
+   * {@link AppSettingsSchema}.
+   */
+  settings: AppSettingsSchema.optional()
+    .describe('Settings page of this package: switches and numbers each organization sets and the package scripts read'),
 
   /**
    * Platform Compatibility Requirements.

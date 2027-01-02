@@ -39,6 +39,7 @@
  * nothing was copied. A CONTROL on the same harness holds the other side: an
  * accepted install still copies, and logs nothing.
  */
+import '@objectstack/lint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -209,5 +210,17 @@ describe('[#24041] duplicatePackage is refused when the copy\'s package record i
         expect(saveMetaItem).toHaveBeenCalledTimes(1);
         expect(packages.get(TARGET)?.manifest?.namespace).toBe('leave_copy');
         expect(refusalLogs(warn)).toEqual([]);
+    });
+
+    it('an app with a settings page is not duplicated: nothing is written, and the refusal says why', async () => {
+        const h = makeHarness();
+        h.packages.get(SOURCE).manifest.settings = {
+            label: 'Leave', specifiers: [{ type: 'toggle', key: 'auto_close', label: 'Auto close', default: false }],
+        };
+        const refusal = await refusalOf(() => h.impl.duplicatePackage({ sourcePackageId: SOURCE, targetPackageId: TARGET, targetNamespace: 'leave_copy' } as never));
+        expect(resolveThrownHttpError(refusal)).toMatchObject({ status: 400 });
+        expect(String(refusal.message)).toContain('copied from an app');
+        expect(h.packages.has(TARGET)).toBe(false);
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
     });
 });

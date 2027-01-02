@@ -50,6 +50,7 @@ const PROBE = `
     activity: names(ctx.activity),
     workCalendar: names(ctx.workCalendar),
     notification: names(ctx.notification),
+    settings: names(ctx.settings),
     // A batch hook has none, and reading it there is refused.
     dispatch: Object.keys(ctx).includes('dispatch') && ctx.dispatch ? names(ctx.dispatch) : [],
   });
@@ -95,6 +96,7 @@ function expectShared(members: Record<string, string[]>): void {
   expect(members.activity).toEqual(membersOf<JobContext['activity']>()(['append']));
   expect(members.workCalendar).toEqual(membersOf<JobContext['workCalendar']>()(['workingDays']));
   expect(members.notification).toEqual(membersOf<JobContext['notification']>()(['send']));
+  expect(members.settings).toEqual(membersOf<JobContext['settings']>()(['read']));
   expect(members.email).toEqual(membersOf<JobContext['email']>()(['send']));
 }
 
@@ -129,7 +131,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     const typed = membersOf<HookContext<'probe_article'>>()([
       'event', 'object', 'input', 'previous', 'result', 'user', 'session', 'dispatch', 'provenance',
       'referentialFieldClear', 'referentialCascadeDelete', 'api', 'log', 'crypto', 'timezone', 'currency',
-      'title', 'text', 'notice', 'activity', 'workCalendar', 'notification',
+      'title', 'text', 'notice', 'activity', 'workCalendar', 'notification', 'settings',
     ]);
     // `ctx.email` is there and refuses: a hook body cannot send mail.
     expect(members.ctx).toEqual([...typed, 'email'].sort());
@@ -162,7 +164,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     const [members, record] = seen;
     expectShared(members);
     const typed = membersOf<BatchHookContext<'probe_article'>>()([
-      'event', 'object', 'records', 'user', 'session', 'provenance', 'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'activity', 'workCalendar', 'notification',
+      'event', 'object', 'records', 'user', 'session', 'provenance', 'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'activity', 'workCalendar', 'notification', 'settings',
     ]);
     expect(members.ctx).toEqual([...typed, 'email'].sort());
     expect((record as any).members).toEqual(membersOf<BatchHookRecord<'probe_article'>>()(['index', 'input', 'result', 'title', 'notice']));
@@ -189,7 +191,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     expectShared(members);
     expect(members.ctx).toEqual(membersOf<ActionContext<'probe_article', { reason: string }>>()([
       'input', 'object', 'record', 'recordId', 'recordLoadDenied', 'user', 'session',
-      'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'email', 'activity', 'workCalendar', 'notification',
+      'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'email', 'activity', 'workCalendar', 'notification', 'settings',
     ]));
   });
 
@@ -199,6 +201,6 @@ describe('the typed contexts name what the sandbox installs', () => {
 
     const [members] = seen;
     expectShared(members);
-    expect(members.ctx).toEqual(membersOf<JobContext>()(['api', 'log', 'crypto', 'timezone', 'currency', 'email', 'activity', 'workCalendar', 'notification']));
+    expect(members.ctx).toEqual(membersOf<JobContext>()(['api', 'log', 'crypto', 'timezone', 'currency', 'email', 'activity', 'workCalendar', 'notification', 'settings']));
   });
 });
