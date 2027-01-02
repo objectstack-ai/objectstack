@@ -71,7 +71,7 @@ import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { isMissingTableError, operatorFacingErrorText } from '@objectstack/types';
 import { printInfo, printWarning, printWarningToStderr } from './format.js';
 import { refuseUndeclaredObjects } from './migrate-object-scope.js';
-import { SETUP_DATASOURCES_SERVICE, type SetupDatasourcesNotConnected } from './setup-datasources.js';
+import { SETUP_DATASOURCES_SERVICE, SETUP_OBJECTS_UNSETTLED_SERVICE, type SetupDatasourcesNotConnected } from './setup-datasources.js';
 
 export interface InstalledPackagesProbe {
   /** Compose this last: it reads the ledger on `kernel:ready`. `null` when no door is composed. */
@@ -576,18 +576,20 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
   const owner = engine?.registry?.getObjectOwner?.(objectName)?.packageId;
   // [#47949] One made in Setup that this boot did not connect holds what the server serves of it, also where an
   // app made in Studio has records in the default database: whether the datasource has newer ones is not known here.
-  const tried = setupNotConnectedOf(kernel);
-  const byPackage = typeof owner === 'string' ? engine?.registry?.getPackage?.(owner)?.manifest?.defaultDatasource : undefined;
-  const meant = datasource === undefined || datasource === 'default' ? byPackage : datasource;
-  if (typeof meant === 'string' && tried?.has(meant)) return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource: meant };
+  const meant = datasource !== undefined && setupNotConnectedOf(kernel)?.has(datasource)
+    ? datasource
+    : setupService(kernel, SETUP_OBJECTS_UNSETTLED_SERVICE)?.get(objectName);
+  if (meant !== undefined) return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource: meant };
   if (datasource === undefined || engine?.getDriverForObject === undefined || engine.getDriverForObject(objectName)) return null;
   return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
 }
 
 /** What {@link SETUP_DATASOURCES_SERVICE} says, on a boot that connects the datasources made in Setup. */
-function setupNotConnectedOf(kernel: MeasuredBoot['kernel']): SetupDatasourcesNotConnected | undefined {
+const setupNotConnectedOf = (kernel: MeasuredBoot['kernel']): SetupDatasourcesNotConnected | undefined => setupService(kernel, SETUP_DATASOURCES_SERVICE);
+
+function setupService(kernel: MeasuredBoot['kernel'], name: string): ReadonlyMap<string, string> | undefined {
   try {
-    const tried = kernel.getService(SETUP_DATASOURCES_SERVICE);
+    const tried = kernel.getService(name);
     return tried instanceof Map ? tried : undefined;
   } catch {
     return undefined;

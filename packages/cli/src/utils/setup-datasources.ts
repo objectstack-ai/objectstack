@@ -24,9 +24,10 @@
  * one whose SQLite file is not there is not connected: the server made that file
  * when the datasource was saved, so this is not where the server runs, and an empty
  * database in its place would be recorded as checked.
+ * That holds for `sqlite-wasm` too: connecting it writes the file.
  * One that another system owns (`schemaMode`) is handed over like the rest, and
  * the connect policy blocks it, as it blocks a declared one. So its objects are
- * out of reach here, never read in the default database.
+ * out of reach here, and only what the server serves from the default database is read there.
  *
  * When: on `kernel:ready`, in the last hook of it, and BEFORE the boot binds its
  * objects (`measureComposedCoverage`). The rows are readable only once the engine
@@ -50,6 +51,9 @@ const SYSTEM_CTX = { isSystem: true } as const;
 export interface StoredDatasourceRecord {
   readonly name: string;
   readonly active?: boolean;
+  readonly driver?: unknown;
+  readonly config?: Record<string, unknown>;
+  readonly schemaMode?: unknown;
 }
 
 interface StoredRowsEngine {
@@ -83,12 +87,19 @@ export async function readStoredDatasources(engine: StoredRowsEngine | undefined
 /** Published by {@link SetupDatasourcesPlugin}: each datasource made in Setup that it did not connect, with the reason. */
 export const SETUP_DATASOURCES_SERVICE = 'cli.setup-datasources';
 export type SetupDatasourcesNotConnected = ReadonlyMap<string, string>;
+/**
+ * Published beside it: each object of an app made in Studio that the server serves
+ * from the default database because of records there, by the datasource its app names,
+ * where that one was not connected: it may hold newer ones. ⛔ Not where another system
+ * owns the datasource: what it holds stops nothing, and the default database is read.
+ */
+export const SETUP_OBJECTS_UNSETTLED_SERVICE = 'cli.setup-objects-unsettled';
 
 /** The members of the engine that place an object. */
 interface PlacingEngine extends StoredRowsEngine {
   registry?: {
     getAllObjects?(): Array<{ name?: unknown; datasource?: unknown }>;
-    getAllPackages?(): Array<{ manifest?: { defaultDatasource?: unknown } }>;
+    getAllPackages?(): Array<{ manifest?: { id?: unknown; defaultDatasource?: unknown } }>;
     getPackage?(id: string): unknown;
     installPackage?(manifest: unknown, origin: 'authored'): unknown;
   };
@@ -115,12 +126,14 @@ interface Context {
 export class SetupDatasourcesPlugin {
   name = 'com.objectstack.cli.setup-datasources';
   version = '1.0.0';
-  providesServices = [SETUP_DATASOURCES_SERVICE];
+  providesServices = [SETUP_DATASOURCES_SERVICE, SETUP_OBJECTS_UNSETTLED_SERVICE];
 
   init = async (ctx: Context): Promise<void> => {
     const notConnected = new Map<string, string>();
     ctx.registerService(SETUP_DATASOURCES_SERVICE, notConnected satisfies SetupDatasourcesNotConnected);
-    this.connectAll = () => connectSetupDatasources(ctx, notConnected);
+    const unsettled = new Map<string, string>();
+    ctx.registerService(SETUP_OBJECTS_UNSETTLED_SERVICE, unsettled);
+    this.connectAll = () => connectSetupDatasources(ctx, notConnected, unsettled);
   };
 
   private connectAll: () => Promise<void> = async () => {};
@@ -130,7 +143,7 @@ export class SetupDatasourcesPlugin {
   };
 }
 
-async function connectSetupDatasources(ctx: Context, notConnected: Map<string, string>): Promise<void> {
+async function connectSetupDatasources(ctx: Context, notConnected: Map<string, string>, unsettled: Map<string, string>): Promise<void> {
   const service = <T>(name: string): T | undefined => {
     try { return ctx.getService(name) as T; } catch { return undefined; }
   };
@@ -180,7 +193,7 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
   }
   // Where a Studio app's rows are is asked once its datasource has a verdict, as on the server.
   const placement = (engine as Record<symbol, any>)[Symbol.for('objectstack.objectql.packageDatasourcePlacement')] as
-    { settle(packageId?: string, options?: { sync?: boolean }): Promise<void> } | undefined;
+    { settle(packageId?: string, options?: { sync?: boolean }): Promise<void>; notFollowed(packageId: string): { datasource: string; objects: readonly string[] } | undefined } | undefined;
   await placement?.settle(undefined, { sync: false });
   // The engine routes here only now, so each object is handed to the driver it is in: this DDL is held back. A
   // federated one too, as on the server: its sync writes nothing, and tells the driver which remote table it reads.
@@ -197,19 +210,33 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
       }
     }
   }
+  for (const { manifest } of engine.registry?.getAllPackages?.() ?? []) {
+    const stays = typeof manifest?.id === 'string' ? placement?.notFollowed(manifest.id) : undefined;
+    if (stays === undefined || !notConnected.has(stays.datasource) || isOwnedElsewhere(stored.get(stays.datasource))) continue;
+    for (const object of stays.objects) unsettled.set(object, stays.datasource);
+  }
 }
+
+/** Does another system own this datasource? */
+const isOwnedElsewhere = (record: StoredDatasourceRecord | undefined): boolean =>
+  record?.schemaMode === 'external' || record?.schemaMode === 'validate-only';
 
 /** The file a stored SQLite datasource names, where it is absent. One that another system owns is not asked: it is never opened here. */
 async function absentFileOf(record: StoredDatasourceRecord): Promise<string | undefined> {
-  const { driver, config, schemaMode } = record as { driver?: unknown; config?: Record<string, unknown>; schemaMode?: unknown };
-  if (typeof driver !== 'string' || schemaMode === 'external' || schemaMode === 'validate-only') return undefined;
+  const { driver, config } = record;
+  if (typeof driver !== 'string' || isOwnedElsewhere(record)) return undefined;
   const { resolveTursoUrl } = await import('@objectstack/service-datasource');
   const kind = resolveDriverId(driver);
   let named: unknown;
   if (kind === 'sqlite' || kind === 'sqlite-wasm') named = config?.filename;
   else if (kind === 'turso') named = /^file:(.*)$/is.exec(resolveTursoUrl({ driver, config: config ?? {} }))?.[1];
   const file = typeof named === 'string' ? named.trim() : '';
-  return file === '' || file.startsWith(':') || existsSync(file) ? undefined : file;
+  if (file === '' || file.startsWith(':') || existsSync(file)) return undefined;
+  // A replica's client reads the path as a url, the local engine as it is written.
+  const path = file.replace(/[?#].*$/s, '');
+  let plain = path;
+  try { plain = decodeURIComponent(path); } catch { /* not escaped */ }
+  return kind === 'turso' && (existsSync(path) || existsSync(plain)) ? undefined : file;
 }
 
 /** Every datasource name an object can be placed on here: its own, a mapping rule's, its package's default, and the platform logs'. */

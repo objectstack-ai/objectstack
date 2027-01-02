@@ -18,7 +18,7 @@ Both commands now connect a datasource made in Setup as the server does, and che
 - **One that is down, switched off or cannot be opened, or whose SQLite file is not where the command runs**, is named with the reason. So is an app made in Studio that names it as its `defaultDatasource`, even if it has records in the default database. The flag is recorded as **not** verified, and the run exits 1.
 - **A stored password** is opened with the key of the server (`OS_SECRET_KEY`, or the key file). The commands never make a key. Without the key, the datasource is named and the message says what is missing.
 - **Two limits.** Where a plugin provides the key instead, `value-shapes` cannot open a stored password, and no verified run can be recorded while an object it checks is kept there. Where an installed app declares a datasource of the same name, these commands connect the app's, and the server connects the one made in Setup.
-- **A datasource stored as external** is still not connected and stops nothing.
+- **A datasource stored as external** is still not connected and stops nothing. What an app made in Studio has in the default database is checked there, as before.
 
 A dry run changes nothing in that database. `files-to-references --apply` converts file values there, and `--apply` of either command creates a table or column there that the server would create at its next start.
 

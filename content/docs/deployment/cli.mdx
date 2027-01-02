@@ -1819,7 +1819,8 @@ text and under `--json`, except in the cases named below:
   `OS_SECRET_KEY` or key file: these commands never make a key. Where a plugin
   provides the key instead, `value-shapes` cannot open it, and no verified run can be
   recorded while an object it checks is kept there. One stored as
-  external stops nothing, like any other external datasource.
+  external stops nothing, like any other external datasource, and the records that an
+  app made in Studio has in the default database are then checked there.
   One difference from the server: if an installed app declares a datasource of the same
   name, these commands connect the app's, and the server connects the one made in Setup.
   Give one of them another name before you rely on the recorded run.

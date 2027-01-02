@@ -298,6 +298,92 @@ describe('value-shapes over a datasource made in Setup', () => {
     expect(dry.payload).not.toHaveProperty('objectsOutOfReach');
   }, CASE_TIMEOUT_MS);
 
+  // Each way a stored datasource is not open here, over an app made in Studio with a bad value in the default
+  // database, which the server serves there. `named`: the datasource may have newer records, so nothing is vouched for.
+  it.each([
+    ['down', DOWN, true],
+    ['switched off', { active: false }, true],
+    ['without its file', {}, true],
+    ['on sqlite-wasm without its file', { driver: 'sqlite-wasm' }, true],
+    ['external', { schemaMode: 'external', external: {} }, false],
+    ['external and down', { ...DOWN, schemaMode: 'external', external: {} }, false],
+    ['validate-only', { schemaMode: 'validate-only', external: {} }, false],
+  ] as Array<[string, object, boolean]>)('an app made in Studio with a bad value in the default database, and the datasource is %s', async (_case, extra, isNamed) => {
+    const [, object, put] = PLACED[3]!;
+    await makeInSetup(extra);
+    await put();
+    await fill(object, { spot: BAD }, db);
+    for (const args of [[], ['--apply', '--yes']]) {
+      const ran = await run(MigrateValueShapes, ...args);
+      expect(ran.exitCode).toBe(1);
+      expect(ran.payload.gatePassed).toBe(false);
+      expect(ran.payload).not.toHaveProperty('externalObjects');
+      if (isNamed) expect(ran.payload).toMatchObject({ objectsOutOfReach: [{ object, datasource: 'made_ds' }] });
+      else {
+        expect(ran.payload).not.toHaveProperty('objectsOutOfReach');
+        expect(ran.payload).toMatchObject({ scan: { blocking: 1, findings: [expect.objectContaining({ object, field: 'spot' })] } });
+      }
+      expect(existsSync(made)).toBe(false);
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it.each(PLACED)('%s, on sqlite-wasm, and its file is not there: named with the file, and no file is made', async (_case, object, put) => {
+    await makeInSetup({ driver: 'sqlite-wasm' });
+    await put();
+    for (const args of [[], ['--apply', '--yes']]) {
+      const ran = await run(MigrateValueShapes, ...args);
+      expect(ran.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object, datasource: 'made_ds' }] });
+      expect(ran.exitCode).toBe(1);
+      expect(existsSync(made)).toBe(false);
+    }
+    expect(await flag()).toEqual(notVerified);
+  }, CASE_TIMEOUT_MS);
+
+  it.each(PLACED)('%s, and it is stored as validate-only: named as external, and the run is recorded', async (_case, object, put) => {
+    await makeInSetup({ schemaMode: 'validate-only', external: {} });
+    await put();
+    await fill(object, { spot: BAD });
+    const applied = await run(MigrateValueShapes, '--apply', '--yes');
+    expect(applied.payload).toMatchObject({ gatePassed: true, externalObjects: [{ object, datasource: 'made_ds' }] });
+    expect(await flag()).toEqual(verified);
+  }, CASE_TIMEOUT_MS);
+
+  // Every platform package names `cloud`, and the server keeps them in the default database while it is not up.
+  it.each([
+    ['switched off', { active: false }],
+    ['down', DOWN],
+    ['external', { schemaMode: 'external', external: {} }],
+  ] as Array<[string, object]>)('a datasource named cloud that is %s: the platform\'s own objects are examined in the default database', async (_case, extra) => {
+    compile(app('com.example.sdh', 'sdh'), app('com.example.sdp', 'sdp', { objects: [place('sdp_place')] }));
+    await store('datasource', 'cloud', { name: 'cloud', label: 'Cloud', driver: 'sqlite', origin: 'runtime', schemaMode: 'managed', active: true, config: { filename: made }, ...extra });
+    for (const command of [MigrateValueShapes, MigrateFilesToReferences]) {
+      const applied = await run(command, '--apply', '--yes');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
+      expect(applied.payload).not.toHaveProperty('externalObjects');
+      expect(applied.exitCode).toBe(0);
+    }
+    expect(await flag()).toEqual(verified);
+  }, CASE_TIMEOUT_MS);
+
+  // So an absent file says that the server never connected it from here.
+  it('connecting a sqlite-wasm datasource writes its file, before anything is stored in it', async () => {
+    const { createDefaultDatasourceDriverFactory } = await import('@objectstack/service-datasource');
+    const handle = await createDefaultDatasourceDriverFactory().create({ name: 'made_ds', driver: 'sqlite-wasm', config: { filename: made }, schemaMode: 'managed' } as never) as any;
+    await handle.connect();
+    await vi.waitFor(() => expect(existsSync(made)).toBe(true), 10_000);
+    await handle.disconnect?.();
+  }, CASE_TIMEOUT_MS);
+
+  it('the file of a turso url with a query is found', async () => {
+    await makeInSetup({ driver: 'turso', config: { url: `file:${join(dir, 'not%20there.db')}?cache=private` } });
+    await placeOwn();
+    const named = await run(MigrateValueShapes, '--apply', '--yes');
+    expect(JSON.stringify(named.payload)).toContain('not%20there.db?cache=private is not there');
+    writeFileSync(join(dir, 'not there.db'), '');
+    expect(JSON.stringify((await run(MigrateValueShapes, '--apply', '--yes')).payload)).not.toContain('is not there');
+  }, CASE_TIMEOUT_MS);
+
   // They may be copies left behind: the datasource has the newer ones then, and it cannot be asked.
   it('an app made in Studio with records in the default database, and the datasource is down: named, and nothing is recorded', async () => {
     const [, object, put] = PLACED[3]!;
