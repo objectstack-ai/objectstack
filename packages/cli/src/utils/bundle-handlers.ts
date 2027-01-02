@@ -39,6 +39,10 @@
  * options are fixed, the app's tsconfig is not read, and paths are relative to
  * the app. The version is pinned in this package's `package.json`.
  *
+ * It has no indentation and no comments, and keeps the names of the sources, so
+ * an error of the sandbox still says which function it was in. Its source map
+ * finds a place by line and column, because the whole bundle is one line.
+ *
  * ## The two forms
  *
  * On an action and a job a function in `handler` is always this form. On a hook
@@ -455,6 +459,8 @@ async function bundleFunction(
     charset: 'utf8',
     treeShaking: true,
     legalComments: 'none',
+    // ⛔ Not `lineLimit` beside it: that breaks a long string in the middle, with a backslash.
+    minifyWhitespace: true,
     sourcemap: 'external',
     sourcesContent: false,
     tsconfigRaw: '{}',

@@ -142,12 +142,33 @@ describe('a handler function of logic/ becomes the body', () => {
   it('answers a source map whose lines are the lines of the stored source', () => {
     const [{ map }] = loaded.handlerBundling.bundled;
     const lines: string[] = loaded.config.actions[0].body.source.split('\n');
-    const line = lines.findIndex((text) => text.includes('quantity: input'));
+    const line = lines.findIndex((text) => text.includes('quantity:input'));
     const parsed = JSON.parse(map);
     expect(parsed.sources).toContain('src/logic/post.ts');
     const found = new SourceMap(parsed).findEntry(line, lines[line].indexOf('quantity')) as { originalSource: string; originalLine: number };
     expect(found.originalSource).toBe('src/logic/post.ts');
     expect(FILES['src/logic/post.ts'].split('\n')[found.originalLine]).toContain('quantity: input');
+  });
+
+  it('has the names of the sources, and no indentation or comment', async () => {
+    const { config } = await load({
+      'src/logic/count.ts': `/** Counts. */
+        export const countThem = async (input, ctx) => {
+          // One by one.
+          const countedSoFar = [1, 2, 3];
+          if (input.stop) {
+            ctx.log.info('two  blanks stay in a text');
+            return { countedSoFar: 0 };
+          }
+          return { countedSoFar: countedSoFar.length };
+        };`,
+      'objectstack.config.ts': `import { countThem } from './src/logic/count.js';
+        export default { actions: [{ name: 'count', type: 'script', handler: countThem, capabilities: ['log'] }] };`,
+    });
+    const { source } = named(config.actions, 'count').body;
+    expect(source).toContain('countedSoFar');
+    expect(source).toContain('two  blanks stay in a text');
+    expect(source).not.toMatch(/^\s|One by one|Counts\./m);
   });
 
   it('is the same text in another folder, with CRLF sources and another tsconfig', async () => {
