@@ -40,7 +40,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/spec/kernel';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -71,7 +71,15 @@ vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
     </div>
   ),
 }));
-vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.fn() }));
+/** The live-metadata pulse, sent by a test (objectstack#48074). */
+const pulse = vi.hoisted(() => new Set<() => void>());
+vi.mock('../../../assistant/assistantBus.js', () => ({
+  emitMetadataRefresh: vi.fn(),
+  subscribeMetadataRefresh: (listener: () => void) => {
+    pulse.add(listener);
+    return () => pulse.delete(listener);
+  },
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** The package list the editor reads (id → entry); empty unless a test serves one. */
 const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
@@ -234,6 +242,15 @@ const OWN = { readOnly: false, customization: null, packageId: 'com.acme.sales' 
 async function startNew(user: ReturnType<typeof userEvent.setup>, title: string) {
   await user.selectOptions(await screen.findByTestId('public-form-create-object'), 'crm_lead');
   await user.type(screen.getByTestId('public-form-create-title'), title);
+}
+
+/** Press Discard and answer its question; answers what the question said is lost. */
+async function discard(user: ReturnType<typeof userEvent.setup>, answer: 'keep' | 'discard'): Promise<string | null> {
+  await user.click(screen.getByTestId('public-form-discard'));
+  const lost = (await screen.findByTestId('discard-question-lost')).textContent;
+  await user.click(screen.getByTestId(`discard-question-${answer}`));
+  await waitFor(() => expect(screen.queryByTestId('discard-question')).toBeNull());
+  return lost;
 }
 
 describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
@@ -751,14 +768,6 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(screen.getByTestId('public-form-save')).toBeEnabled();
   });
 
-  /** Press Discard and answer its question; answers what the question said is lost. */
-  async function discard(user: ReturnType<typeof userEvent.setup>, answer: 'keep' | 'discard'): Promise<string | null> {
-    await user.click(screen.getByTestId('public-form-discard'));
-    const lost = (await screen.findByTestId('discard-question-lost')).textContent;
-    await user.click(screen.getByTestId(`discard-question-${answer}`));
-    await waitFor(() => expect(screen.queryByTestId('discard-question')).toBeNull());
-    return lost;
-  }
   const UNSAVED = t('engine.studio.save.cancelLoses', 'en');
   const DRAFT = t('engine.studio.publicForms.discardDraft', 'en');
   const DRAFT_ONLY = t('engine.studio.publicForms.discardDraftUnpublished', 'en');
@@ -919,5 +928,95 @@ describe('the published form\'s state and the link to its switch (objectstack#47
     await user.click(screen.getByTestId('public-form-to-setup'));
     expect(where()).toBe(TO_SETUP);
     vi.unstubAllGlobals();
+  });
+});
+
+/**
+ * objectstack#48074 — `os push` publishes a form past the open editor, and
+ * leaves no draft: the editor reads it in on the live-metadata pulse.
+ */
+describe('what is published past the editor shows on the pulse (objectstack#48074)', () => {
+  const sendPulse = () => act(async () => { for (const listener of [...pulse]) listener(); });
+  const title = () => screen.findByTestId('public-form-title');
+  const push = (client: ReturnType<typeof clientDouble>, label: string) => {
+    client.stored.served = { ...client.stored.served, label, title: label };
+  };
+
+  it('the open form, and the fields its object has now', async () => {
+    const client = clientDouble();
+    renderEditor(client);
+    await title();
+    push(client, 'Talk to sales');
+    client.get.mockImplementation(async () => ({ ...lead, fields: { ...lead.fields, budget: { type: 'number', label: 'Budget' } } }));
+    await sendPulse();
+    await waitFor(async () => expect(await title()).toHaveValue('Talk to sales'));
+    await waitFor(() => expect(document.body).toHaveTextContent('Budget'));
+  });
+
+  it('whether the form is live: Setup, or a push, switched it off', async () => {
+    const client = clientDouble();
+    renderEditor(client);
+    await waitFor(() => expect(screen.getByTestId('public-form-live-state')).toHaveTextContent('Live: anyone can submit'));
+    switchServed(client, false);
+    await sendPulse();
+    await waitFor(() => expect(screen.getByTestId('public-form-live-state')).toHaveTextContent('Switched off'));
+  });
+
+  it('⛔ an edit made while the published form is being read is not replaced', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    renderEditor(client);
+    await title();
+    push(client, 'Talk to sales');
+    const read = client.layered.getMockImplementation()!;
+    let answer!: () => void;
+    client.layered.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((ok) => { answer = ok; });
+      return read(...args);
+    });
+    await sendPulse();
+    await user.type(await title(), 'Mine');
+    await act(async () => answer());
+    expect(await title()).toHaveValue('Mine');
+  });
+
+  it('⛔ an unsaved edit stays, and the published form comes once it is discarded', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    renderEditor(client);
+    await user.type(await title(), 'Mine');
+    push(client, 'Talk to sales');
+    await sendPulse();
+    expect(await title()).toHaveValue('Mine');
+
+    await discard(user, 'discard');
+    await waitFor(async () => expect(await title()).toHaveValue('Talk to sales'));
+  });
+
+  it('⛔ a saved draft stays: it is published over what was read before it, or asked about', async () => {
+    const client = clientDouble();
+    client.stored.drafts.set('crm_lead.web_to_lead', { ...contactUs(), label: 'Drafted', title: 'Drafted' });
+    renderEditor(client);
+    expect(await title()).toHaveValue('Drafted');
+    const reads = client.layered.mock.calls.length;
+    push(client, 'Talk to sales');
+    await sendPulse();
+    expect(await title()).toHaveValue('Drafted');
+    expect(client.layered).toHaveBeenCalledTimes(reads);
+  });
+
+  it('a read that fails, and one that says the same, leave the form as it is', async () => {
+    const client = clientDouble();
+    renderEditor(client);
+    const input = await title();
+    await waitFor(() => expect(document.body).toHaveTextContent('Lead Name'));
+    client.stored.readsFail = true;
+    client.get.mockRejectedValueOnce(new Error('503 Service Unavailable'));
+    await sendPulse();
+    expect(document.body).toHaveTextContent('Lead Name');
+    client.stored.readsFail = false;
+    await sendPulse();
+    expect(await title()).toBe(input);
+    expect(screen.queryByTestId('public-form-notice')).toBeNull();
   });
 });

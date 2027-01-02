@@ -362,10 +362,11 @@ describe('a page that was open before the system went to sleep (objectstack#4428
     expect(screen.queryByText(/The environment is starting/)).toBeNull();
     expect(layersOf('forecast')).toBe(reads + 1);
 
-    // A page whose load was answered is not read again by the next pulse.
+    // A page whose load was answered does not load again on the next pulse: it
+    // asks once whether the published item moved (objectstack#48074).
     await pulse();
     // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late read follows
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(layersOf('forecast')).toBe(reads + 1);
+    expect(layersOf('forecast')).toBe(reads + 2);
   });
 });
