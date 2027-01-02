@@ -1832,6 +1832,7 @@ const fr = {
     cancelApprovalTooltipUnlocked: "Annuler la demande d'approbation en attente",
     cancelApprovalFailed: "Échec de l'annulation de l'approbation",
     cancelApprovalUnavailable: "L'annulation des approbations n'est pas prise en charge par cette source de données",
+    cancelApprovalIncomplete: "La demande est rappelée, mais les étapes suivantes n'ont pas toutes été exécutées. Si l'enregistrement affiche encore l'ancien statut, prévenez votre administrateur.",
     pathLabel: "Parcours de l'enregistrement",
     pathStageCompleted: '{{stage}}, terminée',
     pathStageCurrent: '{{stage}}, étape actuelle',

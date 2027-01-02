@@ -1787,6 +1787,7 @@ const de = {
     cancelApprovalTooltipUnlocked: "Ausstehende Genehmigungsanfrage zurückziehen",
     cancelApprovalFailed: "Genehmigung konnte nicht zurückgezogen werden",
     cancelApprovalUnavailable: "Das Zurückziehen von Genehmigungen wird bei dieser Datenquelle nicht unterstützt",
+    cancelApprovalIncomplete: "Die Anfrage ist zurückgezogen, aber die folgenden Schritte wurden nicht alle ausgeführt. Zeigt der Datensatz noch den alten Status, informieren Sie Ihren Administrator.",
     pathLabel: 'Datensatzpfad',
     pathStageCompleted: '{{stage}}, abgeschlossen',
     pathStageCurrent: '{{stage}}, aktuelle Phase',

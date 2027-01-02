@@ -1909,6 +1909,7 @@ const en = {
     cancelApprovalTooltipUnlocked: 'Recall the pending approval request',
     cancelApprovalFailed: 'Failed to recall approval',
     cancelApprovalUnavailable: 'Recalling approvals is not supported on this data source',
+    cancelApprovalIncomplete: "The request is recalled, but the steps that follow did not all run. If the record still shows the old status, tell your administrator.",
     // objectui#5916 — `record:path` stage state in the ACCESSIBLE NAME.
     // Each stage is a `role="listitem"`, which is name-from-AUTHOR only, so
     // visually-hidden text inside it computes to an EMPTY name; these compose

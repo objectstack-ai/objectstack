@@ -1828,6 +1828,7 @@ const es = {
     cancelApprovalTooltipUnlocked: "Cancelar la solicitud de aprobación pendiente",
     cancelApprovalFailed: "No se pudo cancelar la aprobación",
     cancelApprovalUnavailable: "La cancelación de aprobaciones no es compatible con esta fuente de datos",
+    cancelApprovalIncomplete: "La solicitud se ha retirado, pero no se ejecutaron todos los pasos siguientes. Si el registro sigue mostrando el estado anterior, avise a su administrador.",
     pathLabel: 'Ruta del registro',
     pathStageCompleted: '{{stage}}, completada',
     pathStageCurrent: '{{stage}}, etapa actual',

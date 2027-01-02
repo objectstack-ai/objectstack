@@ -1977,6 +1977,7 @@ const ru = {
     cancelApprovalTooltipUnlocked: "Отменить ожидающий запрос на согласование",
     cancelApprovalFailed: "Не удалось отменить согласование",
     cancelApprovalUnavailable: "Отмена согласований не поддерживается этим источником данных",
+    cancelApprovalIncomplete: "Запрос отозван, но следующие шаги выполнены не полностью. Если в записи остался прежний статус, сообщите администратору.",
     pathLabel: 'Путь записи',
     pathStageCompleted: '{{stage}}, завершён',
     pathStageCurrent: '{{stage}}, текущий этап',

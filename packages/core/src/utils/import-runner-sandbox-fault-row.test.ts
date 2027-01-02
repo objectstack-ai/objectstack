@@ -97,6 +97,7 @@ const SAMPLES: Readonly<Record<string, string>> = {
   'origin.name': 'mz_lock_insert',
   cpuBudget: '50',
   wallCeiling: '30000',
+  waiting: ' while awaiting host calls',
   pumps: '3',
   'formatErr(msg)': 'SyntaxError: unexpected token',
   objectName: OBJECT,

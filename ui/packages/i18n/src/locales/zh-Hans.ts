@@ -1577,6 +1577,7 @@ const zh = {
     cancelApprovalTooltipUnlocked: '撤回当前的待审批请求',
     cancelApprovalFailed: '撤回审批失败',
     cancelApprovalUnavailable: '当前数据源不支持撤回审批',
+    cancelApprovalIncomplete: "审批已撤回，但后续步骤没有全部执行。如果这条记录的状态还是原来的，请告诉管理员。",
     pathLabel: '记录路径',
     pathStageCompleted: '{{stage}}，已完成',
     pathStageCurrent: '{{stage}}，当前阶段',
