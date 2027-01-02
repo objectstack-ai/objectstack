@@ -53,6 +53,7 @@ import { toast } from 'sonner';
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 // The enlarged related list draws its rows with `object-grid`, which registers
 // on this load. Loaded inside one block, the block's restore would take the
 // registration off for every block after it.
@@ -3138,7 +3139,7 @@ describe('RecordDetailView.objectRouteAbsence-34740', () => {
  * changes, no question); ruling A's client half — a record an approval locks
  * draws no New on its master-detail body table (CONTROL: the same page
  * unlocked does); item 5 — a child without `bulk` keeps its table read-only
- * in the edit state, with a notice saying why.
+ * in the edit state (and, objectstack#48062, nothing is said about it).
  *
  * Fixtures: the `bodyTablePredicate-27478` harness at 1440 px.
  */
@@ -3765,15 +3766,16 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect({ table: details().includes('Anvil'), fields: details().includes('Plain value') }).toEqual({ table: shown, fields: shown });
   });
 
-  it('item 5: a child without bulk keeps its table read-only in the edit state, with the notice', async () => {
+  it('item 5: a child without bulk keeps its table read-only in the edit state, and no sentence about the setup is drawn (objectstack#48062)', async () => {
     const view = renderPage(objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }));
     await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
     fireEvent.click(headerButton('Edit')!);
-    await waitFor(() => expect(view.container.querySelector('[data-record-edit-tables-read-only]')).not.toBeNull(), { timeout: 5000 });
-    expect(view.container.querySelector('[data-body-table-editor]')).toBeNull();
     // The record's own fields still edit and save, through the plain update.
     await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+    expect(view.container.querySelector('[data-body-table-editor]')).toBeNull();
+    expect(view.container.querySelector('[data-record-edit-state]')).toBeNull();
+    expect(view.container.textContent).not.toContain('bodyTablesReadOnlyBulk');
     fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
     await act(async () => { fireEvent.click(headerButton('Save')!); });
     await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
