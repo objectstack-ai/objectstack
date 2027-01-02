@@ -35,7 +35,9 @@ Single-line plain text input.
 ```
 
 **In the Console:** a single-line input. `placeholder` is shown inside the empty input and
-`inlineHelpText` beside it. A regex check is not a field key (`FieldSchema` is strict and
+`inlineHelpText` beside it. `placeholder` is also the example value in the
+[import template](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), so write a value
+there (`2026-W46`) rather than an instruction. A regex check is not a field key (`FieldSchema` is strict and
 refuses `pattern`); declare a [`format` validation rule](/docs/data-modeling/validation#format-validation)
 on the object instead. The form does not pre-check that rule in the browser: a value that
 breaks it is refused when the record is saved, with the rule's `message` as the reason. In a

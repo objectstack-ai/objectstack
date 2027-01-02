@@ -3491,11 +3491,12 @@ export const FieldSchema = lazySchema(() => {
    * translation surface (`FieldTranslation.placeholder`) was already declared.
    *
    * The three hint surfaces are distinct and the distinction is contract:
-   * `placeholder` renders INSIDE the empty input; `inlineHelpText` renders
+   * `placeholder` renders INSIDE the empty input, and is the example of the
+   * field's column in an import template; `inlineHelpText` renders
    * beside/under the input and stays visible; `description` is the
    * tooltip/developer documentation.
    */
-  placeholder: z.string().optional().describe('Placeholder text rendered inside the empty input (the HTML placeholder attribute); disappears once a value is entered. Distinct from `inlineHelpText` (always-visible help rendered beside/under the input) and `description` (tooltip/developer documentation).'),
+  placeholder: z.string().optional().describe('Placeholder text rendered inside the empty input (the HTML placeholder attribute); disappears once a value is entered. On a text, email, url or phone field it is also the example value of the import template, when the field\'s own length, domain and format rules accept it, so write a value (`2026-W46`) rather than an instruction. Distinct from `inlineHelpText` (always-visible help rendered beside/under the input) and `description` (tooltip/developer documentation).'),
   /**
    * Auto-number display format. Literal text interleaved with `{...}` tokens:
    *

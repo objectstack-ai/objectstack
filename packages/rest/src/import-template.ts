@@ -74,9 +74,10 @@ import {
   STANDARD_UNITS,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_BASE_CODES,
-  URL_FIELD_ACCEPTED_VALUE_RE,
+  URL_FIELD_STORED_VALUE_RE,
   isExpressionEnvelopeDefault,
   isMultiValueField,
+  normalizeUrlFieldValue,
   standardUnitName,
   type UnitDimension,
   type ValueShapeFieldDef,
@@ -113,7 +114,7 @@ export interface TemplateFieldDef {
   multiple?: unknown;
   min?: unknown;
   max?: unknown;
-  /** `iso_4217_currency` marks a currency code column; any other bounds {@link appExample}. */
+  /** `iso_4217_currency` marks a currency code column; each domain bounds {@link appExample}. */
   valueDomain?: unknown;
   /** Read for the code field an amount or a quantity points at. See {@link templateCodeColumns}. */
   currencyConfig?: unknown;
@@ -829,8 +830,11 @@ function formatRuleRefuses(rule: Record<string, unknown>, field: string, value: 
   if (rule.severity !== undefined && rule.severity !== 'error') return false;
   if (Array.isArray(rule.events) && !rule.events.includes('insert')) return false;
   const { regex } = rule;
-  // A pattern that does not compile is skipped by the write door too.
-  if (typeof regex === 'string' && regex && parses(() => new RegExp(regex)) && !new RegExp(regex).test(value)) return true;
+  if (typeof regex === 'string' && regex) {
+    // The write door skips a rule whose pattern does not compile, its `format` too.
+    if (!parses(() => new RegExp(regex))) return false;
+    if (!new RegExp(regex).test(value)) return true;
+  }
   switch (rule.format) {
     case 'email': return !EMAIL_VALUE_RE.test(value);
     case 'phone': return !PHONE_RULE_RE.test(value);
@@ -846,21 +850,22 @@ function formatRuleRefuses(rule: Record<string, unknown>, field: string, value: 
  * reaches. `undefined` when there is none, and when the field's own rules would
  * refuse it: its length, its domain, the format of its type, and the object's
  * `format` rules on it. An example the import refuses teaches the wrong
- * spelling. A rule that needs the rest of the record (`script`, `cross_field`,
- * `conditional`) cannot be asked about one cell and is not.
+ * spelling. No other kind of rule is asked: most need the rest of the record.
  */
 function appExample(field: string, type: string, def: TemplateFieldDef, rules: unknown): string | undefined {
-  const value = typeof def.placeholder === 'string' ? def.placeholder.trim() : '';
-  if (value.length === 0) return undefined;
+  const example = typeof def.placeholder === 'string' ? def.placeholder.trim() : '';
+  if (example.length === 0) return undefined;
+  // The write door completes a bare domain (`acme.com`) before it judges it.
+  const value = type === 'url' ? normalizeUrlFieldValue(example) : example;
   if (typeof def.maxLength === 'number' && value.length > def.maxLength) return undefined;
   if (typeof def.minLength === 'number' && value.length < def.minLength) return undefined;
   if (type === 'text' && typeof def.valueDomain === 'string' && !isValueDomainMember(def.valueDomain as ValueDomain, value)) return undefined;
   if (type === 'email' && !EMAIL_VALUE_RE.test(value)) return undefined;
-  if (type === 'url' && !URL_FIELD_ACCEPTED_VALUE_RE.test(value)) return undefined;
+  if (type === 'url' && !URL_FIELD_STORED_VALUE_RE.test(value)) return undefined;
   if (type === 'phone' && !PHONE_FIELD_VALUE_RE.test(value)) return undefined;
   // A masked field refuses a value that looks masked already.
   if (def.maskingRule !== undefined && value.includes('*')) return undefined;
-  return Array.isArray(rules) && rules.some((rule) => formatRuleRefuses(rule, field, value)) ? undefined : value;
+  return Array.isArray(rules) && rules.some((rule) => formatRuleRefuses(rule, field, value)) ? undefined : example;
 }
 
 /**
