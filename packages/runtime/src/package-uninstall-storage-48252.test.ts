@@ -36,12 +36,16 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function boot() {
+async function boot(disabled: string[] = []) {
   const main = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'main.db') }, useNullAsDefault: true });
   const kernel = new Runtime({ cluster: false }).getKernel();
   kernels.push(kernel as never);
   await kernel.use(new DriverPlugin(main));
   await kernel.use(new ObjectQLPlugin());
+  await kernel.use({
+    name: 'test.disabled-packages', version: '1.0.0', dependencies: ['com.objectstack.engine.objectql'],
+    init: async (ctx: { getService(name: 'objectql'): ObjectQL }) => { ctx.getService('objectql').registry.setInitialDisabledPackageIds(disabled); },
+  } as never);
   await kernel.use(new PackageServicePlugin());
   await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory() }));
   await kernel.bootstrap();
@@ -151,6 +155,34 @@ describe('[#48252] the tables an uninstall drops', () => {
     await expect(a.uninstall()).rejects.toMatchObject({ status: 400, message: expect.stringContaining('own_db') });
     expect(await stored(a.named())).toEqual(['old']);
     expect(await a.titles()).toEqual(['old']);
+  }, TIMEOUT);
+
+  it.each(['the object names it', 'the package names it as its default'])('the package is disabled first (%s): the table goes too', async (how) => {
+    const a = await boot();
+    const byObject = how === 'the object names it';
+    await a.datasource();
+    await a.install(ID, byObject ? {} : { defaultDatasource: 'own_db' });
+    await a.object('own_note', byObject ? { datasource: 'own_db' } : {});
+    await a.add('old');
+    a.ql.registry.disablePackage(ID);
+    expect(await a.uninstall()).not.toHaveProperty('advisories');
+    expect(await stored(a.named())).toBeNull();
+  }, TIMEOUT);
+
+  it.each(['the object names it', 'the package names it as its default'])('the package was disabled before the server started (%s): the table goes too', async (how) => {
+    const byObject = how === 'the object names it';
+    const before = await boot();
+    await before.datasource();
+    await before.install(ID, byObject ? {} : { defaultDatasource: 'own_db' });
+    await before.object('own_note', byObject ? { datasource: 'own_db' } : {});
+    await before.add('old');
+    await (kernels.pop() as { shutdown(): Promise<void> }).shutdown();
+
+    const a = await boot([ID]);
+    await vi.waitFor(() => expect(a.named()).toBeDefined(), 5_000);
+    expect(await stored(a.named())).toEqual(['old']);
+    expect(await a.uninstall()).not.toHaveProperty('advisories');
+    expect(await stored(a.named())).toBeNull();
   }, TIMEOUT);
 
   it('the datasource is switched off: the answer names the table and the datasource', async () => {
