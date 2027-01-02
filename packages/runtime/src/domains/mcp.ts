@@ -46,6 +46,7 @@ import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
 import { actionDeploymentGateRefusal } from '../action-deployment-gate.js';
+import { mcpDeleteDoor } from '../record-delete-door.js';
 import { switchedOffActionMark } from '../action-switched-off-mark.js';
 import { actionInvocationFailure, recordActionInvocation, withActionSurface } from '../action-invocation-audit.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
@@ -1653,8 +1654,10 @@ export function buildMcpBridge(
             await callData('create', { object, data }, driver, envId, ec),
         update: async (object: string, id: string, data: any) =>
             await callData('update', { object, id, data }, driver, envId, ec),
-        remove: async (object: string, id: string) =>
-            await callData('delete', { object, id }, driver, envId, ec),
+        remove: async (object: string, id: string, options?: { expectedVersion?: string }) =>
+            await callData('delete', { object, id, ...options }, driver, envId, ec),
+        // [#48181] Which deletes a person confirms, and the service that asks them.
+        deleteDoor: mcpDeleteDoor(deps, context, ec),
         // [ADR-0151 D3 rule 3] Who this request runs as, for the MCP delete
         // tools' caller gate (`McpDataBridge.callerPrincipal`): the kind and the
         // `onBehalfOf` delegator of the context the host admitted, the two
