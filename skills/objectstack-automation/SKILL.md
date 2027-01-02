@@ -29,7 +29,7 @@ metadata:
 4. **Verify before reporting done.** `os validate`; CEL checks:
    **objectstack-formula** § Verify your work.
 
-**Nothing to read yet?** Say so in a line, then still give the whole
+**Nothing to read yet?** Say so, then still give the whole
 definition as code.
 
 ## Where to go
@@ -39,6 +39,7 @@ definition as code.
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
+  (the next states: `GET /api/v1/meta/object/:name/state/:field`)
 - A vendor integration or callback:
   [integration-recipes.md](./references/integration-recipes.md)
 
@@ -95,8 +96,8 @@ Guard a flow that writes its own object, or it re-triggers itself.
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — text slot: while the key's notification is kept
   (90 days by default), one send per key in this organization, flow and step.
-  Key on the record's id and what makes a notice new (a date, a status). A repeat
-  skips the step, with a warning.
+  Key on the record's id and what makes a notice new. A repeat skips the step,
+  with a warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated only once per run.
@@ -112,10 +113,10 @@ An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mai
 - **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
   job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
   or `sys_member` gets `PERMISSION_DENIED`, as does an update or delete on a
-  `managedBy: 'append-only'` object (`sys_audit_log`, `sys_email`), or an insert
-  into one the flow's or job's own app does not own. Send mail with `notify` or a
-  job's `ctx.email.send`, add a timeline entry with a job's `ctx.activity.append`,
-  keep records of your own in an append-only object your app declares. Grant from a
+  `managedBy: 'append-only'` object (`sys_audit_log`), or an insert
+  into one the flow's or job's app does not own. Instead: mail with `notify` or a
+  job's `ctx.email.send`, a timeline entry with a job's `ctx.activity.append`, your
+  own records in an append-only object your app declares. Grant from a
   `runAs: 'user'` flow: the delegated-administration gate judges the user it
   acts for (after approval, the decider), named in `granted_by`. A permission
   set needs `reason` and a future `valid_until`.
@@ -159,8 +160,8 @@ operand that evaluates to `null` refuses the node.**
    ]
    ```
 
-   A function that writes where the platform cannot see declares it (project
-   code, no JSON form):
+   A function that writes where the platform cannot see declares it (no
+   JSON form):
 
    ```ts
    defineStack({ functions: { 'billing.sync': { handler: syncBilling, effect: 'writes' } } });
