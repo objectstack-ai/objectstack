@@ -23,7 +23,8 @@
 //   5. an install that holds its samples because an earlier install left some
 //      loads the needed rows at once;
 //   6. an unmanaged copy without the sample data has the needed rows alone;
-//   7. an app restored into an empty database gets them back;
+//   7. an app restored into an empty database gets them back, and one restored
+//      over data that holds such a row leaves it as it is, whatever its `mode`;
 //   8. under an organization wall: what one organization purged leaves a new
 //      organization with everything, and its own upgrade loads the needed rows.
 
@@ -209,5 +210,24 @@ describe('dogfood: seed rows an app needs are no sample data', () => {
     expect(await names('nerp_setting')).toEqual(['default']);
     expect(await names('nerp_product')).toEqual([]);
     expect(await listed()).toMatchObject({ withSampleData: false, sampleDataNotLoaded: { reason: 'restored' } });
+  }, LIMIT_MS);
+
+  it.each(['upsert', 'ignore'])('an app restored over data that holds its needed row leaves that row as it is (mode %s)', async (mode) => {
+    const data = [settings(['default'], { ...NEEDED, mode }), products(['Desk'])];
+    await boot(join(dir, 'theirs.db'));
+    await install(erp('1.0.0', data));
+    await purge();
+    const [setting] = await rows('nerp_setting');
+    await ql().update('nerp_setting', { id: setting.id, day_limit: 9 }, { context: SYS });
+    await stack.stop();
+    // The install record of another place: its samples were not purged there.
+    rmSync(join(dir, 'ledger'), { recursive: true, force: true });
+    await boot(join(dir, 'other.db'));
+    await install(erp('1.0.0', data));
+    await stack.stop();
+
+    await boot(join(dir, 'theirs.db'));
+    expect(await rows('nerp_setting')).toMatchObject([{ id: setting.id, name: 'default', day_limit: 9 }]);
+    expect(await names('nerp_product')).toEqual([]);
   }, LIMIT_MS);
 });
