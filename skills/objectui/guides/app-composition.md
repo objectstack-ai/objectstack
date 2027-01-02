@@ -4,7 +4,7 @@
 dashboard or a page -- is decided in the `objectstack-ui` skill**, under
 "App Navigation" / "Navigation Item Types" and "Three Run Modes: Object Nav vs
 Filters Slice vs Interface Pages", which is where the `*.app.ts` author sits.
-That skill owns those rules; this guide does not restate them.
+That skill owns those rules.
 
 What is renderer-side, and only here: **the URL each nav type resolves to**.
 `resolveHref` in `packages/layout/src/NavigationRenderer.tsx` is the single
@@ -13,7 +13,7 @@ source of truth for that mapping.
 | Nav item | Route | Renderer note |
 |---|---|---|
 | `{type:'object', objectName}` | `/:objectName` | Full `ObjectView` shell: default view, view switcher, object actions, create button, `record/:id` detail routing, search and recents integration, permission trimming |
-| `{type:'object', objectName, viewName}` | `/:objectName/view/:viewId` | Same shell, entry anchored to a named view; the user can still switch |
+| `{type:'object', objectName, viewName}` | `/:objectName/view/:viewId` | Same shell, entry anchored to a named view; the user can still switch. Not for an object that already has an entry: a "My" list or a board is a view of that one entry (rule: `objectstack-ui`) |
 | `{type:'object', objectName, recordId}` | `/:objectName/record/:id` | Direct record deep-link; supports template vars such as `{current_user_id}` |
 | `{type:'object', objectName, filters}` | `/:objectName/data?filter[k]=v` | Bare data surface. No saved-view tab bar; conditions render as removable chips; full filter/sort/group toolbar; "Save as view" is the exit |
 | `{type:'dashboard', dashboardName}` | `/dashboard/:name` | Dashboard renderer |
@@ -53,8 +53,6 @@ source of truth for that mapping.
 
 - Navigation item schema: `packages/types/src/zod/app.zod.ts`
   (`NavigationItemSchema`), `packages/types/src/app.ts` (`NavigationItem`)
-- Runtime resolution: `packages/layout/src/NavigationRenderer.tsx`
-  (`resolveHref`)
 - Console routes: `packages/app-shell/src/console/AppContent.tsx`
 - Bare data surface decision record: `docs/adr/0055-parameterized-bare-data-surface.md`
 - Human-facing version: [Apps](https://objectstack.ai/docs/ui/apps)

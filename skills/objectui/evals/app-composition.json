@@ -4,18 +4,20 @@
     {
       "id": 1,
       "prompt": "Generate the app schema navigation for a project-management app with objects `project` and `task`. Requirements: a Projects menu, a Tasks menu, a 'Tasks by Status' board entry, and a company KPI overview. Use ObjectUI / @objectstack/spec metadata.",
-      "expected_output": "Emits a `navigation` array of typed items: bare object entries for project and task, an object entry with viewName pointing at a named view like `task.by_status`, and a dashboard entry for the KPI overview. No `path`/`kind` keys, snake_case ids, no page wrapping a single view.",
+      "expected_output": "Emits a `navigation` array of typed items: one bare object entry each for project and task, and a dashboard entry for the KPI overview. 'Tasks by Status' is not a second entry for the task object: it is a board (kanban) view of task grouped by status, which the Tasks entry's list offers in its view switcher, so no entry carries `viewName`. No `path`/`kind` keys, snake_case ids, no page wrapping a single view.",
       "files": [],
       "assertions": {
         "must_contain": [
           "navigation",
           "objectName",
-          "viewName",
           "dashboard"
         ],
         "must_not_contain": [
           "\"path\":",
           "\"kind\":"
+        ],
+        "must_not_contain_in_code": [
+          "viewName:", "\"viewName\":"
         ]
       }
     },
