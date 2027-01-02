@@ -7,11 +7,12 @@
  *
  * It is an allow-list, so nothing reaches the gallery by default: the four
  * project files that declare the app ({@link SOURCE_ROOT_FILES}), the whole
- * `src/` tree, regular files only, and the README `objectstack.manifest.json`
- * names as its `readmePath` ({@link manifestReadmePath}): `os package publish`
- * reads that file when it is given no README flag, and exits 1 when it cannot,
- * so a package source that names one carries it. A symbolic link anywhere in
- * it refuses the export — what it points at is not the project's own text.
+ * `src/` tree, regular files only, and the two texts `objectstack.manifest.json`
+ * names, its `readmePath` and its `releaseNotesPath` ({@link manifestTextPath}):
+ * `os package publish` reads both and exits 1 when it cannot, and `os validate`
+ * does so for the release notes, so a package source that names one carries it.
+ * A symbolic link anywhere in it refuses the export — what it points at is not
+ * the project's own text.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -59,39 +60,43 @@ export function readAuthoredSource(projectDir: string): AuthoredSource {
   };
   if (existsSync(join(projectDir, SOURCE_DIR))) walk(SOURCE_DIR);
   const listing = found.find(([rel]) => rel === LISTING_MANIFEST)?.[1];
-  const readme = listing === undefined ? undefined : manifestReadmePath(listing.toString('utf8'));
-  if (readme !== undefined && !found.some(([rel]) => rel === readme)) {
+  for (const key of MANIFEST_TEXT_KEYS) {
+    const named = listing === undefined ? undefined : manifestTextPath(listing.toString('utf8'), key);
+    if (named === undefined || found.some(([rel]) => rel === named)) continue;
     // Every directory on the way is the project's own: a symbolic link anywhere on it is refused (the
     // file itself through `take`'s lstat), so the path cannot resolve anywhere but inside the project.
-    const segs = readme.split('/');
+    const segs = named.split('/');
     for (let i = 1; i < segs.length; i++) {
       const dir = segs.slice(0, i).join('/');
       if (existsSync(join(projectDir, dir)) && lstatSync(join(projectDir, dir)).isSymbolicLink()) {
-        throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which reaches ${dir}, a symbolic link: only the project's own files are exported`);
+        throw new SourceRefusal(`${LISTING_MANIFEST} names \`${key}\` ${named}, which reaches ${dir}, a symbolic link: only the project's own files are exported`);
       }
     }
-    if (!existsSync(join(projectDir, readme))) {
-      throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which the project does not hold: \`os package publish\` refuses a package whose readmePath it cannot read`);
+    if (!existsSync(join(projectDir, named))) {
+      throw new SourceRefusal(`${LISTING_MANIFEST} names \`${key}\` ${named}, which the project does not hold: \`os package publish\` refuses a package whose ${key} it cannot read`);
     }
-    take(readme);
-    if (!found.some(([rel]) => rel === readme)) throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which is not a file`);
+    take(named);
+    if (!found.some(([rel]) => rel === named)) throw new SourceRefusal(`${LISTING_MANIFEST} names \`${key}\` ${named}, which is not a file`);
   }
   found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return { files: new Map(found) };
 }
 
-/** The listing manifest at the project root, whose `readmePath` names the package README. */
+/** The listing manifest at the project root. */
 const LISTING_MANIFEST = 'objectstack.manifest.json';
 
+/** The manifest keys that name a text of the package: its README, and the release notes of its version. */
+const MANIFEST_TEXT_KEYS = ['readmePath', 'releaseNotesPath'] as const;
+
 /**
- * The README `objectstack.manifest.json` names as its `readmePath`, as a path
- * relative to the project (forward slashes), or `undefined` when the text is
- * not a JSON object or declares no `readmePath` (the listing step refuses a
- * manifest that is not JSON, `trial-package.ts`). A `readmePath` that leaves
- * the project — absolute, or climbing out with `..` — or that enters a tree
- * the export never copies is refused: it is not the project's own file.
+ * The file `objectstack.manifest.json` names under `key`, as a path relative
+ * to the project (forward slashes), or `undefined` when the text is not a JSON
+ * object or declares no such key (the listing step refuses a manifest that is
+ * not JSON, `trial-package.ts`). A path that leaves the project — absolute, or
+ * climbing out with `..` — or that enters a tree the export never copies is
+ * refused: it is not the project's own file.
  */
-export function manifestReadmePath(manifestText: string): string | undefined {
+export function manifestTextPath(manifestText: string, key: (typeof MANIFEST_TEXT_KEYS)[number]): string | undefined {
   let m: unknown;
   try {
     m = JSON.parse(manifestText);
@@ -99,15 +104,15 @@ export function manifestReadmePath(manifestText: string): string | undefined {
     return undefined;
   }
   if (m === null || typeof m !== 'object' || Array.isArray(m)) return undefined;
-  const raw = (m as { readmePath?: unknown }).readmePath;
+  const raw = (m as Record<string, unknown>)[key];
   if (typeof raw !== 'string' || raw.trim() === '') return undefined;
   const value = raw.trim();
   const rel = posix.normalize(value.replace(/\\/g, '/'));
   if (isAbsolute(value) || posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || rel === '.') {
-    throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${value}, outside the project: only the project's own files are exported`);
+    throw new SourceRefusal(`${LISTING_MANIFEST} names \`${key}\` ${value}, outside the project: only the project's own files are exported`);
   }
   if (rel.split('/').some((seg) => NEVER.has(seg))) {
-    throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${value}, inside a tree the export never copies (${[...NEVER].join(', ')})`);
+    throw new SourceRefusal(`${LISTING_MANIFEST} names \`${key}\` ${value}, inside a tree the export never copies (${[...NEVER].join(', ')})`);
   }
   return rel;
 }
