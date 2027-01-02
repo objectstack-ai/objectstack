@@ -135,6 +135,8 @@ export const WORK_CALENDAR_HOOK_PACKAGE = 'objectql:work-calendar';
 
 /** Exception rows read per page while loading one calendar. */
 const EXCEPTION_PAGE = 1000;
+/** Calendar rows read per page while listing the codes an organization has. */
+const CALENDAR_PAGE = 1000;
 
 /** The engine surface the service reads through. */
 export interface WorkCalendarReadEngine {
@@ -210,6 +212,11 @@ function namedCode(ref: WorkCalendarRef): string | undefined {
   return code === '' ? undefined : code;
 }
 
+/** The cache entry of an (organization, code-or-default). */
+function cacheKeyOf(ref: WorkCalendarRef): string {
+  return JSON.stringify([organizationOf(ref.organizationId) ?? null, namedCode(ref) ?? null]);
+}
+
 const CODE_RE = new RegExp(WORK_CALENDAR_CODE_PATTERN);
 
 /** ADR-0157: the calendar service. See the module note. */
@@ -226,12 +233,9 @@ export class WorkCalendarService implements IWorkCalendarService {
       return Promise.reject(new WorkCalendarUnresolvedError('no_organization', namedCode(ref)));
     }
     const now = (this.options.now ?? Date.now)();
-    const key = JSON.stringify([organizationOf(ref.organizationId) ?? null, namedCode(ref) ?? null]);
-    const hit = this.cache.get(key);
-    // [#45454] A caller inside a transaction waits for no load of another's: that
-    // load may be waiting for the connection the caller holds.
-    const mayJoin = hit?.loaded === true || openTransactionKind(this.options.getEngine()) === 'none';
-    if (hit && mayJoin && now - hit.at < (this.options.ttlMs ?? WORK_CALENDAR_CACHE_TTL_MS)) return hit.calendar;
+    const key = cacheKeyOf(ref);
+    const served = this.served(key, now);
+    if (served) return served;
     const calendar = this.load(ref);
     const entry = { at: now, calendar, loaded: false };
     this.cache.set(key, entry);
@@ -241,6 +245,60 @@ export class WorkCalendarService implements IWorkCalendarService {
       if (this.cache.get(key)?.calendar === calendar) this.cache.delete(key);
     });
     return calendar;
+  }
+
+  /** The cached calendar a computation may count with now, or `undefined` when it loads its own. */
+  private served(key: string, now: number): Promise<WorkCalendar> | undefined {
+    const hit = this.cache.get(key);
+    // [#45454] A caller inside a transaction waits for no load of another's: that
+    // load may be waiting for the connection the caller holds.
+    const mayJoin = hit?.loaded === true || openTransactionKind(this.options.getEngine()) === 'none';
+    return hit && mayJoin && now - hit.at < (this.options.ttlMs ?? WORK_CALENDAR_CACHE_TTL_MS) ? hit.calendar : undefined;
+  }
+
+  /**
+   * The refusals `resolve` would answer for those of `codes` that no calendar
+   * of the organization has, found with ONE read of its codes however many are
+   * asked. A refusal is never cached, so rows that each hold a different unknown
+   * code would otherwise cost one read each. A code left out of the answer is
+   * `resolve`'s to answer: it exists, is cached, or is refused there without a
+   * read. Fewer than two uncached codes are left out too: `resolve` reads once.
+   *
+   * @internal The formula path's own (`formula-work-calendars.ts`), not part of `IWorkCalendarService`.
+   */
+  async refusalsOf(organizationId: string | undefined, codes: Iterable<string>): Promise<ReadonlyMap<string, Error>> {
+    const refusals = new Map<string, Error>();
+    const engine = this.options.getEngine();
+    const posture = this.options.posture?.() ?? enginePostureOf(engine);
+    if (!engine || this.options.hasCalendarObject?.() === false || !mayReadIn(organizationOf(organizationId), posture)) return refusals;
+    const now = (this.options.now ?? Date.now)();
+    const asked = [...codes].filter((calendar) => {
+      const code = namedCode({ organizationId, calendar });
+      return code !== undefined && CODE_RE.test(code) && !this.served(cacheKeyOf({ organizationId, calendar }), now);
+    });
+    if (asked.length < 2) return refusals;
+    try {
+      const held = new Set<unknown>();
+      for (let offset = 0; ; offset += CALENDAR_PAGE) {
+        const page = (await engine.find(WORK_CALENDAR_OBJECT, {
+          orderBy: [{ field: 'id', order: 'asc' }],
+          limit: CALENDAR_PAGE,
+          offset,
+          fields: ['code'],
+          context: readContext(organizationOf(organizationId)),
+        })).filter(isRow);
+        for (const row of page) held.add(row.code);
+        if (page.length < CALENDAR_PAGE) break;
+      }
+      for (const code of asked) {
+        if (!held.has(code.trim())) refusals.set(code, new WorkCalendarUnresolvedError('not_found', code.trim()));
+      }
+    } catch (err) {
+      // The calendar table cannot be read: each code's own read would answer this same failure.
+      const failure = err instanceof Error ? err : new Error(String(err));
+      for (const code of asked) refusals.set(code, failure);
+    }
+    return refusals;
   }
 
   async isWorkingTime(ref: WorkCalendarRef, at: number | Date): Promise<boolean> {

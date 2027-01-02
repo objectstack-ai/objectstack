@@ -63,6 +63,16 @@ describe('[#29673] restoreTranslatedEchoes', () => {
         expect(item.fields.amount.nullLabel).toBe('Unlimited');
     });
 
+    it('a translated `placeholder` is put back to the authored text (#47115)', () => {
+        const source: any = stored();
+        source.fields.amount.placeholder = '1200';
+        const b = { 'zh-CN': { objects: { crm_invoice: { fields: { amount: { placeholder: '例如 1200' } } } } } } as unknown as TranslationBundle;
+        const echo: any = translateObject(JSON.parse(JSON.stringify(source)), b, { locale: 'zh-CN' });
+        expect(echo.fields.amount.placeholder).toBe('例如 1200');
+        const { item } = restoreTranslatedEchoes(echo, { source, bundle: b });
+        expect(item.fields.amount.placeholder).toBe('1200');
+    });
+
     it('a zh-CN echo is put back to the source on every slot the read translated', () => {
         const echo = read('zh-CN');
         // The precondition: the read really translated each slot.

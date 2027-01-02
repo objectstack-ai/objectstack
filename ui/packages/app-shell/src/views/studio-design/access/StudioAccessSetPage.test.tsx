@@ -20,8 +20,10 @@ import '@objectstack/spec/security';
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { AskClash } from '../../metadata-admin/liveMerge.js';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
 import { studioAccessCopy } from './studioAccessCopy.js';
 
@@ -78,7 +80,7 @@ vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
   usePackageObjectClosure: () => (closureOf.on ? { admittedNames: closureOf.admittedNames } : null),
 }));
 vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
-const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
 vi.mock('../../../services/suggestedBindingsApi.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -142,7 +144,7 @@ function renderPage(props: Partial<React.ComponentProps<typeof StudioAccessSetPa
 
 beforeEach(() => {
   writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: REP, pin: { ifNoneMatch: '*' }, fromDraft: false });
-  writes.saveSetDraft.mockResolvedValue({ kind: 'saved', pin: { ifMatch: 'v2' } });
+  writes.saveSetDraft.mockImplementation(async (_client: unknown, target: { body: unknown }) => ({ kind: 'saved', pin: { ifMatch: 'v2' }, body: target.body }));
   writes.discardSetDraft.mockResolvedValue({ kind: 'saved', pin: null });
 });
 afterEach(() => {
@@ -184,6 +186,31 @@ describe('the set page', () => {
     expect(target.packageId).toBe(PKG);
     expect(target.body.isDefault).toBe(true);
     expect(target.pin).toEqual({ ifNoneMatch: '*' });
+  });
+
+  it('puts what went live since into the draft: asks on the page about what both changed, and says what came in (ADR-0171 D5)', async () => {
+    const live = { body: REP, pin: { ifMatch: 'p1' } };
+    const objects = { ...REP.objects, crm_lead: { allowRead: true } };
+    writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: REP, pin: { ifNoneMatch: '*' }, fromDraft: false, live });
+    writes.saveSetDraft.mockImplementation(async (_client: unknown, target: { body: Record<string, unknown>; live: unknown; askClash: AskClash }) => {
+      expect(target.live).toBe(live);
+      const theirs = { ...target.body, isDefault: false, objects };
+      const answer = await target.askClash({ type: 'permission', name: 'crm_rep', ours: { ...target.body, objects }, theirs });
+      return answer === 'cancel' ? { kind: 'undecided' } : { kind: 'saved', pin: null, body: { ...target.body, objects } };
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId('studio-access-suggest-switch'));
+    fireEvent.click(await screen.findByTestId('studio-access-set-save'));
+    fireEvent.click(await screen.findByTestId('live-clash-cancel'));
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+    expect(screen.getByTestId('studio-access-suggest-switch')).toBeChecked();
+    expect(writes.readSetForDraft).toHaveBeenCalledTimes(1);
+    expect([toasts.success, toasts.info].map((fn) => fn.mock.calls.length)).toEqual([0, 0]);
+
+    fireEvent.click(screen.getByTestId('studio-access-set-save'));
+    fireEvent.click(await screen.findByTestId('live-clash-ours'));
+    await waitFor(() => expect(writes.readSetForDraft).toHaveBeenCalledTimes(2));
+    expect(toasts.info).toHaveBeenCalledExactlyOnceWith(expect.any(String), { description: expect.stringContaining('crm_lead') });
   });
 
   it('does not write over another author: says so and reads again', async () => {

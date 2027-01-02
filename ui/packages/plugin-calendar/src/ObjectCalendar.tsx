@@ -867,8 +867,8 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
 
   /** What an event is called, in the grid and at the head of the opened record. */
   const resolveTitle = useMemo(
-    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef }),
-    [objectSchema, titleField, titleTargetDef, nameTargetDef],
+    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel: labels.fieldOptionLabel }),
+    [objectSchema, titleField, titleTargetDef, nameTargetDef, labels.fieldOptionLabel],
   );
 
   // Permissions context, read here rather than inside the fetch effect below:

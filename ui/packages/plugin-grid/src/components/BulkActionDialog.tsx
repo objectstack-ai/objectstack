@@ -475,6 +475,10 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   const refusedRows = result?.refused ?? [];
   const refusedIds = new Set(refusedRows.map(r => r.id));
   const pausedRows = result?.paused ?? [];
+  // An aggregate run is ONE run for the selection, so its refusal is one
+  // sentence and its pause one screen (objectstack#48192): the sentence is
+  // shown once, and the line about several screens is left out.
+  const oneRun = def.execution === 'aggregate';
   const pausedIds = new Set(pausedRows.map(p => p.id));
   const succeededRows = (() => {
     if (!result || result.succeeded === 0) return [];
@@ -766,6 +770,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                  is a deliberate answer, not a transient failure, so no row
                  offers a retry, and none goes into the error CSV. */
               <div className="space-y-1" data-testid="bulk-refused-records">
+                {oneRun && refusedRows[0].message && (
+                  <p className="break-words" data-testid="bulk-refused-message">{refusedRows[0].message}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {t('grid.bulk.refusedRecords', { defaultValue: 'The action refused these records:' })}
                 </p>
@@ -775,7 +782,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                       <li key={r.id} className="flex items-start gap-2" data-testid={`bulk-refused-row-${r.id}`}>
                         <Ban className="h-3 w-3 mt-0.5 shrink-0 text-amber-500" />
                         <div className="min-w-0 flex-1 break-words">
-                          <span className="text-muted-foreground">{listedRecordName(r.id)}:</span> {r.message}
+                          {oneRun
+                            ? listedRecordName(r.id)
+                            : <><span className="text-muted-foreground">{listedRecordName(r.id)}:</span> {r.message}</>}
                         </div>
                       </li>
                     ))}
@@ -790,11 +799,13 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                  this dialog; a paused row offers no retry (a re-run would
                  start a second run) and goes into no error CSV. */
               <div className="space-y-1" data-testid="bulk-paused-records">
-                <p className="text-xs text-muted-foreground">
-                  {t('grid.bulk.pausedRecords', {
-                    defaultValue: 'These records are waiting for input. Their screens open one after another:',
-                  })}
-                </p>
+                {!oneRun && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('grid.bulk.pausedRecords', {
+                      defaultValue: 'These records are waiting for input. Their screens open one after another:',
+                    })}
+                  </p>
+                )}
                 <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                   <ul className="text-xs space-y-1.5">
                     {pausedRows.map(p => (

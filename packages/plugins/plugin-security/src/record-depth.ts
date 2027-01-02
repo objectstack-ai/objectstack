@@ -420,6 +420,25 @@ export async function heldDepths(
   };
 }
 
+/**
+ * The posts that give the read of `object`, with what a coverage of them is
+ * asked with; `null` where the person's posts could not be read. Each post is
+ * judged by its own sets, as its depth is.
+ */
+export async function postsGivingRead(
+  host: Omit<RecordDepthHost, 'companyDepth'>,
+  object: string,
+  context: any,
+  sets: readonly PermissionSet[],
+  opts: { isPrivate?: boolean } = {},
+): Promise<HeldDepths | null> {
+  const held = await heldDepths(host, 'read', object, context, sets, opts);
+  return held && {
+    ...held,
+    posts: held.posts.filter((post) => host.permissionEvaluator.checkObjectPermission('find', object, post.sets, opts)),
+  };
+}
+
 /** `depth` with what the `company` depth adds. `org` covers it, so it is not asked for then. */
 async function withCompanies(depth: RecordDepth, companiesOf: () => Promise<CompanyDepthReach>): Promise<RecordDepth> {
   if (depth.scope === 'org') return depth;

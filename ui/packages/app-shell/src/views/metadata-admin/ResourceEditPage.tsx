@@ -78,7 +78,7 @@ import type {
 // The ONE draft-envelope reader (objectui#8181). Its docblock carries the
 // read-decoration contract objectui#7603 established here; it was hoisted so
 // the three sibling copies could stop re-deriving it.
-import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
+import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange, type MetadataClient } from '@object-ui/data-objectstack';
 import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
 import { useCodePageHeld } from '../../layout/DesignModePageHold.js';
@@ -134,10 +134,12 @@ import {
   draftReceiptVersion,
   isDraftVersionConflict,
   isPublishConflictKeptEditing,
+  publishedBasis,
   publishedPinOf,
   readDraftForSave,
   useDraftSaveGuard,
   loadDraftPinSchemas,
+  type PublishedBasis,
 } from './DraftConflictDialog.js';
 import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
@@ -473,6 +475,29 @@ function readActivePackageBinding(): string | undefined {
 function shippedLayerOf(layered: MetadataLayered<unknown> | null): Record<string, unknown> | null {
   const code = layered?.code;
   return code && typeof code === 'object' && !Array.isArray(code) ? (code as Record<string, unknown>) : null;
+}
+
+/**
+ * [ADR-0171 D5] The published item as this page's Save would send it unedited,
+ * read from `layers` and again at a Save: what went live since is put into it.
+ */
+function publishedItem(
+  client: Pick<MetadataClient, 'layered'>,
+  type: string,
+  name: string,
+  scope: { packageId?: string; member?: string },
+  layers: unknown,
+): PublishedBasis {
+  const { toDraft, fromDraft } = getMetadataResource(type) ?? {};
+  return publishedBasis(
+    layers as AuthoredLayers,
+    (read) => {
+      const body = authoredPublished(type, read);
+      const draft = toDraft ? toDraft(body) : body;
+      return fromDraft ? fromDraft(draft) : draft;
+    },
+    () => client.layered<Record<string, unknown>>(type, name, scope),
+  );
 }
 
 /**
@@ -1244,6 +1269,7 @@ function MetadataResourceEditPageImpl({
     publish: publishPinned,
     // objectstack#37440 — the version the page's own Save wrote, which pins its publish.
     heldDraftVersion,
+    liveBody,
     dialog: draftConflictDialog,
   } = useDraftSaveGuard(client, reloadFromServer);
   // objectstack#36902 — the pending draft's per-key provenance (`draftChanges`),
@@ -1875,7 +1901,8 @@ function MetadataResourceEditPageImpl({
         recordDraftRead(type, name, draftPackage, settled.pin);
         // objectstack#36902 — and the Save's publish is pinned to the published
         // row the layers served (objectstack#36601), at the address it writes.
-        recordPublishedVersion(type, name, draftPackage, publishedPinOf(pinSchemas, lay));
+        // ADR-0171 D5 — and holds what went live since.
+        recordPublishedVersion(type, name, draftPackage, publishedPinOf(pinSchemas, lay), publishedItem(client, type, name, scope, lay));
         setHasDraft(!!draftReal);
         setDraftChanges(draftReal ? readDraftChanges(draftResp) : null);
         // objectstack#38833 — the buffer is the server's again.
@@ -2310,11 +2337,11 @@ function MetadataResourceEditPageImpl({
       {textNote}
     </p>
   );
-  /** Write the pending translations; the reason when they were refused, which keeps them on the page. */
-  async function saveOwnTexts(): Promise<string | null> {
+  /** Write the pending translations, as the item was `saved`; the reason when they were refused, which keeps them on the page. */
+  async function saveOwnTexts(saved: Record<string, unknown> | null): Promise<string | null> {
     if (ownTexts.pending.size === 0) return null;
     try {
-      await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) });
+      await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) }, saved);
     } catch (err) {
       return formatMetadataError(err);
     }
@@ -2426,7 +2453,7 @@ function MetadataResourceEditPageImpl({
     setIssues([]);
     // objectstack#47973 — only a translation was typed: the item itself is not written.
     if (!createMode && !draftDiffers && ownTexts.pending.size > 0) {
-      const refused = await saveOwnTexts();
+      const refused = await saveOwnTexts(draft);
       if (refused !== null) setError(refused);
       else {
         setInstalls((n) => n + 1);
@@ -2728,7 +2755,8 @@ function MetadataResourceEditPageImpl({
       // findings' toast does not say so: this one stands beside it. The flow's
       // own `status` is its switch: this page never saves a flow a package
       // ships, whose switch is the activation ledger's.
-      const { label: savedLabel, status: savedStatus } = itemToSave as Record<string, unknown>;
+      const savedBody = liveBody(type, savedName, activePackage);
+      const { label: savedLabel, status: savedStatus } = savedBody ?? (itemToSave as Record<string, unknown>);
       const savedOff = type === 'flow' && !isFlowSwitchedOn(savedStatus);
       if (savedOff || !announced) {
         toast.success(
@@ -2738,7 +2766,7 @@ function MetadataResourceEditPageImpl({
           { id: STUDIO_SAVE_TOAST_ID },
         );
       }
-      const textsRefused = await saveOwnTexts();
+      const textsRefused = await saveOwnTexts(savedBody);
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
@@ -2793,7 +2821,7 @@ function MetadataResourceEditPageImpl({
       if (!createMode) {
         // What remains pins the next save (normally "no draft row") and its publish.
         recordDraftRead(type, savedName, activePackage, settled.pin);
-        recordPublishedVersion(type, savedName, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
+        recordPublishedVersion(type, savedName, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay), publishedItem(client, type, savedName, refreshScope, lay));
       }
       // The served draft is the whole document the save just stored (see the
       // load effect, objectui#10765): take it as-is. ⛔ Not spread over
@@ -3064,7 +3092,7 @@ function MetadataResourceEditPageImpl({
         const lay = await client.layered<any>(type, name, layeredScope);
         setLayered(lay);
         // objectstack#36902 — the next Save's publish is pinned to the row read.
-        recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
+        recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay), publishedItem(client, type, name, layeredScope, lay));
         // objectstack#29793 — the published item as its author wrote it.
         const fresh = authoredPublished(type, lay as AuthoredLayers);
         installDraft(fresh);
@@ -3199,7 +3227,7 @@ function MetadataResourceEditPageImpl({
       // the re-read says what the next save is pinned to (normally "no draft
       // row").
       recordDraftRead(type, name, activePackage, settled.pin);
-      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
+      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay), publishedItem(client, type, name, layeredScope, lay));
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
@@ -3293,7 +3321,7 @@ function MetadataResourceEditPageImpl({
       const lay = layered && holdsNoLayer(layered) ? layered : await client.layered<any>(type, name, layeredScope);
       setLayered(lay);
       // objectstack#36902 — the next Save's publish is pinned to the row read.
-      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
+      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay), publishedItem(client, type, name, layeredScope, lay));
       // objectstack#29793 — the published item as its author wrote it.
       const fresh = authoredPublished(type, lay as AuthoredLayers);
       installDraft(fresh);

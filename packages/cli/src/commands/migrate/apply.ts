@@ -60,6 +60,7 @@ import {
   withoutDropCommand,
 } from '../../utils/saved-changes-reading.js';
 import { keepUnservedFields, printKeptSavedFields } from '../../utils/saved-field-columns.js';
+import { nameRetiredKeys, retireSupersededKeys } from '../../utils/superseded-unique-keys.js';
 import { reserveStdoutForJson } from '../../utils/json-stdout.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../utils/sqlite-occupancy.js';
@@ -412,7 +413,11 @@ export default class MigrateApply extends Command {
           ...(only ? { only } : {}),
           engine: () => kernel.getService?.call(kernel, 'objectql'),
         });
-      const indexSteps = await readIndexSteps(intended.length > 0 || pending.length > 0, pending);
+      // [#46638] …each with the index it lets go, which this run drops behind it.
+      const indexSteps = await nameRetiredKeys(
+        await readIndexSteps(intended.length > 0 || pending.length > 0, pending),
+        () => kernel.getService?.call(kernel, 'objectql'),
+      );
       const indexesAreWork = schemaSyncIndexesAreWork(indexSteps);
       const indexPayload = indexSteps.length > 0 ? { schemaSyncIndexes: indexSteps } : {};
 
@@ -894,6 +899,9 @@ export default class MigrateApply extends Command {
       const notBuilt = indexesToBuild.length > 0 ? await readIndexSteps(true, [], indexesToBuild.map((step) => step.migration)) : [];
       const builtIndexes = indexesToBuild.filter((step) => !notBuilt.some((n) => n.index === step.index));
       const unbuiltIndexes = indexesToBuild.filter((step) => !builtIndexes.includes(step));
+      // [#46638] The drift was read before they stood: what they let go is due now.
+      const superseded = await retireSupersededKeys(stack, indexSteps, builtIndexes, applied);
+      const notRetired = [...superseded.failed, ...superseded.stay, ...superseded.nextRun];
 
       // ── [#23848] NAME WHAT THE DRIVER DID NOT APPLY ──────────────────
       //
@@ -926,6 +934,8 @@ export default class MigrateApply extends Command {
           notApplied,
           ...indexPayload,
           ...(indexesToBuild.length > 0 ? { builtIndexes: builtIndexes.map((step) => step.index) } : {}),
+          ...(superseded.retired.length > 0 ? { retiredIndexes: superseded.retired } : {}),
+          ...(notRetired.length > 0 ? { notRetiredIndexes: notRetired } : {}),
           ...(refused.length > 0 ? { refused } : {}),
           ...(partial ? { message: 'partial' } : {}),
           ...compositionPayload,
@@ -940,6 +950,18 @@ export default class MigrateApply extends Command {
       }
       if (builtIndexes.length > 0) {
         printSuccess(`Built ${builtIndexes.length} runtime-owned index(es): ${builtIndexes.map((step) => step.index).join(', ')}.`);
+      }
+      if (superseded.retired.length > 0) {
+        printSuccess(`Dropped ${superseded.retired.length} index(es) that these supersede: ${superseded.retired.join(', ')}.`);
+      }
+      if (superseded.failed.length > 0) {
+        printWarning(`${superseded.failed.length} superseded index(es) were NOT dropped (the log above says why): ${superseded.failed.join(', ')}.`);
+      }
+      if (superseded.nextRun.length > 0) {
+        printWarning(`${superseded.nextRun.length} superseded index(es) still stand. Run "os migrate apply" once more to drop: ${superseded.nextRun.join(', ')}.`);
+      }
+      if (superseded.stay.length > 0) {
+        printWarning(`${superseded.stay.length} superseded index(es) stay for now, and "os migrate plan" says when they can go: ${superseded.stay.join(', ')}.`);
       }
       if (unbuiltIndexes.length > 0) {
         printWarning(

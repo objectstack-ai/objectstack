@@ -2090,7 +2090,12 @@ export class TursoDriver extends SqlDriver {
       // callers of ADR-0119 D4-R3 and only when it is switched on. It does not
       // change the bit above: nothing else may open one.
       // [#44543] And only while the table of its receipts is there.
-      ...(this.transportMode === 'remote' && this.tursoConfig.shortTransactions === true && this.writeReceipts !== 'missing' && { shortTransactions: true }),
+      ...(this.transportMode === 'remote' && this.tursoConfig.shortTransactions === true && this.writeReceipts !== 'missing' && {
+        shortTransactions: true,
+        // [#48213] It begins with `BEGIN IMMEDIATE`, sent with its first
+        // statement, so from that answer to its end nobody else writes.
+        lockRowsInShortTransaction: true,
+      }),
 
       // [#33698] The remote transport compiles no measure filter: remote mode
       // delegates `aggregate()` to `RemoteTransport.aggregate`, which refuses a

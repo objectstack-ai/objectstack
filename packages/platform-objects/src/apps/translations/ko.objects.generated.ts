@@ -804,7 +804,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "이름",
-        help: "조직 자체의 이름입니다. 이 레코드 상단의 조직 이름 변경으로 바꾸세요. 콘솔에 표시되는 제품 이름은 별도의 설정으로, 설정 → 회사 설정 → 브랜딩에서 지정합니다."
+        help: "조직 자체의 이름입니다. ‘조직 이름 변경’으로 바꾸세요. 콘솔에 표시되는 제품 이름은 별도의 설정으로, 설정 → 회사 설정 → 브랜딩에서 지정합니다."
       },
       slug: {
         label: "슬러그",

@@ -173,6 +173,7 @@ export const objectForm = defineMetadataForm({
               { label: 'Form — open each line in the child\'s form', value: 'form' },
             ] },
             { field: 'amountField', label: 'Amount Field', type: 'text', helpText: 'The child field (a number or currency field) the table totals under its lines, on the parent\'s forms and the record page\'s edit state. Unset: no total. Only allowed with Related List.' },
+            { field: 'detailEditableWhilePendingReason', label: 'Editable While Pending Reason', type: 'textarea', helpText: 'An approval locks the record and its master-detail rows, not the rows of a table linked by a lookup. If that is meant here, write why: the check for it then shows your reason as a note instead of a warning. It locks nothing itself. Anyone who can read the object\'s definition can read it. Only allowed with Related List.' },
             { field: 'collapse', label: 'Collapse', type: 'select', helpText: 'Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.', options: [
               { label: 'None — always open on the entry form, no toggle', value: 'none' },
               { label: 'Expanded — collapsible, starts open', value: 'expanded' },
@@ -715,6 +716,8 @@ export const objectForm = defineMetadataForm({
                 { field: 'ownerMayEdit', label: 'Owner may edit', type: 'boolean', helpText: "On: the owner of a detail row (its owner_id) may update that row by id with read access to the master; everyone else, and every insert, delete, multi-row update and on-behalf-of write, still needs edit access to the master. Off (the default): every write of a detail needs edit access to its master." },
                 // [ADR-0055 §3 as amended for #33250 · ruling A+] The second opt-in of the block.
                 { field: 'writeRequiresMasterRead', label: 'Read on master is enough to write', type: 'boolean', helpText: "On: anyone who can read the master may insert, update and delete detail rows, as the detail's own permissions, row-level security and field-level security allow. Off (the default): every write of a detail needs edit access to its master. Do not turn on together with Owner may edit, which this already covers." },
+                // [#48183] The third, and the one about reading.
+                { field: 'withinRecordCompany', label: 'Within the record\'s company', type: 'boolean', helpText: "For a group of companies that share the master. On: among those who can read the master, a detail row is read only by people whose positions give them this object in the row's own company, and by its owner. View all records, or the record scope 'org', on this object lifts it. Off (the default): whoever can read the master reads every detail row. Changes nothing while the organization has fewer than two companies." },
               ],
             },
           ],

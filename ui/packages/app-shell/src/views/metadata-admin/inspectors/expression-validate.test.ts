@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { tFormat } from '../i18n';
 import { validateExpressionClient } from './expression-validate';
 
 describe('validateExpressionClient (ADR-0032 author-time)', () => {
@@ -26,6 +27,40 @@ describe('validateExpressionClient (ADR-0032 author-time)', () => {
 
   it('flags unbalanced parentheses', () => {
     expect(validateExpressionClient('predicate', '(record.a > 1')!.message).toMatch(/parenthes/i);
+  });
+
+  it('reads a bracket inside quoted text or a comment as text', () => {
+    for (const source of [
+      "notes == '('",
+      'notes == "]"',
+      "notes == 'it\\'s ('",
+      'notes == "say \\") twice"',
+      "notes == r'\\('",
+      'notes == """a " ["""',
+      "(notes == ')') || tags[0] == '['",
+      'amount > 1 // (',
+    ]) {
+      expect(validateExpressionClient('predicate', source), source).toBeNull();
+      expect(validateExpressionClient('value', source), source).toBeNull();
+    }
+  });
+
+  it('still names a bracket that is missing beside quoted text, in the reader\'s language', () => {
+    for (const locale of ['en-US', 'zh-CN']) {
+      for (const role of ['predicate', 'value'] as const) {
+        for (const source of ["(notes == ')'", "notes == '(')", "size(notes == '('"]) {
+          expect(validateExpressionClient(role, source, locale)?.message, source)
+            .toBe(tFormat('engine.flowExpr.unbalancedParens', locale, { source }));
+        }
+        const source = "tags[0 == ']'";
+        expect(validateExpressionClient(role, source, locale)?.message)
+          .toBe(tFormat('engine.flowExpr.unbalancedBrackets', locale, { source }));
+      }
+    }
+  });
+
+  it('a text that is never closed is the parser\'s refusal, not a bracket', () => {
+    expect(validateExpressionClient('predicate', "notes == '(")!.message).toMatch(/^invalid CEL predicate: /);
   });
 
   it('flags a predicate that is not CEL: a dangling operator, in the words the publish refusal uses', () => {

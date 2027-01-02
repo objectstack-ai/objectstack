@@ -72,6 +72,7 @@ import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
 import { currencyDigitsOver, roundingOf } from './stored-currency-rounding.js';
+import { currencyDecimalsOver, touchesLimitedAmount } from './validation/currency-decimals.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -1577,7 +1578,7 @@ export class UpdateFacet {
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true, storedRow: priorRecord }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
@@ -2093,6 +2094,12 @@ export class UpdateFacet {
                    object, currencyFields, followCodes ? followCodes(currencyImage) : currencyImage,
                    'update', currencyPayload, hookContext.input.id, updateMsgCtx, parentCodeFieldServingOf(this._registry),
                  );
+                 // [#48129] …and, where the field asks for it, an amount has no more decimals than its currency.
+                 (await currencyDecimalsOver(
+                   currencyFields, [{ image: currencyImage, payload: currencyPayload, stored: priorRecord }],
+                   () => homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone },
+                   (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context), updateMsgCtx,
+                 ))(0);
                  // [ADR-0158 U5, Open item 9] …and on the same image, each unit
                  // code the payload writes, or rests beside a quantity it writes,
                  // is a member of the row's organization; no written quantity
@@ -2696,6 +2703,18 @@ export class UpdateFacet {
                        for (const { row, image } of images) {
                            assertRecordCurrencyCodes(object, currencyFields, followCodes(image), 'update', currencyPayload, row?.id, updateMsgCtx, parentCodeFieldServingOf(this._registry));
                        }
+                   }
+                   // [#48129] The predicate-path twin of the decimals check: every
+                   // matched row against its own currency, one refused row refuses the update.
+                   if (touchesLimitedAmount(currencyFields, currencyPayload)) {
+                       const writes = ((await readPriorRows()) ?? [])
+                         .filter((row) => row != null && typeof row === 'object')
+                         .map((row) => ({ image: { ...row, ...currencyPayload }, payload: currencyPayload, stored: row }));
+                       const assertDecimals = await currencyDecimalsOver(
+                         currencyFields, writes, () => homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone },
+                         (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context), updateMsgCtx,
+                       );
+                       writes.forEach((_, k) => assertDecimals(k));
                    }
                    // [ADR-0158 U5, Open item 9] The predicate-path twin of the unit
                    // check: every matched row with the payload over it, one

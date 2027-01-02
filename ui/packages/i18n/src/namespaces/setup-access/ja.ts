@@ -683,6 +683,7 @@ const ja = {
           approval: "このレコードの承認が {{person}} を待っています", queue: "{{person}} はこのレコードが入っているキューのメンバーです",
           parent: "別のレコードに従っており、誰が{{op}}できるかはそのレコードで決まります",
           readMissing: "{{person}} には{{op}}の権限がありますが参照の権限がないため、参照の権限も付与してください",
+          otherCompany: "この種類のレコードは自社内に限られ、{{person}} に参照を許可している役職はいずれもこのレコードの会社を担当していません",
           others: "会社の範囲で {{person}} が{{op}}できるのは{{companies}}のレコードだけで、ほかにこのレコードの{{op}}を許すものはありません",
           noCompany: "{{person}} に数えられる会社はなく、ほかに{{op}}を許すものはありません", nothing: "{{person}} に{{op}}を許すものはありません",
           ruleUnnamed: "共有ルールにより {{person}} に開かれています", other: "別のアクセス設定により {{person}} に開かれています",
@@ -1183,7 +1184,7 @@ const ja = {
         celOptionalRead: "「{{reference}}」は値がない場合もある省略可能な読み取りなので、{{operator}} をそのまま使うことはできません。",
         celOptionalNullTest: "{{nullTest}} と書いてください。",
         celOptionalGuard: "先に値があるかを確かめることができます：{{guarded}}。括弧の中に元の式を入れ、その中の {{reference}} を {{plain}} に変えてください。",
-        celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値が使われるのは値がない場合だけで、項目に null が入っている場合は使われません。",
+        celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値は、値がない場合にも、項目に null が入っている場合にも使われます。",
       },
     },
     sharingRule: {

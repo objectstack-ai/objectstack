@@ -121,6 +121,11 @@ const ru = {
       versions: "Версии",
       noApprovedVersions: "Нет одобренных версий.",
       prerelease: "Пред-релиз",
+      notes: {
+        administrators: "Для администраторов",
+        developers: "Для разработчиков",
+        onlyIn: "Доступные языки описания: {{languages}}",
+      },
       notInstallableHosted: "Нельзя установить в размещённых средах",
       notInstallableHostedReason: "Плагин с кодом: размещённые среды не запускают плагины с кодом. Установите его в самостоятельно размещённой среде выполнения или Enterprise.",
       moreOptions: "Другие варианты установки",
@@ -388,6 +393,15 @@ const ru = {
         wayBackPending: "Чтобы вернуть его действие после обновления, удалите изменение в разделе «Уведомления об обновлении» или измените набор заново.",
         reason: "Причина: {{reason}}",
         open: "Открыть уведомления об обновлении",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Часть этого приложения не работает на этом сервере",
+        flows: "Его потоки не выполняются.",
+        flowStarts: "Его потоки не запускаются сами.",
+        approvals: "Его согласования не запускаются.",
+        turnOn: "На сервере не запущены эти службы: {{names}}. Их должен включить тот, кто обслуживает сервер. Как это сделать, указано в журнале сервера.",
+        notInEdition: "В этой редакции нет этих служб: {{names}}. На этом сервере их нельзя включить.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

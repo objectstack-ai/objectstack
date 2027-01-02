@@ -217,12 +217,12 @@ describe('the boot, through AppPlugin on the real kernel', () => {
     });
 
     it('judges by the policy the kernel\'s host handed, in place of the deployment\'s', async () => {
-        const walled: ScheduledWorkPolicy = { enabled: true, posture: 'group', requiresActingOrganization: false, runOwnership: 'per-record' };
+        const walled: ScheduledWorkPolicy = { enabled: true, posture: 'isolated', requiresActingOrganization: true, runOwnership: 'declared' };
         process.env.OS_TENANCY_POSTURE = 'single';
         expect((await boot([PULL_JOB], { policy: walled })).refusal).toBeInstanceOf(PullJobOrganizationMissingError);
 
         process.env.OS_TENANCY_POSTURE = 'isolated';
-        expect((await boot([PULL_JOB], { policy: { ...walled, enabled: false } })).refusal).toBeUndefined();
-        expect((await boot([PULL_JOB], { policy: { ...walled, posture: 'single', runOwnership: 'unscoped' } })).refusal).toBeUndefined();
+        expect((await boot([PULL_JOB], { policy: { ...walled, enabled: false, requiresActingOrganization: false } })).refusal).toBeUndefined();
+        expect((await boot([PULL_JOB], { policy: { ...walled, posture: 'single', requiresActingOrganization: false, runOwnership: 'unscoped' } })).refusal).toBeUndefined();
     });
 });

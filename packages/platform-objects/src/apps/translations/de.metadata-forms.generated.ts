@@ -176,6 +176,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Betragsfeld",
         helpText: "Das Feld des untergeordneten Objekts (ein Zahlen- oder Währungsfeld), das die Tabelle unter ihren Zeilen summiert, in den Formularen des übergeordneten Datensatzes und im Bearbeitungszustand der Datensatzseite. Nicht gesetzt: keine Summe. Nur zusammen mit Verwandte Liste erlaubt."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Grund für Bearbeitbarkeit während der Genehmigung",
+        helpText: "Eine Genehmigung sperrt den Datensatz und seine Master-Detail-Zeilen, nicht aber die Zeilen einer über ein Nachschlagefeld verknüpften Tabelle. Ist das hier gewollt, geben Sie den Grund an: Die Prüfung zeigt ihn dann als Hinweis statt einer Warnung. Das Feld selbst sperrt nichts. Wer die Definition des Objekts lesen kann, kann auch diesen Text lesen. Nur zusammen mit Verwandte Liste erlaubt."
+      },
       "fieldGroups.collapse": {
         label: "Einklappen",
         helpText: "Ob der Abschnitt eingeklappt werden kann. Das Eingabeformular folgt der Einstellung. Auf der Standard-Datensatzseite kann der Leser jede Gruppe mit Titel einklappen; dort legt die Einstellung nur den Anfangszustand fest: Collapsed beginnt eingeklappt, die anderen offen. Nicht gesetzt: nein.",
@@ -594,6 +598,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "Lesezugriff auf den Master genügt zum Schreiben",
         helpText: "Ein: Wer den Master lesen kann, darf Detailzeilen einfügen, aktualisieren und löschen, soweit die eigenen Berechtigungen, die Sicherheit auf Zeilenebene und die Sicherheit auf Feldebene des Details es erlauben. Aus (Standard): Jeder Schreibvorgang auf einem Detail benötigt Bearbeitungszugriff auf seinen Master. Nicht zusammen mit „Eigentümer darf bearbeiten“ einschalten, das hiervon bereits abgedeckt ist."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Innerhalb des Unternehmens des Datensatzes",
+        helpText: "Für eine Unternehmensgruppe, die den Master gemeinsam nutzt. Ein: Unter denen, die den Master lesen können, lesen eine Detailzeile nur die Personen, deren Positionen ihnen dieses Objekt im Unternehmen der Zeile geben, und ihr Besitzer. „Alle anzeigen“ oder der Datensatzbereich 'org' auf diesem Objekt hebt das auf. Aus (Standard): Wer den Master lesen kann, liest jede Detailzeile. Ändert nichts, solange die Organisation weniger als zwei Unternehmen hat."
       },
       access: {
         label: "Zugriff",

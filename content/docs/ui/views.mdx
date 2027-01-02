@@ -759,8 +759,10 @@ whose menu also holds Reset on a narrow list or a phone).
   removes the customization again.
 - A shared view that cannot be changed says why in its view settings: it has unpublished
   changes in Studio (publish or discard them there first), its package takes no
-  customization from this user, or it could not be read. When somebody else published the
-  view after it was opened, the save is refused and nothing is written over theirs.
+  customization from this user, or it could not be read. What somebody else published of the
+  view after it was opened is saved with the change, and a message says what came in. Where
+  both changed the same part, the administrator is asked which one counts; until then nothing
+  is saved.
 - A footer calculation is offered on every column the saved view would carry: the columns
   the list draws and the fields the user added. Picking the view's own calculation again
   takes that column out of the draft.
@@ -834,8 +836,10 @@ list, marked "Not saved"; **Save** on the bar writes it, and only what changed.
   `visibleWhen` that is never met: records that hold it keep its value, name and color, nobody
   can pick it, and it is no default. Editing a multiple choice of such a record drops it.
   Adding the option back under its name offers it again, under the condition it had.
-- When somebody else published the object after the form was opened, saving is refused. Names
-  stored for one language alone are not checked so: the later one stands.
+- What somebody else published of the object after the form was opened is saved with the change,
+  and a message says what came in. Where both changed the same part, the administrator is asked
+  which one counts. For the field of an installed app, saving is refused instead. Names stored
+  for one language alone are not checked so: the later one stands.
 - A new default applies to records created from then on.
 - Header hover shows the field's description.
 

@@ -21,8 +21,8 @@ import { useDesignModeRefusal } from '../layout/designMode.js';
 import { withFieldEdit } from '../layout/designModeFieldEdits.js';
 import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from '../layout/designModeHeaderPinsSave.js';
 import { fetchDeploymentLocales, labelLanguageOf } from '../layout/designModeMenuSave.js';
-import { objectChangeKey, type ObjectFieldEdit } from '../layout/designModeObjectChange.js';
-import { consoleObjectChangeDoors, readObjectPublishPin, useDesignModeObjectChange, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
+import { objectChangeKey, type ObjectFieldEdit, type ObjectPublishedRead } from '../layout/designModeObjectChange.js';
+import { consoleObjectChangeDoors, readObjectPublished, useDesignModeObjectChange, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
 import { useObjectSettingsGate, useObjectSettingsPath } from '../layout/SidebarItemMenu.js';
 import { FieldOptionNames, FieldOptionsEditor, optionRow, type EditedOption } from './FieldOptionsEditor.js';
 import { LIST_FIELD_TYPES, optionValue } from './ListNewFieldForm.js';
@@ -39,7 +39,6 @@ import {
 import { t as designerText, useMetadataLocale } from './metadata-admin/i18n.js';
 import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { romanizerPending, useHanRomanizer } from './metadata-admin/romanizeHan.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { useNewFieldTarget, type NewFieldTarget } from './objectViewNewField.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
@@ -55,7 +54,7 @@ export default function ListEditFieldForm({ field, close }: { field: string; clo
 }
 
 /** The field read, or why it is not: another package's, or a read that failed. */
-type Read = { readonly base: FieldBaseline; readonly published: DraftPin | null } | { readonly refusal: 'otherPackage' | 'readFailed' };
+type Read = { readonly base: FieldBaseline; readonly published: ObjectPublishedRead | null } | { readonly refusal: 'otherPackage' | 'readFailed' };
 
 function EditField({ target, field, close }: { target: NewFieldTarget; field: string; close: () => void }) {
     const { t, language } = useObjectTranslation();
@@ -90,8 +89,8 @@ function EditField({ target, field, close }: { target: NewFieldTarget; field: st
         };
         void (async (): Promise<Read> => {
             try {
-                // Before the field: what somebody else publishes from here on refuses the save.
-                const published = await readObjectPublishPin(objectName, packageId, consoleObjectChangeDoors(client), 'throws');
+                // Before the field: what somebody else publishes from here on is kept beside the edit, or refuses it.
+                const published = await readObjectPublished(objectName, packageId, consoleObjectChangeDoors(client), 'throws');
                 const home = created
                     ? { own: true, def: created }
                     : await readFieldHome({ objectName, packageId, name: field }, client);

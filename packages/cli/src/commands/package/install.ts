@@ -596,6 +596,7 @@ export default class PackageInstall extends Command {
         printKV('  Runtime',   runtime);
         console.log('');
         for (const line of renderUpgradePlan(data)) console.log(line);
+        printInstallAdvisories(data.advisories);
         console.log('');
         return;
       }

@@ -11,7 +11,6 @@
 // `build-schemas-check-mode.fixture.ts`.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,12 +40,12 @@ import {
   SPAWN_TIMEOUT_MS,
   STILL_LIVE_KEY,
   surfaceBaseDescription,
-  TSX,
   useSharedSandbox,
   writeDefaultsShards,
   writeManifestShards,
   writeSurfaceShards,
 } from './build-schemas-check-mode.fixture';
+import { spawnScript } from './lib/spawn-with-limit';
 
 // The repo-root `scripts/` every sandbox here symlinks in, and the generator
 // imports from (#16175): an input from outside this package, so it is named in
@@ -113,11 +112,9 @@ describe('build-schemas.ts — check (b) matches the exact retired key, not its 
   const boxGit = (...args: string[]): string => gitIn(box, ...args);
 
   const runBox = (args: string[] = []): { status: number; output: string } => {
-    const r = spawnSync(TSX, [boxScript, ...args], {
+    const r = spawnScript(boxScript, args, {
       cwd: box,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
       env: HERMETIC_ENV,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -324,11 +321,9 @@ describe('build-schemas.ts — check (b) matches the exact retired key, not its 
           written.push(file);
         }
 
-        const gen = spawnSync(TSX, [path.join(box, 'scripts', 'build-migration-registry.ts')], {
+        const gen = spawnScript(path.join(box, 'scripts', 'build-migration-registry.ts'), [], {
           cwd: box,
-          encoding: 'utf8',
-          timeout: SPAWN_TIMEOUT_MS,
-          stdio: ['ignore', 'pipe', 'pipe'],
+          limitMs: SPAWN_TIMEOUT_MS,
           env: HERMETIC_ENV,
         });
         expect(gen.status, `${gen.stdout ?? ''}${gen.stderr ?? ''}`).toBe(0);
@@ -489,11 +484,9 @@ describe('build-schemas.ts — a nested retirement row is judged, not ignored (#
   const boxGit = (...args: string[]): string => gitIn(box, ...args);
 
   const runBox = (args: string[] = []): { status: number; output: string } => {
-    const r = spawnSync(TSX, [boxScript, ...args], {
+    const r = spawnScript(boxScript, args, {
       cwd: box,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
       env: HERMETIC_ENV,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };

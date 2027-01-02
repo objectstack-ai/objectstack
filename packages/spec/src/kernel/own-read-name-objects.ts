@@ -87,7 +87,7 @@
  * of a record:
  *
  * - ids alone: `sys_approval_token`, `sys_lifecycle_state`, `sys_recycle_bin`,
- *   `sys_write_receipt`, `sys_unmanaged_copy`, `sys_oauth_access_token`,
+ *   `sys_write_receipt`, `sys_unmanaged_copy`, `sys_package_record`, `sys_oauth_access_token`,
  *   `sys_oauth_refresh_token`, `sys_oauth_consent`,
  *   `sys_oauth_client_assertion`, `sys_oauth_client_resource`;
  * - a key the code or a declaration chose: `sys_connector_credential` (`ref`),

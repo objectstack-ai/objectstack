@@ -406,6 +406,13 @@ const ja = {
       connect: "接続",
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "組織",
+    nameHelp: "招待メールと招待ページに表示されます。組織が複数ある場合は、コンソールにも表示されます。",
+    logoHelp: "組織自体のロゴ。サインインページとホームのヘッダーのロゴは別の設定です。",
+    noLogo: "ロゴなし",
+  },
 };
 
 export default ja;

@@ -113,6 +113,11 @@ const de = {
       versions: "Versionen",
       noApprovedVersions: "Keine genehmigten Versionen.",
       prerelease: "Vorab",
+      notes: {
+        administrators: "Für Administratoren",
+        developers: "Für Entwickler",
+        onlyIn: "Dieser Hinweis ist nur verfügbar auf: {{languages}}",
+      },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
       moreOptions: "Weitere Installationsoptionen",
@@ -356,6 +361,15 @@ const de = {
         wayBackPending: "Um ihn nach dem Update wiederherzustellen, löschen Sie die Anpassung in den Upgrade-Hinweisen oder passen Sie den Satz erneut an.",
         reason: "Grund: {{reason}}",
         open: "Upgrade-Hinweise öffnen",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Teile dieser App funktionieren auf diesem Server nicht",
+        flows: "Ihre Flows laufen nicht.",
+        flowStarts: "Ihre Flows starten nicht von selbst.",
+        approvals: "Ihre Genehmigungen starten nicht.",
+        turnOn: "Der Server führt diese Dienste nicht aus: {{names}}. Wer den Server betreibt, muss sie einschalten. Wie das geht, steht im Serverprotokoll.",
+        notInEdition: "Diese Edition enthält diese Dienste nicht: {{names}}. Auf diesem Server lassen sie sich nicht einschalten.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

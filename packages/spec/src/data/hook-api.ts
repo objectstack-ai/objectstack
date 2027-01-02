@@ -330,7 +330,7 @@ export interface HookObjectApi {
  *
  * const api = ctx.api as HookApi | undefined;
  * if (!api) return;
- * const owner = await api.object('user').findOne({ where: { id: ctx.input.owner } });
+ * const owner = await api.object('sys_user').findOne({ where: { id: ctx.input.owner } });
  * ```
  */
 export interface HookApi {

@@ -154,8 +154,9 @@ for a customer he can read.
 Whoever reads a customer also reads every object that follows it. **Access Overview**
 says which do ("Follows …") beside the object. Look at this list before you share: a
 quote or a contract that follows the customer is read by every company that reads the
-customer. That is the app's declaration and not a setting, see
-[For authors](#10-for-the-people-who-build-the-app).
+customer, unless the app keeps it to its own company. That is the app's declaration and
+not a setting, see
+[A detail kept to its own company](#a-detail-kept-to-its-own-company).
 
 ## 4. Approvals
 
@@ -364,10 +365,10 @@ An administrator can only set apart what the app allows. In an app for a group:
 - **A manager's permission set takes the scope `company`, not `viewAllRecords`.** With one
   company it reaches the whole organization, so it costs a customer without a group
   nothing ([details](/docs/permissions/permission-sets#one-company-of-a-group)).
-- **A document that must be apart by company is not `controlled_by_parent`.** A detail that
-  follows a shared customer is read by everybody who reads the customer, and takes no
-  default and no scope of its own. Give the quote a `sharingModel` of its own; it can keep
-  its `masterDetail` field.
+- **A document that must be apart by company does not follow a shared customer as it is.** A
+  `controlled_by_parent` detail is read by everybody who reads the customer. Either give the
+  quote a `sharingModel` of its own (it can keep its `masterDetail` field), or let it follow
+  the customer and [keep it to its own company](#a-detail-kept-to-its-own-company).
 - **It names its source document**, with `owningCompany: { inheritFrom: ['opportunity'] }`.
   Without that, a quote that has the customer as its master gets the customer's company,
   and Sam's quote for Acme would belong to East
@@ -376,6 +377,83 @@ An administrator can only set apart what the app allows. In an app for a group:
   [`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company).
 - **No total over several companies on a shared record**, see
   [What cannot be done](#8-what-cannot-be-done).
+
+### A detail kept to its own company
+
+```typescript
+export const Quote = ObjectSchema.create({
+  name: 'crm_quote',
+  label: 'Quote',
+  sharingModel: 'controlled_by_parent',
+  sharing: { controlledByParent: { withinRecordCompany: true } },
+  owningCompany: { inheritFrom: ['opportunity'] },
+  fields: {
+    customer: Field.masterDetail('crm_customer', { label: 'Customer', required: true }),
+    opportunity: Field.lookup('crm_opportunity', { label: 'Opportunity' }),
+    amount: Field.currency({ label: 'Amount' }),
+  },
+});
+```
+
+East and South share the customer Acme. Ann sells in East, Sam in South. Ann writes a quote
+of 900,000 for Acme. Sam reads Acme and does not see the quote: not in the related list, in
+search, in a report or a total, in an export or through an assistant.
+
+A quote is read when its customer is read **and** one of these holds:
+
+- its company is one covered by the posts that give the person the read of quotes. A post
+  that gives other rights and not this one does not count. A right held without a post
+  counts at every unit the person belongs to;
+- the person owns it.
+
+| Case | What happens |
+|:--|:--|
+| Fewer than two companies | Nothing changes: whoever reads the customer reads its quotes |
+| A quote marked with a group | Every company of that group reads it |
+| A quote that names no company | Its owner reads it, and people whose post is at the top of the group |
+| A person in no company, such as a portal customer or a partner | Reads only the quotes they own, from the second company on |
+| **View all** or the record scope **Whole organization** on quotes | Reads the quotes of every company, under the customers the person reads. Any other scope on quotes decides nothing, as before |
+| A pending approver | Reads the quote they decide on, as before |
+| A quote moved to another company | The new company reads it at once, the old one no longer |
+| The lines of a quote | Follow the quote and declare nothing |
+| An assistant that acts for a person | Never reads more than that person |
+
+**What a person cannot read, they cannot change.** An edit or a deletion of such a quote, and
+a new line under it, is answered as if the quote did not exist. Who may write a quote that is
+read stays as declared: edit access to the customer, or `ownerMayEdit` or
+`writeRequiresMasterRead` beside this key. After a save that gives a quote to another owner or
+moves it to another company, the person who saved may no longer read it.
+
+**Deleting the customer** takes its quotes along:
+
+- Somebody with the **Delete** right on customers deletes the customer with the quotes of every
+  company, read or not, as before.
+- Somebody who may only delete customers they own (`allowDeleteOwn`) is refused where a
+  record kept to its company hangs under the customer and they do not read it, unless they
+  hold **Delete** on that object too. The answer says that related records are in the way, and
+  not which.
+
+Before you declare it:
+
+- **Share the customer with the posts or units of a company, not with one person.** A share opens the
+  customer. Which quotes the person then reads goes by the company of their posts, so a person
+  lent to South without a post there sees none of South's.
+- **Keep `owningCompany`.** Without it a quote gets the customer's company and not that of the
+  person who sells.
+- **A permission set that already says `readScope: 'org'` on the detail** did nothing there until
+  now. From the day the key is declared it opens every company's quotes to whoever holds it.
+  Look for it in your sets first.
+- **The records need a company.** `os validate` refuses the key on an object whose records name
+  none (`ownership: 'none'` or `'org'`), and on one that is not `controlled_by_parent`.
+  Quotes written before they named a company are read by their owner and at the top of the
+  group only, so fill in their company first.
+
+Some places do not ask who reads the quote, and so do not ask its company either: the audit
+log, the right to act for an approver, the administration of sharing rules, flows that run as
+the system, the recycle bin's list of what was deleted together with a record, the number of
+records a deletion says it takes along, and totals stored on the customer. The last is the
+easiest to miss: "total of all quotes" on Acme adds up both companies for everybody who reads
+Acme.
 
 ## See also
 

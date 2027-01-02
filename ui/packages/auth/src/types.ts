@@ -17,6 +17,7 @@ import type { TenancyPosture } from '@objectstack/spec/security';
 import type { AudiencePosture } from '@objectstack/spec/system';
 import type { OrganizationEditionChoice, SignUpOfferText } from '@objectstack/spec/api';
 import type { AuthInvitationStatus } from './invitation-status.js';
+import type { SessionReadFailure } from './bootSession.js';
 
 /**
  * Authentication types for @object-ui/auth
@@ -154,6 +155,12 @@ export interface AuthState {
   isAuthenticated: boolean;
   /** Whether auth state is loading */
   isLoading: boolean;
+  /**
+   * Set while the page load's session read got no answer. `isLoading` is
+   * `false` once that read gives up, and then this says that
+   * `isAuthenticated: false` is not a sign-out: the session may still be live.
+   */
+  sessionReadFailure?: SessionReadFailure | null;
   /** Authentication error */
   error: Error | null;
 }

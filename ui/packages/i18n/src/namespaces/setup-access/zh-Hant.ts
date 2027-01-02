@@ -680,6 +680,7 @@ const zhHant = {
           approval: "它有一步審批在等{{person}}處理", queue: "{{person}}是它所在佇列的成員",
           parent: "它跟隨另一條記錄，誰能{{op}}由那條記錄決定",
           readMissing: "{{person}}有{{op}}它的權限，但沒有檢視它的權限，請把檢視的權限也給這個人",
+          otherCompany: "這類記錄只給本公司看，{{person}}的職位裡，能檢視這類記錄的都不管這家公司",
           others: "按公司，{{person}}只能{{op}}公司{{companies}}的記錄，也沒有別的途徑讓這個人{{op}}這條記錄",
           noCompany: "沒有對{{person}}算數的公司，也沒有別的途徑讓這個人{{op}}它", nothing: "沒有任何途徑讓{{person}}{{op}}它",
           ruleUnnamed: "有一條共享規則把它開放給{{person}}", other: "另有一項訪問設定把它開放給{{person}}",
@@ -1157,7 +1158,7 @@ const zhHant = {
         celOptionalRead: "“{{reference}}”是可選讀取，結果可能沒有值，不能直接用於 {{operator}} 運算。",
         celOptionalNullTest: "請寫成 {{nullTest}}。",
         celOptionalGuard: "可以先判斷有沒有值：{{guarded}}，括號裡填原來的表示式，並把其中的 {{reference}} 改成 {{plain}}。",
-        celOptionalDefault: "帶預設值的寫法是：{{defaulted}}。預設值只在沒有值時起作用，欄位裡存的是 null 時不起作用。",
+        celOptionalDefault: "帶預設值的寫法是：{{defaulted}}。沒有值，或者欄位裡存的是 null，都用預設值。",
       },
     },
     sharingRule: {

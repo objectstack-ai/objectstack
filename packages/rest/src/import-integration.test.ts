@@ -1243,6 +1243,29 @@ describe('import route — a declared part of a compound field (#20149)', () => 
     expect((await engine.findOne('contact', { where: { id: 'c3' } })).mailing_address ?? null).toBeNull();
   });
 
+  it('[#48013] refuses a row whose country code is no ISO 3166-1 alpha-2 code, in the preview as in the import, and a valueMap corrects it', async () => {
+    const columns = (params?: unknown) => [
+      { source: 'ID', target: 'id' },
+      { source: 'Country', target: 'mailing_address.country' },
+      { source: 'Code', target: 'mailing_address.countryCode', ...(params ? { transform: 'map', params } : {}) },
+    ];
+    register('contact_codes', columns());
+    register('contact_codes_mapped', columns({ valueMap: { UK: 'GB', fr: 'FR' } }));
+    const codes = 'ID,Country,Code\nc1,United Kingdom,UK\nc2,France,fr\nc3,Norway,NO\nc4,Narnia,';
+    for (const dryRun of [true, false]) {
+      const res = await importContact({ csv: codes, mappingName: 'contact_codes', dryRun });
+      expect(res._json).toMatchObject({ total: 4, ok: 2, errors: 2 });
+      expect(res._json.results.filter((r: any) => !r.ok)).toEqual([
+        expect.objectContaining({ row: 1, field: 'mailing_address', code: 'value_domain', error: expect.stringContaining('countryCode') }),
+        expect.objectContaining({ row: 2, field: 'mailing_address', code: 'value_domain', error: expect.stringContaining('"fr"') }),
+      ]);
+    }
+    expect((await engine.findOne('contact', { where: { id: 'c4' } })).mailing_address).toEqual({ country: 'Narnia' });
+    const mapped = await importContact({ csv: codes, mappingName: 'contact_codes_mapped', writeMode: 'upsert', matchFields: ['id'] });
+    expect(mapped._json).toMatchObject({ total: 4, ok: 4, errors: 0 });
+    expect((await engine.findOne('contact', { where: { id: 'c1' } })).mailing_address).toEqual({ country: 'United Kingdom', countryCode: 'GB' });
+  });
+
   it('[#44370] assembles them with no saved mapping too: a renamed column, a column headed by the part, or JSON rows', async () => {
     const partHeaders = csv.replace('ID,Name,Street,City,State,Zip,Country',
       'id,full_name,mailing_address,mailing_address.street,mailing_address.city,mailing_address.state,mailing_address.postalCode,mailing_address.country')

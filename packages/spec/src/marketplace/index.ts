@@ -10,6 +10,7 @@
  * - Listing, submission, review, search and install request/response shapes (`marketplace.zod`)
  * - The listing-localisation resolver shared by every surface (`package-l10n`)
  * - The on-disk `objectstack.manifest.json` template descriptor (`template-manifest.zod`)
+ * - The reader of a version's release notes, in parts and languages (`release-notes`)
  * - The marketplace taxonomy — business function, industry, solution type —
  *   and the maturity flag, defined once for every surface (`taxonomy.zod`)
  *
@@ -27,5 +28,6 @@ export * from './marketplace.zod';
 export * from './package.zod';
 export * from './package-l10n';
 export * from './package-version.zod';
+export * from './release-notes';
 export * from './template-manifest.zod';
 export * from './taxonomy.zod';

@@ -683,6 +683,7 @@ const ko = {
           approval: "이 레코드의 승인이 {{person}} 님을 기다리고 있습니다", queue: "{{person}} 님은 이 레코드가 있는 대기열의 구성원입니다",
           parent: "다른 레코드를 따르며, 누가 {{op}} 수 있는지는 그 레코드가 정합니다",
           readMissing: "{{person}} 님은 {{op}} 수 있는 권한이 있지만 볼 수 있는 권한이 없으므로, 볼 수 있는 권한도 부여하세요",
+          otherCompany: "이 유형의 레코드는 자기 회사 안에서만 볼 수 있으며, {{person}} 님에게 보기를 허용하는 직위 중 이 레코드의 회사를 담당하는 것이 없습니다",
           others: "회사 기준으로 {{person}} 님은 {{companies}}의 레코드만 {{op}} 수 있고, 달리 이 레코드를 {{op}} 수 있게 하는 것이 없습니다",
           noCompany: "{{person}} 님에게 해당하는 회사가 없고, 달리 {{op}} 수 있게 하는 것이 없습니다", nothing: "{{person}} 님이 {{op}} 수 있게 하는 것이 없습니다",
           ruleUnnamed: "공유 규칙에 따라 {{person}} 님에게 열려 있습니다", other: "다른 액세스 설정에 따라 {{person}} 님에게 열려 있습니다",
@@ -1180,7 +1181,7 @@ const ko = {
         celOptionalRead: "“{{reference}}”은(는) 값이 없을 수도 있는 선택적 읽기이므로 {{operator}}을(를) 바로 적용할 수 없습니다.",
         celOptionalNullTest: "{{nullTest}}(으)로 쓰세요.",
         celOptionalGuard: "먼저 값이 있는지 확인할 수 있습니다: {{guarded}}. 괄호 안에 원래 표현식을 넣고 그 안의 {{reference}}을(를) {{plain}}(으)로 바꾸세요.",
-        celOptionalDefault: "기본값을 줄 수 있습니다: {{defaulted}}. 기본값은 값이 없을 때만 쓰이며, 필드에 null이 들어 있을 때는 쓰이지 않습니다.",
+        celOptionalDefault: "기본값을 줄 수 있습니다: {{defaulted}}. 기본값은 값이 없을 때와 필드에 null이 들어 있을 때 모두 쓰입니다.",
       },
     },
     sharingRule: {

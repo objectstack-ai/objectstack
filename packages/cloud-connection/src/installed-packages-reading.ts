@@ -42,6 +42,13 @@ export interface InstalledPackageNotRead {
 export interface InstalledPackagesReading {
     /** The directory the install records were read from. */
     ledger: string;
+    /**
+     * [#48201] Where the records came from, as an operator is told it, when
+     * {@link ledger} is a temporary copy that is gone when the process exits:
+     * the shared database holds them, and this server's own files say otherwise
+     * or are not there. Absent when `ledger` is the deployment's own directory.
+     */
+    readFrom?: string;
     /** The packages whose metadata this boot now holds. */
     read: Array<{ id: string; version: string }>;
     /** The installed packages it does not hold. */

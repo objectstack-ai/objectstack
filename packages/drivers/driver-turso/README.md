@@ -205,6 +205,13 @@ described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
 A save waits at most 8 seconds for its turn. The option also bounds how many
 other writes wait at the database at once, so that reads still get through.
 
+With the option on, the driver declares `supports.lockRowsInShortTransaction`, and a
+read with `lockRows` is answered inside an open short transaction: no other writer
+changes anything from its first statement to its end. Outside one it is refused with
+501. So is one in the `before*` hook of a record saved alone, also when the hook calls
+`ctx.api.transaction()` itself, because that transaction ends before the record is
+written. Measured on `sqld` 0.24.32; that Turso Cloud does the same is inferred.
+
 `onShortTransaction: (reading) => …` is called when one has ended, for the host's log:
 `waitedMs` for the database's first answer, `heldMs` from there until the driver ended
 it, while every other write waited, the number of `requests`, and the `outcome`:

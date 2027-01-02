@@ -195,9 +195,9 @@ publishers and two version shapes:
 
 | dist-tag | Carries | Published by |
 |---|---|---|
-| `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only path that writes `latest` |
+| `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only lane that writes `latest`; the placeholder of a new package takes it too, once (*A new package* below) |
 | `next` | the pre-release (`X.Y.Z-next.N`) during a release-candidate cycle | `release.yml` in pre mode: `.changeset/pre.json` says `mode: pre`, `tag: next`, and `changeset publish` publishes under that tag |
-| `next` | a snapshot of `main` (`X.Y.Z-next.YYYYMMDD.N`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule, and published on approval or, while the automatic publish is on, by itself** (see *The automatic `next` publish* below): a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — in that mode nothing publishes without the click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member has debuted; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05, 2026-11-06 and 2026-12-28 |
+| `next` | a snapshot of `main` (`X.Y.Z-next.YYYYMMDD.N`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule, and published on approval or, while the automatic publish is on, by itself** (see *The automatic `next` publish* below): a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — in that mode nothing publishes without the click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`; see *A new package* below), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member is on npm; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05, 2026-11-06 and 2026-12-28 |
 
 A snapshot's version, say `19.1.0-next.20261228.1`, is the stable version the pending
 changesets add up to, the UTC date it was made on, and that day's number: a second
@@ -211,6 +211,102 @@ stable publish's dist-tag step moves `next` up to it. A `next` that is already a
 a later version stays. A range such as `^19.0.0` never resolves to a snapshot. An app that
 needs a fix the day it lands pins `next`; `latest` users see no change. ⛔ No AI seat dispatches the snapshot lane
 or approves its deployment (AGENTS.md Prime Directive 15).
+
+#### Publishing without an npm token
+
+`release.yml` holds no npm token. Each of its two publishing jobs, the stable `publish` and
+the `next` snapshot, proves to npm who it is with the identity GitHub gives it (npm's
+*trusted publishing*; ADR-0125, the amendments for #46481 and #48232). npm accepts that
+identity for a package only where the person who holds the npm account has registered
+`release.yml` and the job's environment on it. So every package has **two** registrations:
+
+| Environment | Publishes | Approval |
+|---|---|---|
+| `release` | the stable release, and a `next` snapshot started by hand or proposed while the automatic publish is off | always |
+| `npm-next` | the automatic `next` snapshot (next section) | none |
+
+⛔ **While the packages are registered, both environments must exist and admit the branch
+`main` alone, and `release` must have a required reviewer.** Never delete or widen one. npm
+keeps the registrations, and they do not go with the environment: a job that names an
+environment that does not exist creates it with no protection, so a `release.yml` changed on
+any branch could then publish every package, under `latest` too.
+
+⛔ Add no npm token back to a workflow, not even as a fallback: npm uses a token without a
+word wherever it refuses the identity. `scripts/ci/snapshot-next.mjs --self-test` fails on one.
+
+**Set up `release` once**, all on one day, before the next stable release. From the merge of
+#46514 until this is done, no stable release and no approved snapshot can go out; the job
+refuses, and nothing is published.
+
+1. A repository administrator: **Settings → Environments → release**. *Required reviewers*
+   lists someone. Under *Deployment branches and tags* choose *Selected branches and tags*,
+   with the branch rule `main` and no other rule.
+2. The person who holds the npm account that publishes the packages, on their own machine,
+   in a checkout of `main`, with npm 11.15 or later and two-factor authentication on the
+   account. One package first: npm's own documentation does not agree with itself on whether
+   its command takes a second registration.
+
+   ```bash
+   npm install -g npm@latest
+   npm login
+   node scripts/ci/npm-trust-next.mjs --environment release --run @objectstack/cli
+   node scripts/ci/npm-trust-next.mjs --environment release --run     # then every package
+   ```
+
+   When npm asks for the second factor, tick the choice to skip it for five minutes; it
+   asks again when they are over. After a stop, run the same command again: a package that
+   is registered already is counted as done. If the script says that GitHub did not answer
+   about `release`, look at step 1 again and add `--environment-checked`. If npm takes no
+   second registration from the command line, the script stops at the first package and
+   names the page to add it on. ⛔ Never remove the `npm-next` one to make room.
+   ⛔ Paste no token into a chat, an issue or a pull request; nothing here needs one.
+3. The same day: **Actions → Release → Run workflow** with `snapshot_next` checked, and
+   approve it. npm drops a registration when the first publish through it does not follow
+   within two days, and this snapshot is that publish for the whole group. It moves `next`
+   and leaves `latest` alone, and it shows that the stable release will be let in. If it
+   refuses because `next` already carries that commit, run it again after the next green
+   `CI` run on a newer one.
+4. After the first stable release published this way: delete the secret
+   `NPM_TOKEN` wherever it is kept (the repository's secrets, the organization's or the
+   `release` environment's), and revoke the token on npmjs.com.
+
+**When npm refuses a package.** The job asks npm about every package right after the
+install. If npm refuses one, the job fails there, names each package, and nothing is published. The
+message gives the command:
+
+- *no credential for …*: the package is not registered, or its registration lapsed. The person who holds
+  the npm account runs the command in the message (`--run --renew` with the names; a lapsed
+  registration must be deleted before it can be made again, and it does both).
+- *npm has never had …*: a new package, below.
+- *NOT MEASURED*: npm or GitHub did not answer. Nothing to put right.
+
+Then, for a job that ran in `release`: **Re-run failed jobs** on the same run, and approve it
+again. An automatic snapshot (`npm-next`) is never re-run: start one by hand with
+`snapshot_next`, and approve it. That one publishes through `release`, so what you put right for
+`npm-next` shows on the next day's run. ⛔ Do not publish from a
+machine to get past it: that build has no provenance, and the group would be on npm half from
+each.
+
+**A new package.** npm registers only a package that exists, so the first version of a new
+group member does not come from `release.yml`. Until somebody has done this, a stable
+release refuses, and the daily snapshot is skipped. The person who holds the npm account, as
+soon as the package has landed on `main`:
+
+```bash
+node scripts/ci/npm-debut.mjs          # names the members npm does not have, changes nothing
+node scripts/ci/npm-debut.mjs --run    # publishes an empty placeholder 0.0.0 of each
+```
+
+It then prints the two registration commands for those packages. Run both the same day, and
+start and approve a `next` snapshot as in step 3; the day's automatic one does the same for
+`npm-next`. The placeholder holds `latest` until the next stable release, and has no code in it.
+
+**Dist-tags.** After a stable publish, a step moves a stale `next` up to `latest`. npm takes
+that from the job only where the package's `release` registration also allows dist-tags, a
+choice npm leaves off and its command line cannot set. ⛔ Never allow it for `npm-next`, whose
+job nobody approves. With it off, the step gives one warning and the
+release stands: the next snapshot moves `next` by publishing. To move the tags at once, the
+person who holds the npm account runs `node scripts/release-dist-tags.mjs --apply`.
 
 #### The automatic `next` publish
 
@@ -227,23 +323,15 @@ Set up once, by a repository administrator, in this order:
    Add no secret: this publish uses no npm token.
 2. **Settings → Environments → release**: check that *Required reviewers* still lists
    someone.
-3. ⛔ Not before step 1 is done: while a package is registered, `npm-next` must exist and
-   admit `main` alone. On the day of step 4, the person who holds the npm account that publishes the packages
-   registers this workflow as their *trusted publisher*, on their own machine, in a checkout
-   of `main`. It needs npm 11.15 or later and two-factor authentication on the account:
+3. ⛔ Not before step 1 is done. On the day of step 4, the person who holds the npm account
+   registers `npm-next` on every package, the way step 2 of the section above registers
+   `release`. Without `--environment`, the script takes `npm-next`:
 
    ```bash
-   npm install -g npm@latest
-   npm login
    node scripts/ci/npm-trust-next.mjs          # prints the commands, changes nothing
    node scripts/ci/npm-trust-next.mjs --run    # registers every package of the group
    ```
 
-   When npm asks for the second factor, tick the choice to skip it for five minutes; it
-   asks again when they are over. After a stop, run the same command again: a package
-   that is registered already is counted as done. If the script says that GitHub did not
-   answer about `npm-next`, look at step 1 again and add `--environment-checked`.
-   ⛔ Paste no token into a chat, an issue or a pull request; nothing here needs one.
 4. Last, on the same day, **Settings → Secrets and variables → Actions → Variables**: create
    the repository variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
    variable of that name in the `npm-next` environment: there it wins over this one.
@@ -257,21 +345,14 @@ snapshot waits for an approval at `release` again. A run that is already queued 
 read the old value: cancel it by hand. Do not cancel one that is already publishing: that
 leaves the group half on npm.
 
-⛔ **While the packages are registered, `npm-next` must exist and admit `main` alone**: never
-register before it is set up, never delete it, never widen it. The registrations are kept by npm and do not go with the environment. A job
-that names an environment that does not exist creates it with no protection, so a
-`release.yml` changed on any branch could then publish every package, under `latest` too.
-To end this lane for good, turn the switch off, then remove the registration of every
-package (`npm trust list PKG`, `npm trust revoke PKG --id ID`), and delete the environment last.
+To end this lane for good, turn the switch off, then remove the `npm-next` registration of
+every package (`npm trust list PKG`, `npm trust revoke PKG --id ID`), and delete the
+environment last.
 
 While the switch is on, the preflight reads steps 1 and 2 on every day that has something
 to publish, and refuses, with the card, when either does not hold. The job then asks npm
-for every package whether it may publish it, before it names a version, and refuses,
-naming each package npm refused and the command that registers those, when one may not: npm
-drops a registration when the first publish after it does not follow within two days (a
-day with nothing to publish counts), and a package that is new to the group has none until
-somebody registers it, after its first stable release. That command has `--renew`: a
-registration that lapsed must be deleted before it can be made again, and it does both. A snapshot started by hand always waits for an approval, and
+for every package whether it may publish it, before it names a version (*When npm refuses a
+package*, above). A snapshot started by hand always waits for an approval, and
 while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
 all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
 To publish again the same day, start a snapshot by hand.
@@ -322,6 +403,9 @@ all, and with neither `refresh_version_pr` nor `snapshot_next` checked it starts
 repair lane for a publish that died partway — `refresh_version_pr` starts the
 bookkeeping lane described next, and `snapshot_next` the `next` snapshot lane above,
 which runs no stable job.
+
+Before the cut, run `node scripts/ci/npm-debut.mjs`: a package it names stops the publish
+after the approval (*A new package*, above).
 
 The cut, in order (each step is explained below):
 

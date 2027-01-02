@@ -424,7 +424,7 @@ object:
 - those that a position with `writeScope: 'company'` on the object covers;
 - every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
 
-On a detail with `sharingModel: 'controlled_by_parent'` a record scope has no effect of
+On a detail with `sharingModel: 'controlled_by_parent'` a write scope has no effect of
 its own, so the write scope on its master counts, and on the master of that one where
 it follows a master too. The scope on an order says it for the order's lines.
 

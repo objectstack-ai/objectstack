@@ -1,8 +1,15 @@
 # Single-host production stack: this app + Postgres.
 #
 # Create a .env file next to this compose file (never committed) with
-# POSTGRES_PASSWORD / OS_AUTH_SECRET / OS_SECRET_KEY (generate secrets with
-# `openssl rand -hex 32`), then `docker compose up -d`.
+#   - OS_BASE_URL: the address people open in their browser, for example
+#     http://192.168.1.20:8080, or https://crm.example.com behind a proxy.
+#     Signing in at any other address is refused.
+#   - POSTGRES_PASSWORD / OS_AUTH_SECRET / OS_SECRET_KEY (generate secrets with
+#     `openssl rand -hex 32`)
+# then `docker compose up -d`.
+#
+# Two volumes outlive the containers, and `docker compose down -v` deletes both:
+# `pgdata` (the database) and `appdata` (uploaded files). Back up both.
 #
 # Docs: https://objectstack.ai/docs/deployment/self-hosting
 
@@ -12,9 +19,14 @@ services:
     ports:
       - "8080:8080"
     environment:
+      OS_BASE_URL: "${OS_BASE_URL:?set it in .env to the address people open, for example http://192.168.1.20:8080 or https://crm.example.com}"
       OS_DATABASE_URL: postgres://objectstack:${POSTGRES_PASSWORD}@db:5432/myapp
       OS_AUTH_SECRET: ${OS_AUTH_SECRET}
       OS_SECRET_KEY: ${OS_SECRET_KEY}
+    volumes:
+      # The Dockerfile creates this directory for the image's user, and a new
+      # volume takes its owner from there.
+      - appdata:/srv/app/.objectstack
     depends_on:
       db:
         condition: service_healthy
@@ -36,4 +48,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  appdata:
   pgdata:

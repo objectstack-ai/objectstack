@@ -77,6 +77,7 @@ const LIST = process.argv.includes('--list');
 
 const { parsed, model, problems, ledgerText } = loadLedger(REPO, SRC);
 
+// No `process.exit()` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (LIST) {
   for (const t of model.triaged) {
     const posture = Object.entries(t.posture).map(([p, n]) => `${p} ${n}`).join(' · ');
@@ -85,187 +86,191 @@ if (LIST) {
     for (const b of BUCKETS) if (t.buckets[b]) console.log(`  bucket ${b} = ${t.buckets[b]}`);
   }
   for (const o of model.other) console.log(`${o.dir}/ — ${o.sites} sites (untriaged: counted, not classified per file)`);
-  process.exit(0);
+} else {
+  check();
 }
 
-const errors: string[] = [...problems];
+function check(): void {
+  const errors: string[] = [...problems];
 
-/* ── A. no count file is committed ─────────────────────────────────────────── */
+  /* ── A. no count file is committed ─────────────────────────────────────────── */
 
-errors.push(...retiredCountErrors(RETIRED_STRICTNESS_COUNTS, (p) => fs.existsSync(path.join(REPO, p))));
+  errors.push(...retiredCountErrors(RETIRED_STRICTNESS_COUNTS, (p) => fs.existsSync(path.join(REPO, p))));
 
-/* ── B. the hand-written prose is consistent with the code ─────────────────── */
+  /* ── B. the hand-written prose is consistent with the code ─────────────────── */
 
-// B1. Triage rows — every declared file must exist AND still have sites.
-//
-// The second half is the reverse pin the per-file count used to provide for free:
-// a row over a file with nothing left to classify is a verdict about nothing, and
-// it reads to the next batch as surface that was triaged.
-const ledgerLines = ledgerText.split('\n');
-const declaredByDir = new Map<string, Set<string>>();
-for (const row of parsed.triage) {
-  const declared = declaredByDir.get(row.dir) ?? new Set<string>();
-  declaredByDir.set(row.dir, declared);
+  // B1. Triage rows — every declared file must exist AND still have sites.
+  //
+  // The second half is the reverse pin the per-file count used to provide for free:
+  // a row over a file with nothing left to classify is a verdict about nothing, and
+  // it reads to the next batch as surface that was triaged.
+  const ledgerLines = ledgerText.split('\n');
+  const declaredByDir = new Map<string, Set<string>>();
+  for (const row of parsed.triage) {
+    const declared = declaredByDir.get(row.dir) ?? new Set<string>();
+    declaredByDir.set(row.dir, declared);
 
-  for (const file of row.files) {
-    declared.add(file);
-    const abs = path.join(SRC, row.dir, file);
+    for (const file of row.files) {
+      declared.add(file);
+      const abs = path.join(SRC, row.dir, file);
+      if (!fs.existsSync(abs)) {
+        errors.push(
+          `ledger:${row.line} — lists \`${row.dir}/${file}\`, which does not exist.\n` +
+            `    → the file moved or was deleted; update or drop the row.`,
+        );
+        continue;
+      }
+      if (countSites(abs) === 0) {
+        errors.push(
+          `ledger:${row.line} — \`${row.dir}/${file}\` has NO object sites, but still has a triage row.\n` +
+            `    → this ledger classifies SITES and this file has none left to classify (a pure\n` +
+            `      enum/token module is deliberately never declared). Drop the row — and check\n` +
+            `      whether the sites moved to a file that now needs one.`,
+        );
+      }
+    }
+
+    // B2. The "strict as of" claim, read from the row's own line. Deliberately weak:
+    // it proves the claim is not fiction, not that every site in the file is strict.
+    if (!/strict as of/i.test(ledgerLines[row.line - 1] ?? '')) continue;
+    const anyStrict = row.files.some((f) => {
+      const abs = path.join(SRC, row.dir, f);
+      if (!fs.existsSync(abs)) return false;
+      // `strictObject(` counts as strictness, same as a literal `.strict()` — the
+      // helper applies it. Matching only `.strict()` made a converted file read as
+      // NOT strict, so this check once called a true claim a lie.
+      return /\.strict\(\)|(?<![A-Za-z0-9_])strictObject\(/.test(fs.readFileSync(abs, 'utf-8'));
+    });
+    if (!anyStrict) {
+      errors.push(
+        `ledger:${row.line} — row claims "strict as of" but no listed file contains \`.strict()\`:\n` +
+          `    ${row.files.map((f) => `${row.dir}/${f}`).join(', ')}\n` +
+          `    → the claim is stale; the ratchet was reverted or the schema moved.`,
+      );
+    }
+  }
+
+  // B3. Triage coverage ratchet — a new .zod.ts in a triaged directory is undeclared
+  // surface. The walk is RECURSIVE; see lib/strictness-ledger.ts for why that is
+  // load-bearing (`data/driver/` sat outside the map behind a one-level walk while
+  // this gate printed "no undeclared schema files").
+  for (const [d, declared] of declaredByDir) {
+    const dirPath = path.join(SRC, d);
+    if (!fs.existsSync(dirPath)) continue;
+    // Zero-site files carry nothing to classify. They become reportable the moment
+    // they grow a `z.object(`.
+    const missing = listSchemaFiles(dirPath).filter((f) => !declared.has(f) && countSites(path.join(dirPath, f)) > 0);
+    if (missing.length) {
+      errors.push(
+        `\`${d}/\` has ${missing.length} undeclared schema file(s) with sites: ` +
+          `${missing.map((f) => `${f} (${countSites(path.join(dirPath, f))})`).join(', ')}\n` +
+          `    → add a row to the ${d}/ triage table with a Class verdict (authorable / wire /\n` +
+          `      open / no door / no gate — see the classification rule at the top of the ledger).\n` +
+          `      The site COUNT is computed; do not write one into the row.`,
+      );
+    }
+  }
+
+  // B4. The remaining-strip map, gated in BOTH directions.
+  //
+  //   forward — a file with strip sites must have a row;
+  //   reverse — a row whose file has reached zero strip sites FAILS.
+  //
+  // The reverse pin is the important half. A worklist that can outlive its work
+  // will: this ledger has already had to record that it once listed a shipped
+  // feature as a TODO, and the ADR-0010 debt list needed the same pin for the same
+  // reason. A row that cannot survive its own completion cannot rot.
+  const stripDeclared = new Map<string, Set<string>>();
+  for (const row of parsed.strip) {
+    const perDir = stripDeclared.get(row.dir) ?? new Set<string>();
+    stripDeclared.set(row.dir, perDir);
+    perDir.add(row.file);
+
+    const abs = path.join(SRC, row.dir, row.file);
     if (!fs.existsSync(abs)) {
       errors.push(
-        `ledger:${row.line} — lists \`${row.dir}/${file}\`, which does not exist.\n` +
-          `    → the file moved or was deleted; update or drop the row.`,
+        `ledger:${row.line} — remaining-strip map lists \`${row.dir}/${row.file}\`, which does not exist.\n` +
+          `    → the file moved or was deleted; drop the row.`,
       );
       continue;
     }
-    if (countSites(abs) === 0) {
+    const strip = analyzeSites(abs).filter((s) => s.posture === 'strip').length;
+    if (strip === 0) {
       errors.push(
-        `ledger:${row.line} — \`${row.dir}/${file}\` has NO object sites, but still has a triage row.\n` +
-          `    → this ledger classifies SITES and this file has none left to classify (a pure\n` +
-          `      enum/token module is deliberately never declared). Drop the row — and check\n` +
-          `      whether the sites moved to a file that now needs one.`,
+        `ledger:${row.line} — \`${row.dir}/${row.file}\` has NO strip sites left, but still has a row in the\n` +
+          `    remaining-strip map.\n` +
+          `    → the file is CLOSED: delete the row. The subtotals are computed and will\n` +
+          `      follow — no number is written by hand.\n` +
+          `      This table is a worklist; a row that outlives its work is how this ledger rotted before.`,
+      );
+      continue;
+    }
+
+    // The Class cell is a machine-readable input to the computed subtotal, so its
+    // FORM is gated here (never its verdict).
+    const parsedClass = parseClassCell(row.classCell);
+    if (!parsedClass) {
+      errors.push(
+        `ledger:${row.line} — \`${row.dir}/${row.file}\`'s Class cell "${row.classCell}" is not a verdict.\n` +
+          `    → one of: ${VERDICTS.join(', ')}; optionally \` (p)\`; optionally a split\n` +
+          `      (\`mixed · 6 authorable, 2 wire\`). The subtotal is computed from this cell.`,
+      );
+    } else {
+      const res = bucketize(parsedClass, strip);
+      if ('error' in res) errors.push(`ledger:${row.line} — \`${row.dir}/${row.file}\` ${res.error}`);
+    }
+  }
+
+  for (const [d, perDir] of stripDeclared) {
+    const dirPath = path.join(SRC, d);
+    if (!fs.existsSync(dirPath)) continue;
+    const missing = listSchemaFiles(dirPath).filter(
+      (f) => !perDir.has(f) && countStripSites(path.join(dirPath, f)) > 0,
+    );
+    if (missing.length) {
+      errors.push(
+        `\`${d}/\` has ${missing.length} file(s) with strip sites missing from the remaining-strip map: ` +
+          `${missing.map((f) => `${f} (${countStripSites(path.join(dirPath, f))})`).join(', ')}\n` +
+          `    → add a row under \`#### \\\`${d}/\\\` — remaining strip sites\` with a per-schema Class\n` +
+          `      verdict. The strip/site COUNTS are computed; do not write them into the row.`,
       );
     }
   }
 
-  // B2. The "strict as of" claim, read from the row's own line. Deliberately weak:
-  // it proves the claim is not fiction, not that every site in the file is strict.
-  if (!/strict as of/i.test(ledgerLines[row.line - 1] ?? '')) continue;
-  const anyStrict = row.files.some((f) => {
-    const abs = path.join(SRC, row.dir, f);
-    if (!fs.existsSync(abs)) return false;
-    // `strictObject(` counts as strictness, same as a literal `.strict()` — the
-    // helper applies it. Matching only `.strict()` made a converted file read as
-    // NOT strict, so this check once called a true claim a lie.
-    return /\.strict\(\)|(?<![A-Za-z0-9_])strictObject\(/.test(fs.readFileSync(abs, 'utf-8'));
-  });
-  if (!anyStrict) {
-    errors.push(
-      `ledger:${row.line} — row claims "strict as of" but no listed file contains \`.strict()\`:\n` +
-        `    ${row.files.map((f) => `${row.dir}/${f}`).join(', ')}\n` +
-        `    → the claim is stale; the ratchet was reverted or the schema moved.`,
-    );
-  }
-}
-
-// B3. Triage coverage ratchet — a new .zod.ts in a triaged directory is undeclared
-// surface. The walk is RECURSIVE; see lib/strictness-ledger.ts for why that is
-// load-bearing (`data/driver/` sat outside the map behind a one-level walk while
-// this gate printed "no undeclared schema files").
-for (const [d, declared] of declaredByDir) {
-  const dirPath = path.join(SRC, d);
-  if (!fs.existsSync(dirPath)) continue;
-  // Zero-site files carry nothing to classify. They become reportable the moment
-  // they grow a `z.object(`.
-  const missing = listSchemaFiles(dirPath).filter((f) => !declared.has(f) && countSites(path.join(dirPath, f)) > 0);
-  if (missing.length) {
-    errors.push(
-      `\`${d}/\` has ${missing.length} undeclared schema file(s) with sites: ` +
-        `${missing.map((f) => `${f} (${countSites(path.join(dirPath, f))})`).join(', ')}\n` +
-        `    → add a row to the ${d}/ triage table with a Class verdict (authorable / wire /\n` +
-        `      open / no door / no gate — see the classification rule at the top of the ledger).\n` +
-        `      The site COUNT is computed; do not write one into the row.`,
-    );
-  }
-}
-
-// B4. The remaining-strip map, gated in BOTH directions.
-//
-//   forward — a file with strip sites must have a row;
-//   reverse — a row whose file has reached zero strip sites FAILS.
-//
-// The reverse pin is the important half. A worklist that can outlive its work
-// will: this ledger has already had to record that it once listed a shipped
-// feature as a TODO, and the ADR-0010 debt list needed the same pin for the same
-// reason. A row that cannot survive its own completion cannot rot.
-const stripDeclared = new Map<string, Set<string>>();
-for (const row of parsed.strip) {
-  const perDir = stripDeclared.get(row.dir) ?? new Set<string>();
-  stripDeclared.set(row.dir, perDir);
-  perDir.add(row.file);
-
-  const abs = path.join(SRC, row.dir, row.file);
-  if (!fs.existsSync(abs)) {
-    errors.push(
-      `ledger:${row.line} — remaining-strip map lists \`${row.dir}/${row.file}\`, which does not exist.\n` +
-        `    → the file moved or was deleted; drop the row.`,
-    );
-    continue;
-  }
-  const strip = analyzeSites(abs).filter((s) => s.posture === 'strip').length;
-  if (strip === 0) {
-    errors.push(
-      `ledger:${row.line} — \`${row.dir}/${row.file}\` has NO strip sites left, but still has a row in the\n` +
-        `    remaining-strip map.\n` +
-        `    → the file is CLOSED: delete the row. The subtotals are computed and will\n` +
-        `      follow — no number is written by hand.\n` +
-        `      This table is a worklist; a row that outlives its work is how this ledger rotted before.`,
-    );
-    continue;
+  // B5. A triaged directory with open files must carry a remaining-strip section.
+  // Without this the whole section could vanish and the forward pin above would
+  // never run for it — "0 strip" and "nobody looked" must not read the same.
+  for (const dir of parsed.triagedDirs) {
+    const t = model.triaged.find((x) => x.dir === dir);
+    if (t && t.openFiles.length > 0 && !parsed.stripDirs.includes(dir)) {
+      errors.push(
+        `\`${dir}/\` has ${t.openFiles.length} file(s) with strip sites but no remaining-strip section.\n` +
+          `    → add \`#### \\\`${dir}/\\\` — remaining strip sites\` with a row per open file.`,
+      );
+    }
   }
 
-  // The Class cell is a machine-readable input to the computed subtotal, so its
-  // FORM is gated here (never its verdict).
-  const parsedClass = parseClassCell(row.classCell);
-  if (!parsedClass) {
-    errors.push(
-      `ledger:${row.line} — \`${row.dir}/${row.file}\`'s Class cell "${row.classCell}" is not a verdict.\n` +
-        `    → one of: ${VERDICTS.join(', ')}; optionally \` (p)\`; optionally a split\n` +
-        `      (\`mixed · 6 authorable, 2 wire\`). The subtotal is computed from this cell.`,
-    );
-  } else {
-    const res = bucketize(parsedClass, strip);
-    if ('error' in res) errors.push(`ledger:${row.line} — \`${row.dir}/${row.file}\` ${res.error}`);
-  }
-}
+  /* ── report ───────────────────────────────────────────────────────────────── */
 
-for (const [d, perDir] of stripDeclared) {
-  const dirPath = path.join(SRC, d);
-  if (!fs.existsSync(dirPath)) continue;
-  const missing = listSchemaFiles(dirPath).filter(
-    (f) => !perDir.has(f) && countStripSites(path.join(dirPath, f)) > 0,
+  if (errors.length) {
+    console.error(`\n✗ strictness ledger: ${errors.length} drift(s)\n`);
+    for (const e of errors) console.error(`  ${e}\n`);
+    console.error(`  The ledger is ${LEDGER_PATH} (prose — hand-written).`);
+    console.error(`  Every count is computed: check:strictness-ledger --list prints them.\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const triageFiles = parsed.triage.reduce((a, r) => a + r.files.length, 0);
+  console.log(
+    `✓ strictness ledger: ${triageFiles} file(s) across ${parsed.triagedDirs.length} triaged director(ies) — ` +
+      `every row names a live sited file, no undeclared schema files.`,
   );
-  if (missing.length) {
-    errors.push(
-      `\`${d}/\` has ${missing.length} file(s) with strip sites missing from the remaining-strip map: ` +
-        `${missing.map((f) => `${f} (${countStripSites(path.join(dirPath, f))})`).join(', ')}\n` +
-        `    → add a row under \`#### \\\`${d}/\\\` — remaining strip sites\` with a per-schema Class\n` +
-        `      verdict. The strip/site COUNTS are computed; do not write them into the row.`,
-    );
-  }
+  console.log(
+    `✓ remaining-strip map: ${parsed.strip.length} open file(s) / ${model.global.strip} strip site(s) across ` +
+      `${parsed.stripDirs.length} director(ies) — no file with strip sites is missing a row, ` +
+      `no closed file still carries one, every Class cell resolves.`,
+  );
+  console.log('✓ the counts, computed here and committed nowhere (--list prints each one):');
+  for (const line of formatGlobalCounts(model)) console.log(`    ${line}`);
 }
-
-// B5. A triaged directory with open files must carry a remaining-strip section.
-// Without this the whole section could vanish and the forward pin above would
-// never run for it — "0 strip" and "nobody looked" must not read the same.
-for (const dir of parsed.triagedDirs) {
-  const t = model.triaged.find((x) => x.dir === dir);
-  if (t && t.openFiles.length > 0 && !parsed.stripDirs.includes(dir)) {
-    errors.push(
-      `\`${dir}/\` has ${t.openFiles.length} file(s) with strip sites but no remaining-strip section.\n` +
-        `    → add \`#### \\\`${dir}/\\\` — remaining strip sites\` with a row per open file.`,
-    );
-  }
-}
-
-/* ── report ───────────────────────────────────────────────────────────────── */
-
-if (errors.length) {
-  console.error(`\n✗ strictness ledger: ${errors.length} drift(s)\n`);
-  for (const e of errors) console.error(`  ${e}\n`);
-  console.error(`  The ledger is ${LEDGER_PATH} (prose — hand-written).`);
-  console.error(`  Every count is computed: check:strictness-ledger --list prints them.\n`);
-  process.exit(1);
-}
-
-const triageFiles = parsed.triage.reduce((a, r) => a + r.files.length, 0);
-console.log(
-  `✓ strictness ledger: ${triageFiles} file(s) across ${parsed.triagedDirs.length} triaged director(ies) — ` +
-    `every row names a live sited file, no undeclared schema files.`,
-);
-console.log(
-  `✓ remaining-strip map: ${parsed.strip.length} open file(s) / ${model.global.strip} strip site(s) across ` +
-    `${parsed.stripDirs.length} director(ies) — no file with strip sites is missing a row, ` +
-    `no closed file still carries one, every Class cell resolves.`,
-);
-console.log('✓ the counts, computed here and committed nowhere (--list prints each one):');
-for (const line of formatGlobalCounts(model)) console.log(`    ${line}`);
