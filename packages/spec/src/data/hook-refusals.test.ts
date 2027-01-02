@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { HookSchema, HookRefusalSchema, HookContextSchema } from './hook.zod';
 import {
+  batchHookMemberRefused,
   HOOK_REFUSAL_CODE_PATTERN,
   HOOK_REFUSAL_MESSAGE_HOLE_REFUSED,
   hookRefusalCodesThrownIn,
@@ -709,6 +710,12 @@ describe('a regular expression in the source opens no comment and no string (#48
         expect(r.error!.issues.find((i) => i.path.join('.') === 'body.source')?.message).toContain(`'${word}'`);
       }
     }
+  });
+
+  it('refuses a member of one record that a batch hook reads after one on the line', () => {
+    const source = `const u = ${URL}; return ctx.input.qty;`;
+    const r = HookSchema.safeParse({ ...base, batch: true, body: body(source) });
+    expect(r.error?.issues.map((i) => i.message)).toEqual([batchHookMemberRefused('input')]);
   });
 
   const THROWN = "throw Object.assign(new Error('x'), { code: 'A_B' });";
