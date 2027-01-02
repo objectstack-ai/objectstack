@@ -4041,6 +4041,7 @@ const pt = {
         metadataWrite: "Criar e alterar os metadados deste aplicativo como rascunhos (dentro das suas próprias permissões) — uma pessoa os publica",
         unrecognised: "Permissão não reconhecida: {{scope}}",
       },
+      privateRecords: "Os registros que o seu aplicativo marca como privados permanecem fechados a assistentes conectados desta forma, mesmo que você possa abri-los.",
       deny: "Negar",
       authorize: "Autorizar",
       submitting: "Autorizando…",

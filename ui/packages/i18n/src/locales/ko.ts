@@ -3947,6 +3947,7 @@ const ko = {
         metadataWrite: "이 앱의 메타데이터를 초안으로 작성 및 변경(본인 권한 범위 내), 게시는 사람이 합니다",
         unrecognised: "인식할 수 없는 권한: {{scope}}",
       },
+      privateRecords: "앱에서 비공개로 표시한 레코드는 본인이 열 수 있더라도 이 방식으로 연결된 어시스턴트에는 공개되지 않습니다.",
       deny: "거부",
       authorize: "허용",
       submitting: "허용 중…",

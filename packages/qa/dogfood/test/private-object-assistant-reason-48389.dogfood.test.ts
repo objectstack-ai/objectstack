@@ -217,6 +217,22 @@ describe('an assistant signed in through the browser, and an object marked priva
       expect(await callTool(asAssistant('member'), validate, LEAVE)).toEqual({ isError: true, text: `Object "${LEAVE}" not found` });
     });
 
+    it('a read with `expand` names it too, and a call refused for its own fault keeps that fault', async () => {
+      const expand: Call = ['query_records', (objectName) => ({ objectName, expand: ['room'] })];
+      const faulty: Call = ['query_records', (objectName) => ({ objectName, fields: ['no_such_field'] })];
+      const answers = async (call: Call) => {
+        const [holder, member] = [await callTool(asAssistant('holder'), call, LEAVE), await callTool(asAssistant('member'), call, LEAVE)];
+        return { holder: JSON.parse(holder.text), member: JSON.parse(member.text) };
+      };
+      const expanded = await answers(expand);
+      expect(expanded.holder.error).toEqual({ code: 'OBJECT_NOT_FOUND', message: say('agent_private_object'), status: 404 });
+      expect(expanded.member.error).toEqual({ code: 'OBJECT_NOT_FOUND', message: `Object '${LEAVE}' named in 'expand' is not served to you, so nothing was read.`, status: 404 });
+      const faults = await answers(faulty);
+      expect(faults.holder.error).toMatchObject({ code: 'INVALID_FIELD', status: 400 });
+      expect(faults.holder).toEqual(faults.member);
+      expect(faults.holder.notRecorded).toEqual({ object: LEAVE });
+    });
+
     it('names neither an object nor a way around it', () => {
       for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
         expect(catalog.agent_private_object, locale).toBeTruthy();
@@ -251,7 +267,8 @@ describe('an assistant signed in through the browser, and an object marked priva
 
   it('an API key acts as the person: served with the grant, refused without it as before', async () => {
     for (const who of ['holder', 'reader']) {
-      for (const call of READS) expect((await callTool(asKey(who), call, LEAVE)).isError, `${who} ${call[0]}`).toBe(false);
+      // The one record is the holder's own, so the reader has none to get by id.
+      for (const call of who === 'holder' ? READS : READS.slice(0, 3)) expect((await callTool(asKey(who), call, LEAVE)).isError, `${who} ${call[0]}`).toBe(false);
       for (const dataset of [LEAVE_FIGURES, BOOKED_FIGURES]) expect((await callTool(asKey(who), DATASET_CALL, dataset)).isError, `${who} ${dataset}`).toBe(false);
     }
     for (const call of OBJECT_CALLS) expect(await callTool(asKey('member'), call, LEAVE), call[0]).toEqual(withoutReason(call, LEAVE));

@@ -3947,6 +3947,7 @@ const de = {
         metadataWrite: "Die Metadaten dieser App als Entwürfe erstellen und ändern (im Rahmen Ihrer eigenen Berechtigungen) – veröffentlicht werden sie von einer Person",
         unrecognised: "Unbekannte Berechtigung: {{scope}}",
       },
+      privateRecords: "Datensätze, die Ihre App als privat kennzeichnet, bleiben für so verbundene Assistenten geschlossen, auch wenn Sie sie öffnen dürfen.",
       deny: "Ablehnen",
       authorize: "Autorisieren",
       submitting: "Autorisiere…",

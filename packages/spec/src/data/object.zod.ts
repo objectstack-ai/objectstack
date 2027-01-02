@@ -882,6 +882,11 @@ export { isTenancyDisabled } from './tenancy-disabled';
  *   otherwise narrow the result — sees all rows, while non-admins without an
  *   explicit grant see none.
  *
+ * An assistant a person signed in through the browser (OAuth over MCP) reaches
+ * no `private` object, read or write, whatever that person holds: its ceiling
+ * sets grant by `'*'`, and the explicit grant is the person's, never the
+ * connection's (ADR-0090 D10).
+ *
  * Pair with the object's `requiredPermissions` (D3) to additionally gate access
  * on holding a capability.
  */
@@ -913,7 +918,7 @@ export const ObjectAccessConfigSchema = lazySchema(() => strictObject({
   },
 }, {
   default: z.enum(['public', 'private']).default('public')
-    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS).'),
+    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS; closed to an assistant a person signed in through the browser, for reads and writes, whatever the person holds).'),
 }));
 
 /**
@@ -5062,7 +5067,7 @@ const ObjectSchemaBase = strictObject(
    * via the posture-gated superuser bypass. Absent ⇒ `public` (today's
    * allow-by-default behaviour; no migration for existing objects).
    */
-  access: ObjectAccessConfigSchema.optional().describe('[ADR-0066 D2] Object exposure posture (public-by-default vs private secure-by-default).'),
+  access: ObjectAccessConfigSchema.optional().describe('[ADR-0066 D2] Object exposure posture (public-by-default vs private secure-by-default). A private object is closed to an assistant a person signed in through the browser, whatever the person holds.'),
 
   /**
    * [ADR-0066 D3/⑤] Capability contract — capability name(s) (permission-set

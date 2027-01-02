@@ -130,3 +130,34 @@ describe('OAuthConsentPage — every MCP scope in words (objectstack#26587)', ()
     expect(row).not.toBe(UNRECOGNISED_EN.replace('{{scope}}', UNKNOWN_SCOPE));
   });
 });
+
+/**
+ * A data scope reaches no record of an object marked
+ * `access: { default: 'private' }`, whatever the person holds, so the page says
+ * it where such a scope is asked for, and only there.
+ */
+describe('OAuthConsentPage — records marked private stay closed', () => {
+  const PRIVATE_RECORDS_EN = en.oauth.consent.privateRecords;
+
+  it.each(['data:read', 'data:write', 'openid data:read data:write'])('says so once for %s', async (scope) => {
+    await renderConsent(scope, 'en');
+
+    expect(await scopeRows()).toHaveLength(scope.split(' ').length);
+    expect(screen.getAllByTestId('oauth-consent-private-records').map((p) => p.textContent)).toEqual([PRIVATE_RECORDS_EN]);
+  });
+
+  it('says nothing of records where no data scope is asked for', async () => {
+    await renderConsent('openid profile actions:execute metadata:write', 'en');
+
+    expect(await scopeRows()).toHaveLength(4);
+    expect(screen.queryByTestId('oauth-consent-private-records')).toBeNull();
+  });
+
+  it.each(BUILT_IN_LANGUAGE_CODES.filter((language) => language !== 'en'))('says it in %s', async (language) => {
+    await renderConsent('data:read', language);
+
+    const sentence = (await screen.findByTestId('oauth-consent-private-records')).textContent;
+    expect(sentence).toBeTruthy();
+    expect(sentence).not.toBe(PRIVATE_RECORDS_EN);
+  });
+});

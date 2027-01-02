@@ -83,6 +83,21 @@ function refusal(
 }
 
 /**
+ * Why `objectName` is not served, where the bridge says it: the sentence its
+ * `describeObject` refuses an object marked private with (a 404), which it does
+ * only where the person an assistant acts for could read the object. `undefined`
+ * for a hidden and a made-up name alike, and for any other failure.
+ */
+async function notServedReason(bridge: McpDataBridge, objectName: string): Promise<string | undefined> {
+  try {
+    await bridge.describeObject(objectName);
+    return undefined;
+  } catch (err) {
+    return err instanceof Error && (err as { status?: unknown }).status === 404 ? err.message : undefined;
+  }
+}
+
+/**
  * The fields of `objectName` as this caller is served them, or a refusal: no
  * definition member on the bridge (`NOT_IMPLEMENTED`), no such object served
  * (`OBJECT_NOT_FOUND`). Unlike the annotation reads, this read DECIDES the
@@ -107,7 +122,8 @@ async function servedFieldMap(
     throw refusal(
       'OBJECT_NOT_FOUND',
       404,
-      `Object '${objectName}' named in '${param}' is not served to you, so nothing was read.`,
+      (await notServedReason(bridge, objectName))
+        ?? `Object '${objectName}' named in '${param}' is not served to you, so nothing was read.`,
       { object: objectName, param },
     );
   }

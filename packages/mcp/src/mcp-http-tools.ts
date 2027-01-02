@@ -2223,8 +2223,10 @@ async function notRecordedMembersOf(
   let served: unknown;
   try {
     served = await bridge.describeObject(objectName);
-  } catch {
-    return undefined;
+  } catch (err) {
+    // A 404 is a bridge saying why the object is not served: not served all the same.
+    if ((err as { status?: unknown } | null | undefined)?.status !== 404) return undefined;
+    served = null;
   }
   let notRecorded: NotRecordedMembers['notRecorded'];
   if (served == null) {

@@ -4098,6 +4098,7 @@ const zh = {
         metadataWrite: '以草稿形式构建和修改此应用的元数据（不超出您自己的权限），由人来发布',
         unrecognised: '无法识别的权限：{{scope}}',
       },
+      privateRecords: '您的应用标记为私有的记录，不对以这种方式连接的助手开放，即使您本人可以打开。',
       deny: '拒绝',
       authorize: '授权',
       submitting: '授权中…',
