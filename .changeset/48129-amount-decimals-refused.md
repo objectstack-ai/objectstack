@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/objectql': minor
+'@object-ui/types': patch
 ---
 
 feat(objectql): a currency field can refuse an amount with more decimals than its currency has
