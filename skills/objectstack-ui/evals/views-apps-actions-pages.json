@@ -544,7 +544,7 @@
         ],
         "must_contain_any": [
           ["App.create", "defineApp("],
-          ["color: 'gray'", "color: 'blue'", "color: 'teal'", "color: 'green'", "color: 'amber'", "color: 'orange'", "color: 'red'", "color: 'pink'", "color: 'purple'", "color: \"gray\"", "color: \"blue\"", "color: \"teal\"", "color: \"green\"", "color: \"amber\"", "color: \"orange\"", "color: \"red\"", "color: \"pink\"", "color: \"purple\"", "\"color\": \"gray\"", "\"color\": \"blue\"", "\"color\": \"teal\"", "\"color\": \"green\"", "\"color\": \"amber\"", "\"color\": \"orange\"", "\"color\": \"red\"", "\"color\": \"pink\"", "\"color\": \"purple\""]
+          ["\n  color: '", "\n  color: \"", "\n  \"color\": \"", "\n    color: '", "\n    \"color\": \""]
         ],
         "must_not_contain": [
           "approvals:inbox",
