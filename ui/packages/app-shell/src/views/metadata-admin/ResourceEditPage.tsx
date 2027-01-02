@@ -156,6 +156,8 @@ import {
   type StudioRefusal,
 } from '../studio-design/metadataError.js';
 import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
+import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
+import { holdsTexts, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -486,6 +488,17 @@ function shippedLayerOf(layered: MetadataLayered<unknown> | null): Record<string
  */
 function holdsNoLayer(layered: MetadataLayered<unknown> | null): boolean {
   return !!layered && layered.code == null && layered.overlay == null && layered.effective == null;
+}
+
+/**
+ * Whether the published item is another one than the page loaded
+ * (objectstack#48074): the stored row by its version, and what the package's
+ * files hold by its text, which a development server takes over from a
+ * recompiled package. `null` for either (not loaded, not answered) says nothing.
+ */
+function publishedItemMoved(loaded: MetadataLayered<unknown> | null, served: MetadataLayered<unknown> | null): boolean {
+  if (!loaded || !served) return false;
+  return loaded.overlayVersion !== served.overlayVersion || JSON.stringify(loaded.code) !== JSON.stringify(served.code);
 }
 
 /**
@@ -1448,6 +1461,15 @@ function MetadataResourceEditPageImpl({
   // Snapshot of the last saved draft. Used by Cancel to revert in-flight
   // edits, and as the source-of-truth when entering edit mode.
   const draftSnapshotRef = React.useRef<Record<string, unknown> | null>(null);
+  // objectstack#47973 — counts the documents installed: the translations
+  // typed over one (`ownTexts` below) go with it, unless `keepTexts` says
+  // that its save left them unwritten.
+  const [installs, setInstalls] = React.useState(0);
+  const installDraft = React.useCallback((doc: Record<string, unknown>, keepTexts = false) => {
+    setDraft(doc);
+    draftSnapshotRef.current = doc;
+    if (!keepTexts) setInstalls((n) => n + 1);
+  }, []);
 
   // Last successful save timestamp — surfaced as "Saved HH:MM" indicator
   // next to the Save button. objectstack#36902 — there is no auto-save: a
@@ -1845,8 +1867,7 @@ function MetadataResourceEditPageImpl({
         // `view` unwraps an expanded ViewItem's `config` into a
         // `{ list | form }` family key). No-op for types without a hook.
         const initial = config.toDraft ? config.toDraft(rawInitial) : rawInitial;
-        setDraft(initial);
-        draftSnapshotRef.current = initial;
+        installDraft(initial);
         // objectstack#27629 — kept inspector verdicts judged the buffer this load replaces.
         setInspectorVerdicts({});
         // objectui#11773 — the next save is pinned to what the draft read
@@ -2246,6 +2267,61 @@ function MetadataResourceEditPageImpl({
   });
   const packagedReason = usePackagedItemReadOnlyReason(packagedOwner, layered, locale);
   const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && packagedOwner === null && !draftRefused;
+  // objectstack#47973 — the item's own names where a translation stored in its
+  // writable package covers them, as an app installed as a copy stores every
+  // language: the form, the canvas and the inspectors show and edit the one in
+  // the session's language, and the Save writes it beside the item. `draft`
+  // stays the document as stored, which the Source tab shows.
+  const ownTexts = useHeldEdits({
+    client,
+    type,
+    name,
+    packageId: canWrite && !createMode && !loading ? readActivePackageBinding() : null,
+    doc: draft,
+    reads: installs,
+    generation: installs,
+  });
+  const { language: session } = useObjectTranslation();
+  const reloadAppTranslations = useReloadAppTranslations();
+  const shownDraft = ownTexts.shown;
+  const editOwnTexts = ownTexts.edit;
+  const shownRef = React.useRef({ draft, shownDraft });
+  React.useLayoutEffect(() => {
+    shownRef.current = { draft, shownDraft };
+  });
+  /** An edit channel of the document as stored, for a surface that shows `shownDraft`. */
+  const overShown = React.useCallback(
+    (commit: typeof handleDraftChange): typeof handleDraftChange =>
+      (next) => {
+        if (!ownTexts.held) return commit(next);
+        const from = shownRef.current;
+        const { doc, shown } = editOwnTexts(from.draft, typeof next === 'function' ? next(from.shownDraft) : next);
+        // Two edits in one event build on each other.
+        shownRef.current = { draft: doc, shownDraft: shown };
+        commit(doc);
+      },
+    [ownTexts.held, editOwnTexts],
+  );
+  const handleShownDraftChange = React.useMemo(() => overShown(handleDraftChange), [overShown, handleDraftChange]);
+  const handleShownChange = React.useMemo(() => overShown(handleCreateAwareChange), [overShown, handleCreateAwareChange]);
+  const textNote = useHeldTextNote(holdsTexts(draft, ownTexts.held), ownTexts.held, locale);
+  const textNoteLine = textNote && (
+    <p role="note" className="mb-3 text-2xs leading-snug text-muted-foreground" data-testid="resource-text-language-note">
+      {textNote}
+    </p>
+  );
+  /** Write the pending translations; the reason when they were refused, which keeps them on the page. */
+  async function saveOwnTexts(): Promise<string | null> {
+    if (ownTexts.pending.size === 0) return null;
+    try {
+      await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) });
+    } catch (err) {
+      return formatMetadataError(err);
+    }
+    await reloadAppTranslations(session);
+    emitMetadataRefresh();
+    return null;
+  }
   // Auto-enable design mode for designer-capable types. We do this once
   // per (type,name) navigation so the user lands in the productive
   // state instead of having to click "Edit". An item this caller cannot
@@ -2348,6 +2424,19 @@ function MetadataResourceEditPageImpl({
     setError(null);
     setPublishRefused(null);
     setIssues([]);
+    // objectstack#47973 — only a translation was typed: the item itself is not written.
+    if (!createMode && !draftDiffers && ownTexts.pending.size > 0) {
+      const refused = await saveOwnTexts();
+      if (refused !== null) setError(refused);
+      else {
+        setInstalls((n) => n + 1);
+        setLastSavedAt(new Date());
+        const label = typeof shownDraft.label === 'string' && shownDraft.label.trim() ? shownDraft.label.trim() : name;
+        toast.success(tFormat('engine.studio.save.done', locale, { items: label }), { id: STUDIO_SAVE_TOAST_ID });
+      }
+      setSaving(false);
+      return;
+    }
     judgeNavEntriesAsAdded(draft);
     if (createMode) {
       setRevealIssues(true);
@@ -2649,6 +2738,7 @@ function MetadataResourceEditPageImpl({
           { id: STUDIO_SAVE_TOAST_ID },
         );
       }
+      const textsRefused = await saveOwnTexts();
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
@@ -2728,8 +2818,8 @@ function MetadataResourceEditPageImpl({
       // the canonical draft shape after a save (e.g. the backend re-expands
       // a view into the ViewItem `config` wrapper).
       const fresh = config.toDraft ? config.toDraft(rawFresh) : rawFresh;
-      setDraft(fresh);
-      draftSnapshotRef.current = fresh;
+      installDraft(fresh, textsRefused !== null);
+      if (textsRefused !== null) setError(textsRefused);
       setLastSavedAt(new Date());
       setDestructiveIssues(null);
       setPendingItem(null);
@@ -2977,8 +3067,7 @@ function MetadataResourceEditPageImpl({
         recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
         // objectstack#29793 — the published item as its author wrote it.
         const fresh = authoredPublished(type, lay as AuthoredLayers);
-        setDraft(fresh);
-        draftSnapshotRef.current = fresh;
+        installDraft(fresh);
         // Designer-capable types stay in design mode; allow the auto-on
         // effect to re-trigger after this reset.
         if (getMetadataPreview(type) || hasItemTypeTabs(type)) {
@@ -3105,8 +3194,7 @@ function MetadataResourceEditPageImpl({
       const rawFresh: Record<string, unknown> = authored ? authored.body : draftReal ?? freshBaseline;
       // Same wire-to-editor normalisation the load and save refreshes apply.
       const fresh = config.toDraft ? config.toDraft(rawFresh) : rawFresh;
-      setDraft(fresh);
-      draftSnapshotRef.current = fresh;
+      installDraft(fresh);
       // objectui#11773 — the publish dropped the draft the held version named;
       // the re-read says what the next save is pinned to (normally "no draft
       // row").
@@ -3208,8 +3296,7 @@ function MetadataResourceEditPageImpl({
       recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
       // objectstack#29793 — the published item as its author wrote it.
       const fresh = authoredPublished(type, lay as AuthoredLayers);
-      setDraft(fresh);
-      draftSnapshotRef.current = fresh;
+      installDraft(fresh);
       setHasDraft(false);
       setDraftChanges(null);
       setDraftDiagnostics(undefined);
@@ -3230,7 +3317,7 @@ function MetadataResourceEditPageImpl({
   // small (a single metadata record) so this is fine on each render.
   // Used to surface an "unsaved" indicator next to the Save button.
   // Must be declared BEFORE any early returns to preserve hook order.
-  const isDirty = React.useMemo(() => {
+  const draftDiffers = React.useMemo(() => {
     if (createMode) return createDraftHoldsEdit(draft, untouchedCreateDraft);
     const snap = draftSnapshotRef.current;
     if (!snap) return false;
@@ -3240,6 +3327,7 @@ function MetadataResourceEditPageImpl({
       return false;
     }
   }, [draft, createMode, untouchedCreateDraft]);
+  const isDirty = draftDiffers || ownTexts.pending.size > 0;
 
   // objectstack#38833 — the item's draft state follows a change made outside
   // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
@@ -3251,7 +3339,10 @@ function MetadataResourceEditPageImpl({
   // `PENDING_DRAFTS_POLL_MS` poll finds the ledger moved (objectstack#32592
   // phase 1), and every publish path in this tab sends it too. On a pulse the
   // page reads the item's own draft once, at the address its saves write, and
-  // acts only when the draft's presence differs from what the page shows:
+  // acts only when the draft's presence differs from what the page shows, or,
+  // with no draft, the published item does (objectstack#48074: `os push`, which
+  // leaves no draft). A pulse sent while this page itself writes asks for the
+  // draft alone: that write reads the published item back where it changes it.
   //  - no unsaved edit: the page's own load re-runs, so the buffer, the layers,
   //    both pins and the marks are the server's again;
   //  - unsaved edits: ⛔ the buffer is never replaced. A draft that went away
@@ -3260,6 +3351,10 @@ function MetadataResourceEditPageImpl({
   //    a draft that appeared shows nothing yet. Either way the load re-runs
   //    once the page holds no unsaved edit (`outsideDraftBehind`, declared beside
   //    `hasDraft`: the load clears it).
+  // ⛔ A published change under a pending draft never re-runs the load: the
+  // load pins the draft's publish to the published version it reads, and the
+  // publish would then replace that change without a question. Left alone, it
+  // meets the conflict dialog.
   // A pulse that arrives while the page loads, saves, publishes or discards is
   // checked after that settles; an unchanged answer changes nothing.
   // objectstack#44285 — a page whose load got no answer runs that load again on
@@ -3267,14 +3362,20 @@ function MetadataResourceEditPageImpl({
   // (a re-read of the same item failed under them) hold it the same way. A
   // client that was never answered is replaced on the same pulse
   // (`useMetadataClient`), and that alone starts the load.
-  const [outsidePulse, setOutsidePulse] = React.useState(0);
-  const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
-  React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
-  const outsideCheckHeld = createMode || loading || saving || publishing || discardingAiDraft;
+  const [outsidePulse, setOutsidePulse] = React.useState({ sent: 0, byOthers: 0 });
+  const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(outsidePulse);
+  const ownWrite = saving || publishing || discardingAiDraft;
+  const ownWriteRef = React.useRef(ownWrite);
+  ownWriteRef.current = ownWrite;
+  React.useEffect(() => subscribeMetadataRefresh(() => {
+    const byOthers = ownWriteRef.current ? 0 : 1;
+    setOutsidePulse((prev) => ({ sent: prev.sent + 1, byOthers: prev.byOthers + byOthers }));
+  }), []);
+  const outsideCheckHeld = createMode || loading || ownWrite;
   // A change seen under unsaved edits, and the page now holds none.
   const outsideRelease = outsideDraftBehind && !isDirty;
   React.useEffect(() => {
-    if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
+    if ((outsidePulse.sent === outsidePulseChecked.sent && !outsideRelease) || outsideCheckHeld || !name) return;
     let cancelled = false;
     const pulse = outsidePulse;
     if (unloadedBy) {
@@ -3286,6 +3387,20 @@ function MetadataResourceEditPageImpl({
     }
     void (async () => {
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
+      // A refused read (403) and a failed one (no answer, no pin) say nothing
+      // about the draft: the page keeps what it shows. "No draft" is a `null`
+      // answer pinned `If-None-Match: *` (`draftPinOf`).
+      const unread = 'refused' in read || (read.answer === null && read.pin === null);
+      const pending = !('refused' in read) && !!extractDraftBody(read.answer);
+      // No draft, here or there: the page shows the published item, asked for
+      // at the address of its load. A failed read says nothing about it.
+      const ownPulse = pulse.byOthers === outsidePulseChecked.byOthers;
+      const served = cancelled || outsideRelease || ownPulse || unread || hasDraft || pending
+        ? null
+        : await client.layered<any>(type, name, {
+            ...(ownerPackageId ? { packageId: ownerPackageId } : {}),
+            ...(bundleMember ? { member: bundleMember } : {}),
+          }).catch(() => null);
       if (cancelled) return;
       setOutsidePulseChecked(pulse);
       // The load reads the item as it is now. The flag is cleared here, not by
@@ -3296,12 +3411,7 @@ function MetadataResourceEditPageImpl({
         setReloadKey((k) => k + 1);
         return;
       }
-      // A refused read (403) and a failed one (no answer, no pin) say nothing
-      // about the draft: the page keeps what it shows. "No draft" is a `null`
-      // answer pinned `If-None-Match: *` (`draftPinOf`).
-      if ('refused' in read || (read.answer === null && read.pin === null)) return;
-      const pending = !!extractDraftBody(read.answer);
-      if (pending === hasDraft) return;
+      if (unread || (pending === hasDraft && !publishedItemMoved(layered, served))) return;
       if (!isDirty) {
         setReloadKey((k) => k + 1);
         return;
@@ -3316,7 +3426,7 @@ function MetadataResourceEditPageImpl({
     return () => {
       cancelled = true;
     };
-  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty, unloadedBy]);
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, ownerPackageId, bundleMember, hasDraft, layered, isDirty, unloadedBy]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item
@@ -3437,7 +3547,8 @@ function MetadataResourceEditPageImpl({
   // list read for ‹ ›) is not mounted twice.
   const packageLabel =
     (layered?.packageId as string | undefined) ?? (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined);
-  const itemLabel = typeof draft.label === 'string' && draft.label.trim() !== '' ? draft.label : name;
+  // objectstack#47973 — the name its box shows, which may be a translation.
+  const itemLabel = typeof shownDraft.label === 'string' && shownDraft.label.trim() !== '' ? shownDraft.label : name;
   // objectstack#42831 — a customized item says so here too, and its Restore
   // names the customization package ("Reset overlay" named none: 403).
   const customization = packagedOwner !== null ? servedCustomizationOf(layered?.effective, packagedOwner) : null;
@@ -3501,7 +3612,9 @@ function MetadataResourceEditPageImpl({
       </div>
     );
 
-  if (loading) {
+  // The names are typed over what their stored translations show, so the page
+  // opens once those are read (objectstack#47973).
+  if (loading || ownTexts.reading) {
     return (
       <DraftVerdictContext.Provider value={serverDiagnostics}>
         {renderFrame(
@@ -3523,6 +3636,18 @@ function MetadataResourceEditPageImpl({
         {renderFrame(
           <div className="p-6">
             <StudioRefusalStrip refusal={draftRefused} locale={locale} className="px-3 py-2 text-sm" />
+          </div>,
+        )}
+      </DraftVerdictContext.Provider>
+    );
+  }
+
+  if (ownTexts.unread) {
+    return (
+      <DraftVerdictContext.Provider value={serverDiagnostics}>
+        {renderFrame(
+          <div className="p-6">
+            <StudioRefusalStrip refusal={{ message: textsUnreadSentence(name, ownTexts.unread, locale) }} locale={locale} className="px-3 py-2 text-sm" />
           </div>,
         )}
       </DraftVerdictContext.Provider>
@@ -3584,6 +3709,7 @@ function MetadataResourceEditPageImpl({
     if (draftSnapshotRef.current) {
       setDraft(draftSnapshotRef.current);
     }
+    ownTexts.cancel();
     setIssues([]);
     setError(null);
     // Cancel reverts the draft to the last saved snapshot, so the document the
@@ -4454,7 +4580,7 @@ function MetadataResourceEditPageImpl({
                           type={type}
                           name={name}
                           packageId={createMode ? undefined : packageLabel}
-                          draft={draft}
+                          draft={shownDraft}
                           baseline={
                             !createMode
                               ? ((layered?.effective as Record<string, unknown> | undefined) ?? undefined)
@@ -4476,7 +4602,7 @@ function MetadataResourceEditPageImpl({
                             readOnly
                               ? undefined
                               : (patch) =>
-                                  handleDraftChange((d) => ({ ...(d as Record<string, unknown>), ...patch }))
+                                  handleShownDraftChange((d) => ({ ...(d as Record<string, unknown>), ...patch }))
                           }
                         />
                       </div>
@@ -4575,6 +4701,7 @@ function MetadataResourceEditPageImpl({
                         )}
                       </div>
                       <div className="p-4">
+                        {inspectorTab !== 'source' && textNoteLine}
                         {inspectorTab === 'source' ? (
                           <JsonSourceEditor
                             value={draft}
@@ -4590,12 +4717,12 @@ function MetadataResourceEditPageImpl({
                           <InspectorComponent
                             type={type}
                             name={name}
-                            draft={draft}
+                            draft={shownDraft}
                             shipped={shippedLayerOf(layered)}
                             savedItem={() => draftSnapshotRef.current}
                             selection={selection}
                             onPatch={(patch) =>
-                              handleDraftChange((d) => ({
+                              handleShownDraftChange((d) => ({
                                 ...(d as Record<string, unknown>),
                                 ...patch,
                               }))
@@ -4615,9 +4742,9 @@ function MetadataResourceEditPageImpl({
                             <DefaultInspectorComponent
                               type={type}
                               name={name}
-                              draft={draft}
+                              draft={shownDraft}
                               onPatch={(patch) =>
-                                handleCreateAwareChange((d) => ({
+                                handleShownChange((d) => ({
                                   ...(d as Record<string, unknown>),
                                   ...patch,
                                 }))
@@ -4642,8 +4769,8 @@ function MetadataResourceEditPageImpl({
                               schema={schema}
                               idPath={formIdPath}
                               form={createMode && config.createSchema ? undefined : entry?.form}
-                              value={draft}
-                              onChange={handleCreateAwareChange}
+                              value={shownDraft}
+                              onChange={handleShownChange}
                               issues={displayIssues}
                               hiddenFields={effectiveHiddenFields}
                               fieldOrder={effectiveFieldOrder}
@@ -4676,14 +4803,15 @@ function MetadataResourceEditPageImpl({
                     {typeTabs.detailsTop}
                   </div>
                 )}
+              {textNoteLine}
               {withReadOnlyReason(
                 <ResourceDetailsForm
                   body={config.detailsBody}
                   schema={schema}
                   idPath={formIdPath}
                   form={createMode && config.createSchema ? undefined : entry?.form}
-                  value={draft}
-                  onChange={handleCreateAwareChange}
+                  value={shownDraft}
+                  onChange={handleShownChange}
                   issues={displayIssues}
                   hiddenFields={effectiveHiddenFields}
                   fieldOrder={effectiveFieldOrder}

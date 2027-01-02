@@ -185,6 +185,7 @@ function makeClient({ draft }: { draft: typeof SOURCE | null }) {
     getDraft: vi.fn(async () => (draft ? { type: 'report', name: draft.name, item: served(draft) } : null)),
     layered: vi.fn(async () => ({ code: null, overlay: null, overlayScope: null, effective: SOURCE, draft })),
     save: vi.fn(async () => ({})),
+    list: vi.fn(async () => []),
     publish: vi.fn(async () => ({})),
     reset: vi.fn(async () => ({})),
   };

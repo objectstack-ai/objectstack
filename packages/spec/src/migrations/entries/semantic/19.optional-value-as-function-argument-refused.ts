@@ -32,19 +32,23 @@ export const entry: SemanticMigration = {
     + 'condition guards; a link under publicSharing.eligibility, also the opening of one issued before; a seed value; the step of an approver expression. A '
     + 'flow with it in a condition or in a value is not registered at the next start, so none of its runs start. '
     + 'Changed with no refusal: an advisory rule is not applied; an assignment rule entry does not match, so the '
-    + 'record goes to a later entry or has no owner; the visibleWhen of a field or a section in a form shows it, and a field that is also required must be filled at each save; '
+    + 'record goes to a later entry or has no owner; the visibleWhen of a field or a section in a form shows it, and a field that is also required must be filled (a create that leaves it empty and an update that clears it are refused); '
     + 'the visibleWhen of a field group, a page block or a tab and the visible of a navigation entry hide it for everybody; '
     + 'an agent\'s trigger.condition does not run the agent; a button\'s visible hides '
     + 'it and its disabled disables it, for everybody; a formula field, a computed field and a default value are '
     + 'empty. ADR-0032 / ADR-0087.',
   acceptanceCriteria:
     'os validate and os build of this release report no finding that says "an optional value needs a default" or "is an optional read"; '
+    + 'neither judges every place, so a search of the whole project for the plain texts ".?", "[?" and "optional." finds no such call either. Not judged, among '
+    + 'others: the criteria of an assignment rule, an expression as a default value or a seed value, '
+    + 'publicSharing.eligibility, the conditions of the built-in Edit and Delete and of a bulk action, the visibleWhen of a '
+    + 'page block, a tab, or a section or field of a form view, the visible of a navigation entry; '
     + 'POST /api/v1/packages/PKG/publish-drafts publishes the item that carries the expression; a save of a record '
     + 'with the field empty and one with it filled both answer as the rule means. For flows saved in the interface, '
     + 'os migrate meta --stored lists no registerFlow TODO (it exits 0 also with one, so read the list). No command names '
     + 'the objects, rules, hooks, actions, assignment rules, pages, navigation, views and agents saved in the interface: bring a syncable package into '
-    + 'files with os pull and validate those, and look through the others for ".?". The server log has no "an optional '
-    + 'value needs a default"; what only the browser evaluates (page blocks, tabs, navigation, buttons, a field that is not required) is not in it. For a '
+    + 'files with os pull, run os validate and search there too, and look through the others for the same three texts. The server log has no "an optional '
+    + 'value needs a default"; what only the browser evaluates (among others page blocks, tabs, navigation, buttons, form sections, field groups, a field that is not required) is not in it. For a '
     + 'stored computed field, run os migrate stored-expressions --changed --apply to correct the records that hold '
     + '[OBJECT OPTIONAL].',
   relevantWhen: {

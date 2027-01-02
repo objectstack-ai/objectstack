@@ -764,6 +764,9 @@ import { HomeAmountHint } from './widgets/CurrencyField.js';
 // `summaryDeclaresCurrency` is the cell's own test for drawing a roll-up as
 // money; the grid footer formats the same field's total by it.
 export { resolveFieldCurrency, summaryDeclaresCurrency };
+// The typed amounts refused for their decimal places, for a host that saves
+// one without a form (objectstack#47742).
+export { amountRefusals } from './currencyPlaces.js';
 
 /**
  * `formatCurrency` lives beside `formatNumberFieldValue` in
