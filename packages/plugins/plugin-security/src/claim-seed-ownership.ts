@@ -28,6 +28,15 @@
  * marketplace install's seed. A dataset they share with the boot bundle is
  * re-reported by the next boot's replay.
  *
+ * ## Not a row that sits in a queue (ADR-0142 D3)
+ *
+ * An assignment rule parks a seeded row in a queue by setting `queue` and
+ * leaving `owner_id` empty, and a person's release puts it back in that state.
+ * Such a row waits to be claimed; it does not lack an owner. So on an object
+ * that carries the platform's `queue` column ({@link carriesQueueColumn}) the
+ * NULL arm also requires `queue IS NULL`. Without that term the row went to the
+ * admin at the first promotion, and again at every boot after a release.
+ *
  * Seed data is loaded during app-plugin `start()`, which runs BEFORE any human
  * user exists (the login admin is minted later, on `kernel:ready`). So seeded
  * rows land with `owner_id = NULL` (the author left it unset — the correct,
@@ -232,9 +241,14 @@
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import type { ServiceObject } from '@objectstack/spec/data';
-import { BULK_PER_ROW_HOOK_LIMIT_ERROR_CODE, MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
+import {
+  BULK_PER_ROW_HOOK_LIMIT_ERROR_CODE,
+  MAX_BULK_PER_ROW_HOOK_ROWS,
+  resolveInjectedColumnProvenance,
+} from '@objectstack/spec/data';
 import { SystemUserId } from '@objectstack/spec/system';
 import type { SeedSettlementSnapshot } from '@objectstack/spec/contracts';
+import { QUEUE_FIELD } from './ownership-queue-gate.js';
 
 interface ClaimOwnershipOptions {
   logger?: {
@@ -369,7 +383,9 @@ function isPerRowHookBudgetRefusal(e: unknown): boolean {
  *    first two unowned; the seed's own report is what names the third. The
  *    chunk keeps the `IN` list inside a driver's bound-parameter limit, and a
  *    chunk can never match more rows than the per-row hook ceiling allows, so
- *    the engine never refuses it whole.
+ *    the engine never refuses it whole. Where the object carries the platform's
+ *    `queue` column the arm adds `queue IS NULL`: a row that sits in a queue is
+ *    waiting to be claimed, not unowned (ADR-0142 D3).
  *  - **seed identity** — `owner_id = usr_system`, unchanged: no guest door, form
  *    door or runtime writer stamps it, so it names only seed or legacy rows.
  *
@@ -377,10 +393,11 @@ function isPerRowHookBudgetRefusal(e: unknown): boolean {
  * `usr_system` (refused at the top of {@link claimSeedOwnership}) — so the two
  * matched sets stay disjoint and their counts sum without double-counting a row.
  */
-function unownedPredicates(seededIds: readonly string[]): Record<string, unknown>[] {
+function unownedPredicates(seededIds: readonly string[], hasQueue: boolean): Record<string, unknown>[] {
+  const unowned = hasQueue ? { owner_id: null, [QUEUE_FIELD]: null } : { owner_id: null };
   const predicates: Record<string, unknown>[] = [];
   for (let at = 0; at < seededIds.length; at += CLAIM_PAGE_ROWS) {
-    predicates.push({ owner_id: null, id: { $in: seededIds.slice(at, at + CLAIM_PAGE_ROWS) } });
+    predicates.push({ ...unowned, id: { $in: seededIds.slice(at, at + CLAIM_PAGE_ROWS) } });
   }
   predicates.push({ owner_id: SystemUserId.SYSTEM });
   return predicates;
@@ -393,6 +410,15 @@ function hasOwnerField(schema: ServiceObject): boolean {
     return fields.some((f) => f?.name === 'owner_id');
   }
   return Object.prototype.hasOwnProperty.call(fields, 'owner_id');
+}
+
+/**
+ * [ADR-0142 D3] Does the object carry the platform's `queue` column with
+ * storage behind it? The engine's own test for its assignment rules. A field
+ * named `queue` that the author declared is a business field and answers no.
+ */
+function carriesQueueColumn(schema: ServiceObject): boolean {
+  return resolveInjectedColumnProvenance(schema, QUEUE_FIELD) === 'injected-provisioned';
 }
 
 /**
@@ -933,7 +959,7 @@ export async function claimSeedOwnership(
     const claim = storedExpressionReadsOwner(schema) ? claimPredicateByRow : claimPredicateInBatches;
 
     let updated = 0;
-    for (const where of unownedPredicates(seededIds)) {
+    for (const where of unownedPredicates(seededIds, carriesQueueColumn(schema))) {
       try {
         updated += await claim(io, schema.name, where, logger);
       } catch (e) {

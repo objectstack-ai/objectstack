@@ -584,6 +584,14 @@ export interface RuntimePackageScope {
    * ({@link fieldTargetsOutsideClosure}). Every other reader ignores it.
    */
   dependenciesFixed?: boolean;
+  /**
+   * [#47982] Names of the written package's own objects that are still drafts.
+   * They stay outside the closure, so no verdict moves: `validateListViewFieldRefs`
+   * and `validatePageObjectBindings` word their refusal by it (publish the
+   * object, `ownDraftObjectWords`). Stated by the host only once one of them
+   * refused the write. Every other reader ignores it.
+   */
+  ownDraftObjects?: readonly string[];
 }
 
 /** The empty limb-5 set: no object is reached through a dataset (#30005). */

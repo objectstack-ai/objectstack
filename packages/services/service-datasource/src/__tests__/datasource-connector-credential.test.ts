@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Pay the driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { ObjectQL } from '@objectstack/objectql';
 import {
   CONNECTOR_CREDENTIAL_SOURCE_SERVICE,
@@ -331,6 +332,7 @@ async function adoptedPluginDriver(source: IConnectorCredentialSource | undefine
       return services.get(n);
     },
     registerService: (n: string, value: unknown) => void services.set(n, value),
+    hook: () => undefined,
     trigger: async () => {},
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };

@@ -648,6 +648,7 @@ import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
   closureDependencyRemedy,
+  ownDraftObjectWords,
   describeFieldPathVerdict,
   indexObjectGraph,
   isUnjudgeable,
@@ -966,7 +967,12 @@ export interface ListViewFieldRefFinding {
  * when `packageScope` is given.
  */
 export interface ListViewFieldRefOptions {
-  packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  packageScope?: {
+    readonly packageId: string;
+    readonly dependencies: readonly string[];
+    /** [#47982] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+    readonly ownDraftObjects?: readonly string[];
+  };
   wholeCollection?: boolean;
 }
 
@@ -1777,6 +1783,19 @@ export function validateListViewFieldRefs(
     path: string,
   ): void => {
     const pkg = closure.packageId;
+    // [#47982] The package's own object, still a draft: publish it, and no dependency is missing.
+    const draft = ownDraftObjectWords(object, closure, 'view');
+    if (draft) {
+      findings.push({
+        severity: 'error',
+        rule: LIST_VIEW_OBJECT_OUTSIDE_CLOSURE,
+        where,
+        path,
+        message: `binds object "${object}", ${draft.is}, so none of the view's field references are checked.`,
+        hint: draft.hint,
+      });
+      return;
+    }
     findings.push({
       // `error`: the save door refuses it — see the section of that name on
       // this module for why, and for the flow door's matching verdict.
