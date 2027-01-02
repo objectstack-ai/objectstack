@@ -113,6 +113,16 @@ type SaveMetaItemRequest = {
      */
     plannedObjectNames?: readonly string[],
     /**
+     * [#48282] The datasets the same step writes, whole and under the names it
+     * writes them as, stated by a door that writes several items one at a time:
+     * an item written before them may chart one. Read by the publish gate on
+     * the types written before `dataset` (`planned-datasets.ts`,
+     * `pending.datasets`). One of a stored dataset's name stands in its place,
+     * as it will once the step ends. Set by server code only; no HTTP door
+     * forwards it.
+     */
+    plannedDatasets?: readonly unknown[],
+    /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.

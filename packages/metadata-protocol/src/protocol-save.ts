@@ -132,6 +132,7 @@ import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } fr
 import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
 import { CreateOnlyTaken, createOnlyConflict, createOnlyTaken, type CreateOnlyHeadReader } from './protocol-save-conflict.js';
 import { holdItemRows } from './stored-item-rows.js';
+import { plannedDatasetsPending } from './planned-datasets.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
@@ -2223,6 +2224,12 @@ export class ProtocolSaveFacet {
         // local rather than on `this`: the gate is per-write and two concurrent
         // saves must not read each other's findings.
         const gatedItem: unknown = request.item;
+        const plannedBeside = {
+            ...((singularType === 'object' || singularType === 'object_extension') && request.plannedObjectNames !== undefined
+                ? { objectNames: request.plannedObjectNames }
+                : {}),
+            ...plannedDatasetsPending(singularType, request.plannedDatasets),
+        };
         const runtimeAdvisories = await host.assertRuntimeAuthoringRules({
             type: request.type,
             name: request.name,
@@ -2251,9 +2258,8 @@ export class ProtocolSaveFacet {
                 : {}),
             // [#46730] The objects the same install or copy writes beside this
             // one, stated by its door: a field may point at one that is not in yet.
-            ...((singularType === 'object' || singularType === 'object_extension') && request.plannedObjectNames !== undefined
-                ? { pending: { objectNames: request.plannedObjectNames } }
-                : {}),
+            // [#48282] …and the datasets it writes, for the charts of this one.
+            ...(Object.keys(plannedBeside).length > 0 ? { pending: plannedBeside } : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives
