@@ -17,15 +17,21 @@
  *
  * ## The order, and which row
  *
- * The lock row is always asked for before the record, by every hold, so no two
- * of them take the two the other way round. It is found from the id as the
+ * The lock row is asked for before the record, by every hold, so no two of them
+ * take the two the other way round. The one exception is a `change` or `remove`
+ * that reads a record its first look did not show: it has that record already
+ * when it asks for the lock row, and can be refused with `LOCK_CONFLICT`. The row is found from the id as the
  * table spells it: a key column may compare without regard to case, so the
  * caller's spelling is only a guess, and the rows that were read are checked
  * against the locks that were taken. A row without its lock is never answered:
  * the missing locks are taken and the rows are read again.
  *
  * Two records can fall on one lock row. A save then waits for the delete of the
- * other record, and nothing else changes.
+ * other record. Two transactions that each take many lock rows, in several
+ * statements, can share two of them and take them the other way round: one is
+ * then refused with `LOCK_CONFLICT`, though they have no record in common. The
+ * count of rows makes that rare (`RECORD_LOCK_ROWS`) and cannot rule it out: in
+ * 30 pairs of deletes that each took 1,600 records with them, 9 of the 60 were refused.
  *
  * ## What is different from PostgreSQL
  *

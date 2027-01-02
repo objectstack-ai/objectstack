@@ -375,7 +375,8 @@ that holds roll-up totals itself: a region is deleted while one of its orders
 gets a new total. The save locks the order and then the region, and the delete
 goes from the region down to its orders. On MySQL it can also happen when one
 transaction updates a record and then saves another that links to it, while
-somebody deletes that record.
+somebody deletes that record. And on MySQL it can, rarely, happen to two large
+operations that have [no record in common](/docs/data-modeling/drivers#a-lock-named-by-an-object).
 
 When two records that one multi-value link names are deleted at the same moment,
 PostgreSQL or MySQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of

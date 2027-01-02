@@ -917,7 +917,8 @@ On MySQL:
 
 - The driver answers once it is connected, and not for a schema it does not manage
   (`schemaMode: 'external'`).
-- The table is made with its rows when the platform sets up its schema. For an account
+- The table is made with its rows when the platform sets up its schema. That takes about
+  a second, once, and the table takes about 7 MB. For an account
   that may not create tables, make it beforehand, and the driver adds the rows:
   `CREATE TABLE _objectstack_object_lock (number INT NOT NULL PRIMARY KEY) ENGINE=InnoDB`.
 - The table must use InnoDB. The driver checks this. With any other storage engine, a
@@ -930,6 +931,12 @@ On MySQL:
   [no link to a deleted record is stored](/docs/data-modeling/fields#a-delete-and-a-save-at-the-same-moment).
   Where the table could not be made, saves go on without this, and the log has a
   warning that names the table.
+- Two records can share a row as well, and a save then waits for the delete of the
+  other record. Two large operations at the same moment, each a delete with hundreds of
+  child records or one transaction with hundreds of saves, can block each other this way,
+  also when they have no record in common. One of them is refused with `LOCK_CONFLICT`
+  (409), nothing of it is stored, and it can be sent again. The table has 262,144 rows for
+  records to keep this rare.
 - The transaction must be one that `driver.beginTransaction()` opened, because the
   server does not say at which isolation level another one runs. Any other fails with
   `PRECONDITION_REQUIRED` (428).

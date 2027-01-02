@@ -27,8 +27,8 @@ const byId = (id: unknown) => ({ where: { id }, fields: ['id'] }) as DriverQuery
 describe('[#48445] the lock row of a record', () => {
   // Servers of two releases must lock the same row: these values may never change.
   it('is fixed for an object and an id, and is never one of an object', () => {
-    expect([OBJECT_LOCK_ROWS, LOCK_TABLE_ROWS]).toEqual([4096, 8192]);
-    expect([['crm_account', 'a1'], ['crm_lead', 'a1'], ['crm_account', 7], ['业务单元', '七']].map(([object, id]) => recordLockRow(object as string, id))).toEqual([5944, 7429, 4519, 8108]);
+    expect([OBJECT_LOCK_ROWS, LOCK_TABLE_ROWS]).toEqual([4096, 266_240]);
+    expect([['crm_account', 'a1'], ['crm_lead', 'a1'], ['crm_account', 7], ['业务单元', '七']].map(([object, id]) => recordLockRow(object as string, id))).toEqual([71480, 56581, 205223, 57260]);
     expect(recordLockRow('crm_account', 7)).toBe(recordLockRow('crm_account', '7'));
     for (let i = 0; i < 500; i++) {
       const row = recordLockRow('crm_account', `r${i}`);

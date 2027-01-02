@@ -69,10 +69,20 @@ import { openMysqlTransaction } from './sql-driver-transactions.js';
 export const OBJECT_LOCK_TABLE = '_objectstack_object_lock';
 /** A power of two, so the row of a number is its low bits. */
 export const OBJECT_LOCK_ROWS = 4096;
-/** [#48445] The rows for records follow those for objects, so that neither ever waits for the other. A power of two as well. */
-export const RECORD_LOCK_ROWS = 4096;
+/**
+ * [#48445] The rows for records follow those for objects, so that neither ever waits for the other. A power of two as well.
+ *
+ * Many more than for objects, because one transaction takes hundreds of them and
+ * two that share two rows can end in a deadlock. 200 saves in one transaction
+ * beside a delete that takes 200 records with it: of 80 deletes, 25 were refused
+ * with 4,096 rows, 1 with 65,536 and none with 262,144. Making those takes about
+ * a second, once, and they take 7 MB.
+ */
+export const RECORD_LOCK_ROWS = 262_144;
 /** Every row of the table: 0 up to this number. */
 export const LOCK_TABLE_ROWS = OBJECT_LOCK_ROWS + RECORD_LOCK_ROWS;
+/** The rows of one insert: under half a megabyte, for a server with a small `max_allowed_packet`. */
+const ROWS_AT_ONCE = 50_000;
 
 /** The row an object locks. */
 export function objectLockRow(number: number): number {
@@ -140,8 +150,13 @@ async function makeTable(knex: Knex): Promise<void> {
   const numbers = new Set(there.map(({ number }) => number));
   const missing = Array.from({ length: LOCK_TABLE_ROWS }, (_, number) => number).filter((number) => !numbers.has(number));
   if (missing.length === 0) return;
-  // One statement, so the rows are there all or not at all. Another server may be making them too.
-  await knex.raw(`insert into ${OBJECT_LOCK_TABLE} (number) values ${missing.map((number) => `(${number})`).join(',')} on duplicate key update number = number`);
+  // One transaction, so the rows are there all or not at all. Another server may be making them too: both go upwards, so one waits for the other.
+  await knex.transaction(async (trx) => {
+    for (let from = 0; from < missing.length; from += ROWS_AT_ONCE) {
+      const values = missing.slice(from, from + ROWS_AT_ONCE).map((number) => `(${number})`).join(',');
+      await trx.raw(`insert into ${OBJECT_LOCK_TABLE} (number) values ${values} on duplicate key update number = number`);
+    }
+  });
 }
 
 /** Why a request got no answer. `fault` is any other error of the database. */
