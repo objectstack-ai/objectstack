@@ -9,7 +9,14 @@ import { StorageServicePlugin } from './storage-service-plugin.js';
 import { SwappableStorageService } from './swappable-storage-service.js';
 import { LocalStorageAdapter } from './local-storage-adapter.js';
 import { S3StorageAdapter } from './s3-storage-adapter.js';
-import { LOCAL_ROOT_SHARED_ENV, MULTI_REPLICA_LOCAL_STORAGE_REFUSAL } from './multi-replica-local-root.js';
+import {
+  LOCAL_ROOT_SHARED_ENV,
+  MULTI_REPLICA_LOCAL_SIGNING_KEY_REFUSAL,
+  MULTI_REPLICA_LOCAL_STORAGE_REFUSAL,
+} from './multi-replica-local-root.js';
+import { deriveLocalSigningSecret } from './local-signing-key.js';
+import { isStorageTokenRefusal } from './local-storage-adapter.js';
+import { DEV_AUTH_SECRET_FALLBACK, resetCloudManagedForTesting } from '@objectstack/core';
 
 /**
  * Plugin-level integration test exercising the settings live-wire.
@@ -751,6 +758,7 @@ describe('StorageServicePlugin: local root under declared replicas (cloud#3814)'
   function declareReplicas(): void {
     vi.stubEnv('OS_EXPECT_MULTI_NODE', '');
     vi.stubEnv('OS_CLUSTER_REPLICAS', '3');
+    vi.stubEnv('OS_AUTH_SECRET', 'one-secret-on-every-replica');
   }
 
   function undeclared(): void {
@@ -758,10 +766,12 @@ describe('StorageServicePlugin: local root under declared replicas (cloud#3814)'
     vi.stubEnv('OS_CLUSTER_REPLICAS', '');
   }
 
-  async function bootLocal(opts: { driver?: string; settings?: ReturnType<typeof makeFakeSettings> } = {}) {
+  async function bootLocal(
+    opts: { driver?: string; settings?: ReturnType<typeof makeFakeSettings>; signingSecret?: string } = {},
+  ) {
     const plugin = new StorageServicePlugin({
       adapter: 'local',
-      local: { rootDir: await fs.mkdtemp(join(tmpdir(), 'oss-replicas-')) },
+      local: { rootDir: await fs.mkdtemp(join(tmpdir(), 'oss-replicas-')), signingSecret: opts.signingSecret },
       registerRoutes: false,
     });
     const ctx = makeCtx();
@@ -852,5 +862,175 @@ describe('StorageServicePlugin: local root under declared replicas (cloud#3814)'
 
     expect(proxy.getInner()).not.toBe(s3);
     expect(ctx._logs.error).toEqual([]);
+  });
+
+  /** Replicas declared over a shared root, with no secret they share. */
+  function declareReplicasWithoutSecret(): void {
+    declareReplicas();
+    vi.stubEnv(LOCAL_ROOT_SHARED_ENV, 'true');
+    vi.stubEnv('OS_AUTH_SECRET', '');
+  }
+
+  it('refuses the boot on a shared local root when no secret is shared, naming the variable', async () => {
+    declareReplicasWithoutSecret();
+    const { ctx } = await bootLocal({ driver: 'redis' });
+
+    const boot = ctx._flushReady();
+    await expect(boot).rejects.toThrow(MULTI_REPLICA_LOCAL_SIGNING_KEY_REFUSAL);
+    await expect(boot).rejects.toThrow(/OS_AUTH_SECRET=/);
+  });
+
+  it('boots without the variable when the host passes its own signing secret', async () => {
+    declareReplicasWithoutSecret();
+    const { ctx } = await bootLocal({ driver: 'redis', signingSecret: 'host-secret' });
+    await expect(ctx._flushReady()).resolves.toBeUndefined();
+  });
+
+  it('boots without the variable when the storage settings select S3, and refuses a change back to local', async () => {
+    declareReplicasWithoutSecret();
+    const settings = s3Settings();
+    const { ctx, proxy } = await bootLocal({ driver: 'redis', settings });
+    await expect(ctx._flushReady()).resolves.toBeUndefined();
+    const s3 = proxy.getInner();
+    expect(s3).toBeInstanceOf(S3StorageAdapter);
+
+    settings.values = { adapter: 'local', local_root: await fs.mkdtemp(join(tmpdir(), 'oss-replicas-swap-')) };
+    settings._emit('storage');
+    await vi.waitFor(() => expect(ctx._logs.error.join('\n')).toContain(MULTI_REPLICA_LOCAL_SIGNING_KEY_REFUSAL));
+    expect(proxy.getInner()).toBe(s3);
+  });
+});
+
+// A link is redeemed by whichever replica the load balancer picks, so each of
+// these "replicas" is a plugin of its own over one root, as two processes are.
+describe('StorageServicePlugin: a local link signed by one replica opens on the others', () => {
+  const KEY = 'user/f1/a.txt';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetCloudManagedForTesting();
+  });
+
+  function secretIs(value: string | undefined): void {
+    vi.stubEnv('OS_AUTH_SECRET', value);
+    vi.stubEnv('AUTH_SECRET', undefined);
+    vi.stubEnv('BETTER_AUTH_SECRET', undefined);
+  }
+
+  async function replica(rootDir: string, opts: { signingSecret?: string; settings?: unknown } = {}) {
+    const plugin = new StorageServicePlugin({
+      adapter: 'local',
+      local: { rootDir, signingSecret: opts.signingSecret },
+      registerRoutes: false,
+    });
+    const ctx = makeCtx();
+    if (opts.settings) ctx.registerService('settings', opts.settings);
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    await ctx._flushReady();
+    const proxy = ctx.getService('storage') as SwappableStorageService;
+    return { proxy, local: () => proxy.getInner() as LocalStorageAdapter };
+  }
+
+  const root = () => fs.mkdtemp(join(tmpdir(), 'oss-links-'));
+  const tokenOf = (url: string) => url.split('/_local/raw/')[1]!;
+  const putToken = async (a: LocalStorageAdapter) => tokenOf((await a.getPresignedUpload(KEY, 60)).uploadUrl);
+  const getToken = async (a: LocalStorageAdapter) => tokenOf((await a.getPresignedDownload(KEY, 60)).downloadUrl);
+
+  /** Whether `adapter` honours the token; any error but the refusal is a fault of the test. */
+  function opens(adapter: LocalStorageAdapter, token: string, op: 'put' | 'get'): boolean {
+    try {
+      return adapter.verifyToken(token, op).k === KEY;
+    } catch (err) {
+      if (isStorageTokenRefusal(err)) return false;
+      throw err;
+    }
+  }
+
+  it('one secret: PUT and GET links open on either replica, and a changed or expired one on neither', async () => {
+    secretIs('shared-secret');
+    const rootDir = await root();
+    const a = (await replica(rootDir)).local();
+    const b = (await replica(rootDir)).local();
+
+    for (const [signer, other] of [[a, b], [b, a]] as const) {
+      const put = await putToken(signer);
+      expect(opens(other, put, 'put')).toBe(true);
+      expect(opens(other, await getToken(signer), 'get')).toBe(true);
+      // Same signature over another key, and a PUT link used to read.
+      const payload = Buffer.from(JSON.stringify({ k: 'user/f2/b.txt', exp: 9e9, op: 'put' })).toString('base64url');
+      expect(opens(other, `${payload}.${put.split('.')[1]}`, 'put')).toBe(false);
+      expect(opens(other, put, 'get')).toBe(false);
+    }
+
+    const stale = await getToken(a);
+    vi.useFakeTimers({ now: Date.now() + 120_000 });
+    try {
+      expect(opens(b, stale, 'get')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('different secrets: each replica refuses the links of the other', async () => {
+    const rootDir = await root();
+    secretIs('secret-one');
+    const a = (await replica(rootDir)).local();
+    secretIs('secret-two');
+    const b = (await replica(rootDir)).local();
+    expect(opens(b, await putToken(a), 'put')).toBe(false);
+    expect(opens(a, await getToken(b), 'get')).toBe(false);
+  });
+
+  it('signs with a derived key, never the raw secret, and an explicit signingSecret wins over it', async () => {
+    secretIs('shared-secret');
+    const rootDir = await root();
+    const derived = (await replica(rootDir)).local();
+    const explicit = (await replica(rootDir, { signingSecret: 'host-secret' })).local();
+    const signedWith = (signingSecret: string) => new LocalStorageAdapter({ rootDir, signingSecret });
+
+    expect(opens(signedWith('shared-secret'), await getToken(derived), 'get')).toBe(false);
+    expect(opens(signedWith(deriveLocalSigningSecret('shared-secret')), await getToken(derived), 'get')).toBe(true);
+    expect(opens(signedWith('host-secret'), await getToken(explicit), 'get')).toBe(true);
+    expect(opens(derived, await getToken(explicit), 'get')).toBe(false);
+  });
+
+  it.each([['a shared secret', 'shared-secret'], ['no secret', undefined]])(
+    'a settings change keeps the links signed before it valid — %s',
+    async (_name, secret) => {
+      secretIs(secret);
+      const settings = makeFakeSettings({ adapter: 'local', local_root: await root() });
+      const { proxy, local } = await replica(await root(), { settings });
+      const before = local();
+      const put = await putToken(before);
+
+      settings.values = { adapter: 'local', local_root: await root() };
+      settings._emit('storage');
+      await vi.waitFor(() => expect(proxy.getInner()).not.toBe(before));
+
+      expect(opens(local(), put, 'put')).toBe(true);
+    },
+  );
+
+  it('no secret: a random key per process, and never the published development secret', async () => {
+    secretIs(undefined);
+    vi.stubEnv('NODE_ENV', 'development');
+    const rootDir = await root();
+    const a = (await replica(rootDir)).local();
+    const b = (await replica(rootDir)).local();
+    const token = await getToken(a);
+    expect(opens(a, token, 'get')).toBe(true);
+    expect(opens(b, token, 'get')).toBe(false);
+    const forger = new LocalStorageAdapter({ rootDir, signingSecret: deriveLocalSigningSecret(DEV_AUTH_SECRET_FALLBACK) });
+    expect(opens(a, await getToken(forger), 'get')).toBe(false);
+  });
+
+  it('a cloud-managed process: environments on one OS_AUTH_SECRET refuse the links of each other', async () => {
+    secretIs('shared-secret');
+    vi.stubEnv('OS_CLOUD_MANAGED', '1');
+    resetCloudManagedForTesting();
+    const a = (await replica(await root())).local();
+    const b = (await replica(await root())).local();
+    expect(opens(b, await getToken(a), 'get')).toBe(false);
   });
 });

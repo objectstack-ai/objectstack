@@ -121,6 +121,8 @@ import {
   withSuggestion,
   type AdminScopeDraft,
 } from './studioAccessModel.js';
+import { draftHeldTexts, useAccessTexts } from './studioAccessTexts.js';
+import { StudioAccessTextsNote } from './StudioAccessTextsNote.js';
 import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
 import {
   AccessDraftLine,
@@ -165,6 +167,8 @@ type Loaded =
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
+
+const NO_BODY: Record<string, unknown> = {};
 
 /** An object row as the closure reads it: its name, `isSystem` and `_packageId` as served. */
 type ServedObject = { name: string; isSystem: boolean; packageId?: string; sharingModel: StudioOverviewSharingModel };
@@ -321,7 +325,20 @@ function AccessSetPage({
   const readOf = `${packageId}/${name}`;
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
-  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const canWrite = readOnlyReason === null;
+  // objectstack#47973 — its name and description where a translation the package stores covers them.
+  const [installs, setInstalls] = React.useState(0);
+  // The next read leaves the names typed as they are: their translation was refused.
+  const keepTexts = React.useRef(false);
+  const texts = useAccessTexts({
+    client,
+    type: 'permission',
+    name,
+    packageId: canWrite && base ? packageId : null,
+    doc: current ?? NO_BODY,
+    reads: installs,
+  });
+  const dirty = !!(edit && base && definitionsDiffer(edit, base)) || texts.pending.size > 0;
   const { hold, judging } = useSaveHold(dirty ? current : null, loaded.kind === 'read' ? loaded.verdict : undefined, base);
   // The page takes no edit from here on, not only once the read below has started.
   const readAgain = React.useCallback(() => {
@@ -371,11 +388,11 @@ function AccessSetPage({
   // would drop an edit the author has already made over it (objectstack#45925).
   React.useLayoutEffect(() => {
     setEdit(null);
+    if (!keepTexts.current) setInstalls((n) => n + 1);
+    if (loaded.kind !== 'loading') keepTexts.current = false;
   }, [loaded]);
 
-  const canWrite = readOnlyReason === null;
-
-  const openLabel = typeof current?.label === 'string' ? current.label : undefined;
+  const openLabel = typeof texts.shown.label === 'string' ? texts.shown.label : undefined;
   useRegisterAssistantEditor(current ? { type: 'permission', name, label: openLabel } : null);
 
   // Leaving the set drops the edit; its own tabs keep it.
@@ -426,11 +443,11 @@ function AccessSetPage({
     );
   }
 
-  const item: StudioAccessItem = { name, body: current, draft: loaded.fromDraft, published: listed?.published ?? true };
+  const item: StudioAccessItem = { name, body: texts.shown, draft: loaded.fromDraft, published: listed?.published ?? true };
   // The header reads the list's (translated) label and description until the edit changes them;
   // the editor's buffer is the untranslated authored body, which is what a save writes.
   const editedText = !!edit && (edit.label !== base.label || edit.description !== base.description);
-  const shown = !editedText && listed ? listed : item;
+  const shown = !editedText && !texts.held && listed ? listed : item;
   const label = accessLabelOf(shown);
   const description = accessDescriptionOf(shown);
   const used = packagePositionsUsing(name, data.positions);
@@ -461,10 +478,10 @@ function AccessSetPage({
     t === 'usage' ? c('tab.usage', { n: used.length }) : c(`tab.${t}` as const);
 
   async function save() {
-    if (!edit || loaded.kind !== 'read' || reading) return;
+    if (!dirty || !current || loaded.kind !== 'read' || reading) return;
     setSaving(true);
     setSaveError(null);
-    const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, live: loaded.live, askClash: clash.ask });
+    const outcome = await saveSetDraft(client, { name, packageId, body: current, pin: loaded.pin, live: loaded.live, askClash: clash.ask });
     if (outcome.kind !== 'saved') setSaving(false);
     if (outcome.kind === 'undecided') return;
     if (outcome.kind === 'refused') {
@@ -473,6 +490,7 @@ function AccessSetPage({
         // one place it stays until the author edits or saves again.
         setSaveError(c('save.conflict'));
         setEdit(null);
+        texts.cancel();
         readAgain();
         await data.refresh();
       } else {
@@ -480,8 +498,15 @@ function AccessSetPage({
       }
       return;
     }
-    toast.success(c('save.saved'));
-    sayWhatCameIn('permission', edit, outcome.body, locale);
+    try {
+      await texts.saveBy((held, pending) => draftHeldTexts(client, held, pending), outcome.body);
+      toast.success(c('save.saved'));
+    } catch (err) {
+      // The set's draft is in and is read below; the names typed stay, to be saved over it.
+      keepTexts.current = true;
+      setSaveError(c('save.failed', { reason: refusalSentence(err) }));
+    }
+    sayWhatCameIn('permission', current, outcome.body, locale);
     onDraftSaved?.();
     await data.refresh();
     setSaving(false);
@@ -506,6 +531,7 @@ function AccessSetPage({
    */
   async function rolledBack() {
     setEdit(null);
+    texts.cancel();
     readAgain();
     onDraftSaved?.();
     await data.refresh();
@@ -671,7 +697,7 @@ function AccessSetPage({
               </span>
             )}
           </span>
-          <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => { setEdit(null); texts.cancel(); }} data-testid="studio-access-set-discard">
             {c('save.discard')}
           </Button>
           <Button size="sm" disabled={reading || judging || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
@@ -689,14 +715,18 @@ function AccessSetPage({
       {menu.dialogs}
       {dialog === 'edit' && (
         <EditSetDialog
+          // Opened before the texts are read, it starts over with them.
+          key={texts.reading ? 'reading' : 'read'}
+          closed={texts.closed}
           label={accessLabelOf(item)}
           description={accessDescriptionOf(item)}
+          note={<StudioAccessTextsNote name={name} texts={texts} />}
           onClose={() => setDialog(null)}
           onDone={(nextLabel, nextDescription) => {
-            const next: SetDefinition = { ...current, label: nextLabel };
+            const next: SetDefinition = { ...(texts.shown as SetDefinition), label: nextLabel };
             if (nextDescription) next.description = nextDescription;
             else delete next.description;
-            change(next);
+            change(texts.edit(current, next).doc as SetDefinition);
             setDialog(null);
           }}
         />
@@ -851,13 +881,18 @@ function UsageTab({ packageId, used }: { packageId: string; used: StudioAccessIt
 
 /** 编辑权限集 (mockup `editSet`): name and description, kept in the page's edit until it is saved. */
 function EditSetDialog({
+  closed,
   label,
   description,
+  note,
   onClose,
   onDone,
 }: {
+  /** No name can be typed: its stored translations are not read. */
+  closed: boolean;
   label: string;
   description: string;
+  note: React.ReactNode;
   onClose: () => void;
   onDone: (label: string, description: string) => void;
 }): React.ReactElement {
@@ -872,13 +907,14 @@ function EditSetDialog({
           <DialogTitle>{c('edit.title')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
+          {note}
           <div className="space-y-1">
             <Label htmlFor="studio-access-edit-label">{c('new.name')}</Label>
-            <Input id="studio-access-edit-label" value={nextLabel} onChange={(e) => setNextLabel(e.target.value)} />
+            <Input id="studio-access-edit-label" value={nextLabel} disabled={closed} onChange={(e) => setNextLabel(e.target.value)} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="studio-access-edit-description">{c('new.description')}</Label>
-            <Input id="studio-access-edit-description" value={nextDescription} onChange={(e) => setNextDescription(e.target.value)} />
+            <Input id="studio-access-edit-description" value={nextDescription} disabled={closed} onChange={(e) => setNextDescription(e.target.value)} />
           </div>
           {error && (
             <p className="text-sm text-destructive" role="alert">
@@ -892,6 +928,7 @@ function EditSetDialog({
           </Button>
           <Button
             size="sm"
+            disabled={closed}
             data-testid="studio-access-set-edit-done"
             onClick={() => {
               if (!nextLabel.trim()) {

@@ -68,7 +68,8 @@ import {
 } from './seed-repeated-key.js';
 // [#44126] The person the rows a load creates belong to.
 import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
-import { packagesOfSeeds, purgeMarkKey, readPurgeMarks } from './seed-purge-mark.js';
+import { isNeededSeed, samplesLeftOutOf } from './seed-needed-sets.js';
+import { packagesOfSeeds, purgeMarkKey, readPurgeMarks, storedTime, type PurgeMark } from './seed-purge-mark.js';
 import { SeedTimezones } from './seed-timezone.js';
 import { StoredRows } from './stored-rows.js';
 import { SeedBatchIds } from './seed-batch-ids.js';
@@ -552,17 +553,52 @@ function seedDeferredKeyRowId(objectName: string, rowOrganization: string, autho
   return `seed_${digest.slice(0, 32)}`;
 }
 
-/**
- * [#47862] The keys recorded for one object, each with the id of its
- * {@link SEED_LANDED_KEY_OBJECT} row, which a load that creates the seed row
- * again writes the new row's id to. No id for a key this load recorded itself.
- */
-type RecordedLandedKeys = Map<string, string | undefined>;
+/** [#47862] One recorded key's {@link SEED_LANDED_KEY_OBJECT} row; `undefined` for a key this load recorded itself. */
+interface RecordedLandedKey {
+  /** The id of that row, which a load that creates the seed row again writes the new row's id to. */
+  readonly rowId: string | undefined;
+  /** [#48059] When the key was recorded, in milliseconds. */
+  readonly at: number;
+}
+
+/** [#48059] What a load knows of the samples it leaves out. */
+interface SamplesLeftOut {
+  /** Per object, every value a reference can name such a row by: its key, its `name` and its `id`. */
+  readonly rows: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Per object, the key its samples declare. */
+  readonly keyFields: ReadonlyMap<string, string | string[]>;
+  /** The links to them this load did not write. */
+  readonly linked: Set<string>;
+}
+
+function readSamplesLeftOut(datasets: ReadonlyArray<unknown>): SamplesLeftOut {
+  const rows = new Map<string, Set<string>>();
+  const keyFields = new Map<string, string | string[]>();
+  for (const dataset of datasets as ReadonlyArray<{ object?: unknown; externalId?: unknown; records?: unknown } | null>) {
+    if (typeof dataset?.object !== 'string' || !Array.isArray(dataset.records)) continue;
+    const key = (dataset.externalId || DEFAULT_EXTERNAL_ID_FIELD) as string | string[];
+    keyFields.set(dataset.object, key);
+    const values = rows.get(dataset.object) ?? new Set<string>();
+    rows.set(dataset.object, values);
+    for (const record of dataset.records as ReadonlyArray<Record<string, unknown> | null>) {
+      for (const field of new Set([key, DEFAULT_EXTERNAL_ID_FIELD, 'id'])) {
+        const value = typeof field === 'string' ? record?.[field] : undefined;
+        if (typeof value === 'string' && value !== '') values.add(value);
+      }
+    }
+  }
+  return { rows, keyFields, linked: new Set() };
+}
+
+/** [#47862] The keys recorded for one object. */
+type RecordedLandedKeys = Map<string, RecordedLandedKey | undefined>;
 
 /** [#47862] One key to record, with the id of the row this load CREATED for it, if it created one. */
 interface LandedKey {
   readonly seedKey: string;
   readonly recordId?: string;
+  /** [#48059] The key was recorded before a purge of the package's samples, and the load found its row: see {@link SeedLoaderService.confirmLandedSeedRows}. */
+  readonly seenAfterPurge?: true;
 }
 
 /**
@@ -580,8 +616,8 @@ interface LandedKeyLedger {
   readonly withdrawnRows: Map<string, number>;
   /** References to such rows this load left as they are. */
   withdrawnReferences: number;
-  /** [#47863] The packages whose samples this organization purged, with the ids of their marks. */
-  readonly purged: ReadonlyMap<string, readonly string[]>;
+  /** [#47863] The packages whose samples this organization purged, with their marks. */
+  readonly purged: ReadonlyMap<string, PurgeMark>;
   /** [#47863] Per object, the keys of the rows a purge mark kept out, in {@link seedLandedKey}'s form. */
   readonly keptOut: Map<string, Set<string>>;
   /** [#47863] How many rows a purge mark kept out, per package. */
@@ -1080,6 +1116,11 @@ export interface SeedLoadOptions {
    * Absent, or `undefined` at a position: no installed package's.
    */
   readonly packages?: ReadonlyArray<string | undefined>;
+  /**
+   * [#48059] The sample datasets this load leaves out. A link that names one of
+   * their rows, where no such row is there, is left empty and is no error.
+   */
+  readonly samplesLeftOut?: ReadonlyArray<unknown>;
 }
 
 export interface SeedLoaderServiceOptions {
@@ -1315,6 +1356,10 @@ export class SeedLoaderService implements ISeedLoaderService {
   private landedKeyLedger?: LandedKeyLedger;
   /** [#47863] The CURRENT {@link load}'s datasets, each by the installed package it came from. Reset per `load`. */
   private packageOfDataset: ReadonlyMap<unknown, string> = new Map();
+  /** [#48059] The rows of the samples the CURRENT load leaves out. Reset per `load`. */
+  private samplesLeftOut: SamplesLeftOut = readSamplesLeftOut([]);
+  /** [#48059] The results of datasets declared `sample: false`: see {@link isNeededResult}. */
+  private readonly neededResults = new WeakSet<object>();
   /** [#41986] The keys this load's writing datasets wrote or matched, per object and package (`seed-repeated-key.ts`). */
   private seedLoadKeys = new SeedLoadKeys();
   /** [#42086] The CURRENT load's {@link SeedLoadOptions.ahead}; reset per `load`. */
@@ -1380,6 +1425,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       const from = options.packages?.[i];
       return from === undefined ? [] : [[seed, from]];
     }));
+    this.samplesLeftOut = readSamplesLeftOut(options.samplesLeftOut ?? []);
     try {
       return await runWithAdvisoryAggregation(
         () => this.loadDatasets(request),
@@ -1399,6 +1445,14 @@ export class SeedLoaderService implements ISeedLoaderService {
    */
   insertsWithoutOwner(): SeedRowsWithoutOwner[] {
     return this.loadOwner?.withoutOwner() ?? [];
+  }
+
+  /**
+   * [#48059] Is `result`, an entry of a {@link load}'s `results`, the one of a
+   * dataset declared `sample: false`? For a caller that counts sample rows.
+   */
+  isNeededResult(result: unknown): boolean {
+    return typeof result === 'object' && result !== null && this.neededResults.has(result);
   }
 
   /** [#34458] How many person references {@link resolveHeldPersonReferences} still holds. */
@@ -1733,9 +1787,11 @@ export class SeedLoaderService implements ISeedLoaderService {
     // the in-memory insertedRecords map (keyed by the dataset's externalId)
     // resolved everything, but on replay any per-record miss fell through to
     // the DB probe and silently failed. See the replay corruption fix below.
-    const externalIdByObject = new Map<string, string | string[]>(
-      request.seeds.map(d => [d.object, d.externalId || DEFAULT_EXTERNAL_ID_FIELD]),
-    );
+    const externalIdByObject = new Map<string, string | string[]>([
+      // [#48059] A sample this load leaves out may be there from an earlier one: it is found by its own key.
+      ...this.samplesLeftOut.keyFields,
+      ...request.seeds.map((d): [string, string | string[]] => [d.object, d.externalId || DEFAULT_EXTERNAL_ID_FIELD]),
+    ]);
     const refMap = this.buildReferenceMap(graph, externalIdByObject);
 
     // 4.5 [#11339] Collect declared pointer pairs (`referenceVia`) per seeded
@@ -1791,6 +1847,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         dataset, config, refMap, insertedRecords, deferredUpdates, allErrors
       );
       allResults.push(result);
+      if (isNeededSeed(dataset)) this.neededResults.add(result);
 
       if (config.haltOnError && result.errored > 0) {
         // Deliberately `warn`, and audited as such in #4729: this line reports
@@ -2032,7 +2089,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     const { ahead, packageId, ...request } = stored;
     const listed = packagesOfSeeds(request.seeds);
     const packageOf = (seed: unknown): string | undefined => packageId ?? listed.get(seed);
-    const options = (seeds: ReadonlyArray<unknown>): SeedLoadOptions => ({ ...(ahead ? { ahead } : {}), packages: seeds.map(packageOf) });
+    const options = (seeds: ReadonlyArray<unknown>): SeedLoadOptions => ({ ...(ahead ? { ahead } : {}), packages: seeds.map(packageOf), samplesLeftOut: samplesLeftOutOf(seeds) });
     const admitted: unknown[] = [];
     const refusals: ReferenceResolutionError[] = [];
     for (const seed of request.seeds) {
@@ -2245,6 +2302,15 @@ export class SeedLoaderService implements ISeedLoaderService {
     const keyFields: ReadonlySet<string> = new Set(Array.isArray(externalId) ? externalId : [externalId]);
     /** [#47863] The package this dataset came from, when this organization purged its samples and the load honours that. */
     const purgedPackage = this.purgedPackageOf(dataset);
+    /**
+     * [#48059] When the samples of a `sample: false` dataset's package were
+     * purged. A key recorded before that does not hold its row back: a purge by
+     * a version that did not declare the key deleted it, not a person.
+     */
+    const neededSincePurge = this.neededSincePurgeOf(dataset);
+    const outdatedKey = (seedKey: string): boolean =>
+      neededSincePurge !== undefined && (recordedKeys?.get(seedKey)?.at ?? Number.NaN) < neededSincePurge;
+    const holdsBack = (seedKey: string): boolean => recordedKeys!.has(seedKey) && !outdatedKey(seedKey);
     /** [#31021] Record index → the key its row is recorded under once it lands. */
     const landedKeyByRecordIndex = new Map<number, string>();
     /**
@@ -3187,13 +3253,13 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (rowLandedWithEmptyKeyReference() !== undefined) return false;
         // [#47863] No row of a purged package is added, whether or not it landed before.
         if (purgedPackage !== undefined) return true;
-        if (key !== '' && recordedKeys.has(landedKeyOf(record, i))) return true;
+        if (key !== '' && holdsBack(landedKeyOf(record, i))) return true;
         // [#44373] Landed under an earlier version: recorded with the parent's name in the key.
-        if (treeKeyFields.length > 0 && recordedKeys.has(landedKeyOf(withTreeText(), i))) return true;
+        if (treeKeyFields.length > 0 && holdsBack(landedKeyOf(withTreeText(), i))) return true;
         // [#34856] Landed while a reference in its key was empty: recorded
         // under the id it landed with, whether the reference is still empty
         // (the record keys `''`) or resolves now.
-        return deferredLandedKey !== '' && recordedKeys.has(deferredLandedKey);
+        return deferredLandedKey !== '' && holdsBack(deferredLandedKey);
       };
       let withdrawnRow = false;
       let withdrawnAsked = recordedKeys === undefined;
@@ -3301,6 +3367,8 @@ export class SeedLoaderService implements ISeedLoaderService {
         let sawUnresolved = false;
         /** [#31021] Elements naming a seed row a person removed from this organization. */
         let withdrawnItems = 0;
+        /** [#48059] Those among them that name a sample row this load leaves out. */
+        let leftOutItems = 0;
 
         for (const item of items) {
           // A blank hole (`isMissing`: null, undefined, `''`, whitespace-only)
@@ -3311,8 +3379,11 @@ export class SeedLoaderService implements ISeedLoaderService {
           const outcome = await this.resolveReferenceItem(ref, item, insertedRecords, config);
           // [#31021] No link to write for this element: its target is gone on
           // purpose. Handled once the field's other elements are known (below).
-          if (outcome.status === 'withdrawn') {
+          // [#48059] A sample left out in the row's key: pass 2 settles it, with the row there.
+          const keyLeftOut = outcome.status === 'withdrawn' && outcome.leftOut === true && keyFields.has(ref.field);
+          if (outcome.status === 'withdrawn' && !keyLeftOut) {
             withdrawnItems++;
+            if (outcome.leftOut) leftOutItems++;
             continue;
           }
           if (outcome.status === 'invalid') {
@@ -3332,7 +3403,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             invalidItem = true;
             break;
           }
-          if (outcome.status === 'unresolved') {
+          if (outcome.status === 'unresolved' || outcome.status === 'withdrawn') {
             unresolvedItem = item;
             sawUnresolved = true;
             break;
@@ -3457,7 +3528,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             withdrawnRow = true;
             break;
           }
-          this.landedKeyLedger!.withdrawnReferences += withdrawnItems;
+          if (withdrawnItems > leftOutItems) this.landedKeyLedger!.withdrawnReferences += withdrawnItems - leftOutItems;
           // A single link is left as it is: no column is written, so a matched
           // row keeps what it holds and a created row lands without the link.
           if (!ref.multiple) {
@@ -3846,6 +3917,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (id === undefined) continue;
         if (insertedRecordIndexes.has(recordIndex)) landed.set(seedKey, { seedKey, recordId: id });
         else if (!recordedKeys.has(seedKey) && !landed.has(seedKey)) landed.set(seedKey, { seedKey });
+        else if (outdatedKey(seedKey) && !landed.has(seedKey)) landed.set(seedKey, { seedKey, seenAfterPurge: true });
       }
       await this.recordLandedKeys(objectName, [...landed.values()], recordedKeys);
     }
@@ -4036,7 +4108,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     | { status: 'kept'; value: unknown }
     | { status: 'invalid'; hint: string }
     | { status: 'unresolved'; miss?: DatabaseProbeOutcome }
-    | { status: 'withdrawn' }
+    | { status: 'withdrawn'; leftOut?: true }
   > {
     if (typeof value === 'object') {
       const wrapped = (value as Record<string, unknown>).externalId;
@@ -4087,6 +4159,11 @@ export class SeedLoaderService implements ISeedLoaderService {
     // key: a person removed it. Asked only once every probe has missed, so the
     // record can never stand in for a row that is there.
     if (await this.isWithdrawnSeedTarget(ref.targetObject, ref.targetField, value)) return { status: 'withdrawn' };
+    // [#48059] Nor is it here when the load leaves the sample it belongs to out.
+    if (this.samplesLeftOut.rows.get(ref.targetObject)?.has(value)) {
+      this.samplesLeftOut.linked.add(`${ref.field}: '${value}' (${ref.targetObject})`);
+      return { status: 'withdrawn', leftOut: true };
+    }
     return { status: 'unresolved', miss: fromDatabase };
   }
 
@@ -4409,6 +4486,8 @@ export class SeedLoaderService implements ISeedLoaderService {
       let stillUnresolved = false;
       /** [#31021] Elements naming a seed row a person removed from this organization. */
       let withdrawnItems = 0;
+      /** [#48059] Those among them that name a sample row this load leaves out. */
+      let leftOutItems = 0;
 
       for (const item of items) {
         // The same blank rule pass 1 drops a hole by: the deferred value is the
@@ -4424,6 +4503,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#31021] Gone on purpose — no link to write, and no miss to report.
         if (outcome.status === 'withdrawn') {
           withdrawnItems++;
+          if (outcome.leftOut) leftOutItems++;
           continue;
         }
         // 'invalid' can't reach pass 2 (pass 1 drops it), but treat it as a
@@ -4441,7 +4521,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       // leftover count must match an entry in `errors`. A multi-value link
       // with elements left writes those below, like any back-fill.
       if (!stillUnresolved && withdrawnItems > 0) {
-        this.landedKeyLedger!.withdrawnReferences += withdrawnItems;
+        if (withdrawnItems > leftOutItems) this.landedKeyLedger!.withdrawnReferences += withdrawnItems - leftOutItems;
         if (!deferred.multiple || resolvedItems.length === 0) {
           const resultEntry = allResults.find(r => r.object === deferred.objectName);
           if (resultEntry) resultEntry.referencesDeferred--;
@@ -6201,13 +6281,13 @@ export class SeedLoaderService implements ISeedLoaderService {
     try {
       const query: EngineQueryOptions = {
         where: { organization_id: ledger.organizationId, object_name: objectName },
-        fields: ['id', 'seed_key'],
+        fields: ['id', 'seed_key', 'created_at'],
         context: { isSystem: true },
       };
       const rows = await this.engine.find(SEED_LANDED_KEY_OBJECT, query);
       for (const row of rows || []) {
         const key = (row as { seed_key?: unknown } | null | undefined)?.seed_key;
-        if (typeof key === 'string' && key !== '') keys.set(key, this.extractId(row));
+        if (typeof key === 'string' && key !== '') keys.set(key, { rowId: this.extractId(row), at: storedTime((row as { created_at?: unknown }).created_at) });
       }
     } catch (error) {
       // Discriminated by error TYPE, as `loadExistingRecords` is: a table not
@@ -6232,10 +6312,42 @@ export class SeedLoaderService implements ISeedLoaderService {
     return Boolean(this.landedKeyLedger.keptOut.get(targetObject)?.has(key)) || (await this.landedKeysOf(targetObject)).has(key);
   }
 
-  /** [#47863] The package `dataset` came from, when this load honours a purge of its samples. */
+  /** [#47863] The package `dataset` came from, when this load honours a purge of its samples and the dataset is one. */
   private purgedPackageOf(dataset: unknown): string | undefined {
-    const from = this.packageOfDataset.get(dataset);
+    const from = isNeededSeed(dataset) ? undefined : this.packageOfDataset.get(dataset);
     return from !== undefined && this.landedKeyLedger?.honour && this.landedKeyLedger.purged.has(from) ? from : undefined;
+  }
+
+  /** [#48059] When the samples of `dataset`'s package were purged, for a dataset declared `sample: false`. */
+  private neededSincePurgeOf(dataset: unknown): number | undefined {
+    const from = isNeededSeed(dataset) ? this.packageOfDataset.get(dataset) : undefined;
+    return from === undefined ? undefined : this.landedKeyLedger?.purged.get(from)?.at;
+  }
+
+  /**
+   * [#48059] The purge of a package that declares `sample: false` datasets left
+   * these rows of them as they were: in place, or gone because a person had
+   * deleted them before. Their keys are recorded anew, as seen after the purge:
+   * without it they are older than its mark, and the next load would insert a
+   * row again that a person deleted, before the purge or after it. A key with
+   * no record, and every one where nothing keeps the record, is left.
+   */
+  async confirmLandedSeedRows(rows: ReadonlyArray<{ object: string; seedKey: string }>, organizationId?: string): Promise<void> {
+    const organization = rows.length > 0 ? await this.purgeOrganization(organizationId) : undefined;
+    if (organization === undefined) return;
+    const keysOf = new Map<string, Set<string>>();
+    for (const { object, seedKey } of rows) keysOf.set(object, (keysOf.get(object) ?? new Set<string>()).add(seedKey));
+    for (const [object, keys] of keysOf) {
+      const recorded = await this.engine.find(SEED_LANDED_KEY_OBJECT, {
+        where: { organization_id: organization, object_name: object },
+        fields: ['id', 'seed_key'],
+        context: { isSystem: true },
+      });
+      for (const row of recorded ?? []) {
+        const id = this.extractId(row);
+        if (id !== undefined && keys.has(String((row as { seed_key?: unknown }).seed_key))) await this.writeLandedRow(id);
+      }
+    }
   }
 
   /**
@@ -6286,8 +6398,9 @@ export class SeedLoaderService implements ISeedLoaderService {
   private async endSamplePurges(datasets: readonly unknown[], results: readonly SeedLoadResultParsed[]): Promise<void> {
     const ledger = this.landedKeyLedger;
     if (!ledger || ledger.honour || ledger.purged.size === 0 || results.length < datasets.length) return;
-    for (const [packageId, marks] of ledger.purged) {
-      const own = results.filter((_, i) => this.packageOfDataset.get(datasets[i]) === packageId);
+    for (const [packageId, { ids: marks }] of ledger.purged) {
+      // [#48059] Its samples alone: a `sample: false` dataset loads over a purge too.
+      const own = results.filter((_, i) => this.packageOfDataset.get(datasets[i]) === packageId && !isNeededSeed(datasets[i]));
       const wrote = own.some((r) => r.inserted + r.updated > 0);
       const allThere = own.some((r) => r.skipped > 0) && own.every((r) => r.errored === 0);
       if (!wrote && !allThere) continue;
@@ -6325,7 +6438,10 @@ export class SeedLoaderService implements ISeedLoaderService {
     const again = landed.filter(({ seedKey }) => recordedKeys.has(seedKey));
     const keys = landed.filter(({ seedKey }) => !recordedKeys.has(seedKey));
     try {
-      for (const { seedKey, recordId } of again) await this.writeLandedRecordId(recordedKeys.get(seedKey), recordId);
+      for (const { seedKey, recordId, seenAfterPurge } of again) {
+        const rowId = recordedKeys.get(seedKey)?.rowId;
+        if (rowId !== undefined && (recordId !== undefined || seenAfterPurge)) await this.writeLandedRow(rowId, recordId);
+      }
     } catch (err) {
       if (!ledger.writeFailureReported) {
         ledger.writeFailureReported = true;
@@ -6381,16 +6497,18 @@ export class SeedLoaderService implements ISeedLoaderService {
 
   /**
    * [#47862] Write the id of the row a load created again onto its key's
-   * {@link SEED_LANDED_KEY_OBJECT} row. A key this same load recorded has no
-   * row id here and is left: no dataset creates one key's row twice.
+   * {@link SEED_LANDED_KEY_OBJECT} row, with the time of this write; [#48059]
+   * the time alone for a row found in place. A key this same load recorded has
+   * no row id and never comes here: no dataset creates one key's row twice.
    *
    * One update per row: each sets another value, and the engine's `updateEach`
-   * runs the entries of a platform object one by one as well. Only a deliberate load of rows that were deleted pays it. A first
-   * load records its keys in batches, and a load that finds its rows writes none.
+   * runs the entries of a platform object one by one as well. A deliberate load of rows that were deleted pays it, and
+   * [#48059] the first load after a purge, or the purge itself, for the few rows
+   * an app needs. A first load records its keys in batches, and a load that finds its rows writes none.
    */
-  private async writeLandedRecordId(rowId: string | undefined, recordId: string | undefined): Promise<void> {
-    if (rowId === undefined || recordId === undefined) return;
-    await withTransientRetry(() => this.engine.update(SEED_LANDED_KEY_OBJECT, { id: rowId, record_id: recordId, created_at: new Date().toISOString() }, this.seedOptions as any));
+  private async writeLandedRow(rowId: string, recordId?: string): Promise<void> {
+    const row = { id: rowId, ...(recordId === undefined ? {} : { record_id: recordId }), created_at: new Date().toISOString() };
+    await withTransientRetry(() => this.engine.update(SEED_LANDED_KEY_OBJECT, row, this.seedOptions as any));
   }
 
   /**
@@ -6401,12 +6519,19 @@ export class SeedLoaderService implements ISeedLoaderService {
    * healthy replay of that organization from then on — a `warn` would cry wolf.
    */
   private reportWithdrawnSeedRows(): void {
+    const { linked } = this.samplesLeftOut;
+    if (linked.size > 0) {
+      this.logger.info(
+        `[SeedLoader] ${linked.size} link(s) name a row of the sample data this load leaves out, and are not written: ${[...linked].slice(0, 5).join(', ')}`
+          + `${linked.size > 5 ? `, and ${linked.size - 5} more` : ''}.`,
+      );
+    }
     const ledger = this.landedKeyLedger;
     if (!ledger) return;
     for (const [packageId, kept] of ledger.keptOutRows) {
       this.logger.info(
         `[SeedLoader] ${kept} seed row(s) of '${packageId}' were not loaded: organization ${ledger.organizationId} purged the ` +
-          `sample data of that package, so no load adds any. To get it back, load it again: the installed package's ` +
+          `sample data of that package, so no load adds any sample row. To get it back, load it again: the installed package's ` +
           `sample-data reseed, or the seed-replayer service called with { reseed: true }.`,
         { packageId, organizationId: ledger.organizationId, rows: kept },
       );

@@ -103,7 +103,7 @@ import { validateFunctionalCompleteness } from './validate-functional-completene
 import { validateManagedApiMethods } from './validate-managed-api-methods.js';
 import { transferCascadeFindings } from './validate-transfer-cascades.js';
 import { validateViewContainers } from './validate-view-containers.js';
-import { validateWidgetBindings } from './validate-widget-bindings.js';
+import { validateWidgetBindings, type DatasetReadRefusal } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
 import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
@@ -177,6 +177,8 @@ import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js
 import { validateHeldReads } from './held-read-support.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
+import { validateSeedNeededLinks } from './validate-seed-needed-links.js';
+import { validateSeedNeededObjects } from './validate-seed-needed-objects.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateFlowScriptBodies } from './validate-flow-script-bodies.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -587,6 +589,14 @@ export interface AuthoringRuleContext {
    * `validateObjectReferences`.
    */
   undeclaredFieldTargets?: ReadonlyMap<string, string>;
+  /**
+   * [#48246] The datasets the written item newly binds and its reader is
+   * refused, by name, as the dataset doors' own resolution answers (ADR-0150
+   * D3). Set by the runtime publish gate on a `dashboard`, `report`, `view` or
+   * `object` write, only when there is one. Read by `validateWidgetBindings`
+   * and, through the reference-integrity suite, by `validateChartBindings`.
+   */
+  datasetReadRefusals?: ReadonlyMap<string, DatasetReadRefusal>;
   /**
    * [#46695] Set by the runtime gate on an `object_extension` write only: the
    * written package's own published extension of the target, which the write
@@ -1319,7 +1329,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     source: 'packages/lint/src/validate-widget-bindings.ts',
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['dashboard'],
-    run: (stack) => validateWidgetBindings(stack),
+    run: (stack, ctx) =>
+      validateWidgetBindings(stack, ctx.datasetReadRefusals ? { datasetReadRefusals: ctx.datasetReadRefusals } : {}),
   },
   // #16354 — the AUTHORING-TIME leg of the aggregate × field-type contract
   // (director ruling, decision batch #59, 2026-09-06: "both legs, table in
@@ -2664,6 +2675,36 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['seed'],
     run: (stack) => validateSeedRepeatedKeys(stack),
+  },
+  // [#48059] A record of a dataset with `sample: false`, a row the app needs on
+  // every installation, whose reference names a row of the sample data
+  // (`seed-needed-row-names-sample`). Once the samples are purged, or were not
+  // loaded, the link lands empty or the record is refused. ADVISORY: an
+  // optional link is fine without its sample. Judges two datasets against each
+  // other, so the runtime door, which sees one `seed` item, does not ask it.
+  {
+    name: 'validateSeedNeededLinks',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-links.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack, ctx) => validateSeedNeededLinks({ ...stack, objects: objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects }),
+  },
+  // [#48059] A dataset with `sample: false` names an object its own package
+  // does not define (`seed-needed-object-not-own`). GATING, as the install
+  // refuses it too (`foreignNeededSeeds`, per package body). The runtime door
+  // sees one `seed` item and not the objects of its package.
+  {
+    name: 'validateSeedNeededObjects',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-objects.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack) => validateSeedNeededObjects(stack),
   },
   // An active state machine with no (or an empty) `initialStates`: a record
   // can be born in any state, and a `''` target can never land (the engine

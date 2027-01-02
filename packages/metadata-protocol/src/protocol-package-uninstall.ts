@@ -41,7 +41,7 @@ import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.
 import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
-import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
+import type { UninstallGuard, DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
 
 /**
@@ -603,7 +603,7 @@ export function withPairUninstallPass<T extends { type: string; name: string; pa
 /** The body of `ObjectStackProtocolImplementation#runUninstallGuards`; the method's docblock there is its contract. */
 export async function runUninstallGuards(
     host: Pick<PackageUninstallHost, 'uninstallGuards' | 'engine'>,
-    request: Pick<DeletePackageRequest, 'packageId' | 'actor'>,
+    request: Parameters<UninstallGuard>[0],
 ): Promise<void> {
     // [#40333, ADR-0146 D3 merge question 21] The organization customization
     // package is never uninstalled. The verb's own refusal, ahead of every
@@ -642,11 +642,12 @@ export async function recordPackageUninstall(
  */
 async function askUninstallGuards(
     guards: PackageUninstallHost['uninstallGuards'],
-    request: Pick<DeletePackageRequest, 'packageId' | 'actor'>,
+    request: Parameters<UninstallGuard>[0],
 ): Promise<void> {
     for (const guard of guards.values()) {
         const refusal = await guard({
             packageId: request.packageId,
+            ...(request.leaving ? { leaving: request.leaving } : {}),
             ...(request.actor ? { actor: request.actor } : {}),
         });
         if (!refusal) continue;

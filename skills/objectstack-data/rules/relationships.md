@@ -13,7 +13,7 @@
 |:-|:-|:-|:-|:-|
 | `lookup` | Independent | Optional by default | Independent | Via `summary` |
 | `master_detail` | Coupled | Forced only under `controlled_by_parent`, unless the optional master (below); else lint-warned | Inherits parent; read-on-master opt-ins (below) | Via `summary` |
-| `tree` | Self-reference | Optional — and so is `reference`: naming any object but this one is refused at parse, not lint-warned | N/A | Not available |
+| `tree` | Self-reference | Optional — and so is `reference`: naming any object but this one is refused at parse | N/A | Not available |
 
 ## Patterns
 
@@ -108,16 +108,15 @@ export const Category = ObjectSchema.create({
 ### Source documents
 
 A document made from another (quote, contract, order, invoice, payment) lists
-its lookups to it, so an invoice takes its order's company, not that of
-whoever types it: `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`
-([rules](../references/examples-objects.md#a-records-company-owningcompany)).
-A record with no source document declares none.
+its lookups to it in `owningCompany.inheritFrom`
+([rules](../references/examples-objects.md#a-records-company-owningcompany)),
+so an invoice takes its order's company, not its typist's; one with no source
+document declares none.
 
 ## Delete Behaviors
 
-Configure `deleteBehavior` on `master_detail` — `cascade` (delete all child
-records) or `restrict` **only**;
-an authored `set_null` is refused at publish.
+`deleteBehavior` on `master_detail` is `cascade` (delete children) or
+`restrict` **only**; an authored `set_null` is refused at publish.
 
 The walk also reads `lookup` and `tree` (`set_null` by default — the field is
 cleared; a `multiple` field loses only that member — or an authored `cascade` /
@@ -142,7 +141,7 @@ A parent `summary` field aggregates a child collection. The engine recomputes it
 **server-side**, in the write's transaction, on every child insert and delete.
 An update recomputes it only when it can move it: it writes the summed field
 (or one that field is computed or converted from), the relationship field or a
-field `filter` reads. (A few summaries recompute on every update, such as one
+field `filter` reads. (A few recompute on every update, such as one
 whose `filter` holds `{today}`.) Any other update leaves the parent unwritten:
 its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows and
 audit entry do not run. Logic that must run on every line edit goes on the
@@ -154,10 +153,7 @@ tax added or a cap is a field of its own that reads it:
 `{ type: 'number', expression: 'record.total * 1.1' }`.
 
 ```json
-{
-  "type": "summary",
-  "summaryOperations": { "object": "invoice_line", "field": "amount", "function": "sum" }
-}
+{ "type": "summary", "summaryOperations": { "object": "invoice_line", "field": "amount", "function": "sum" } }
 ```
 
 `object` is the child object, `field` its field (ignored for
@@ -167,7 +163,7 @@ tax added or a cap is a field of its own that reads it:
 child has neither, or naming no child field
 (`rollup/child-without-parent-reference`).
 
-Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
+Empty: `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
 
 **Pick the function from the request's own words, and put every qualifier in
 `filter`.** "how many" / "number of" → `count`. A qualified roll-up — any "done / overdue / STATE" count
@@ -195,7 +191,7 @@ blank or beside `readable: false`); neither → mask the summary on that set.
 Never add the reason to silence a total the request withholds: mask it.
 
 A set with no `task` read: `task_count` masked, `hours_total` acknowledged
-(TypeScript: the argument of `definePermissionSet(...)`):
+(TypeScript: `definePermissionSet(...)`'s argument):
 
 ```json
 {
@@ -203,7 +199,7 @@ A set with no `task` read: `task_count` masked, `hours_total` acknowledged
   "objects": { "project": { "allowRead": true } },
   "fields": {
     "project.task_count": { "readable": false },
-    "project.hours_total": { "readable": true, "rollupSourceUnreadableReason": "Clients see progress totals, not tasks" }
+    "project.hours_total": { "readable": true, "rollupSourceUnreadableReason": "Clients see totals, not tasks" }
   }
 }
 ```
@@ -246,14 +242,17 @@ amountField: 'amount',  // the column the form totals, never derived
 
 A `formColumns` entry's `visibleWhen` reads only the parent record, as `parent`,
 once for the whole table. Refused: `record` (a per-line rule is the column's
-`readonlyWhen` / `requiredWhen`) and `parent.<lookup>.<field>` (the parent holds
+`readonlyWhen` / `requiredWhen`, which read `record`, the line, and `parent`: no
+other root (`current_user`, `data`, `previous`) or bare name) and
+`parent.<lookup>.<field>` (the parent holds
 only the id: read a parent field the lookup's `lookupAutofill` fills with
 `overwrite: true`). A line holding a value in the column keeps it in view.
 Presentation only: the API still serves the field. A `required` child field
 still refuses a new line with no value while its column is hidden: on a
 `master_detail` child, replace that field's `required` with `requiredWhen`, same
 predicate. `defaultHidden` only starts a column hidden, in the column chooser;
-the grid ignores the child field's own `visibleWhen`.
+the grid ignores the child field's own `visibleWhen`. A page's
+`record:line_items` and `object-master-detail-form` columns take all three rules.
 
 The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
@@ -271,7 +270,6 @@ total: Field.summary({ summaryOperations: {
 invoice: Field.masterDetail('invoice'),
 position: Field.number({ defaultValue: 0 }),
 product: Field.lookup('product', { required: true }),
-description: Field.text(),
 quantity: Field.number({ required: true, defaultValue: 1 }),
 unit_price: Field.currency(),
 amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
@@ -300,10 +298,9 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 - **Sort field** — the grid keeps the line order in the child's first `number` field named
   `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`, hidden unless
   `formColumns` lists it. Hidden or read-only, it is renumbered 0, 1, 2 … on add, remove
-  and drag. In a column people can type in, their numbers (10, 20, 30) stay on add and
-  remove; a drag hands the same numbers out in the new order, changing one only where it
-  is empty or the order needs a higher one. A number that must stay with its line through
-  a drag needs another name.
+  and drag. Numbers people type (10, 20, 30) stay on add and remove; a drag hands them
+  out in the new order, changing one only where it is empty or the order needs a higher
+  one. A number that must stay with its line through a drag needs another name.
 
 ### Detail-page related lists (the read-side mirror)
 

@@ -407,9 +407,15 @@ describe('ErrorCode (standard ∪ registered)', () => {
     expect(() => ErrorCode.parse('MONGODB_MULTI_TENANT_UNSUPPORTED')).toThrow();
     expect(REGISTERED_ERROR_CODES).not.toContain('MONGODB_MULTI_TENANT_UNSUPPORTED');
     expect(Object.keys(ERROR_CODE_LEDGER)).not.toContain('@objectstack/driver-mongodb');
+    // MEMORY_MULTI_TENANT_UNSUPPORTED, the same way (#47616). That package's
+    // other row, UNIQUE_VIOLATION, keeps the producers that remain.
+    expect(() => ErrorCode.parse('MEMORY_MULTI_TENANT_UNSUPPORTED')).toThrow();
+    expect(REGISTERED_ERROR_CODES).not.toContain('MEMORY_MULTI_TENANT_UNSUPPORTED');
+    expect(Object.keys(ERROR_CODE_LEDGER)).not.toContain('@objectstack/driver-memory');
+    expect(ErrorCode.parse('UNIQUE_VIOLATION')).toBe('UNIQUE_VIOLATION');
   });
 
-  it('accepts the thirteen remaining door:none codes, each under its stamping package (ruled: the ledger is the published face)', () => {
+  it('accepts the twelve remaining door:none codes, each under its stamping package (ruled: the ledger is the published face)', () => {
     // The rest of the #16404 class after #16449: every `boot-refusal` row
     // `dispatcher-error-vocabulary.ts` still carried, each measured in its
     // package's built `dist/index.js` and absent from the union before this
@@ -427,10 +433,9 @@ describe('ErrorCode (standard ∪ registered)', () => {
       PLUGIN_CONTRACT_VIOLATION: '@objectstack/core',
       MIXED_ARTIFACT_COLLECTION_SHAPE: '@objectstack/runtime',
       DUPLICATE_ARTIFACT_OBJECT_NAME: '@objectstack/objectql',
-      MEMORY_MULTI_TENANT_UNSUPPORTED: '@objectstack/driver-memory',
       WALLED_MEMBERSHIP_POLICY_UNDECLARED: '@objectstack/organizations',
     };
-    expect(Object.keys(batch)).toHaveLength(13);
+    expect(Object.keys(batch)).toHaveLength(12);
     for (const [code, owner] of Object.entries(batch)) {
       expect(ErrorCode.parse(code)).toBe(code);
       expect(ERROR_CODE_LEDGER[owner], `${code} registered under ${owner}`).toContain(code);
@@ -441,8 +446,8 @@ describe('ErrorCode (standard ∪ registered)', () => {
     // registration.
     expect(Object.keys(ERROR_CODE_LEDGER)).toContain('@objectstack/organizations');
     // The control that lets this pin fail in the other direction: a code
-    // registered by nobody is still refused. `MULTI_TENANT_UNSUPPORTED` is the
-    // NAME of the driver's constant, never a code it stamps.
+    // registered by nobody is still refused. `MULTI_TENANT_UNSUPPORTED` was the
+    // NAME of the two deleted drivers' constants, never a code either stamped.
     expect(() => ErrorCode.parse('MULTI_TENANT_UNSUPPORTED')).toThrow();
     expect(REGISTERED_ERROR_CODES).not.toContain('MULTI_TENANT_UNSUPPORTED');
   });

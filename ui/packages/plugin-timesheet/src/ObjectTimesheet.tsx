@@ -72,9 +72,9 @@ import {
   Skeleton,
   cn,
 } from '@object-ui/components';
-import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, useLocalization, useSafeTranslate } from '@object-ui/i18n';
 import { useTimesheetNamespace } from '@object-ui/i18n/namespaces/timesheet';
-import { FieldEditWidget, getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
+import { amountRefusals, FieldEditWidget, getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { isConcurrentUpdateError } from '@object-ui/plugin-detail';
 import {
@@ -321,6 +321,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
     [records, binding, days, addedRows, drafts],
   );
 
+  const { currency: tenantCurrency } = useLocalization();
   const fieldLabels = useSafeFieldLabel();
   // A unit reads by its name in a row heading, and is chosen in the unit picker
   // when a row is added, also where a quantity points at the field (ADR-0158).
@@ -341,6 +342,16 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
     const fallback = objectSchema?.fields?.[name]?.label || name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     return fieldLabels.fieldLabel(objectName, name, fallback);
   };
+  // The record form's rule on an amount's decimal places (objectstack#48064).
+  const refusedAmounts = (names: readonly string[], values: Record<string, unknown>, saved: Record<string, unknown>) =>
+    amountRefusals({
+      fields: Object.fromEntries(names.map((name) => [name, fieldDef(name)])),
+      changes: values,
+      saved,
+      tenantCurrency,
+      labelOf: fieldLabel,
+      t,
+    });
   const numberFormat = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }), [locale]);
   const dayHeading = useMemo(
     () => new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'numeric', day: 'numeric' }),
@@ -410,6 +421,13 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
     if (!writeGranted(write, grants)) {
       setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.notAllowed') } }));
       return;
+    }
+    if (write.kind !== 'delete') {
+      const refused = refusedAmounts([binding.valueField], write.data, { ...row.values, ...cell.records[0] });
+      if (refused) {
+        setDrafts((d) => ({ ...d, [id]: { text, seen, error: Object.values(refused).join('; ') } }));
+        return;
+      }
     }
     setDrafts((d) => ({ ...d, [id]: { text, seen, saving: true } }));
     try {
@@ -623,6 +641,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
         binding={binding}
         fieldDef={fieldDef}
         fieldLabel={fieldLabel}
+        refusedAmounts={(values) => refusedAmounts(binding.rowFields, values, {})}
         t={t}
         onCancel={() => setAdding(false)}
         onAdd={(values) => {
@@ -724,12 +743,14 @@ interface AddRowDialogProps {
   binding: TimesheetBinding;
   fieldDef: (name: string) => any;
   fieldLabel: (name: string) => string;
+  /** The chosen amounts no record may be stored with, each with its sentence, or `null`. */
+  refusedAmounts: (values: Record<string, unknown>) => Record<string, string> | null;
   t: Translate;
   onCancel: () => void;
   onAdd: (values: Record<string, unknown>) => void;
 }
 
-function AddRowDialog({ open, binding, fieldDef, fieldLabel, t, onCancel, onAdd }: AddRowDialogProps) {
+function AddRowDialog({ open, binding, fieldDef, fieldLabel, refusedAmounts, t, onCancel, onAdd }: AddRowDialogProps) {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [showError, setShowError] = useState(false);
   useEffect(() => {
@@ -739,6 +760,7 @@ function AddRowDialog({ open, binding, fieldDef, fieldLabel, t, onCancel, onAdd 
     }
   }, [open]);
   const complete = rowValuesComplete(values, binding.rowFields);
+  const refused = refusedAmounts(values);
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <DialogContent className="sm:max-w-md" data-testid="timesheet-add-row-dialog">
@@ -769,7 +791,7 @@ function AddRowDialog({ open, binding, fieldDef, fieldLabel, t, onCancel, onAdd 
           <Button
             data-testid="timesheet-add-row-confirm"
             onClick={() => {
-              if (!complete) {
+              if (!complete || refused) {
                 setShowError(true);
                 return;
               }

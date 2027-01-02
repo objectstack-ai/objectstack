@@ -330,9 +330,15 @@ holds it. Typed in the source language, the name itself changes with it; typed
 in another language, only that translation does. The other languages keep
 theirs. This covers a field, an option and a menu entry, and the names and
 descriptions of an object, an app, a page, a dashboard and its cards, a report,
-a dataset with its dimensions and measures, and an action. The editor shows the
-translation and says which language it is in; its Source tab shows the item as
-stored.
+a dataset with its dimensions and measures, an action, a list view, a permission
+set and a position. The editor shows the translation and says which language it
+is in; its Source tab shows the item as stored.
+
+A permission set and a position are saved as drafts, and so is their
+translation: it takes effect when the app is published, and **Discard draft**
+gives it up with the rest. Until then the stored translations of that language
+have a draft pending, so any other rename in that language is refused, and
+changes nothing, until the app is published or the draft is discarded.
 
 App Studio's **Customize** editor follows the same rule for an installed
 package's view, page, dataset, dashboard and report: their names and

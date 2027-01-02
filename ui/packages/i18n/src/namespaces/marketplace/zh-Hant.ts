@@ -79,6 +79,7 @@ const zhHant = {
         },
         notInstallableHosted: '託管環境無法安裝',
         notInstallableHostedReason: '這是程式碼外掛：託管環境不執行程式碼外掛。請在自託管或企業版執行環境中安裝。',
+        prereleaseOnly: '此應用還沒有正式版本。最新的 v{{version}} 是預釋出版本。',
         moreOptions: '更多安裝選項',
         uninstallFromRuntime: '從本執行環境解除安裝',
         addSampleData: '新增示例資料',
@@ -288,6 +289,7 @@ const zhHant = {
           atMost: "最多 {{count}}",
           byLanguage: "取決於安裝時使用的語言",
           sampleNote: "示例記錄隨應用一起載入，安裝後可在本頁清除。",
+          neededRecords: "應用必需的記錄：{{total}}。不載入示例資料也會裝入：{{objects}}。",
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',

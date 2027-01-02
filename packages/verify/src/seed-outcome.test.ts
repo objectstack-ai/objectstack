@@ -105,6 +105,14 @@ describe('judgeSeedOutcome — what each seed state adds to the verdict', () => 
     expect(formatSeedReport(both)).toContain('✓ seed: 2 records landed');
   });
 
+  it('the rows an app needs are judged where the setting left out its samples alone (#48059)', () => {
+    const settled = { pending: 0, inFlight: 0, suppressed: [] };
+    const needed = (o: object) => outcome({ inserted: 2, notLoadedBy: 'OS_SKIP_SEED_DATA', onlySamplesNotLoaded: true, ...o });
+    const report = judgeSeedOutcome(settled, [needed({})]);
+    expect(report).toMatchObject({ status: 'loaded', suppressed: ['OS_SKIP_SEED_DATA'], totals: { inserted: 2 }, hardFailures: 0 });
+    expect(judgeSeedOutcome(settled, [needed({ inserted: 0, rejected: 1 })])).toMatchObject({ hardFailures: 1 });
+  });
+
   it('an app with no seed adds nothing', () => {
     const report = judgeSeedOutcome(undefined, undefined);
     expect(report.status).toBe('none');

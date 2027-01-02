@@ -30,6 +30,10 @@
  *   install picks the locale (the organization's setting, then the installing
  *   user's language, then the app's default) only when it runs, so then the
  *   count is not known before it (`sampleRecordsByLanguage`).
+ * - Needed records: the datasets among them with `sample: false`
+ *   (objectstack#48059). They are no sample data and in no sample count: they
+ *   load on every installation, also where the installer leaves the sample data
+ *   out, so the confirm names them with their objects (`neededDatasets`).
  * - Suggested grants: each permission set declaring `isDefault: true`, which
  *   the install turns into a suggestion to grant it to the Everyone position
  *   (ADR-0090 D5). Nothing is granted until an administrator accepts it.
@@ -82,6 +86,10 @@ export interface InstallPreview {
    * runtime has said which one ({@link sampleRecordsForLocale}).
    */
   sampleDatasets: SampleDatasetCount[];
+  /** The datasets that load in any case, one entry each (objectstack#48059); read through {@link neededRecordsIn}. */
+  neededDatasets: SampleDatasetCount[];
+  /** The declared label of each object in `neededDatasets`, and its translations by locale. */
+  neededObjectLabels: Record<string, { label?: string; byLocale: Record<string, string> }>;
   /**
    * The existing objects the package extends, platform (`sys_*`) targets
    * first; `[]` = none. A target the package itself defines is not listed.
@@ -144,6 +152,40 @@ export function sampleRecordsForLocale(
   return { count, atMost };
 }
 
+/** What loads for one object whether or not the installer wants sample data. */
+export interface NeededRecords {
+  object: string;
+  /** The object's label in the reader's language, else its declared label, else its name. */
+  label: string;
+  count: number;
+  atMost: boolean;
+}
+
+/**
+ * The records a package brings in any case, per object (objectstack#48059).
+ * `locale` is the one the install picks (`null`: every dataset loads);
+ * `undefined` says it is not known, and a count that depends on it is then an
+ * upper bound.
+ */
+export function neededRecordsIn(
+  preview: Pick<InstallPreview, 'neededDatasets' | 'neededObjectLabels'>,
+  locale: string | null | undefined,
+  language: string,
+): NeededRecords[] {
+  return [...new Set(preview.neededDatasets.map((d) => d.object))].flatMap((object) => {
+    const own = preview.neededDatasets.filter((d) => d.object === object);
+    const { count, atMost } = sampleRecordsForLocale(own, locale ?? null);
+    if (count === 0) return [];
+    const { label, byLocale = {} } = preview.neededObjectLabels[object] ?? {};
+    const [translated] = matchingLocales(Object.keys(byLocale), language);
+    return [{
+      object, count,
+      label: (translated !== undefined ? byLocale[translated] : undefined) ?? label ?? object,
+      atMost: atMost || (locale === undefined && own.some((d) => d.locale !== undefined && d.records > 0)),
+    }];
+  });
+}
+
 /**
  * How the confirm names a suggested set to a reader of `language`: the
  * package's translation for that language, else the label the set declares (the
@@ -186,6 +228,12 @@ function objectNames(objects: unknown): string[] {
   return [];
 }
 
+/** The label an object of `objects`, a list or a map keyed by name, declares. */
+function objectLabelIn(objects: unknown, name: string): string | undefined {
+  const own = Array.isArray(objects) ? objects.find((o) => isRecord(o) && o.name === name) : isRecord(objects) ? objects[name] : undefined;
+  return isRecord(own) && typeof own.label === 'string' && own.label.trim() !== '' ? own.label.trim() : undefined;
+}
+
 function permissionSetsOf(permissions: unknown): Record<string, any>[] {
   return Array.isArray(permissions)
     ? permissions.filter((p): p is Record<string, any> => isRecord(p) && typeof p.name === 'string' && p.name.length > 0)
@@ -201,7 +249,7 @@ function localeScoped(dataset: Record<string, any>): boolean {
 }
 
 /**
- * The seed datasets the install loads, by the door's rule: the top level's
+ * The seed datasets of the package, by the door's rule: the top level's
  * `data` when it carries one, otherwise every package body's, in order.
  */
 function datasetsOf(top: Record<string, any>, bodies: Record<string, any>[]): Record<string, any>[] {
@@ -225,21 +273,21 @@ function bodiesOf(top: Record<string, any>): Record<string, any>[] {
 const names = (value: unknown): string[] => (isRecord(value) ? Object.keys(value) : []);
 
 /**
- * The labels the bodies' translation bundles give `sets`, by set name and then
- * locale. A body's `translations` is a list of bundles, each a map keyed by
+ * The labels the bodies' translation bundles give the `section` items
+ * `wanted`, by name and then locale. A body's `translations` is a list of bundles, each a map keyed by
  * locale; when two bundles translate one label, the later one wins.
  */
-function setLabelTranslations(bodies: Record<string, any>[], sets: readonly string[]): Record<string, Record<string, string>> {
+function labelTranslations(bodies: Record<string, any>[], section: 'permissions' | 'objects', wanted: readonly string[]): Record<string, Record<string, string>> {
   const out: Record<string, Record<string, string>> = {};
   for (const body of bodies) {
     if (!Array.isArray(body.translations)) continue;
     for (const bundle of body.translations.filter(isRecord)) {
       for (const [locale, data] of Object.entries(bundle)) {
-        if (!isRecord(data) || !isRecord(data.permissions)) continue;
-        for (const set of sets) {
-          const entry = data.permissions[set];
+        if (!isRecord(data) || !isRecord(data[section])) continue;
+        for (const name of wanted) {
+          const entry = data[section][name];
           if (!isRecord(entry) || typeof entry.label !== 'string' || entry.label.trim() === '') continue;
-          (out[set] ??= {})[locale] = entry.label.trim();
+          (out[name] ??= {})[locale] = entry.label.trim();
         }
       }
     }
@@ -328,22 +376,31 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
     }
   }
 
-  const datasets = datasetsOf(top, bodies);
+  const seeds = datasetsOf(top, bodies);
+  const datasets = seeds.filter((d) => d.sample !== false);
   const sampleRecords = datasets.reduce((sum, d) => sum + d.records.length, 0);
   const sampleRecordsByLanguage = datasets.some((d) => d.records.length > 0 && localeScoped(d));
   const sampleRecordsAtMost = !sampleRecordsByLanguage && datasets.some((d) => d.records.length > 0 && envScoped(d));
 
-  const sampleDatasets: SampleDatasetCount[] = datasets.map((d) => ({
+  const countsOf = (list: Record<string, any>[]): SampleDatasetCount[] => list.map((d) => ({
     object: String(d.object),
     records: d.records.length,
     ...(localeScoped(d) ? { locale: (d.locale as unknown[]).filter((tag): tag is string => typeof tag === 'string') } : {}),
     fallback: d.fallback === true,
     envScoped: envScoped(d),
   }));
+  const neededDatasets = countsOf(seeds.filter((d) => d.sample === false));
+  const neededObjects = [...new Set(neededDatasets.map((d) => d.object))];
+  const objectTranslations = labelTranslations(bodies, 'objects', neededObjects);
+  const neededObjectLabels = Object.fromEntries(neededObjects.map((name) => {
+    const label = bodies.map((body) => objectLabelIn(body.objects, name)).find((found) => found !== undefined);
+    return [name, { ...(label !== undefined ? { label } : {}), byLocale: objectTranslations[name] ?? {} }];
+  }));
 
   return {
     objects, permissionSets, sampleRecords, sampleRecordsAtMost, sampleRecordsByLanguage, suggestedGrants,
-    suggestedGrantLabels, suggestedGrantTranslations: setLabelTranslations(bodies, suggestedGrants), sampleDatasets,
+    suggestedGrantLabels, suggestedGrantTranslations: labelTranslations(bodies, 'permissions', suggestedGrants), sampleDatasets: countsOf(datasets),
+    neededDatasets, neededObjectLabels,
     objectExtensions: objectExtensionsIn(bodies, definedObjects),
     definedObjects,
     appDefaultLocale: declaredDefaultLocale(served),

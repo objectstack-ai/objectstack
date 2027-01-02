@@ -124,6 +124,7 @@ const es = {
       },
       notInstallableHosted: "No instalable en entornos alojados",
       notInstallableHostedReason: "Un plugin de código: los entornos alojados no ejecutan plugins de código. Instálelo en un runtime autoalojado o Enterprise.",
+      prereleaseOnly: "Esta aplicación aún no tiene una versión final. La más reciente, v{{version}}, es una versión preliminar.",
       moreOptions: "Más opciones de instalación",
       uninstallFromRuntime: "Desinstalar de este runtime",
       addSampleData: 'Agregar datos de ejemplo',
@@ -342,6 +343,7 @@ const es = {
         atMost: "hasta {{count}}",
         byLanguage: "depende del idioma de la instalación",
         sampleNote: "Los registros de ejemplo se cargan con la aplicación. Puedes borrarlos desde esta página después de instalar.",
+        neededRecords: "Registros que la aplicación necesita: {{total}}. Se cargan siempre, también sin los datos de ejemplo: {{objects}}.",
         suggestsEveryone: "Después sugerirá conceder «{{set}}» a todos los usuarios con sesión iniciada (la posición Everyone). No se concede nada hasta que lo aceptes.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La reinstalación vuelve a registrar este paquete, con lo siguiente:',

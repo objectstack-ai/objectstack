@@ -34,8 +34,8 @@ export default defineStack({
 The declaration does two things:
 
 - **It opens the reference.** The runtime save door judges the bindings below
-  against your package's own objects and those of the packages your manifest
-  declares, transitively; a binding to an object outside that set is refused
+  against your package's own objects and datasets and those of the packages your
+  manifest declares, transitively; a binding outside that set is refused
   there, `422`, and the fix it prints is this declaration. A dependency opens
   the reference, not the data: users still see the other app's records under
   that app's own permission sets and sharing rules.
@@ -51,6 +51,7 @@ package, include:
 | A flow | its trigger object |
 | A flow | the `objectName` of each `get_record`, `create_record`, `update_record` and `delete_record` node, and of a `screen` node that renders an object's form, nested nodes included |
 | A dataset | its base object |
+| A dashboard, a report or a chart on a list view | the dataset it reads |
 | A list view | its object |
 | A form | its object |
 | A knowledge source | its object |

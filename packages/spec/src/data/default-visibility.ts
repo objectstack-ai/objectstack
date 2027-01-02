@@ -157,3 +157,22 @@ export function refuseCompanyDefaultVisibilityWithoutCompany(object: unknown, ct
   const message = companyDefaultVisibilityRefusal(object);
   if (message !== undefined) ctx.addIssue({ code: 'custom', path: ['sharingModel'], message });
 }
+
+/**
+ * [#48183] Refuse `sharing.controlledByParent.withinRecordCompany: true` where
+ * nothing reads it, or where no record could meet it. `declared` is the key's
+ * one reading (`controlledByParentWithinRecordCompany`, `object.zod.ts`).
+ */
+export function refuseDetailCompanyMisplaced(object: unknown, declared: boolean, ctx: z.RefinementCtx): void {
+  if (!declared) return;
+  const { name, sharingModel } = object as { name?: unknown; sharingModel?: unknown };
+  const subject = `Object \`${typeof name === 'string' ? name : '<unnamed>'}\` declares \`sharing.controlledByParent.withinRecordCompany: true\``;
+  const message = sharingModel !== 'controlled_by_parent'
+    ? `${subject} under ${typeof sharingModel === 'string' ? `'${sharingModel}'` : 'no sharingModel'}. It is read only on a ` +
+      "`sharingModel: 'controlled_by_parent'` detail, where it holds a row that follows its master to the row's own company. " +
+      "Delete the key. To open records to the people of their company, declare `sharingModel: 'company_read'`."
+    : objectRecordsNameACompany(object) ? undefined
+      : `${subject}, and the platform writes no company on this object's records. It does so where a record has a user ` +
+        "owner (`ownership: 'user'`, the default) and the platform stores the table. Delete the key, or make the records user-owned.";
+  if (message !== undefined) ctx.addIssue({ code: 'custom', path: ['sharing', 'controlledByParent', 'withinRecordCompany'], message });
+}
