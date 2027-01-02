@@ -364,7 +364,7 @@ const result = ApiMethod.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **default** | `Enum<'public' \| 'private'>` | optional (default: `"public"`) | Default exposure posture: public (covered by wildcard grants) \| private (needs explicit grant; exempt from wildcard RLS). |
+| **default** | `Enum<'public' \| 'private'>` | optional (default: `"public"`) | Default exposure posture: public (covered by wildcard grants) \| private (needs explicit grant; exempt from wildcard RLS). An assistant a person signed in through the browser needs no grant of its own on a private business object: it follows that person; a private system object stays closed to it. |
 
 ### Nested Shape: `Object.requiredPermissions`
 
@@ -604,7 +604,7 @@ const result = ApiMethod.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **default** | `Enum<'public' \| 'private'>` | optional (default: `"public"`) | Default exposure posture: public (covered by wildcard grants) \| private (needs explicit grant; exempt from wildcard RLS). |
+| **default** | `Enum<'public' \| 'private'>` | optional (default: `"public"`) | Default exposure posture: public (covered by wildcard grants) \| private (needs explicit grant; exempt from wildcard RLS). An assistant a person signed in through the browser needs no grant of its own on a private business object: it follows that person; a private system object stays closed to it. |
 
 
 ---

@@ -882,6 +882,13 @@ export { isTenancyDisabled } from './tenancy-disabled';
  *   otherwise narrow the result — sees all rows, while non-admins without an
  *   explicit grant see none.
  *
+ * An assistant acting for a person (an OAuth sign-in over MCP) needs no grant
+ * of its own on a `private` business object: it reaches the object where the
+ * person's grant does, to read or write as the person consented, and never
+ * further (ADR-0090 D10). A `private` system object, named `sys_*` or declaring
+ * `isSystem: true`, stays closed to it, as does an operation that
+ * `requiredPermissions` covers.
+ *
  * Pair with the object's `requiredPermissions` (D3) to additionally gate access
  * on holding a capability.
  */
@@ -913,7 +920,7 @@ export const ObjectAccessConfigSchema = lazySchema(() => strictObject({
   },
 }, {
   default: z.enum(['public', 'private']).default('public')
-    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS).'),
+    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS). An assistant a person signed in through the browser needs no grant of its own on a private business object: it follows that person; a private system object stays closed to it.'),
 }));
 
 /**
