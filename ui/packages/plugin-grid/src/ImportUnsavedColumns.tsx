@@ -79,7 +79,9 @@ export const ImportUnsavedColumns: React.FC<{
   columns: readonly UnsavedColumn[];
   partial?: boolean;
   labelOf: (field: string) => string;
-}> = ({ columns, partial, labelOf }) => {
+  /** The heading of the counts. */
+  rowsLabel: string;
+}> = ({ columns, partial, labelOf, rowsLabel }) => {
   const { t } = useObjectTranslation();
   if (columns.length === 0) return null;
   const lines: Partial<Record<string, (t: TranslateFn, fields: string) => string>> = REASON_LINE;
@@ -88,10 +90,9 @@ export const ImportUnsavedColumns: React.FC<{
       <div className="flex items-center gap-2">
         <Columns3 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <p className="font-medium">
-          {t('console.identityImport.ignoredTitle', {
-            defaultValue: 'Columns the import did not save, and how many rows had a value',
-          })}
+          {t('detail.writeStrippedTitle', { defaultValue: 'Saved — but some fields did not take effect' })}
         </p>
+        <span className="ms-auto shrink-0 text-muted-foreground">{rowsLabel}</span>
       </div>
       <ul className="max-h-40 overflow-auto">
         {columns.map(({ field, reason, rows }) => (

@@ -4413,6 +4413,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               columns={result.unsavedColumns ?? []}
               partial={result.resultsTruncated}
               labelOf={(field) => rowFieldLabels.get(field) ?? field}
+              rowsLabel={t('grid.import.historyColRows')}
             />
             {result.errors.length > 0 && (
               <>

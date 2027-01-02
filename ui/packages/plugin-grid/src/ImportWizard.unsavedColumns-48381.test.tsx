@@ -77,7 +77,7 @@ describe('ImportWizard: the columns the import did not save', () => {
     await runImport([created(1, dropped('status', 'readonly'))]);
     expect(screen.getByText('1 created')).toBeInTheDocument();
     const box = screen.getByTestId('import-unsaved-columns');
-    expect(box).toHaveTextContent('Columns the import did not save, and how many rows had a value');
+    expect(box).toHaveTextContent('Saved — but some fields did not take effectRows');
     expect(within(box).getByTestId('import-unsaved-column-status')).toHaveTextContent(/^Read-only, so it did not take effect: Status1$/);
   });
 
@@ -90,7 +90,7 @@ describe('ImportWizard: the columns the import did not save', () => {
   it('says it for a background import too, in the language of the dialog', async () => {
     await runImport([created(1, dropped('status', 'readonly'))], { job: { truncated: false }, language: 'zh-Hans' });
     const box = screen.getByTestId('import-unsaved-columns');
-    expect(box).toHaveTextContent(builtInLocales['zh-Hans'].console.identityImport.ignoredTitle);
+    expect(box).toHaveTextContent(`${zhHans.detail.writeStrippedTitle}${builtInLocales['zh-Hans'].grid.import.historyColRows}`);
     expect(within(box).getByTestId('import-unsaved-column-status'))
       .toHaveTextContent(`${zhHans.detail.writeStrippedReadonly.replace('{{fields}}', 'Status')}1`);
   }, 20000);
