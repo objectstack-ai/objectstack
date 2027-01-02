@@ -1,5 +1,5 @@
 ---
-'@object-ui/plugin-form': minor
+'@object-ui/plugin-form': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---
