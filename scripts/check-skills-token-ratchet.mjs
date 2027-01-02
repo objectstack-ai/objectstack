@@ -3776,7 +3776,15 @@ export const CEILINGS = new Map([
   // above it). The section is 1438 bytes and the cuts take 393 net; 7722 -> 8767 bytes; the measured
   // remainder (+261), pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8767 / 4)
-  ['skills/objectstack-data/references/seeds.md', 2192], // was 1931 (#44791), 1895 before it
+  // 2192 -> 2414 (#48307): a new section, "Rows the app needs", teaches the seed key `sample: false`: when
+  // to set it, what a purge of the sample data does to every other set, and its three limits. Raise
+  // path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, 132 bytes: in the field and mode tables the words that a later section or row
+  // says again, the lead sentence of the paragraph on well-formed sample values, and in the
+  // sentence on deleted rows a clause that was wrong for a package install.
+  // 8766 -> 9655 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(9655 / 4)
+  ['skills/objectstack-data/references/seeds.md', 2414], // was 2192 (#44628), 1931 before it
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
   // 1340 -> 4389 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,
@@ -4454,7 +4462,21 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8973 / 4)
+  // 2244 -> 2244 (#48300): one bullet of section 4 names the two parts of the release notes, the key
+  // `releaseNotesPath` and the one rule to learn; the form is in `references/release-notes.md` (row
+  // below). PAID IN FULL BY DELETION, same file: six `tags`, and words in sections 0, 2, 4, 5 and 6
+  // that another line of the file says. 8996 -> 8993 bytes.
+  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 20) / 4) == ceil(8973 / 4)
   ['skills/objectstack-project/SKILL.md', 2244],
+  // NEW FILE, pinned AT the measurement (#48300): release notes with a part for administrators and
+  // one for developers had no published teaching, and the entry above sits at the 9 KB router
+  // target, so the form, its example in two languages and its rules live here. No ratchet ruling
+  // covers a new file (there is no restatement to delete in one): the sum of ceilings rises by this
+  // row's 360 (the entry's row does not move), and the pricing act is the maintainer's approval of
+  // the PR for #48307 and #48300, which asks for it by name, as PR #41121 did for
+  // `objectstack-ai/references/knowledge-sources.md`.
+  //   ceil($(wc -c < skills/objectstack-project/references/release-notes.md) / 4) == ceil(1439 / 4)
+  ['skills/objectstack-project/references/release-notes.md', 360],
 ]);
 
 /**

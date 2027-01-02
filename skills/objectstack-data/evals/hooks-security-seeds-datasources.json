@@ -717,6 +717,21 @@
           "beforeUpdate"
         ]
       }
+    },
+    {
+      "id": 66,
+      "prompt": "Our ObjectStack app ships one `erp_settings` record (`name: 'default'`, `daily_limit: 5`) that a `beforeInsert` hook on `erp_order` reads, and three demo `erp_customer` rows. After trying the app, a customer's administrator will purge the demo data; orders must keep working after that, and after the next upgrade too. Write the seeds.",
+      "expected_output": "Two `defineSeed` datasets. The `erp_settings` one declares `sample: false`: the app needs the row on every installation, so a sample-data purge leaves it, and an upgrade after the purge and an install without sample data load it. The `erp_customer` one does not carry the key: every dataset without it is sample data, which the purge deletes and no later upgrade brings back until the sample data is loaded again. The key goes only on an object the package itself defines, and the settings row links to no customer row.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "defineSeed",
+          "sample: false"
+        ],
+        "must_not_contain_in_code": [
+          "sample: true"
+        ]
+      }
     }
   ]
 }

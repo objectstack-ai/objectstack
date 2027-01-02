@@ -179,6 +179,20 @@
           "name: \"task\""
         ]
       }
+    },
+    {
+      "id": 11,
+      "prompt": "Our ObjectStack app is a product installed by customers (AGENTS.md says `Project kind: product`). The next version makes approval mandatory before a contract is signed, so each customer must choose its approvers before updating, and it makes `contract.signed_by` required, so whoever extends the app should first run `os migrate plan` on a copy of the data. Write this version's release notes for both kinds of reader, in English and Chinese, and make the package ship them.",
+      "expected_output": "One Markdown file that `releaseNotesPath` in `objectstack.manifest.json` names, with a part for each reader in each language. `<!-- notes:administrators en -->` opens the administrators' part: approval comes before signing, choose the approvers before updating, as steps in the Console and with no command. `<!-- notes:developers en -->` opens the developers' part: run `os migrate plan` on a copy of the data, `contract.signed_by` is now required. English stays open; each Chinese part (`notes:administrators zh-Hans`, `notes:developers zh-Hans`) is a hidden block whose marker line is left open and which is closed by `-->` on a line of its own, with no `-->` inside it. Runs `os validate`, which checks the file, before `os package publish`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "releaseNotesPath",
+          "notes:administrators",
+          "notes:developers"
+        ],
+        "must_not_contain": []
+      }
     }
   ]
 }

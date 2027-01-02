@@ -31,13 +31,14 @@ export const SeedData = [statusSeed];
 | Field | Default | Purpose |
 |:-|:-|:-|
 | `object` | derived | Auto-set from `objectDef.name` |
-| `externalId` | `'name'` | Stable business key (or field list) every mode matches on (below) |
+| `externalId` | `'name'` | Stable business key every mode matches on (below) |
 | `mode` | `'ignore'` | Import strategy (below) |
-| `columns` | — | Per-column write policy, keyed by field (below) |
+| `columns` | — | Per-column write policy (below) |
 | `env` | `['prod','dev','test']` | Environments where the seed loads |
 | `locale` | — (every locale) | BCP-47 tags it loads for; a locale no set of the object names gets none |
 | `fallback` | — | `true` on ONE `locale` set per object: also loads for a locale no set names |
-| `dependsOn` | — | Objects it loads after when no lookup links them (below) |
+| `sample` | — | `false`, the only value: rows the app needs (below). Omit for sample data |
+| `dependsOn` | — | Objects it loads after (below) |
 | `records` | — | `Partial<Record<keyof object.fields, unknown>>[]` |
 
 A `seed` saved at runtime names its `object` itself. One that resolves to
@@ -50,8 +51,8 @@ it published.
 
 | Mode | Behavior | Use for |
 |:-|:-|:-|
-| `ignore` (default) | Insert a missing row, leave a matched row as is. | Data the customer owns |
-| `upsert` | Insert if missing; every replay writes declared columns back. | Reference data kept current |
+| `ignore` | Insert a missing row, leave a matched row as is. | Data the customer owns |
+| `upsert` | Insert if missing, unless purged (below); every replay writes declared columns back. | Reference data kept current |
 | `update` | Update only existing rows. | Patching existing config |
 
 `insert` / `replace` are refused (every replay re-inserted each record). With
@@ -64,9 +65,29 @@ also sets on that key: set it in one only, or (not `secret` / `password`) to one
 value in both, else the load refuses the later record where it compares them
 (`seed-record-key-repeated`).
 
-A seed replays on each boot, install and re-publish. AppPlugin's boot and organization
-replays (not a publish or package install) do not re-insert a keyed row a
-person deleted; `seed-replayer` with `{ reseed: true }` restores it.
+A seed replays on each boot, install and re-publish. Only a publish re-inserts
+a keyed row a person deleted; `seed-replayer` with `{ reseed: true }` restores
+it.
+
+### Rows the app needs — `sample: false`
+
+```ts
+defineSeed(ErpSettings, { sample: false, records: [{ name: 'default' }] });
+```
+
+For rows the app cannot work without: settings, a default plan a hook reads.
+Any other dataset is sample data: it goes when an administrator purges an
+installed app's sample data, and no upgrade then inserts a sample row,
+`upsert` included, until the sample data is loaded again. Rows with the key
+stay, and load on that upgrade and on an install without sample data.
+
+- The dataset's object must be one its own package defines: `os validate` /
+  `os build` and the install refuse the key on any other object.
+- Link a needed row only to needed rows: `os validate` warns about a link to a
+  sample row.
+- A server older than the key loads no seed data of the package and ignores
+  `engines.platform`. Declare the needed release as a range
+  (`engines: { platform: '>=X.Y.Z' }`) and name it in the release notes too.
 
 ### Columns the app owns — `columns.FIELD.applyOn`
 
@@ -159,7 +180,7 @@ produce byte-identical `dist/objectstack.json`.
 
 In TypeScript use `defineSeed()`, never `SeedSchema.parse()`: it loses compile-time field checks.
 
-**Fictional is fine; malformed is not.** A seed row passes the same field
+A seed row passes the same field
 validation as a user's insert; a refused value drops the row its siblings point at.
 `os validate` / `os build` refuse such a value first, at the record's field.
 So never mask or placeholder a sample value: no `138****4207`,
