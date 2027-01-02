@@ -6185,6 +6185,17 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     ],
   };
 
+  /** An app's own page with a form in it (objectstack#48469). */
+  const formPage = (block: Record<string, unknown>) => ({
+    ...LINE_ITEMS_PAGE,
+    name: 'order_form_page_44855',
+    regions: [LINE_ITEMS_PAGE.regions[0], { name: 'main', components: [block] }],
+  });
+  const editForm = (properties: Record<string, unknown> = {}) => formPage({
+    type: 'object-form',
+    properties: { objectName: PARENT, mode: 'edit', recordId: RECORD_ID, fields: ['name', 'summary'], ...properties },
+  });
+
   const at = { current: '' };
   function AddressProbe() {
     at.current = useLocation().pathname;
@@ -6429,6 +6440,90 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
     expect(cells('Quantity')[0].value).toBe('1');
     await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+
+  // objectstack#48469 — a form block placed on the record page.
+  const typed = () => document.querySelector('input[name="summary"]') as HTMLInputElement | null;
+  async function openForm(page: unknown) {
+    const view = renderPage([page]);
+    await waitFor(() => expect(typed()).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return view;
+  }
+  const typeSummary = (value: string) => fireEvent.change(typed()!, { target: { value } });
+  const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+  const section = (name: string, field: string) => ({ name, label: name, fields: [field] });
+
+  it.each([
+    ['plain', editForm()],
+    ['tabbed', editForm({ formType: 'tabbed', sections: [section('One', 'summary'), section('Two', 'name')] })],
+    ['wizard', editForm({ formType: 'wizard', sections: [section('One', 'summary'), section('Two', 'name')] })],
+    ['with lines', editForm({ subforms: [{ childObject: CHILD, relationshipField: 'order' }] })],
+    ['object-master-detail-form', formPage({
+      type: 'object-master-detail-form',
+      properties: { objectName: PARENT, mode: 'edit', recordId: RECORD_ID, fields: ['name', 'summary'], details: [{ childObject: CHILD, relationshipField: 'order' }] },
+    })],
+  ])('a form on the page (%s): leaving asks once something is typed, and the header action waits', async (_kind, page) => {
+    await openForm(page);
+    await waitFor(() => expect(typed()!.value).toBe('First'));
+    expect(button('Submit')!.disabled).toBe(false);
+    const here = at.current;
+
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    leave();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+    expect(at.current).toBe(here);
+    expect(typed()!.value).toBe('Second');
+
+    // What was typed is typed back: nothing is left to lose.
+    typeSummary('First');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    leave();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a form on the page: the action says "Saving…" during the save, and a refused save still asks', async () => {
+    const { dataSource } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+    let refuse = () => {};
+    dataSource.update.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new Error('No')); }));
+    await act(async () => { fireEvent.click(button('Update')!); });
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(button('Submit')).toHaveAccessibleDescription('Saving…');
+    await act(async () => { refuse(); });
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+    leave();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Update', 'Cancel'])('a form on the page: %s ends the question', async (press) => {
+    const { dataSource } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    await act(async () => { fireEvent.click(button(press)!); });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    expect(dataSource.update).toHaveBeenCalledTimes(press === 'Update' ? 1 : 0);
+    leave();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Edit over a typed form on the page asks first, and Discard drops what was typed', async () => {
+    const { onEdit } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(button('Discard')!);
+    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(typed()?.value).toBe('First'));
+    expect(button('Submit')!.disabled).toBe(false);
   });
 });
 
