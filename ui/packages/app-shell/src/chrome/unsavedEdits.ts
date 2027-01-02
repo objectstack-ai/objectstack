@@ -52,15 +52,17 @@
  *
  * ## What it does not see
  *
- * Browser Back / Forward (`popstate`): `BrowserRouter` offers no hook to veto
- * it, and the history workarounds are not worth their cost. Nor a departure a
+ * Browser Back / Forward (`popstate`) out of a page: `BrowserRouter` offers no
+ * hook to veto it, and the history workarounds are not worth their cost. A
+ * record form over a page is the exception ({@link useAskBeforeBack}): it has a
+ * history entry of its own and the page under it stays. Nor a departure a
  * component starts with `navigate()` without going through
  * {@link confirmUnsavedLeave}.
  *
  * @module
  */
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 interface Registration {
   /** The question asked before this page's edits are dropped, already translated. */
@@ -324,4 +326,73 @@ function leaveAsAgreed(go: () => unknown): void {
   } else {
     leaveConfirmed = false;
   }
+}
+
+/** A form that asks before Back closes it ({@link useAskBeforeBack}). */
+interface HeldForm {
+  /** Puts the form's own question. */
+  readonly ask: () => void;
+  /** Whether the history entry the document is at is still one the form is open on. */
+  readonly isOpenHere: () => boolean;
+  /** The router's index of the entry the form was held on. */
+  readonly index: number | undefined;
+}
+
+/** In the order they were held: the last one is the top window. */
+const heldForms = new Set<HeldForm>();
+
+/** The form a held Back is on its way back to. */
+let returningTo: HeldForm | null = null;
+
+/** The index `BrowserRouter` keeps in every history entry of its own. */
+const entryIndex = (): number | undefined => (window.history.state as { idx?: number } | null)?.idx;
+
+/**
+ * Back (or Forward) that would close a held form: the router does not hear of
+ * it, the document returns to the form's entry, and the form asks. The way back
+ * is counted in the router's indexes. A window over another one shares the index
+ * of the entry below it, so the count can fall short by some; then the next
+ * `popstate` is still not the form's entry, and goes on from there.
+ */
+function onPopState(e: PopStateEvent): void {
+  let left: HeldForm | undefined;
+  for (const form of heldForms) if (!form.isOpenHere()) left = form;
+  if (!left) {
+    // Back on the form's entry, which the router never left. Hearing of it, the
+    // router would hand out a new location, and a form takes the opening values
+    // it carries for new ones.
+    if (returningTo) e.stopImmediatePropagation();
+    returningTo = null;
+    return;
+  }
+  e.stopImmediatePropagation();
+  const asked = returningTo === left;
+  returningTo = left;
+  const steps = left.index === undefined ? 0 : left.index - (entryIndex() ?? left.index);
+  window.history.go(steps || 1);
+  if (!asked) left.ask();
+}
+
+// As the module loads, and for good: a listener can keep the event from the ones
+// added after it only, and the router adds its own when it mounts. In Chromium
+// the capture phase does not change that order on the window.
+if (typeof window !== 'undefined') window.addEventListener('popstate', onPopState);
+
+/**
+ * For a host whose form holds a history entry: Back asks the form's question
+ * before it closes a form that has one to ask (objectstack#48066). Returns the
+ * `onCloseGuardChange` of that `ModalForm`. Staying leaves the form, its input
+ * and the address as they are, and the next Back asks again. `isOpenHere` reads
+ * the document's current entry, which is already the one Back went to.
+ */
+export function useAskBeforeBack(isOpenHere: () => boolean): (ask: (() => void) | null) => void {
+  const latest = useRef(isOpenHere);
+  useEffect(() => { latest.current = isOpenHere; });
+  const held = useRef<HeldForm | null>(null);
+  return useCallback((ask) => {
+    if (held.current) heldForms.delete(held.current);
+    if (returningTo === held.current) returningTo = null;
+    held.current = ask && { ask, isOpenHere: () => latest.current(), index: entryIndex() };
+    if (held.current) heldForms.add(held.current);
+  }, []);
 }

@@ -85,12 +85,15 @@ import { HttpDispatcher } from '../http-dispatcher.js';
  *  - `settings` — the values an install was given, an open record: no schema
  *    says which of them is a credential, so a package answer carries none.
  *    `package-answer-doors.test.ts` holds the rule at every door.
+ *  - `defaultDatasourceNotFollowed` — declared, and not on the record: the door
+ *    adds it after the projection, for a deployment administrator only. The
+ *    reader here is none; the same file holds that rule at every door.
  *
  * ⛔ Adding a key here to make a red test green is the defect one level up. The
  * question an entry must answer is "why must this door withhold it?", and the
  * answer belongs in the comment beside it.
  */
-const DELIBERATELY_NOT_SERVED: readonly string[] = ['settings'];
+const DELIBERATELY_NOT_SERVED: readonly string[] = ['settings', 'defaultDatasourceNotFollowed'];
 
 /**
  * Keys this door computes ITSELF and adds after the projection — the set the

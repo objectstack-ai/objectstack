@@ -113,6 +113,11 @@ const ja = {
       versions: "バージョン",
       noApprovedVersions: "承認済みバージョンがありません。",
       prerelease: "プレ",
+      notes: {
+        administrators: "管理者向け",
+        developers: "開発者向け",
+        onlyIn: "この説明の提供言語: {{languages}} のみ",
+      },
       notInstallableHosted: "ホスト環境ではインストール不可",
       notInstallableHostedReason: "コードプラグインです。ホスト環境ではコードプラグインを実行できません。セルフホストまたは Enterprise のランタイムにインストールしてください。",
       moreOptions: "その他のインストールオプション",

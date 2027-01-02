@@ -231,8 +231,8 @@ export function languageName(locale: string, reader: string): string {
 /**
  * The part of `edited` the object `fields` as saved still has a place for
  * (objectstack#47973): the text of a field or an option removed since is left
- * out. `unsaved` when a name typed in the source language, which is the
- * field's own too, is not the one saved.
+ * out. A name typed in the source language is the field's own too, and is
+ * answered as it was saved; `unsaved` when that is not the one typed.
  */
 function savedTexts(
   edited: Readonly<Record<string, FieldTranslationEdit>>,
@@ -251,7 +251,11 @@ function savedTexts(
     const texts = Object.entries(options ?? {}).filter(([value]) => rows.has(value));
     if (texts.some(([value, text]) => differs(rows.get(value)?.label, text))) unsaved = true;
     if (label === undefined && texts.length === 0) continue;
-    kept[name] = { ...(label !== undefined ? { label } : {}), ...(texts.length > 0 ? { options: Object.fromEntries(texts) } : {}) };
+    const savedAs = (own: unknown, text: string | null) => (differs(own, text) ? (typeof own === 'string' && own.trim() ? own : null) : text);
+    kept[name] = {
+      ...(label !== undefined ? { label: savedAs(def.label, label) } : {}),
+      ...(texts.length > 0 ? { options: Object.fromEntries(texts.map(([value, text]) => [value, savedAs(rows.get(value)?.label, text)])) } : {}),
+    };
   }
   return { fields: kept, unsaved };
 }
@@ -286,9 +290,12 @@ export function useFieldDisplayTranslationBuffer(options: {
   /**
    * Given for an object of a package that can be written (objectstack#47973):
    * the package, whose stored translations are edited, and its object's
-   * `fields` as last saved, read after the object's own save.
+   * `fields` as last saved, read after the object's own save. `settled` when
+   * nothing of the object is left unsaved: a name it holds otherwise than it
+   * was typed is somebody else's then, which the author took (ADR-0171 D5), and
+   * is stored as it is there.
    */
-  readonly own?: { readonly packageId: string; readonly fieldsNow: () => unknown } | null;
+  readonly own?: { readonly packageId: string; readonly fieldsNow: () => unknown; readonly settled?: () => boolean } | null;
   readonly readLocales?: () => Promise<DeploymentLocales | null>;
 }): FieldDisplayTranslationBuffer {
   const { active, label, order, pairFor, client, locale, savedFields } = options;
@@ -373,7 +380,7 @@ export function useFieldDisplayTranslationBuffer(options: {
         if (Object.keys(edited).length === 0) continue;
         const now = ownRef.current ? savedTexts(edited, ownRef.current.fieldsNow(), language.source) : { fields: edited, unsaved: false };
         // The object's own save was refused: its new names are not live, so their translation waits too.
-        if (now.unsaved) {
+        if (now.unsaved && !ownRef.current?.settled?.()) {
           waiting = true;
           continue;
         }

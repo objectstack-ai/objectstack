@@ -296,6 +296,17 @@ export function splitStagedHeld(
   return { doc, pending };
 }
 
+/**
+ * `pending` as the item was saved: a name typed in the source language is the
+ * item's own too, and where somebody else had given it another one, the
+ * author may have taken theirs (ADR-0171 D5). Readers are served that one then.
+ */
+export function textsAsSaved(saved: ItemDocument, pending: PendingTexts, held: HeldTexts): PendingTexts {
+  if (!held.source) return pending;
+  const texts = textsOf(held.type, saved);
+  return new Map([...pending].map(([key, { path }]) => [key, { path, text: asEdit(texts.get(key) as string | undefined) }]));
+}
+
 /** Whether every pending text typed in the source language is the one `saved` holds too: a refused save keeps both back. */
 export function pendingMatches(saved: ItemDocument, pending: PendingTexts, held: HeldTexts): boolean {
   if (!held.source) return true;
@@ -467,12 +478,12 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
   /** Take `edited`, made from `shown` of `doc`, apart: the pending translations are kept here, the document is answered, and the one to draw for it. */
   readonly edit: (doc: ItemDocument, edited: ItemDocument) => { readonly doc: ItemDocument; readonly shown: ItemDocument };
   readonly cancel: () => void;
-  /** Write what is pending; nothing for what was typed since. */
-  readonly save: (client: TranslationItemClient, said: TranslationItemTexts) => Promise<void>;
+  /** Write what is pending, as `saved`, the document the item was saved as, holds it; nothing for what was typed since. */
+  readonly save: (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) => Promise<void>;
   /** Whether the item's own save must wait: its new name goes with a translation that {@link save} would be refused for a pending draft. */
   readonly blocked: (client: Parameters<typeof isTranslationDrafted>[0]) => Promise<boolean>;
   /** {@link save} by another write. */
-  readonly saveBy: (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>) => Promise<void>;
+  readonly saveBy: (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>, saved?: ItemDocument | null) => Promise<void>;
 } {
   const { type, name, packageId, doc } = options;
   const { held: read, reading, unread, retry, stored } = useHeldRead(options);
@@ -514,9 +525,11 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
   );
   const cancel = React.useCallback(() => keep(NO_PENDING_TEXTS), [keep]);
   const saveBy = React.useCallback(
-    async (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>) => {
+    async (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>, saved?: ItemDocument | null) => {
+      if (!held || latest.current.size === 0) return;
+      // A refused write keeps them as the item was saved too: that is what the next one sends.
+      if (saved) keep(textsAsSaved(saved, latest.current, held));
       const sent = latest.current;
-      if (!held || sent.size === 0) return;
       await write(held, sent);
       const at = textKey(held.node);
       setWritten((prev) => ({ over: stored, at, texts: new Map([...(prev?.over === stored && prev.at === at ? prev.texts : []), ...sent]) }));
@@ -525,8 +538,8 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
     [held, stored, keep],
   );
   const save = React.useCallback(
-    (client: TranslationItemClient, said: TranslationItemTexts) =>
-      saveBy((of, sent) => writeHeldTexts(client, of.packageId, of, sent, said)),
+    (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) =>
+      saveBy((of, sent) => writeHeldTexts(client, of.packageId, of, sent, said), saved),
     [saveBy],
   );
   const blocked = React.useCallback(

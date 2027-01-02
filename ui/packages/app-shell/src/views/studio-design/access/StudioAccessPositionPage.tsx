@@ -54,6 +54,8 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { t as say, tFormat, translateMetadataType } from '../../metadata-admin/i18n.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
+import { sayWhatCameIn, useLiveClash } from '../../metadata-admin/LiveClashDialog.js';
+import type { LiveDocument } from '../../metadata-admin/liveMerge.js';
 import { definitionsDiffer, isHighPrivilege } from '../../setup/permission-sets/permissionSetsModel.js';
 import { HighPrivilegeTag } from '../../setup/permission-sets/permissionSetsUi.js';
 import { ConfirmWriteDialog } from '../../setup/positions/ConfirmWriteDialog.js';
@@ -104,7 +106,7 @@ const NO_BODY: Body = {};
 
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean; changes?: DraftChange[] | null; removable?: boolean }
+  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean; live?: LiveDocument; changes?: DraftChange[] | null; removable?: boolean }
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
@@ -142,6 +144,7 @@ export function StudioAccessPositionPage({
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<'pick' | 'discard' | 'delete' | null>(null);
+  const clash = useLiveClash(locale);
   const tools = useAccessToolTabs();
   const review = useAccessDraftReview(client, { type: 'position', name, packageId });
 
@@ -152,7 +155,8 @@ export function StudioAccessPositionPage({
   const canWrite = readOnlyReason === null;
   // objectstack#47973 — its name and description where a translation the package stores covers them.
   const [installs, setInstalls] = React.useState(0);
-  const pinRef = React.useRef<DraftPin | null>(null);
+  // The next read leaves the names typed as they are: their translation was refused.
+  const keepTexts = React.useRef(false);
   const texts = useAccessTexts({
     client,
     type: 'position',
@@ -188,8 +192,8 @@ export function StudioAccessPositionPage({
   // Before the browser takes its next event, so it drops no edit made over what was just read.
   React.useLayoutEffect(() => {
     setEdit(null);
-    setInstalls((n) => n + 1);
-    pinRef.current = loaded.kind === 'read' ? loaded.pin : null;
+    if (!keepTexts.current) setInstalls((n) => n + 1);
+    if (loaded.kind !== 'loading') keepTexts.current = false;
   }, [loaded]);
 
   React.useEffect(() => {
@@ -247,9 +251,10 @@ export function StudioAccessPositionPage({
     if (!dirty || !current || loaded.kind !== 'read') return;
     setSaving(true);
     setSaveError(null);
-    const outcome = await saveSetDraft(client, { name, packageId, body: current, pin: pinRef.current, type: 'position' });
+    const outcome = await saveSetDraft(client, { name, packageId, body: current, pin: loaded.pin, type: 'position', live: loaded.live, askClash: clash.ask });
+    if (outcome.kind !== 'saved') setSaving(false);
+    if (outcome.kind === 'undecided') return;
     if (outcome.kind === 'refused') {
-      setSaving(false);
       if (isWriteConflict(outcome.error)) {
         setSaveError(c('pos.conflict'));
         readAgain();
@@ -259,16 +264,15 @@ export function StudioAccessPositionPage({
       }
       return;
     }
-    // The position's draft is in: the next save, if this one goes no further, is made over it.
-    pinRef.current = outcome.pin;
     try {
-      await texts.saveBy((held, pending) => draftHeldTexts(client, held, pending));
+      await texts.saveBy((held, pending) => draftHeldTexts(client, held, pending), outcome.body);
+      toast.success(c('save.saved'));
     } catch (err) {
-      setSaving(false);
+      // The position's draft is in and is read below; the names typed stay, to be saved over it.
+      keepTexts.current = true;
       setSaveError(c('save.failed', { reason: refusalSentence(err) }));
-      return;
     }
-    toast.success(c('save.saved'));
+    sayWhatCameIn('position', current, outcome.body, locale);
     onDraftSaved?.();
     await data.refresh();
     setSaving(false);
@@ -453,6 +457,7 @@ export function StudioAccessPositionPage({
         </p>
       )}
       {review.sheet}
+      {clash.dialog}
       {dialog === 'delete' && (
         <ConfirmWriteDialog
           title={tFormat('engine.edit.deleteConfirm', locale, {

@@ -368,8 +368,8 @@ const BUILD_ONLY_GATES: Readonly<Record<string, string>> = {
  * the build). Of the rows it still holds, `findFieldPatchTargetRefusals`
  * (#28565) and `findRedeclaredOwnerFieldRefusals` (#30610) are gaps whose
  * cards did not name the build; `judgeRestrictionProfile` has no target for
- * the build to judge against, and `judgeSyncablePackages` judges what the build
- * leaves out of its artifact.
+ * the build to judge against, and `judgeSyncablePackages` and
+ * `readDeclaredReleaseNotes` judge what the build leaves out of its artifact.
  */
 const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
   findFieldPatchTargetRefusals:
@@ -393,6 +393,10 @@ const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
     'Such a package is stored in an environment by `os push` and is no part of the stack: no config imports it, ' +
     'and `os build` puts nothing of it into the artifact. So a build has none of it to judge, and refusing there ' +
     'would hold back an artifact for files that are not in it.',
+  readDeclaredReleaseNotes:
+    'The release notes file that `releaseNotesPath` in `objectstack.manifest.json` names, judged as ' +
+    '`os package publish` judges it before it sends anything. The text belongs to a published VERSION, not to the ' +
+    'artifact: `os build` puts nothing of it into what it writes, so a build has none of it to judge.',
 };
 
 /**
@@ -426,6 +430,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
       'authoringRuleUnionStack',
       'normalizeStackInput',
       'loadConfig',
+      'tryLoadTemplateManifest',
       'ObjectStackDefinitionSchema',
     ],
   // [#18677] Was "Input to the compile-only per-package rule walk — a real
@@ -579,6 +584,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
       'formatZodErrors',
       'formatPermissionSetNameCollisions',
       'formatDependencyRangeDiagnostic',
+      'formatReleaseNotesDiagnostic',
       'formatPlatformRangeDiagnostic',
       'formatUnknownAuthoringKey',
       'JSON_FULL_LIST_REMEDY',

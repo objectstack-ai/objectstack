@@ -46,6 +46,8 @@ const srv = vi.hoisted(() => ({
   published: {} as Record<string, any>,
   drafts: {} as Record<string, { body: any; version: string }>,
   versions: 0,
+  /** The version of every published row. */
+  live: 'p1',
   refuse: null as string | null,
   /** What the read of the translations waits for. */
   reading: null as (() => Promise<void>) | null,
@@ -67,7 +69,7 @@ const client = vi.hoisted(() => {
     listDrafts: vi.fn(async ({ type }: { type?: string } = {}) => rows(srv.drafts, type ?? '').map((key) => ({ type, name: key.split('/')[1] }))),
     layered: vi.fn(async (type: string, name: string) => {
       const doc = srv.published[`${type}/${name}`] ?? null;
-      return { code: null, overlay: copy(doc), effective: copy(doc), draft: copy(srv.drafts[`${type}/${name}`]?.body ?? null), deletable: true };
+      return { code: null, overlay: copy(doc), effective: copy(doc), draft: copy(srv.drafts[`${type}/${name}`]?.body ?? null), deletable: true, overlayVersion: doc ? srv.live : null };
     }),
     getDraft: vi.fn(async (type: string, name: string) => {
       const draft = srv.drafts[`${type}/${name}`];
@@ -114,8 +116,9 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => null,
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), message: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), message: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
+import { toast } from 'sonner';
 import { StudioAccessSetPage } from './StudioAccessSetPage.js';
 import { StudioAccessPositionPage } from './StudioAccessPositionPage.js';
 import { accessLabelOf } from './studioAccessModel.js';
@@ -150,6 +153,7 @@ const WAIT = { timeout: 8000 };
 beforeEach(() => {
   srv.published = { ...ITEMS, 'translation/crm_en': itemOf('en'), 'translation/crm_zh_cn': itemOf('zh-CN') };
   srv.drafts = {};
+  srv.live = 'p1';
   srv.refuse = null;
   srv.reading = null;
   srv.saves.length = 0;
@@ -328,6 +332,62 @@ describe('a permission set or position renamed in an app installed as a copy (ob
     srv.refuse = null;
     await save(kind);
     await waitFor(() => expect(srv.drafts['translation/crm_zh_cn']?.body[kind.group][kind.name].label).toBe('新名'), WAIT);
+  });
+
+  /** Somebody else publishes `change` of the item, and a name of another set in both languages. */
+  const publishedElsewhere = (kind: Kind, change: Body) => {
+    srv.published[kind.key] = { ...srv.published[kind.key], ...change };
+    for (const key of ['translation/crm_en', 'translation/crm_zh_cn']) {
+      srv.published[key] = JSON.parse(JSON.stringify(srv.published[key]));
+      srv.published[key].permissions.crm_boss.label = 'Boss';
+    }
+    srv.live = 'p2';
+  };
+
+  it.each(CASES)('$type in $language: what somebody else published while the name was edited stays, and so does the translation (ADR-0171 D5)', async (kind) => {
+    const before = nameIn(kind, kind.language);
+    await open(kind, kind.language, before);
+    await rename(kind, before, 'New');
+    const theirs: Body = kind.type === 'permission' ? { objects: { crm_lead: { allowRead: true } } } : { permissionSets: ['crm_rep', 'crm_boss'] };
+    publishedElsewhere(kind, theirs);
+    await save(kind);
+    await waitFor(() => expect(srv.saves).toEqual([kind.key, kind.item]), WAIT);
+    expect(srv.drafts[kind.key]!.body).toEqual({ ...ITEMS[kind.key], ...theirs, ...(kind.language === 'en' ? { label: 'New' } : {}) });
+    const drafted = srv.drafts[kind.item]!.body;
+    expect(drafted[kind.group][kind.name].label).toBe('New');
+    expect(drafted.permissions.crm_boss.label).toBe('Boss');
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1), WAIT);
+  });
+
+  it.each(
+    KINDS.flatMap((kind) =>
+      ([['ours', 'New'], ['theirs', 'Theirs']] as const).flatMap(([answer, label]) => [false, true].map((refused) => ({ ...kind, answer, label, refused }))),
+    ),
+  )('$type: renamed by somebody else too, and the author takes $answer: the name and its translation are $label, the translation refused first: $refused', async (kind) => {
+    await open(kind, 'en', nameIn(kind, 'en'));
+    await rename(kind, nameIn(kind, 'en'), 'New');
+    publishedElsewhere(kind, { label: 'Theirs' });
+    await save(kind);
+    fireEvent.click(await screen.findByTestId('live-clash-cancel', undefined, WAIT));
+    await waitFor(() => expect(screen.queryByTestId('live-clash-dialog')).toBeNull());
+    expect(srv.drafts).toEqual({});
+    expect(screen.getByTestId(`studio-access-${kind.slug}-title`)).toHaveTextContent('New');
+    if (kind.refused) srv.refuse = 'translation';
+    await save(kind);
+    fireEvent.click(await screen.findByTestId(`live-clash-${kind.answer}`, undefined, WAIT));
+    if (kind.refused) {
+      await waitFor(() => expect(screen.getByTestId(`studio-access-${kind.slug}-save-error`)).toHaveTextContent('the translation was refused'), WAIT);
+      // The item's draft is in: the page says so, and offers to give it up.
+      await screen.findByTestId(`studio-access-${kind.slug}-discard-draft`, undefined, WAIT);
+      expect(srv.drafts['translation/crm_en']).toBeUndefined();
+      srv.refuse = null;
+      // Answered once: the next save asks nothing.
+      await save(kind);
+    }
+    await waitFor(() => expect(srv.drafts['translation/crm_en']?.body[kind.group][kind.name].label).toBe(kind.label), WAIT);
+    expect(srv.drafts[kind.key]!.body).toEqual({ ...ITEMS[kind.key], label: kind.label });
+    expect(screen.queryByTestId('live-clash-dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId(`studio-access-${kind.slug}-title`)).toHaveTextContent(kind.label), WAIT);
   });
 
   it.each(KINDS.flatMap((kind) => ['en', 'zh-CN'].map((language) => ({ ...kind, language }))))(

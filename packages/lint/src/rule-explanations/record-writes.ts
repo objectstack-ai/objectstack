@@ -256,8 +256,8 @@ const BODY_GATES_PARAGRAPH =
   'The sandbox gates these calls, each behind its own token: the `ctx.api.object(…)` read leaves (`find`, ' +
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
-  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
-  '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send`, ' +
+  '`ctx.activity.append(…)` behind `activity.append` and `ctx.workCalendar.workingDays(…)` behind `calendar.read`. A `find` or `findOne` with `lockRows: true` holds its ' +
   'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
   'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
   'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
@@ -684,8 +684,8 @@ export const FLOW_SCRIPT_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'A `script` step computes a value and returns it. Its `body` may write to the log (`log`) and make an id ' +
       '(`crypto.uuid`), each named in `body.capabilities`; the sandbox refuses a call that is not named there, ' +
       'at every run that reaches it, and the step fails.',
-    'The step has no access to records, mail or activity, so naming `api.read`, `api.write`, `email.send` or ' +
-      '`activity.append` is refused as well. The other steps of the flow do that work: read a record with ' +
+    'The step has no access to records, mail, activity or the working calendar, so naming `api.read`, `api.write`, ' +
+      '`email.send`, `activity.append` or `calendar.read` is refused as well. The other steps of the flow do that work: read a record with ' +
       '`get_record` before the script and pass its value in `inputs`, write the returned value with ' +
       '`create_record` or `update_record`, and send a message with `notify`.',
   ],

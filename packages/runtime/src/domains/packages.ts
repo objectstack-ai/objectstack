@@ -435,6 +435,7 @@ const INSTALLED_PACKAGE_RESPONSE_FIELDS = [
     // says which value is a credential (`package-manifest-redaction.ts`).
     'upgradeHistory',
     'registeredNamespaces',
+    // `defaultDatasourceNotFollowed` is declared and not on the record: {@link withPlacementAnswer}.
 ] as const;
 
 /**
@@ -482,7 +483,21 @@ async function packageAnswerFor(
 
 /** One installed-package record as this caller is answered it: {@link toPackageResponse}, then {@link packageAnswerFor}. */
 async function servedPackage(deps: DomainHandlerDeps, context: HttpProtocolContext, pkg: unknown): Promise<any> {
-    return (await packageAnswerFor(deps, context))(toPackageResponse(pkg));
+    return withPlacementAnswer(await deps.getObjectQL(context), context, await (await packageAnswerFor(deps, context))(toPackageResponse(pkg)));
+}
+
+/**
+ * `defaultDatasourceNotFollowed`, answered to a deployment administrator: the
+ * `PLATFORM_ADMIN` rung, the reading of the activation gate
+ * (`./activation-gate.ts`). ⛔ Nobody else is answered it, and no other door
+ * has it: the engine keeps it off the package's record
+ * (`packages/objectql/src/package-datasource-placement.ts`).
+ */
+function withPlacementAnswer(engine: unknown, context: HttpProtocolContext, row: any): any {
+    if ((context?.executionContext as { posture?: unknown } | undefined)?.posture !== 'PLATFORM_ADMIN') return row;
+    const placement = (engine as Record<symbol, any> | null | undefined)?.[Symbol.for('objectstack.objectql.packageDatasourcePlacement')];
+    const notFollowed = placement?.notFollowed(row?.manifest?.id);
+    return notFollowed === undefined ? row : { ...row, defaultDatasourceNotFollowed: notFollowed };
 }
 
 function requireManageMetadata(deps: DomainHandlerDeps, context: HttpProtocolContext): HttpDispatcherResult | null {
@@ -2823,7 +2838,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#40333] `uninstallable` likewise (`withServedVerdicts`).
             const answer = await packageAnswerFor(deps, _context);
             const rows: any[] = [];
-            for (const p of packages) rows.push(p.stamp(qlService, await answer(toPackageResponse(p.record) as any)));
+            for (const p of packages) rows.push(p.stamp(qlService, withPlacementAnswer(qlService, _context, await answer(toPackageResponse(p.record) as any))));
             // [#16781] `hasMore` is REQUIRED by
             // `ListInstalledPackagesResponseSchema` and this door did not send
             // it, so the payload it served could not parse through its own

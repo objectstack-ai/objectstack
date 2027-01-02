@@ -760,6 +760,27 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(accessUpgradeSummary(corrected.report)).not.toHaveProperty('keptDefaultVisibility');
   });
 
+  it('[#47920] leaves out a permission cell on an object the pair itself created, and keeps one on an object the pair extends', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(V410 as any);
+    ql.registerApp({
+      ...PAIR_BODY, positionExtensions: [], objects: [{ name: 'crm_custom_visit', sharingModel: 'private', fields: { note: text } }],
+      objectExtensions: [{ extend: 'crm_account', fields: { region__c: text } }],
+      permissionExtensions: [{
+        extend: 'crm_sales_user', package: CRM, objects: { crm_custom_visit: { allowRead: true }, crm_account: { allowEdit: true } },
+        fields: { 'crm_custom_visit.note': { readable: false }, 'crm_account.region__c': { readable: false } },
+      }],
+    } as any);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.adjustments.map(shape)).toEqual([
+      ['in_force_wider_than_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowEdit'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.region__c.readable'],
+    ]);
+  });
+
   it('[ADR-0168 D4.7] names an object as keeping the customer\'s default visibility only where that value is in force', async () => {
     const ql = new ObjectQL();
     (ql.registry as { logLevel?: string }).logLevel = 'silent';

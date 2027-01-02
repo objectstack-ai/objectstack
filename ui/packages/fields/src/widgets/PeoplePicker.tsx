@@ -31,6 +31,7 @@ import { Search, Loader2, AlertCircle } from 'lucide-react';
 import type { DataSource } from '@object-ui/types';
 import type { LookupFilterEntry } from './lookupRecordReference.js';
 import { useRecordQuery } from './useRecordQuery.js';
+import { useCandidateOrder } from './useCandidateOrder.js';
 // The repo's single filter sink — conjoins filter sources under one `and`
 // instead of spreading them, so an id restriction can never overwrite a
 // declared filter on the same field (#5195).
@@ -264,6 +265,7 @@ export function PeoplePicker({
   );
 
   // Main candidate query (search + candidate hygiene).
+  const defaultSort = useCandidateOrder(objectName, open, targetSchema);
   const query = useRecordQuery({
     dataSource,
     objectName,
@@ -272,6 +274,7 @@ export function PeoplePicker({
     filter: baseFilter,
     expand: effectiveExpand,
     searchFields,
+    defaultSort,
   });
 
   // Seed the search on open. The query is enabled by `open`, so its own fetch

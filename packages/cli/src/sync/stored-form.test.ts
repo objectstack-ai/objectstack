@@ -3,7 +3,8 @@
 /** [ADR-0171 D5] What an environment writes its own way comes back in the words of the file. */
 
 import { describe, expect, it } from 'vitest';
-import { inWordsOf, readAs, sameValue } from './stored-form.js';
+import { sameValue } from '@objectstack/metadata-core';
+import { inWordsOf, readAs } from './stored-form.js';
 
 const action = {
   name: 'close', label: 'Close', objectName: 'ticket', locations: ['record_page'], operation: 'update',

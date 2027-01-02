@@ -700,6 +700,7 @@ export {
   classifyAccessUpgradeAdjustments,
   compareAccessAdjustmentFindings,
   isOwedAccessAdjustment,
+  objectsOwnedByPair,
   readAccessAdjustmentRows,
   readAccessAdjustmentStanding,
   type AccessAdjustmentClass,
@@ -711,6 +712,7 @@ export {
   type AccessAdjustmentStanding,
   type AccessUpgradeSides,
   type AppAccessSide,
+  type ObjectOwnedByPair,
   type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
 export { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
