@@ -115,15 +115,18 @@ export interface DevServer {
 /**
  * Boot `objectstack dev --fresh --no-watch -p <port>` and wait for
  * `/api/v1/health`. `--fresh` gives an ephemeral home and seeds the dev admin
- * (`admin@objectos.ai` / `admin123`), which the runner signs in as.
+ * (`admin@objectos.ai` / `admin123`), which the runner signs in as. With
+ * `artifact`, the server runs that built file (`--artifact`) and the project
+ * only supplies the platform's packages: a real app as a deployment boots it.
  */
 export async function bootDev(
   dir: string,
   timeoutMs = 180_000,
   env: Readonly<Record<string, string>> = {},
+  artifact?: string,
 ): Promise<DevServer> {
   const port = await freePort();
-  const child: ChildProcess = spawn('npx', ['objectstack', 'dev', '--fresh', '--no-watch', '-p', String(port)], {
+  const child: ChildProcess = spawn('npx', ['objectstack', 'dev', '--fresh', '--no-watch', '-p', String(port), ...(artifact !== undefined ? ['--artifact', artifact] : [])], {
     cwd: dir,
     env: { ...subscriptionOnlyEnv(), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],

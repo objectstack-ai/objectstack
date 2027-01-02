@@ -107,9 +107,10 @@ function withoutListNumbers(text: string): string {
       return n === 1 || numbers.has(n - 1) || numbers.has(n + 1) ? '' : m;
     })
     .replace(/^[ \t]*[一二三四五六七八九十]{1,3}、/gm, '');
+  const numbered = withoutInlineNumbers(marked);
   const first = /^(\s*\|\s*)(\d{1,2})(?=\s*\|)/;
   let want = 1;
-  const lines = marked.split('\n');
+  const lines = numbered.split('\n');
   const ranked = lines.map((l, i) => {
     const n = first.exec(l)?.[2];
     if (n === undefined || Number(n) !== want) return ((want = 1), false);
@@ -117,6 +118,18 @@ function withoutListNumbers(text: string): string {
     return want > 2 || Number(first.exec(lines[i + 1] ?? '')?.[2]) === 2;
   });
   return lines.map((l, i) => (ranked[i] ? l.replace(first, '$1 ') : l)).join('\n');
+}
+
+/** The numbers of a list written inside a sentence, `(1) Ada, (2) Ben` or `1. Ada; 2. Ben`: each after a colon, a comma or a word that joins, before a name, counting 1, 2, 3. */
+function withoutInlineNumbers(text: string): string {
+  const marker = /(?<=^|[:：,，;；.。、!?！？]\s*|\b(?:and|or|are|is)\s+|[和及与是]\s*)(?:[(（](\d{1,2})[)）]|(?<![\d.,])(\d{1,2})(?:[)）、]|\.(?=\s)))(?=\s*\p{L})/gmu;
+  const all = [...text.matchAll(marker)].map((m) => ({ at: m.index, end: m.index + m[0].length, n: Number(m[1] ?? m[2]) }));
+  const list = all.filter((m, i) => {
+    let from = i; // the run `m` stands in, back to its 1
+    while (from > 0 && all[from]!.n > 1 && all[from - 1]!.n === all[from]!.n - 1) from--;
+    return all[from]!.n === 1 && (m.n > 1 || all[i + 1]?.n === 2);
+  });
+  return list.reduceRight((t, m) => `${t.slice(0, m.at)} ${t.slice(m.end)}`, text);
 }
 
 /** The text with the marks that split a number taken out (markdown emphasis, full-width digits, a space or an apostrophe that groups digits), and without the numbers that state no figure: a list's, an ordinal, a bare month (`2026-03`), a time of day. */

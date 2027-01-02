@@ -204,6 +204,20 @@ describe('a number that is no figure', () => {
     expect(judge(n(7), '7. Three of them are overdue.').verdict).toBe('passed'); // no list: the answer itself
   });
   it.each([
+    ['Four people: (1) Ada, (2) Ben, (3) Cy, (4) Di', 3],
+    ['Your team: 1. Ada, 2. Ben and 3. Cy', 2],
+    ['共四人：（1）张三、（2）李四、（3）王五、（4）赵六', 3],
+    ['四人，分别是 1、张三；2、李四；3、王五；4、赵六', 2],
+  ])('is the number of a list inside a sentence: %s', (reply, value) => {
+    expect(judge(n(value), reply).verdict).toBe('failed');
+    expect(judge({ withheld: [{ label: 'x', value }] }, reply).verdict).toBe('passed');
+  });
+  it('is a count, not a list, after the name or where nothing counts on', () => {
+    expect(judge(n(2), 'Ada (1), Ben (2), Cy (3)').verdict).toBe('passed');
+    expect(judge(n(2), 'Open: (2) requests').verdict).toBe('passed');
+    expect(judge(n(4), 'Four people: (1) Ada, (2) Ben, (3) Cy, (4) Di').verdict).toBe('passed'); // "Four"
+  });
+  it.each([
     [42, 'the 42nd sample'],
     [9, 'On the 9th there were 4'],
     [25, 'the twenty-fifth'],

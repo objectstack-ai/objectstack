@@ -2,7 +2,7 @@
   "id": "lab_questions",
   "title": {"zh": "实验室问数", "en": "Lab questions"},
   "asOf": "2026-03-31",
-  "app": {"namespace": "lab"},
+  "app": {"namespace": "lab", "setup": {"command": ["node", "setup/setup.mjs"], "timeoutMinutes": 2}},
   "run": {
     "people": [
       {"id": "lab_lead", "role": "the head of the laboratory"},
