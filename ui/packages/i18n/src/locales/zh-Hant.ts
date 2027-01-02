@@ -3838,9 +3838,9 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少{min}個字元）',
+      passwordPlaceholder: '至少 {min} 個字元',
       confirmPasswordLabel: '確認密碼',
-      confirmPasswordPlaceholder: '確認您的密碼',
+      confirmPasswordPlaceholder: '再輸入一次',
       passwordMismatchError: '兩次輸入的密碼不一致',
       passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
@@ -4029,6 +4029,7 @@ const zhHant = {
     shell: {
       tenantHostHint: '您正在登入本系統',
       poweredBy: '由 ObjectStack 提供技術支援',
+      poweredByProduct: 'Powered by {{product}}',
     },
     layout: {
       headline: '更快地構建強大的業務應用。',

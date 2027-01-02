@@ -37,7 +37,7 @@
  * find hooks inside it.
  *
  * Where no lock can be held the row is still read again, unlocked: a driver
- * without row locks or transactions (memory, MongoDB, remote libSQL), a
+ * without row locks or transactions (remote libSQL), a
  * federated object (its remote role may hold no privilege to lock,
  * `DriverCapabilities.lockRows`), and an object whose write runs outside a
  * transaction that is open on another datasource. That closes the time the
@@ -50,6 +50,10 @@
  * it before the payload was final: `previous` in `beforeUpdate`, the
  * `readonlyWhen` strip, the closed-state lock, and the header of the parent
  * each row hangs off.
+ *
+ * [#47830] An update that may give a record its first company
+ * (`first-owner-company.ts`) takes the same second read on both paths, so a
+ * company that another writer gave it meanwhile is seen and kept.
  *
  * An `increment` has read its row again already and is never read here. Where
  * it could not lock that row (`incrementGuard`, `compare`), its statement

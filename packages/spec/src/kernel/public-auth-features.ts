@@ -478,7 +478,8 @@ export const PUBLIC_AUTH_FEATURE_NAMES = Object.keys(PUBLIC_AUTH_FEATURES) as [
  * Served only when the host sets `AuthManagerOptions.signUpOffer`; absent ⇒
  * the register page says nothing of the kind. Its reader is the console
  * register page, which draws it under its description for an ordinary
- * sign-up only, with no product words of its own. Display text: it gates no
+ * sign-up only, with no product words of its own; an offer that names an
+ * `application` is drawn as a panel beside the form. Display text: it gates no
  * spec input and changes no server door.
  *
  * `localSignIn` reports the local sign-in path behind direct sign-in: `hidden`

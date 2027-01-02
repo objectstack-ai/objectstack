@@ -184,6 +184,23 @@ export const DATASET_TRANSLATION_LABEL_IS_SYNONYM_EXPLANATION: RuleExplanation =
       'as written.',
     'The fix is another word for the label, or to remove the synonym from the other member. The label is judged where ' +
       'the dataset is known: one that another package declares is judged at the publish of the translation. A ' +
-      'synonym added to a dataset later is judged at the next validate or build, not at the save of the dataset.',
+      'synonym added to a dataset later is reported at the save of the dataset, as a warning ' +
+      '(`dataset-synonym-hides-translated-label`).',
+  ],
+};
+
+export const DATASET_SYNONYM_HIDES_TRANSLATED_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'dataset-synonym-hides-translated-label',
+  covers: 'a new synonym that is a member\'s translated label',
+  paragraphs: [
+    'Within one dataset a word answers to one member. When a dataset is saved or published with a synonym that is ' +
+      'already the translated label of another of its members, that translation is no longer shown: readers of the ' +
+      'language get the next language of the fallback chain, or the label as written. Two words are the same once ' +
+      'case, width, spacing, `_` and `-` are folded.',
+    'The finding names the languages, the synonym and both members. It is a warning on the response of the save, and ' +
+      'the dataset keeps answering in every language. It is judged against the translations the environment serves, ' +
+      'of its packages and its own, so the commands do not report it: there ' +
+      '`dataset-translation-label-is-synonym` refuses the clash in the project\'s own bundles.',
+    'The fix is to remove the synonym, or to translate the other member\'s label with another word.',
   ],
 };

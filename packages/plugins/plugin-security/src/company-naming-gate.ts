@@ -13,6 +13,9 @@
  *  - A CREATE is judged on the company the payload names, as it was sent. A row
  *    that names none is not asked about: the company the platform derives for it
  *    is nobody's choice. Nor is one the app's own `beforeInsert` hook writes.
+ *  - An UPDATE that gives a record with no company an owner is not asked about
+ *    either (`first-owner-company.ts` in `@objectstack/objectql`): the company the
+ *    platform derives then is nobody's choice, as on a create.
  *  - A MOVE ({@link MOVE_OWNING_COMPANY}) is judged on the company the record is
  *    in and on the target. No other update can name a company: the engine's
  *    read-only strip takes the column out.

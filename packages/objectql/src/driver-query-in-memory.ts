@@ -35,7 +35,7 @@
  *
  * ## Sort and paging
  *
- * - Keys compare as `driver-memory`'s reference reading does: a value with no
+ * - Keys compare by one in-process reading: a value with no
  *   value (`null` / absent) sorts LAST in either direction, `Date`s as
  *   instants, everything else by `<` / `>`.
  * - [#43735] A field whose declared option codes ride on the query
@@ -51,7 +51,7 @@
  *   (#6485).
  *
  * `fields` projects each row to the named columns plus `id`, which every row
- * keeps (the projection `driver-memory` applies). Every row returned is a
+ * keeps. Every row returned is a
  * fresh object.
  */
 
@@ -109,9 +109,9 @@ const READABLE_IDS_REFUSER = 'objectql in-memory query';
  * - [#32252] a combinator operand that is not a filter node: a `$and` / `$or`
  *   operand that is not a list, or an element of one or a `$not` operand that
  *   is not a plain object (a condition array, `null`, a string). This is the
- *   shape gate driver-sql, driver-memory and driver-mongodb run on `where`
+ *   shape gate driver-sql runs on `where`
  *   (`assertFilterNodeShapes`, the one `having` and `aggregations[i].filter`
- *   take), refused `INVALID_FILTER` / 400 in their words at `where.$and[0]`.
+ *   take), refused `INVALID_FILTER` / 400 in its words at `where.$and[0]`.
  *   The walker took such an operand as it came: a condition array's index
  *   positions read as columns (no row), a `null` element as no constraint
  *   (every row), a non-list `$and` as a one-element list, so one filter got

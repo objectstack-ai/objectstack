@@ -145,6 +145,8 @@ import {
 import { WriteEpoch } from './write-epoch.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { ridingUnit } from './unit-rollback.js';
+import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import {
   type SummaryDescriptor,
 } from './summary-aggregate.js';
@@ -347,7 +349,7 @@ import { updateEach } from './engine-update-each.js';
 import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
-import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
+import { CompatibilitySectionFacet, type ObjectStorage } from './engine-compatibility-section.js';
 import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js'; // [#44086] What a form asks about the company of a record.
 import { owningCompaniesOfNewRows } from './owning-company-of-new-rows.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
@@ -961,7 +963,7 @@ export class ObjectQL implements IObjectQLEngine {
     event: 'afterUpdate' | 'afterDelete',
     rows: Record<string, unknown>[],
     batchCtx: HookContext,
-    payload?: Record<string, unknown>,
+    payload?: Parameters<typeof buildPerRowAfterContexts>[4],
   ): HookContext[] {
     // [#25522 cut 6] The body moved to `engine-hook-dispatch.ts`, its docblock with it (see `HookDispatchHost`).
     const readRegistry = () => this._registry;
@@ -3530,7 +3532,7 @@ export class ObjectQL implements IObjectQLEngine {
    *     configuration, missing capability, not just an unreachable socket — is
    *     expressed by throwing from `connect()`, and every one of them used to
    *     be silently downgraded to a runtime error. (That is why
-   *     driver-mongodb's multi-tenancy guard had to be hoisted into its
+   *     the MongoDB driver's multi-tenancy guard had to be hoisted into its
    *     constructor in #3734; `connect()` is a supported place for it now.)
    *
    * Operators who need the old lenient behaviour opt in explicitly with
@@ -4771,7 +4773,7 @@ export class ObjectQL implements IObjectQLEngine {
    */
   insert(object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
-    return InsertFacet.insert.call(insertHost.of(this), object, data, options);
+    return ridingUnit(this, object, options, InsertFacet.insert, insertHost.of(this), object, data, options);
   }
 
   /**
@@ -4804,7 +4806,7 @@ export class ObjectQL implements IObjectQLEngine {
    */
   insertMany(object: string, rows: any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyRowOutcome[]> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
-    return InsertFacet.insertMany.call(insertHost.of(this), object, rows, options);
+    return ridingUnit(this, object, options, InsertFacet.insertMany, insertHost.of(this), object, rows, options);
   }
 
   /**
@@ -4841,11 +4843,11 @@ export class ObjectQL implements IObjectQLEngine {
    */
   update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
     // [#29986 codemod] The body moved to `engine-update.ts` (see `UpdateHost`).
-    return UpdateFacet.update.call(updateHost.of(this), object, data, options);
+    return ridingUnit(this, object, options, UpdateFacet.update, updateHost.of(this), object, data, options);
   }
 
   /** Change many rows, each with its own values and condition: see `IDataEngine.updateEach` and `engine-update-each.ts`. */
-  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
+  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return ridingUnit(this, object, options, updateEach, this, updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
 
   private planCascadeAtomicity(object: string): 'none' | 'split' | 'atomic' {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
@@ -4981,7 +4983,7 @@ export class ObjectQL implements IObjectQLEngine {
    * body lives in `recycle-bin/purge.ts`, its docblock with it.
    */
   purge(entryId: string | number, options?: RecycleBinRemovalOptions): Promise<boolean> {
-    return purgeRecycleBinEntry.call(recycleBinHost.of(this), entryId, options);
+    return ridingUnit(this, RECYCLE_BIN_OBJECT, options, purgeRecycleBinEntry, recycleBinHost.of(this), entryId, options);
   }
 
   /**
@@ -4994,7 +4996,7 @@ export class ObjectQL implements IObjectQLEngine {
    * as for {@link purge}. The body lives in `recycle-bin/purge.ts`.
    */
   empty(object: string, options?: RecycleBinRemovalOptions): Promise<number> {
-    return emptyRecycleBin.call(recycleBinHost.of(this), object, options);
+    return ridingUnit(this, object, options, emptyRecycleBin, recycleBinHost.of(this), object, options);
   }
 
   /**
@@ -5039,7 +5041,7 @@ export class ObjectQL implements IObjectQLEngine {
       hookHost: insertHost.of(this),
       hasHooksFor: (...a) => this.hasHooksFor(...a),
     };
-    return restoreRecycleBinEntry.call(host, entryId, options);
+    return ridingUnit(this, RECYCLE_BIN_OBJECT, options, restoreRecycleBinEntry, host, entryId, options);
   }
 
   /**
@@ -5293,7 +5295,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).
-    return DeleteAndAggregateFacet.delete.call(deleteAndAggregateHost.of(this), object, options);
+    return ridingUnit(this, object, options, DeleteAndAggregateFacet.delete, deleteAndAggregateHost.of(this), object, options);
   }
 
   async count(object: string, query?: EngineCountOptions, options?: EngineReadOptions): Promise<number> {
@@ -5385,12 +5387,7 @@ export class ObjectQL implements IObjectQLEngine {
    *   callback
    *   runs directly with the supplied base context (no rollback). This keeps
    *   the API safe to call on drivers that cannot roll back (a test double
-   *   with no `beginTransaction`, remote Turso, OData). The in-memory driver
-   *   is not one: it implements `beginTransaction` / `rollback` over a
-   *   snapshot of its whole store, so the callback runs inside a
-   *   transaction there, with no isolation: its rollback restores the whole
-   *   store to its state at begin, discarding what other callers wrote since
-   *   then too (unsafe with concurrent writers). The
+   *   with no `beginTransaction`, remote Turso, OData). The
    *   degrade is DECLARED behaviour (ADR-0119 D1), not
    *   a bug to be discovered — but since v17 it is no longer *silent*: the
    *   degrade warns once per driver (#4619, {@link warnTransactionUnsupported}),
@@ -5650,7 +5647,7 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * `undefined` when there is nothing to ask: no such object, no driver for
    * it, a federated (external) object whose remote owns its schema, or a
-   * driver without the door (memory, Mongo — no column type or constraint to
+   * driver without the door (OData — no column type or constraint to
    * bring to a declaration).
    */
   async applyPublishedColumnChanges(objectName: string): Promise<PublishedColumnChangeReport | undefined> {
@@ -5663,18 +5660,18 @@ export class ObjectQL implements IObjectQLEngine {
     return applyPublishedColumnChanges.call(host, objectName);
   }
 
+  /** [#48252] Where the object's records are. Ask while it is registered; `stored`: its definition when it is not. */
+  objectStorageOf(objectName: string, stored?: unknown): ObjectStorage {
+    return CompatibilitySectionFacet.objectStorageOf.call(compatibilitySectionHost.of(this), objectName, stored);
+  }
+
   /**
-   * Drop the physical storage (table/collection) backing an object — the
-   * inverse of {@link syncObjectSchema}. DESTRUCTIVE: deletes all rows in the
-   * table. Used by the protocol delete path when the caller explicitly opts
-   * into storage teardown (e.g. discarding an object that was published only
-   * to preview it). No-op when the object's driver does not expose `dropTable`.
-   * Resolves the physical table name from the registered definition, falling
-   * back to the bare name if the def was already removed.
+   * Drop the table of an object, with its records: the inverse of {@link syncObjectSchema}. Once the object
+   * has left the registry, `storage` is what {@link objectStorageOf} answered before. An `external`
+   * object's table is never dropped. Rejects when the table could not be dropped.
    */
-  dropObjectSchema(objectName: string): Promise<void> {
-    // [#29986 codemod] The body moved to `engine-compatibility-section.ts` (see `CompatibilitySectionHost`).
-    return CompatibilitySectionFacet.dropObjectSchema.call(compatibilitySectionHost.of(this), objectName);
+  dropObjectSchema(objectName: string, storage?: ObjectStorage): Promise<void> {
+    return CompatibilitySectionFacet.dropObjectSchema.call(compatibilitySectionHost.of(this), objectName, storage);
   }
 
   /**
@@ -5827,7 +5824,7 @@ export class ObjectQL implements IObjectQLEngine {
       getDriver: (...a) => engine.getDriver(...a),
       getDriverForObject: (...a) => engine.getDriverForObject(...a),
       getSchema: (...a) => engine.getSchema(...a),
-      registerHook: (...a) => engine.registerHook(...a),
+      registerHook: (...a) => engine.registerHook(...a), resolveDatasourceBinding: (...a) => engine.resolveDatasourceBinding(...a),
     }));
     defaultsAndAutonumbersHost.install((engine) => ({
       adoptExplicitAutonumber: (...a) => engine.adoptExplicitAutonumber(...a),

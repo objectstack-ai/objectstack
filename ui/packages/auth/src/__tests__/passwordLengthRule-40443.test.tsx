@@ -95,7 +95,7 @@ describe('RegisterForm — the served password length rule (objectstack#40443)',
   it('states a served minimum of 12 in the password field before submit', async () => {
     renderForm(served12);
     const password = await screen.findByLabelText('Password');
-    await waitFor(() => expect(password.getAttribute('placeholder')).toBe('Create a password (min. 12 characters)'));
+    await waitFor(() => expect(password.getAttribute('placeholder')).toBe('At least 12 characters'));
     expect(password.getAttribute('minlength')).toBe('12');
   });
 
@@ -143,7 +143,7 @@ describe('RegisterForm — the served password length rule (objectstack#40443)',
     it('states and checks the minimum of 8', async () => {
       const signUp = renderForm({ emailPassword: { enabled: true } });
       const password = await screen.findByLabelText('Password');
-      expect(password.getAttribute('placeholder')).toBe('Create a password (min. 8 characters)');
+      expect(password.getAttribute('placeholder')).toBe('At least 8 characters');
       await fillAndSubmit('a'.repeat(7));
       await waitFor(() => expect(password.getAttribute('aria-invalid')).toBe('true'));
       expect(document.getElementById(password.getAttribute('aria-describedby')!)?.textContent).toBe(

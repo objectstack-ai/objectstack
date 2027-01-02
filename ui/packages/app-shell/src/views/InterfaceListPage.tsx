@@ -43,6 +43,8 @@ import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
+import { useLeaveShownRecord } from './recordDrawerStack.js';
+import { HeldByPaneContext } from '../chrome/unsavedEdits.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/index.js';
 import { documentHref } from './documentHref.js';
@@ -435,6 +437,10 @@ function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAff
   const closeRecordDrawer = React.useCallback(() => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete('recordId'); return n; });
   }, [setSearchParams]);
+  // Every way out of the drawer asks before it drops what the record in it
+  // holds unsaved, as the object list's drawer does (objectstack#48453).
+  const leaveShownRecord = useLeaveShownRecord();
+  const leaveRecordDrawer = () => leaveShownRecord(closeRecordDrawer);
   // A `?recordId=` link opens nothing on an object with no record surface.
   const openedRecordId = recordServed ? drawerRecordId : null;
   React.useEffect(() => {
@@ -809,31 +815,35 @@ function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAff
           // view authors one.
           width={recordPaneWidth(viewDef?.navigation, objectDef)}
           storageKey={recordPreviewWidthKey(cfg.source, viewDef?.navigation)}
-          setIsOpen={(o: boolean) => { if (!o) closeRecordDrawer(); }}
+          // ✕ calls `close`; Esc and a press outside call `setIsOpen`.
+          close={leaveRecordDrawer}
+          setIsOpen={(o: boolean) => { if (!o) leaveRecordDrawer(); }}
           title={pageLabel ?? (cfg.source || t('common.record', { defaultValue: 'Record' }))}
         >
           {(record: any) => (
-            <RecordDetailView
-              objectNameOverride={cfg.source}
-              recordIdOverride={String(record?.id ?? record?._id ?? drawerRecordId ?? '')}
-              embedded
-              dataSource={dataSource}
-              // A record overlay reads the whole registry: its related lists
-              // come from every object that points at the record. Read only
-              // once a record is opened (objectui#12980).
-              objects={metadata.objects}
-              // The drawer's Edit, which the record view draws on the reader's
-              // edit right, opens the record form over the drawer. A record
-              // opened inside the drawer may be another object's. Studio's
-              // preview has no form to open, so its drawer offers no Edit
-              // (objectstack#43890).
-              onEdit={openRecordForm && ((rec, objectName, options) => {
-                const target = !objectName || objectName === objectDef.name
-                  ? objectDef
-                  : metadata.objects?.find((o: any) => o?.name === objectName);
-                if (target && rec?.id != null) openRecordForm(target, rec.id, options);
-              })}
-            />
+            <HeldByPaneContext.Provider value>
+              <RecordDetailView
+                objectNameOverride={cfg.source}
+                recordIdOverride={String(record?.id ?? record?._id ?? drawerRecordId ?? '')}
+                embedded
+                dataSource={dataSource}
+                // A record overlay reads the whole registry: its related lists
+                // come from every object that points at the record. Read only
+                // once a record is opened (objectui#12980).
+                objects={metadata.objects}
+                // The drawer's Edit, which the record view draws on the reader's
+                // edit right, opens the record form over the drawer. A record
+                // opened inside the drawer may be another object's. Studio's
+                // preview has no form to open, so its drawer offers no Edit
+                // (objectstack#43890).
+                onEdit={openRecordForm && ((rec, objectName, options) => {
+                  const target = !objectName || objectName === objectDef.name
+                    ? objectDef
+                    : metadata.objects?.find((o: any) => o?.name === objectName);
+                  if (target && rec?.id != null) openRecordForm(target, rec.id, options);
+                })}
+              />
+            </HeldByPaneContext.Provider>
           )}
         </NavigationOverlay>
       )}

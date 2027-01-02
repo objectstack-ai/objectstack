@@ -465,7 +465,7 @@ export const QUERY_DISTINCT_REMOVED: string = withRefusalHead(
   + 'the REST list path treated a distinct query as not countable and silently degraded '
   + '`total`/`hasMore` to a page-local estimate while still returning duplicate rows. Delete '
   + 'the key; `QueryBuilder.distinct()` was removed with it, and the count suppression is gone '
-  + '(`total` is truthful again). For unique values of one column use the SQL/memory drivers\' '
+  + '(`total` is truthful again). For unique values of one column use the SQL drivers\' '
   + '`distinct(object, field)` door; for unique combinations, `groupBy`; for a deduplicated '
   + 'count, the `count_distinct` aggregation.',
   '`query.distinct` was removed in @objectstack/spec 17: delete the key; use `groupBy` for unique '

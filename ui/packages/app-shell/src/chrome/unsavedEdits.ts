@@ -29,8 +29,14 @@
  *   nothing here, so {@link confirmLeaveOverDialog} asks the page as a reload
  *   would (objectstack#47369).
  *
- * The listeners are installed while at least one page is registered, and
- * removed the moment the last one goes clean (a save, a discard) or unmounts.
+ * The listeners are installed while at least one page is registered or saving,
+ * and removed the moment the last one goes clean (a save, a discard) or
+ * unmounts.
+ *
+ * A save under way holds a departure as well ({@link useRegisterSaveUnderWay}),
+ * from a button, from a link to another page and from Back / Forward: the
+ * departure goes on once the save has landed, and a refusal is asked about with
+ * the page still there.
  *
  * ## Why a module store, not a React context
  *
@@ -50,15 +56,21 @@
  * and turns a plain same-origin anchor's document load into an SPA push. A
  * synchronous `confirm` needs none of it: on OK the click simply continues.
  *
+ * A link pressed over a save under way cannot be answered within its click
+ * (objectstack#48452), so there the same link is pressed again once the save
+ * has landed. That is the user's own press of that control, late, not a second
+ * trigger for somebody else's command, which is what ADR-0054 C1 bans; and the
+ * link keeps its `onClick`, `replace`, `state` and document load.
+ *
  * ## What it does not see
  *
- * Browser Back / Forward (`popstate`) out of a page: `BrowserRouter` offers no
- * hook to veto it, and the history workarounds are not worth their cost. A
- * record form over a page is the exception ({@link useAskBeforeBack}): it has a
- * history entry of its own and the page under it stays. Nor a departure a
- * component starts with `navigate()` without going through
- * {@link confirmUnsavedLeave}. Nor, on a link, a save still under way: the
- * link's answer is due within the click.
+ * Browser Back / Forward (`popstate`) out of a page whose edits are unsaved
+ * with no save under way: `BrowserRouter` offers no hook to veto it, and the
+ * history workarounds are not worth their cost. A record form over a page is
+ * the exception ({@link useAskBeforeBack}): it has a history entry of its own
+ * and the page under it stays. Nor a departure a component starts with
+ * `navigate()` without going through {@link confirmUnsavedLeave}. Nor a tab
+ * close or a reload over a save under way.
  *
  * @module
  */
@@ -109,12 +121,21 @@ export interface LeaveScope {
 /** In registration order: the last one is the page shown most recently. */
 const registrations = new Set<Registration>();
 
+/** A save whose outcome is not known yet, and the history entry it was started on. */
+interface SaveUnderWay {
+  readonly message: string;
+  readonly inPane: boolean;
+  /** The router's index of the entry ({@link entryIndex}). */
+  readonly index: number | undefined;
+  readonly pathname: string;
+}
+
 /**
- * Saves under way, whose outcome is not known yet (objectstack#48187). They ask
- * nothing: most land. But a departure from a button waits for them, because a
- * refusal that arrives after it has nowhere to be shown.
+ * Saves under way (objectstack#48187). They ask nothing: most land. But a
+ * departure waits for them, because a refusal that arrives after it has nowhere
+ * to be shown.
  */
-const savesUnderWay = new Set<{ readonly message: string; readonly inPane: boolean }>();
+const savesUnderWay = new Set<SaveUnderWay>();
 
 /** The departure that waits for a save: the last one pressed. */
 let waitingToLeave: { readonly resume: () => void; readonly timer: ReturnType<typeof setTimeout> } | null = null;
@@ -136,6 +157,9 @@ let leaveConfirmed = false;
  * the next click, once it is used, and once the page is another one.
  */
 let allowedByClick: { readonly to: string; readonly from: string } | null = null;
+
+/** A link that waited for a save is being pressed again: its click has its answer. */
+let pressingAgain = false;
 
 /**
  * An in-app address, read from the app's root whether or not it is written with
@@ -206,21 +230,42 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 
 function onDocumentClick(e: MouseEvent): void {
   allowedByClick = null;
-  if (registrations.size === 0) return;
   const url = leavesThisPage(e);
   if (!url) return;
-  const message = latestMessage(url, url.pathname === window.location.pathname);
-  if (message === undefined) return;
-  if (window.confirm(message)) {
+  const link = linkOf(e)!;
+  const samePath = url.pathname === window.location.pathname;
+  const message = pressingAgain ? undefined : latestMessage(url, samePath);
+  if (pressingAgain || (message !== undefined && window.confirm(message))) {
     // As the link is written, not as the browser resolves it: see `appAddress`.
-    const to = appAddress(linkOf(e)?.getAttribute('href') ?? '');
+    const to = appAddress(link.getAttribute('href') ?? '');
     allowedByClick = to === null ? null : { to, from: window.location.href };
     return;
+  }
+  if (message === undefined) {
+    if (samePath || savingMessage() === undefined) return;
+    leaveAfterSave(() => pressAgain(link, url), url.href);
   }
   // Kept: the router never sees the click, so the URL and the edits stay.
   e.preventDefault();
   e.stopPropagation();
 }
+
+/** Follow a link that waited for a save. One that is no longer drawn is followed by its address. */
+function pressAgain(link: HTMLAnchorElement, url: URL): void {
+  if (!link.isConnected) {
+    window.location.assign(url.href);
+    return;
+  }
+  pressingAgain = true;
+  try {
+    link.click();
+  } finally {
+    pressingAgain = false;
+  }
+}
+
+/** Whether the listeners are needed. */
+const isGuarding = (): boolean => registrations.size > 0 || savesUnderWay.size > 0;
 
 function install(): void {
   window.addEventListener('beforeunload', onBeforeUnload);
@@ -240,14 +285,14 @@ function uninstall(): void {
  */
 export function registerUnsavedEdits(message: string, options?: UnsavedEditsOptions): () => void {
   const registration: Registration = { message, ...options };
-  if (registrations.size === 0) install();
+  if (!isGuarding()) install();
   registrations.add(registration);
   let released = false;
   return () => {
     if (released) return;
     released = true;
     registrations.delete(registration);
-    if (registrations.size === 0) uninstall();
+    if (!isGuarding()) uninstall();
   };
 }
 
@@ -267,8 +312,8 @@ export function useRegisterUnsavedEdits(dirty: boolean, message: string, heldByT
 
 /**
  * Register the calling page's save for as long as it is under way. A departure
- * that {@link confirmUnsavedLeave} starts meanwhile waits for it: it goes on
- * when the save has landed, and asks when it was refused and its edits are
+ * meanwhile, one that {@link confirmUnsavedLeave} starts, a link to another
+ * page, Back or Forward (objectstack#48452), waits for it: it goes on when the save has landed, and asks when it was refused and its edits are
  * registered as unsaved again. `message` is the same question, for a save that
  * does not answer.
  */
@@ -276,10 +321,12 @@ export function useRegisterSaveUnderWay(saving: boolean, message: string): void 
   const inPane = useContext(HeldByPaneContext);
   useEffect(() => {
     if (!saving) return undefined;
-    const save = { message, inPane };
+    const save = { message, inPane, index: entryIndex(), pathname: window.location.pathname };
+    if (!isGuarding()) install();
     savesUnderWay.add(save);
     return () => {
       savesUnderWay.delete(save);
+      if (!isGuarding()) uninstall();
       waitingToLeave?.resume();
     };
   }, [saving, message, inPane]);
@@ -456,6 +503,7 @@ function onPopState(e: PopStateEvent): void {
     // router would hand out a new location, and a form takes the opening values
     // it carries for new ones.
     if (returningTo) e.stopImmediatePropagation();
+    else holdBackOverSave(e);
     returningTo = null;
     return;
   }
@@ -465,6 +513,53 @@ function onPopState(e: PopStateEvent): void {
   const steps = left.index === undefined ? 0 : left.index - (entryIndex() ?? left.index);
   window.history.go(steps || 1);
   if (!asked) left.ask();
+}
+
+/** A Back (or Forward) over a save under way, while the document returns to the page that saves. */
+let heldBack: {
+  /** The router's index of the page's entry. */
+  readonly index: number;
+  /** From the page's entry to the one the user asked for. */
+  readonly steps: number;
+  readonly href: string;
+  readonly scope: LeaveScope;
+} | null = null;
+
+/** The Back that waited is under way again: it has its answer. */
+let goingBackAgain = false;
+
+/**
+ * Back (or Forward) off the page that saves, or out of the pane that does
+ * (objectstack#48452): the router does not hear of it, the document returns to
+ * the page's entry, and from there it is a departure like the ones from a
+ * button. An entry that is not the router's own, or that only a window over the
+ * page added (it shares the page's index), goes through.
+ */
+function holdBackOverSave(e: PopStateEvent): void {
+  if (goingBackAgain) {
+    goingBackAgain = false;
+    return;
+  }
+  const at = entryIndex();
+  if (!heldBack) {
+    const { pathname, href } = window.location;
+    const left = at === undefined ? undefined : [...savesUnderWay].find(
+      (save) => save.index !== undefined && save.index !== at && (save.inPane || save.pathname !== pathname),
+    );
+    if (at === undefined || left?.index === undefined) return;
+    heldBack = { index: left.index, steps: at - left.index, href, scope: { paneOnly: left.pathname === pathname } };
+  }
+  e.stopImmediatePropagation();
+  const { index, steps, href, scope } = heldBack;
+  if (at !== undefined && at !== index) {
+    window.history.go(index - at);
+    return;
+  }
+  heldBack = null;
+  confirmUnsavedLeave(() => {
+    goingBackAgain = true;
+    window.history.go(steps);
+  }, href, scope);
 }
 
 // As the module loads, and for good: a listener can keep the event from the ones

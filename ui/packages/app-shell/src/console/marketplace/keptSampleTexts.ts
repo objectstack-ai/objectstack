@@ -12,5 +12,7 @@ export function keptSampleTexts(
   return [
     ...(neededByRecords > 0 ? [t('marketplace.detail.purgeKept', { count: neededByRecords })] : []),
     ...(unclear > 0 ? [t('marketplace.detail.purgeUnclear', { count: unclear })] : []),
+    // Why they are unclear, when the server says so (objectstack#48121).
+    ...(unclear > 0 && kept?.auditLogUnread ? [t('marketplace.detail.purgeAuditLogUnread', { count: unclear })] : []),
   ];
 }

@@ -324,8 +324,8 @@ names the groups and the order that picks each group's row:
   `orderBy`. A computed, JSON or multi-value field, or a dotted path, is refused
   as a partition or order field.
 - The SQL drivers serve it (Postgres, MySQL, SQLite, and Turso on a local or
-  embedded-replica database). Elsewhere (the in-memory driver, Turso's remote
-  connection, MongoDB) the call is refused with `INVALID_QUERY` before anything
+  embedded-replica database). Elsewhere (Turso's remote
+  connection, OData) the call is refused with `INVALID_QUERY` before anything
   is read, as it is for an object with an `afterFind` hook or object-scoped read
   middleware.
 

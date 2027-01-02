@@ -7,11 +7,16 @@ import {
   createDefaultDatasourceDriverFactory,
   resolveDatasourceEnvCredentialsSwitch,
   type ConnectableDatasource,
+  type DatasourceConnectionServiceConfig,
   type IDatasourceDriverFactory,
 } from '@objectstack/service-datasource';
 import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { recordOperatorNamedDatabase } from './operator-named-database.js';
+
+/** PostgreSQL and MySQL: the server answers, and has no database of this name. */
+const namesNoDatabase = (error: unknown): boolean =>
+  ['3D000', 'ER_BAD_DB_ERROR'].includes((error as { code?: string } | undefined)?.code ?? '');
 
 /**
  * DefaultDatasourcePlugin — the `default` datasource as a DECLARATION
@@ -192,6 +197,99 @@ export class DefaultDatasourcePlugin implements Plugin {
     };
   }
 
+  /**
+   * [#48202] Read the default database before the kernel stands: open it on a
+   * connection of its own, hand the driver to `read`, and close it again.
+   *
+   * `undefined` where there is nothing to read: a SQLite file, which is not
+   * opened (what a start reads there is on the disk), and a database that is
+   * not there yet, which `init()` creates. Rejects when the database does not
+   * open, and prints nothing: `init()` connects, judges and reports as always.
+   *
+   * It opens as a guest (`schemaMode: 'external'`), and a guest creates nothing
+   * on the server.
+   */
+  readBeforeStart = async <T>(read: (driver: unknown) => Promise<T>): Promise<T | undefined> => {
+    if (this.def.driver.startsWith('sqlite')) return undefined;
+    let driver: unknown;
+    let refused: unknown;
+    const own = this.driverFactory();
+    const connection = this.connectionService(() => ({
+      registerDriver: (opened) => { driver = opened; },
+      getDefaultDriverName: () => (driver as { name?: string } | undefined)?.name,
+      getDriverByName: () => driver as never,
+    }), {
+      supports: (id) => own.supports(id),
+      create: async (spec) => {
+        const handle = await own.create(spec);
+        const connect = handle.connect?.bind(handle);
+        // The service answers a verdict in words; what the driver threw says which fault it was.
+        if (connect) handle.connect = async () => { try { await connect(); } catch (error) { refused = error; throw error; } };
+        return handle;
+      },
+    });
+    try {
+      const { reason } = await connection.connect(
+        { ...this.record(), schemaMode: 'external', bootCritical: false },
+        this.connectOptions(),
+      );
+      if (driver === undefined) {
+        if (namesNoDatabase(refused)) return undefined;
+        throw refused ?? new Error(reason ?? 'it was not connected');
+      }
+      return await read(driver);
+    } finally {
+      await connection.disconnect('default', { asDefault: true }).catch(() => undefined);
+    }
+  };
+
+  /** The service that connects this `default`, into the engine `engine` answers. */
+  private connectionService(
+    engine: DatasourceConnectionServiceConfig['engine'],
+    factory: IDatasourceDriverFactory,
+    logger?: PluginContext['logger'],
+  ): DatasourceConnectionService {
+    // The credential slot of the datasource this `default` was declared as.
+    // Same switch and same derivation as every other code datasource; the
+    // provenance answer is this one name, because the resolution read it from
+    // the project's own compiled declaration. The switch is read only when
+    // there is such a name, so no other boot gains a reason to refuse.
+    const credentialDatasource = this.credentialDatasource;
+    const readsEnvCredential = credentialDatasource !== undefined && resolveDatasourceEnvCredentialsSwitch();
+    return new DatasourceConnectionService({
+      factory: () => factory,
+      engine,
+      // Structural cast: the kernel logger's `warn(msg, meta?)` satisfies the
+      // service's minimal Logger shape; the nominal types come from different
+      // packages.
+      logger: logger as unknown as DatasourceConnectionServiceConfig['logger'],
+      ...(readsEnvCredential
+        ? {
+            envCredentials: {
+              isCodeDatasource: (name: string) => name === credentialDatasource,
+              read: (variable: string) => process.env[variable],
+            },
+          }
+        : {}),
+    });
+  }
+
+  private driverFactory(): IDatasourceDriverFactory {
+    return this.factory ?? createDefaultDatasourceDriverFactory({
+      dev: this.dev,
+      ...(this.sqliteAbsentFile ? { sqliteAbsentFile: this.sqliteAbsentFile } : {}),
+    });
+  }
+
+  private connectOptions(): NonNullable<Parameters<DatasourceConnectionService['connect']>[1]> {
+    return {
+      asDefault: true,
+      ...this.provenance(),
+      ...(this.credentialDatasource !== undefined ? { credentialDatasource: this.credentialDatasource } : {}),
+      context: { origin: 'code', trigger: 'declared-auto' },
+    };
+  }
+
   init = async (ctx: PluginContext) => {
     // [#21944] `default` is a code datasource of this host: it joins the
     // host's code-datasource set here, in Phase 1, before any `start()` — so
@@ -205,39 +303,13 @@ export class DefaultDatasourcePlugin implements Plugin {
     // objects to the declared datasource because the named one did not open.
     if (this.operatorNamedUrl !== undefined) recordOperatorNamedDatabase(ctx, this.operatorNamedUrl);
 
-    // The credential slot of the datasource this `default` was declared as.
-    // Same switch and same derivation as every other code datasource; the
-    // provenance answer is this one name, because the resolution read it from
-    // the project's own compiled declaration. The switch is read only when
-    // there is such a name, so no other boot gains a reason to refuse.
-    const credentialDatasource = this.credentialDatasource;
-    const readsEnvCredential = credentialDatasource !== undefined && resolveDatasourceEnvCredentialsSwitch();
-
-    const connection = new DatasourceConnectionService({
-      factory: () => this.factory ?? createDefaultDatasourceDriverFactory({
-        dev: this.dev,
-        ...(this.sqliteAbsentFile ? { sqliteAbsentFile: this.sqliteAbsentFile } : {}),
-      }),
-      engine: () => {
-        try {
-          return ctx.getService('data');
-        } catch {
-          return undefined;
-        }
-      },
-      // Structural cast: the kernel logger's `warn(msg, meta?)` satisfies the
-      // service's minimal Logger shape; the nominal types come from different
-      // packages.
-      logger: ctx.logger as unknown as ConstructorParameters<typeof DatasourceConnectionService>[0]['logger'],
-      ...(readsEnvCredential
-        ? {
-            envCredentials: {
-              isCodeDatasource: (name: string) => name === credentialDatasource,
-              read: (variable: string) => process.env[variable],
-            },
-          }
-        : {}),
-    });
+    const connection = this.connectionService(() => {
+      try {
+        return ctx.getService('data');
+      } catch {
+        return undefined;
+      }
+    }, this.driverFactory(), ctx.logger);
     this.connection = connection;
 
     // Throws on failure (bootCritical ⇒ fail-fast per ADR-0062 D5), aborting
@@ -245,12 +317,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     // hatch is the same too, but the refusal does not offer it for `default`:
     // only a host whose other plugins read nothing from this database finishes
     // its start without it.
-    const result = await connection.connect(this.record(), {
-      asDefault: true,
-      ...this.provenance(),
-      ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
-      context: { origin: 'code', trigger: 'declared-auto' },
-    });
+    const result = await connection.connect(this.record(), this.connectOptions());
     if (result.status === 'skipped-no-infra') {
       // A kernel with no data engine has nothing to connect a driver INTO —
       // not an error (metadata-only hosts exist), but worth a trace.
@@ -299,12 +366,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     try {
       const shared = ctx.getService<DatasourceConnectionService>('datasource-connection');
       if (typeof shared?.connect === 'function') {
-        const result = await shared.connect(this.record(), {
-          asDefault: true,
-          ...this.provenance(),
-          ...(this.credentialDatasource !== undefined ? { credentialDatasource: this.credentialDatasource } : {}),
-          context: { origin: 'code', trigger: 'declared-auto' },
-        });
+        const result = await shared.connect(this.record(), this.connectOptions());
         if (result.status === 'skipped-policy') {
           ctx.logger.warn(
             `[DefaultDatasourcePlugin] the datasource connect policy denied the degraded-boot retry of the ` +

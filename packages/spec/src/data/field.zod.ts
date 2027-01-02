@@ -2572,7 +2572,9 @@ export const FieldSchema = lazySchema(() => {
    * by the object's read gate or its row scope — as
    * `{ id, name, readRefused: true }`, per element on a `multiple: true`
    * field. An unexpanded read answers the stored id, as it does for every
-   * reader (ADR-0104 D1).
+   * reader (ADR-0104 D1). A dataset split by the field labels its rows with the
+   * same name (#48227, service-analytics' `declared-reference-names.ts`, which
+   * reads it through `$expand` as the caller).
    *
    * Declared per referencing field by the application author, never on the
    * target object: the application decides whose names its own pages reveal.
@@ -2612,7 +2614,8 @@ export const FieldSchema = lazySchema(() => {
     + 'that principal cannot read the referenced record. Served on `$expand`: a target the reader is refused '
     + '(the object\'s read gate or its row scope) answers `{ id, name, readRefused: true }` '
     + '(`ReferenceNameOnlyValueSchema`), per element on a multi-value field; an unexpanded read '
-    + 'answers the stored id, as for every reader. Nothing else of the target: `$expand` on this field '
+    + 'answers the stored id, as for every reader. A dataset split by this field labels its rows with the '
+    + 'same name. Nothing else of the target: `$expand` on this field '
     + 'returns the same name and id only, the field\'s `displayField` does not widen it, and the name '
     + 'renders as text with no link to the target. A field-level rule on the name field still holds, and '
     + 'the name field is read only where nothing the security layer owns must be computed: the name is the '

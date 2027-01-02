@@ -40,6 +40,9 @@
  *     (`apps/console/src/pages/settings/organization/CompanyOrganizationSection.tsx`),
  *     which waits for {@link useSettingsPagesNamespace} itself: the page under
  *     it reads none of these words.
+ *   - `usersList.*` — the heading of the Organization role column of Setup's
+ *     Users list (`views/organizationRoleColumn.tsx`), which reads it off the
+ *     catalogue it loads itself: no `t()` call asks for it.
  *
  * Each other page, that step and that panel renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
@@ -109,6 +112,7 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'recycleBin.page',
   'cloudConnection',
   'companyOrganization',
+  'usersList',
 ]);
 
 /**

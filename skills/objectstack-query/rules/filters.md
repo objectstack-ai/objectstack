@@ -30,10 +30,9 @@ What each does: the contract, `data/filter.zod.ts`; case sensitivity: SKILL.md, 
 WHOLE value, so a pattern with no wildcard is an exact comparison, not
 a substring search. Their reach is narrower than the other operators': the SQL
 family and `@objectstack/formula` answer them, while objectql `having` and
-service-analytics each keep an operator allowlist that omits them and refuse —
-`Unsupported filter operator`, `INVALID_FILTER` / 400 — rather than
-approximating. A pattern ending in a lone unpaired backslash is refused by
-every face.
+service-analytics each keep an operator allowlist that omits them and refuse with
+`INVALID_FILTER` / 400 rather than approximating. A pattern ending in a lone
+unpaired backslash is refused by every face.
 
 ## Field References
 

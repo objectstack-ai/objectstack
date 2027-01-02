@@ -39,6 +39,12 @@ export interface FormSlotRequest {
   childObject: string;
   /** The child's FK to the parent; absent, only a bare child-name group places it. */
   relationshipField?: string;
+  /**
+   * The placing group's `visibleWhen`, as {@link placeFormSlots} read it: the
+   * form draws the collection while the group shows (objectstack#48062). Never
+   * set by the host.
+   */
+  visibleWhen?: unknown;
 }
 
 /**
@@ -82,10 +88,25 @@ export function formSlotGroupIndex(fieldGroups: unknown, request: FormSlotReques
  * label), the name a form gives the collection's place; `null` when none does.
  */
 export function formSlotGroup(fieldGroups: unknown, request: FormSlotRequest): { key: string; label?: string } | null {
-  const index = formSlotGroupIndex(fieldGroups, request);
-  const group = index === null ? undefined : (fieldGroups as Array<{ key?: unknown; label?: unknown }>)[index];
+  const group = placingGroup(fieldGroups, request);
   if (typeof group?.key !== 'string') return null;
   return { key: group.key, label: typeof group.label === 'string' ? group.label : undefined };
+}
+
+/**
+ * The `visibleWhen` of the group that places this collection; `undefined` when
+ * no group places it or the group declares no rule.
+ */
+export function formSlotGroupRule(fieldGroups: unknown, request: FormSlotRequest): unknown {
+  return placingGroup(fieldGroups, request)?.visibleWhen ?? undefined;
+}
+
+function placingGroup(
+  fieldGroups: unknown,
+  request: FormSlotRequest,
+): { key?: unknown; label?: unknown; visibleWhen?: unknown } | undefined {
+  const index = formSlotGroupIndex(fieldGroups, request);
+  return index === null ? undefined : (fieldGroups as Array<{ key?: unknown; label?: unknown; visibleWhen?: unknown }>)[index];
 }
 
 export type FormSlotSequenceItem<S> = { section: S } | { slot: FormSlotRequest };
@@ -101,7 +122,8 @@ export type FormSlotSequenceItem<S> = { section: S } | { slot: FormSlotRequest }
  *
  * A layout none of whose sections names a declared group has no position to
  * give, so it places nothing and every collection stays where the host draws
- * it. `placed` lists the ids placed.
+ * it. `placed` lists the ids placed. A placed collection carries its group's
+ * `visibleWhen` into the sequence, for {@link formSlotRow}.
  */
 export function placeFormSlots<S>(
   sections: readonly S[],
@@ -123,7 +145,14 @@ export function placeFormSlots<S>(
   if (!sections.some((section) => Number.isFinite(indexOf(section)))) return plain;
 
   const slots = requests
-    .map((slot, order) => ({ slot, order, at: formSlotGroupIndex(fieldGroups, slot) }))
+    .map((slot, order) => {
+      const visibleWhen = formSlotGroupRule(fieldGroups, slot);
+      return {
+        slot: visibleWhen === undefined ? slot : { ...slot, visibleWhen },
+        order,
+        at: formSlotGroupIndex(fieldGroups, slot),
+      };
+    })
     .filter((s): s is { slot: FormSlotRequest; order: number; at: number } => s.at !== null)
     .sort((a, b) => a.at - b.at || a.order - b.order);
   if (slots.length === 0) return plain;
@@ -153,7 +182,9 @@ export type FormSlotRow = FormField & {
 /**
  * The row a placed collection takes in the header form's field list. A
  * `label` (its group's) makes the row a stop of the form's section
- * navigation, between the headings it sits between.
+ * navigation, between the headings it sits between. Its group's rule rides on
+ * the row as it rides on a group's heading, hidden when it faults, so the form
+ * gives both the same answer.
  */
 export function formSlotRow(request: FormSlotRequest, host: FormSlotHost, label = ''): FormSlotRow {
   const refused = host.refusedKey().split('\n').includes(request.id);
@@ -162,6 +193,7 @@ export function formSlotRow(request: FormSlotRequest, host: FormSlotHost, label 
     label,
     type: FORM_SLOT_ROW_TYPE,
     slotRef: host.refFor(request.id),
+    ...(request.visibleWhen !== undefined ? { visibleWhen: request.visibleWhen, visibleWhenFault: 'hidden' as const } : {}),
     ...(refused ? { slotRefused: true } : {}),
   } as FormSlotRow;
 }

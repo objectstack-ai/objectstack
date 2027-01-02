@@ -261,9 +261,8 @@ if (!uid) return;
 await ctx.api.object('task').find({ where: { $and: [{ done: false }, { owner_id: uid }] } });
 ```
 
-> `filter:` is tolerated as an **object-valued** alias (normalised to `where`),
-> but prefer `where`. Do **not** pass an array-of-triples such as
-> `[['id', '=', x]]` — an unsupported shape that silently matches nothing.
+> `filter:` is tolerated as an **object-valued** alias, but prefer `where`. Do **not**
+> pass an array-of-triples such as `[['id', '=', x]]` — an unsupported shape that silently matches nothing.
 
 **`findOne` must say which record it wants.** An absent or empty
 predicate would return not `null` but the object's **first row**, an unrelated
@@ -278,18 +277,19 @@ await ctx.api.object('audit')
 await ctx.api.object('candidate').find({ limit: 1 });  // any row will do
 ```
 
-An unpredicated `find` / `count` is fine: every row is an honest answer.
+An unpredicated `find` / `count` is fine.
 
 **Taking from or adding to a stored number** (stock, points): pass the amount. Reading 5 and
 writing 2 back sells 6 of 5 when two callers read at once.
 
 ```js
-await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
+await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } });
 ```
 
 By id only. Past `min` / `max` it throws, `e.code` `INCREMENT_OUT_OF_BOUNDS`, nothing
-written. On `CONCURRENT_UPDATE` repeat it: uncaught, it fails the hook like any throw. Rules
-and hooks judge the new number. An empty field is refused: declare `defaultValue: 0`.
+written. On `CONCURRENT_UPDATE` repeat it. Rules and hooks judge the new number. An empty
+field is refused: declare `defaultValue: 0`. PostgreSQL, MySQL, SQLite and Turso take it;
+any other driver refuses, `NOT_IMPLEMENTED`.
 
 **Many records, each with its own values** (a document's stock lines): one `updateEach`,
 never a loop of `update`.

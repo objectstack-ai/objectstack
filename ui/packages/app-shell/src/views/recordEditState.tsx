@@ -105,7 +105,7 @@ import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
  * `canServeApiOperation`). The record needs `bulk ∧ update`; each body table's
  * child `bulk ∧ create / update / delete`. When any is refused the page does
  * not offer an edit it cannot save: the tables stay read-only in the edit state
- * with a notice saying why, and the record's own fields save through the plain
+ * and keep their own row actions, and the record's own fields save through the plain
  * update they always used. Decided from the objects' `enable` blocks the page
  * already holds — no request.
  */
@@ -279,10 +279,13 @@ export interface RecordEditStateControllerProps {
   bodyTableIds: ReadonlySet<string>;
   /** The body tables are edited (one batch can carry them) — see {@link bodyTablesSaveTogether}. */
   bodyTablesEditable: boolean;
-  /** The page draws body tables that stay read-only (the batch cannot carry them). */
-  bodyTablesReadOnly: boolean;
-  /** The notice shown when they do. */
-  readOnlyNotice: string;
+  /**
+   * Passed by the page and not read (objectstack#48062): body tables the batch
+   * cannot carry keep their own list and its row actions, and nothing is said
+   * about them, since the reason is the app's setup and not the reader's to fix.
+   */
+  bodyTablesReadOnly?: boolean;
+  readOnlyNotice?: string;
   /** The question asked before unsaved edits are dropped. */
   unsavedMessage: string;
   /**
@@ -334,8 +337,6 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   refresh,
   bodyTableIds,
   bodyTablesEditable,
-  bodyTablesReadOnly,
-  readOnlyNotice,
   unsavedMessage,
   untouchedNotSaved,
   children,
@@ -678,7 +679,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
         },
       };
 
-  const barShown = Boolean(inline?.error || bodyTablesReadOnly || saveOpen);
+  const barShown = Boolean(inline?.error || saveOpen);
 
   return (
     <RecordEditSessionContext.Provider value={active && bodyTablesEditable ? session : null}>
@@ -716,9 +717,6 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           data-record-edit-state={barShown ? '' : undefined}
           data-fab-yield={barShown ? '' : undefined}
         >
-          {bodyTablesReadOnly && (
-            <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
-          )}
           {inline?.error && (
             <p
               role="alert"

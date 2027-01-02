@@ -341,6 +341,7 @@ const MODULE_STATE_WRITTEN_IN_FUNCTIONS: Record<string, string> = {
   'stack.zod.ts warnedSharedLookupPlacements': 'log-once set, written while composing',
   'stack.zod.ts warnedUncomposedStackKeys': 'log-once set, written while composing',
   'stack.zod.ts warnedUnknownAuthoringKeys': 'log-once set, written while composing',
+  'system/i18n-resolver.ts loggedDroppedLabels': 'log-once set, written while translating a dataset',
   'ui/component.zod.ts COMPONENT_SLOT_DECLARATIONS': 'WeakMap keyed by a schema the module-scope caller just built (`componentSlot`): no other code holds the key',
   'ui/component.zod.ts actionGroupMemberOnce': 'lazy cache, filled on first call',
   'ui/component.zod.ts actionMenuMemberOnce': 'lazy cache, filled on first call',

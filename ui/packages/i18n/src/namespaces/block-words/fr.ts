@@ -109,6 +109,7 @@ const fr = {
     from: "À partir du {{start}}, chaque nouvelle approbation attribuée personnellement à {{delegator}} est transmise à {{delegate}}, jusqu'à ce que vous mettiez fin à cette délégation.",
     nowUnnamed: "Dès maintenant, chaque nouvelle approbation qui vous est attribuée personnellement est transmise au délégué choisi, jusqu'à ce que vous mettiez fin à cette délégation.",
     fromUnnamed: "À partir du {{start}}, chaque nouvelle approbation qui vous est attribuée personnellement est transmise au délégué choisi, jusqu'à ce que vous mettiez fin à cette délégation.",
+    several: "Ces délégations n'auront pas de date de fin. Les nouvelles approbations qui vous sont attribuées personnellement sont transmises aux délégués choisis, jusqu'à ce que vous mettiez fin à ces délégations.",
     save: "Enregistrer sans date de fin",
     setEnd: "Définir une date de fin",
   },

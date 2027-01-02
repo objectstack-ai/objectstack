@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { SavepointHandles, UnitCommitQueue } from './unit-detach.js';
+import { markRolledBack } from './unit-rollback.js';
 
 /**
  * Where a write stands with respect to a transaction, for code that acts
@@ -163,8 +164,8 @@ export function canRunInSavepoint(engine: unknown): boolean {
  * `write` must not name a transaction handle of its own: knex starts a second
  * savepoint of one handle only when the first has ended.
  *
- * With no ambient transaction open, or a handle with no nested form (the memory
- * driver, MongoDB), `write` runs as it is: {@link canRunInSavepoint} is the
+ * With no ambient transaction open, or a handle with no nested form,
+ * `write` runs as it is: {@link canRunInSavepoint} is the
  * test.
  */
 export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {
@@ -177,7 +178,7 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
-    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; entry.within = undefined; });
+    return e!.txStore!.run!(entry, write).catch((error: unknown) => { markRolledBack(nested); throw error; }).finally(() => { entry.transaction = undefined; entry.scope = undefined; entry.within = undefined; });
   });
 }
 
@@ -226,6 +227,7 @@ class SavepointOnceWriting implements UnitEntry {
   end(failed: { readonly error: unknown } | undefined): Promise<unknown> | undefined {
     // Emptied as `runInSavepoint` empties its own entry.
     this.#over = true;
+    if (failed) markRolledBack(this.#handle); // [#48296]
     this.scope = undefined;
     this.within = [];
     return this.#late.end(failed);

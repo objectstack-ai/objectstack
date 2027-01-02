@@ -75,6 +75,7 @@ import { collectCompositeKeyHeadHits, collectConnectorReferenceHits, collectRefe
 import { diffShallow } from './protocol-write-face.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { DeleteMetaItemRequest } from './protocol-door-requests.js';
+import type { DroppedObjectStorage } from './protocol-storage-left-notice.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
@@ -87,7 +88,7 @@ import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hi
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
-import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { packagesStoringRowBeside, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { storedSpecInvalidRemedy } from './protocol-stored-spec-invalid-remedy.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -529,7 +530,7 @@ export class ProtocolDiffDeleteLoadFacet {
             seq?: number;
             /** [ADR-0094] Outcome of the awaited mutation projector, when one is registered. */
             projectionApplied?: MutationProjectionOutcome;
-            /** [#32958] The stored-expression fill of the object the removal changed; omitted when nothing to report. */
+            /** [#32958] The stored-expression fill of the object the removal changed, [#48252] and a table `dropStorage` left; omitted when nothing to report. */
             advisories?: RuntimeAuthoringIssue[];
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
@@ -547,7 +548,7 @@ export class ProtocolDiffDeleteLoadFacet {
             seq?: number;
             /** [ADR-0094] Outcome of the awaited mutation projector, when one is registered. */
             projectionApplied?: MutationProjectionOutcome;
-            /** [#32958] The stored-expression fill of the object the removal changed; omitted when nothing to report. */
+            /** [#32958] The stored-expression fill of the object the removal changed, [#48252] and a table `dropStorage` left; omitted when nothing to report. */
             advisories?: RuntimeAuthoringIssue[];
         }> {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it entered.
@@ -798,7 +799,10 @@ export class ProtocolDiffDeleteLoadFacet {
                 // ({@link packagelessAddress}), read from the rows at the state
                 // it removes: the one package those rows are bound to, the
                 // package-unbound row when they are bound to none, and a
-                // refusal when they are bound to two or more. A draft discard
+                // refusal when they are bound to two or more. [#48176] One state
+                // differs from the save: {@link bareRemovalTakesEnvironmentRow}
+                // takes the unbound row where two enabled packages hold the
+                // name. A draft discard
                 // reads the draft rows, so it removes the draft that exists,
                 // wherever the draft save put it (#11087).
                 //
@@ -1250,6 +1254,10 @@ export class ProtocolDiffDeleteLoadFacet {
                     };
                     return typeof host.engine?.transaction === 'function' ? retireOverlayCacheOnRollback(host.engine, () => host.engine.transaction!(run)) : run();
                 };
+                // [#48252] Read while the object is registered: the heal below takes it out.
+                const droppedStorage: DroppedObjectStorage | undefined = dropsStorage
+                    ? { storage: host.engine.objectStorageOf?.(request.name, current.body), definition: current.body, locales: request.userTextLocales }
+                    : undefined;
                 const result = await deleteFormAware(() => repo.delete(ref, {
                     parentVersion,
                     // #4556 — NULL, not 'system', for an actor-less delete.
@@ -1322,9 +1330,9 @@ export class ProtocolDiffDeleteLoadFacet {
                 // for a discarded object so a publish-to-preview leaves no residue.
                 // [#23415] Decided above; reached only when this was the
                 // object's last stored row.
-                if (dropsStorage) {
-                    await host.dropObjectStorage(singularTypeForRepo, request.name);
-                }
+                const storageLeft = dropsStorage
+                    ? await host.dropObjectStorage(singularTypeForRepo, request.name, droppedStorage)
+                    : undefined;
 
                 // ADR-0010 — success audit (best-effort).
                 await host.recordMetadataAudit({
@@ -1379,7 +1387,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 // serves no field afterwards, so it changes none and reads no
                 // row (its table may be gone with it). The delete itself is
                 // never failed by its fill.
-                const advisories = await fillStoredExpressionChange(storedExpressions);
+                const advisories = [...await fillStoredExpressionChange(storedExpressions), ...(storageLeft ? [storageLeft] : [])];
                 const deletedPackage = packageId !== null ? ` (package=${packageId})` : '';
                 return {
                     success: true,
@@ -2134,7 +2142,7 @@ export class ProtocolDiffDeleteLoadFacet {
             // [ADR-0146 D3] Beside one enabled holder, a row names that holder's pair.
             const report = () => host.reportSealedOverlayRows(sealedOverlays
                 .filter((record) => !servedByItsPackage(record))
-                .map((record) => sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name))));
+                .map((record) => ({ ...sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name)), beside: packagesStoringRowBeside(records, record) })));
             if (options.holdSealedOverlayReport !== true) report();
             else if (sealedOverlays.length > 0) sealedOverlayReport = report;
         } catch (e: unknown) {

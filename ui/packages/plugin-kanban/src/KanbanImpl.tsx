@@ -25,6 +25,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { Avatar, AvatarFallback, AvatarImage, Badge, Card, CardHeader, CardTitle, CardDescription, CardContent, ScrollArea, Button, Input, useResizeObserver, DataEmptyState, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@object-ui/components"
+import { countryFieldText } from "@object-ui/fields"
 import { useHasDndProvider, useDnd, usePredicateScope } from "@object-ui/react"
 import { groupingLevelEmptyLabel, groupingLevelLabel, resolveConditionalFormatting, type GroupingLevelText } from "@object-ui/core"
 import type { KanbanConditionalFormattingRule } from "@object-ui/types"
@@ -1664,22 +1665,27 @@ function KanbanBoardInner({ columns, onCardMove, onCardGrab, onCardClick, classN
   // Compute swimlane rows when swimlaneField is provided: one per lane key
   // (`swimlaneKeyOf`), sorted by that key, each titled by the referenced
   // record's name when the value is an expanded reference (`lanesFromRecords`,
-  // the column lanes' titling), else by the key itself.
+  // the column lanes' titling), by the country's name when it is a country code,
+  // else by the key itself.
   const swimlaneDisplayField = swimlaneField ? swimlaneDisplayFieldOf(objectFields, swimlaneField) : undefined
+  const displayLocale = useDisplayLocale()
   const swimlanes = React.useMemo(() => {
     if (!swimlaneField) return null
+    const swimlaneDef = (objectFields as Record<string, unknown> | undefined)?.[swimlaneField]
     const allCards = boardColumns.flatMap(col => col.cards)
     const titles = new Map(
       lanesFromRecords(allCards, swimlaneField, swimlaneTargetDef, swimlaneDisplayField).map(lane => [lane.id, lane.title]),
     )
     const keys = new Set<string>()
     allCards.forEach(card => keys.add(swimlaneKeyOf(card[swimlaneField])))
-    return Array.from(keys).sort().map(key => ({ key, title: titles.get(key) ?? key }))
-  }, [boardColumns, swimlaneField, swimlaneTargetDef, swimlaneDisplayField])
+    return Array.from(keys).sort().map(key => ({
+      key,
+      title: countryFieldText(swimlaneDef, key, displayLocale) ?? titles.get(key) ?? key,
+    }))
+  }, [boardColumns, objectFields, displayLocale, swimlaneField, swimlaneTargetDef, swimlaneDisplayField])
   const swimlaneOf = (card: KanbanCard) => swimlaneKeyOf(card[swimlaneField!])
   // The swimlane level's own heading and empty-group word, else none and the
   // board's own (`swimlaneLevelText`). Drawn text only.
-  const displayLocale = useDisplayLocale()
   const swimlaneCaption = groupingLevelLabel(swimlaneLevelText, displayLocale)
   const emptySwimlaneLabel = groupingLevelEmptyLabel(swimlaneLevelText, displayLocale, t('kanban.uncategorized'))
 

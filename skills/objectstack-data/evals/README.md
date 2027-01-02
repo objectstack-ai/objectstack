@@ -23,6 +23,11 @@ tokens in it), `must_not_contain` (no token is anywhere in it) and
   (`expandAs`), an installed app's access adjusted in Setup (a
   position's sets, an object's default visibility), external datasources,
   seeds (`externalId`, CEL dynamic values).
+- `group-companies.json` — a group of companies in one organization: a number
+  unique per company or per organization, own-company default visibility, a
+  sharing rule within the record's company, and a detail under a shared
+  customer held to its own company (`withinRecordCompany` with
+  `owningCompany.inheritFrom`).
 - `triggers.json` — trigger cases (`should_trigger` in place of
   `assertions`): requests that should load this skill and near misses that
   should not, graded on whether the skill was loaded.

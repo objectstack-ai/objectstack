@@ -40,7 +40,7 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import {
-    PLATFORM_LOCALE_TAGS, itemOwnerPackageId, itemTranslateOptions, platformLocaleTagOf,
+    itemOwnerPackageId, itemTranslateOptions,
     type ItemTranslationI18n, type TranslationBundle,
 } from '@objectstack/spec/system';
 import { FLOW_SCRIPT_RUNNER_SERVICE, type FlowScriptRunner } from '@objectstack/spec/contracts';
@@ -54,6 +54,7 @@ import {
     getMetadataTypeSchema,
 } from '@objectstack/spec/kernel';
 import { pairsOf } from '@objectstack/metadata-core';
+import { readServedTranslations } from './protocol-served-translations.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { storedBodyForCarryForward } from './protocol-credential-carry-forward.js';
 import { registryAnswerAtAddress } from './protocol-meta-item-reads.js';
@@ -1326,29 +1327,13 @@ export class ProtocolDiscoveryAndBasesFacet {
      * do not log a declared refusal.
      */
     static registeredTranslationBundle(host: Pick<ProtocolHost, 'getServicesRegistry'>): TranslationBundle | undefined {
-        const service: any = host.getServicesRegistry?.().get('i18n');
-        if (!service || typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') {
-            return undefined;
-        }
-        const bundle: Record<string, any> = {};
         try {
-            const locales: string[] = service.getLocales();
-            for (const locale of locales) {
-                const data = service.getTranslations(locale);
-                if (data && typeof data === 'object') bundle[locale] = data;
-            }
-            const declared = new Set(locales.map((locale) => platformLocaleTagOf(locale)));
-            for (const tag of locales.length > 0 ? PLATFORM_LOCALE_TAGS : []) {
-                if (declared.has(tag)) continue;
-                const data = service.getTranslations(tag);
-                if (data && typeof data === 'object' && Object.keys(data).length > 0) bundle[tag] = data;
-            }
+            return readServedTranslations(host.getServicesRegistry?.()) as TranslationBundle | undefined;
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             console.warn(`[metadata] The translations could not be read (${reason}), so the object save or migration is refused.`);
             throw translationsUnreadableError(error);
         }
-        return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
     }
 
     /**

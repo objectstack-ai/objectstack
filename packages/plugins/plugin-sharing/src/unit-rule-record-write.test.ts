@@ -52,7 +52,9 @@ for (const database of DATABASES) {
         await insert(deal('d1', 'closed'));
         expect(await t.rowsOf()).toEqual([]);
 
-        t.one.reads.length = 0;
+        /** The reads of units and of their members since the last call. */
+        const unitReads = () => t.one.reads.splice(0).filter((read) => read.includes('sys_business_unit'));
+        unitReads();
         sentStatements();
         await save({ id: 'd1', stage: 'open' });
         const [row, ...more] = await t.rowsOf();
@@ -62,15 +64,20 @@ for (const database of DATABASES) {
           source: 'rule', source_id: RULE, organization_id: ORG, reason: 'rule:open_deals', granted_by: null,
         });
 
+        expect(unitReads()).toEqual([]);
+
         sentStatements();
         await save({ id: 'd1', owner_id: 'u_next' });
         expect(writesTo(SHARE)).toEqual([]);
         expect(await t.rowsOf()).toEqual([row]);
+        // [#47830] The engine's one question, not the rule's: the record has no company
+        // and gets an owner, so the write asks whether the organization has companies.
+        expect(unitReads()).toEqual(['find sys_business_unit']);
 
         await save({ id: 'd1', stage: 'closed' });
         expect(writesTo(SHARE)).toHaveLength(1);
         expect(await t.rowsOf()).toEqual([]);
-        expect(t.one.reads.filter((read) => read.includes('sys_business_unit'))).toEqual([]);
+        expect(unitReads()).toEqual([]);
         expect(complaints()).toEqual([]);
       }, 60_000);
 
