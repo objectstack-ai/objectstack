@@ -10,14 +10,14 @@
  * measured in a real browser (the pull request's frame ledger).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { render, act, fireEvent, screen } from '@testing-library/react';
 
 // Heavy barrel at module scope, not mid-assertion (AGENTS.md, the test-discipline section).
 import '@object-ui/components';
 import { en } from '@object-ui/i18n';
 
 const authState = vi.hoisted(() => ({
-  current: { user: null as null | { id: string }, isLoading: false, isMembershipResolved: true },
+  current: { user: null as null | { id: string }, isLoading: false, isMembershipResolved: true } as Record<string, unknown>,
 }));
 
 vi.mock('@object-ui/auth', async (importOriginal) => {
@@ -301,5 +301,32 @@ describe('LoadingScreen cold-start frame (objectstack#39928)', () => {
     errored.unmount();
     const messaged = render(<LoadingScreen message="Working" />);
     expect(bar(messaged.container)).toBeNull();
+  });
+});
+
+describe('a session read nobody answered (objectstack#48244)', () => {
+  const unanswered = (sessionReadFailure: unknown) => {
+    const retrySessionRead = vi.fn();
+    authState.current = { user: null, isLoading: true, isMembershipResolved: true, sessionReadFailure, retrySessionRead };
+    const { container } = render(<LoadingScreen />);
+    return { container, retrySessionRead };
+  };
+
+  it('offline: names the missing network and nothing about the server, with Retry', () => {
+    const { container, retrySessionRead } = unanswered({ kind: 'offline' });
+    expect(screen.getByText(en.console.error.offline)).toBeTruthy();
+    expect(screen.getByText(en.console.error.offlineHint)).toBeTruthy();
+    expect(screen.queryByText(en.console.error.connectionFailed)).toBeNull();
+    expect(screen.queryByText(en.console.error.checkServer)).toBeNull();
+    expect(bar(container)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en.console.actions.retry }));
+    expect(retrySessionRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('online and silent for the whole wait: the server cannot be reached, with the wait as it was', () => {
+    unanswered({ kind: 'notAnswering', seconds: 55 });
+    expect(screen.getByText(en.console.error.connectionFailed)).toBeTruthy();
+    expect(screen.getByText(/Waited 55 seconds/)).toBeTruthy();
+    expect(screen.queryByText(en.console.error.offline)).toBeNull();
   });
 });

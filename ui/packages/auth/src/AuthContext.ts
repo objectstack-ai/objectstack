@@ -8,6 +8,7 @@
 
 import { createContext } from 'react';
 import type { AuthUser, AuthClientSession, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, DelegableScope, TwoFactorChallenge, SignInTwoFactorCodeKind, LinkedAccount, LinkSocialAccountOptions } from './types.js';
+import type { SessionReadFailure } from './bootSession.js';
 
 export interface AuthContextValue {
   /** Current authenticated user */
@@ -45,6 +46,17 @@ export interface AuthContextValue {
   isAuthEnabled: boolean;
   /** Whether auth state is loading */
   isLoading: boolean;
+  /**
+   * objectstack#48244 — why it is not known whether the session this browser
+   * holds is live: the page load's read got no answer. `offline` is set as soon
+   * as the browser also reports that it has no network, while `isLoading` may
+   * still be true; `notAnswering` once the read was given up. It is not a
+   * sign-out: the session is kept, and `AuthGuard` keeps its `loadingFallback`.
+   * `null` once the server has answered, and for a visitor with no session.
+   */
+  sessionReadFailure: SessionReadFailure | null;
+  /** Asks the server again now. It is also asked when the network comes back. No-op without a `sessionReadFailure`. */
+  retrySessionRead: () => void;
   /** Authentication error */
   error: Error | null;
   /** Whether the app is running in preview mode */

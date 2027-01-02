@@ -3317,6 +3317,8 @@ const en = {
       firstRecord: { title: 'Add your first record', todo: 'Nobody has created a record in your apps yet.', done: 'A record was created in your apps.', action: 'Open app' },
     },
     error: {
+      offline: 'No network connection',
+      offlineHint: 'Check your network. This page opens by itself once you are back online.',
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
       notAnswering: 'Waited {{seconds}} seconds, and the system is still not answering.',
