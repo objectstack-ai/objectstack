@@ -47,6 +47,15 @@
  * the bound, with its source cancelled so the rest is never read, and exactly
  * the bound is read whole. The refusal is {@link RawBodyTooLarge}.
  *
+ * ## A raw-app route's own bound
+ *
+ * A route mounted on the raw Hono app has no `rawBody()`. It asks the context
+ * for {@link READ_BODY_WITHIN}, which {@link installRequestBodyLimit} puts on
+ * every request: the same read of the ORIGINAL body, held to the bound the
+ * route states, or to the operator's limit where that one is higher. Read off
+ * the context rather than imported, so a package that mounts such a route
+ * needs no dependency on this one, and asks nothing of a host without it.
+ *
  * Nothing here echoes the body.
  */
 
@@ -239,6 +248,17 @@ function concat(chunks: Uint8Array[]): Uint8Array {
     return out;
 }
 
+/** The context key of the {@link ReadBodyWithin} a raw-app route reads its body with. */
+export const READ_BODY_WITHIN = 'readBodyWithin';
+
+/**
+ * Every byte of the request's body, held to `maxBytes`, or to the transport's
+ * limit where that is higher: over it, the read is refused with
+ * {@link RawBodyTooLarge}, unread when the length is declared. `undefined` when
+ * something already read the body, which then passed under the limit.
+ */
+export type ReadBodyWithin = (maxBytes: number) => Promise<Uint8Array> | undefined;
+
 /** One request's guard state. */
 export interface RequestBodyGuard {
     /** The limit this request is served under. */
@@ -410,6 +430,8 @@ export function installRequestBodyLimit(app: Hono<any, any, any>, limit: () => n
     app.use('*', async (c, next) => {
         const { guard, guarded } = guardRequest(c.req.raw, limit());
         guards.set(c.req.raw, guard);
+        const readBodyWithin: ReadBodyWithin = (maxBytes) => guard.readOriginal(Math.max(rawBodyMaxBytes({ maxBytes })!, guard.limit));
+        c.set(READ_BODY_WITHIN, readBodyWithin);
         if (guarded) {
             c.req.raw = guarded;
             guards.set(guarded, guard);
