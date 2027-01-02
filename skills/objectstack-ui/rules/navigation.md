@@ -1,42 +1,52 @@
 # App Navigation & Run Modes
 
-Build an App with `App.create({...})` from
-`@objectstack/spec/ui` and register under `defineStack({ apps: [...] })`.
+Register the App under `defineStack({ apps: [...] })`.
 
-⛔ **At most one App per package** (ADR-0019 D3 as amended):
+⛔ **At most one App per package**:
 `defineStack` refuses a second app in a `type: 'app'` and a
-`type: 'module'` package alike. A suite (an app package plus its modules) may
-surface more apps: each further app goes in a module of its own with the
-objects it shows (gone when it is disabled), and the suite composes with
+`type: 'module'` package alike. **One product, one app**: a module adds its
+entries to it (second example). A further app only when other people use it
+for other work: it goes in a module of its own with the objects it shows (gone
+when it is disabled), and the suite composes with
 `composeStacks(stacks, { manifest: 'preserve' })`, which serves each app under
 its own package id; a flat composition puts them under one and is refused.
-Audiences sharing one product and its objects stay
-`requiredPermissions`-gated groups **inside** one app.
+Audiences sharing a product stay `requiredPermissions`-gated groups
+**inside** its app.
+
+- **Label**: what people do there (`HR`, `Sales`); the brand stays on the
+  package.
+- **One entry per object**; its views switch on the list. A view is an entry
+  only as another person's daily work whose menu lacks the object. Different
+  views for different people: two entries, one label, opposite `visible`.
+- **None for a child object** reached from its parent's record page, **nor for
+  what Home has**: approvals, notifications, tasks.
+- **Groups**: none under about six entries; then one per business area, not
+  per module, never for one entry.
+- **Colour**: give every object a `color`, one per business family
+  (objectstack-data → `references/examples-objects.md`): its entry's icon sits
+  on its tile.
 
 Keys by type ([the ten](../SKILL.md#navigation-item-types); `label`, `icon`
 on all but `separator`): `group` `expanded`, `children[]`; `object`
 `objectName`, `viewName?`, `recordId?`, `filters?`; `dashboard`
 `dashboardName`; `report` `reportName?`; `page` `pageName`; `url` `url`
-(`http(s)://`, `mailto:` or an in-app path from a single `/`, as
-`/apps/crm/lead`; another scheme, `//host`, `./x` or a template is refused),
+(as `/apps/crm/lead`; `//host`, `./x` or a template is refused),
 `target?` (`'_blank'`: a new tab);
 `action` `actionDef` (`{actionName, params?}`); `component` `componentRef`
 (a colon-joined registry key, `metadata:resource`), `params?`; `doc` `book?` /
 `doc?` (one required).
-An `object` item's icon sits on its object's `color` tile.
 
 > **`requiresObject` / `requiresService`** hide an item whose optional
-> system object or kernel service is missing — never hard-code conditional UI.
+> system object or kernel service is missing.
 > `AppContextSelector` ids (e.g. `{active_package}`) resolve in navigation
-> `recordId` / `params` only: filters are not evaluated with the sidebar's
-> selector state.
+> `recordId`, `filters` values and a page's or a `metadata:` component's
+> `params`. `{data}` is refused in `filters` and a page's `params`.
 
-**A record only the server can name** (its id differs per organization): an
-`object` item with `recordId: '{data}'` and its own `dataSource`, whose `path`
-selects the id itself (`{data.id}` is no template). Never a `url` item over a
-path that redirects there: each click reloads the console and the item is never
-marked. The item is hidden until the read answers an id (while pending, refused,
-failed or empty); it never opens the list instead.
+**A record only the server can name** (its id differs per organization):
+`nav_our_company` below; `path` selects the id itself (`{data.id}` is no
+template). Never a `url` item over a path that redirects there: each click
+reloads the console and the item is never marked. Hidden until the read answers
+an id (pending, refused, failed or empty); it never opens the list instead.
 
 <!-- os:check -->
 ```typescript
@@ -44,38 +54,43 @@ import { App } from '@objectstack/spec/ui';
 
 export const CrmApp = App.create({
   name: 'crm_enterprise',
-  label: 'Enterprise CRM',
+  label: 'Sales',
   icon: 'briefcase',
-  // defaultAgent: 'build', // only `ask` (the default: omit) or `build` binds (ADR-0063 §2) — objectstack-ai
-  branding: {
-    primaryColor: '#4169E1',
-    logo: '/assets/crm-logo.png',
-    favicon: '/assets/crm-favicon.ico',
-  },
+  branding: { primaryColor: '#4169E1', logo: '/assets/crm-logo.png', favicon: '/assets/crm-favicon.ico' },
   navigation: [
     {
-      id: 'group_sales', type: 'group', label: 'Sales', icon: 'chart-line',
-      expanded: true,
+      id: 'group_pipeline', type: 'group', label: 'Pipeline', icon: 'chart-line', expanded: true, // six with the module's
       children: [
         { id: 'nav_lead', type: 'object', objectName: 'lead', label: 'Leads', icon: 'user-plus' },
-        { id: 'nav_pipeline', type: 'object', objectName: 'opportunity', viewName: 'pipeline_kanban', label: 'Sales Pipeline', icon: 'columns-3' },
-        { id: 'nav_my_open', type: 'object', objectName: 'opportunity', filters: { owner_id: '{current_user_id}', status: 'open' }, label: 'My Open Deals', icon: 'user-check' },
+        // One entry: the board and "my deals" are its list's views.
+        { id: 'nav_opportunity', type: 'object', objectName: 'opportunity', label: 'Opportunities', icon: 'columns-3' },
         { id: 'nav_our_company', type: 'object', objectName: 'account', recordId: '{data}', label: 'Our Company', icon: 'building-2',
           dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&top=1' }, path: 'records.0.id' } },
-        { id: 'nav_dash', type: 'dashboard', dashboardName: 'crm_sales_dashboard', label: 'Sales Dashboard', icon: 'chart-bar' },
-        // No `reportName`: the app's report index; the console adds none:
-        { id: 'nav_reports', type: 'report', label: 'Reports', icon: 'library' },
       ],
     },
-    {
-      id: 'group_approvals', type: 'group', label: 'Approvals', icon: 'check-circle',
-      children: [
-        // The inbox, gated on the approvals service. Not `requiresObject`:
-        // the object read answers 404 to approvers until a request involves them.
-        { id: 'nav_approvals', type: 'component', componentRef: 'approvals:inbox', label: 'Approvals', icon: 'inbox', requiresService: 'approvals' },
-      ],
-    },
+    { id: 'nav_dash', type: 'dashboard', dashboardName: 'crm_sales_dashboard', label: 'Dashboard', icon: 'chart-bar' },
+    // No `reportName`: the app's report index; the console adds none:
+    { id: 'nav_reports', type: 'report', label: 'Reports', icon: 'library' },
   ],
+});
+```
+
+A module's manifest (a code package) adds its entries, into a `group` the app
+declares; an id it lacks lands them at the top level with a
+`nav_contribution_group_missing` warning:
+
+<!-- os:check -->
+```typescript
+import { defineStack } from '@objectstack/spec';
+
+export default defineStack({
+  manifest: {
+    id: 'com.acme.orders', name: 'Orders', version: '1.0.0', type: 'module',
+    navigationContributions: [{
+      app: 'crm_enterprise', group: 'group_pipeline',
+      items: [{ id: 'nav_order', type: 'object', objectName: 'order', label: 'Orders', icon: 'truck' }],
+    }],
+  },
 });
 ```
 
@@ -102,7 +117,7 @@ export const CrmApp = App.create({
 
 ---
 
-## Three Run Modes: Object Nav vs Filters Slice vs Interface Pages (ADR-0047 / objectui ADR-0055)
+## Three Run Modes
 
 The nav item's shape selects the mode:
 
@@ -118,28 +133,23 @@ The nav item's shape selects the mode:
 navigation pointing at objects. Escalate only on explicit signals:
 
 - **`filters` slice** — the entry is a one-off / parameterized condition
-  (dashboard drill-through, "assigned to me" link, a shared URL). Don't
-  author a view for it; a slice graduates to a named view only when it is
-  curated and reused. Values support `{current_user_id}` / `{current_org_id}`.
+  (dashboard drill-through, a shared URL). No view
+  for it; a slice becomes a named view only when curated and reused. Values support `{current_user_id}` / `{current_org_id}`.
   Not security: the surface shows what row-level permissions
   allow.
 - **Interface page** — persona split ("sales reps see…", customer portal);
   capability narrowing ("users must not change views", "only filter by X");
   curation language (workspace / workbench).
 
-Ambiguity resolves to **no page and no view**: a superfluous one is a duplicate
-maintained forever.
-
-> Rule: prefer the object's default view over a pinned `viewName`, and a named
-> view over a page; a page is only for composition a single object view cannot
-> express. Every target appears exactly once.
+Ambiguity resolves to **no page and no view**: a superfluous one is maintained
+forever.
 
 **The iron rule:** an interface page **IS the view definition**. It
 binds an object (`interfaceConfig.source`) and carries its **own** `columns` /
 `sort` / `filterBy`, plus presentation policy (`userFilters`,
 `appearance.allowedVisualizations`, `userActions`).
-`sourceView` (inherit from a named object view) is **deprecated**: still
-honored as a fallback when the page defines no `columns`.
+`sourceView` (inherit a named object view) is **deprecated**: still
+read when the page defines no `columns`.
 
 <!-- os:check -->
 ```typescript
@@ -156,7 +166,7 @@ export const TaskWorkbenchPage = definePage({
     sort: [{ field: 'due_date', order: 'asc' }],
     filterBy: [{ field: 'status', operator: 'not_equals', value: 'done' }],
     userFilters: { element: 'dropdown', fields: [{ field: 'status' }] },
-    appearance: { allowedVisualizations: ['grid'] },  // locked
+    appearance: { allowedVisualizations: ['grid'] },
     userActions: { sort: true, search: true, filter: false },
   },
 });

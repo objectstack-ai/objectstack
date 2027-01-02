@@ -7,7 +7,7 @@ description: Database-agnostic query language with filtering, expand, aggregatio
 import { Search, Filter, GitMerge, BarChart } from 'lucide-react';
 
 
-ObjectQL queries are expressed as **Abstract Syntax Trees (AST)** in JSON format. This enables database-agnostic querying—write once, compile to PostgreSQL, MongoDB, SQLite, or any supported driver.
+ObjectQL queries are expressed as **Abstract Syntax Trees (AST)** in JSON format. This enables database-agnostic querying—write once, compile to PostgreSQL, MySQL, SQLite, or any supported driver.
 
 All query syntax in this document follows the canonical **`QuerySchema`** defined in `@objectstack/spec` (`packages/spec/src/data/query.zod.ts`). Filtering uses the **`where` + MongoDB-style `$op` object syntax** from `FilterConditionSchema` (`packages/spec/src/data/filter.zod.ts`).
 
@@ -45,9 +45,7 @@ const query: QueryAST = {
 
 **Runtime compilation:**
 - PostgreSQL / MySQL → parameterised single-table SQL (`@objectstack/driver-sql`); related records are a second, batched `$in` read, not a JOIN
-- MongoDB → Native queries + aggregation pipeline (`@objectstack/driver-mongodb`)
-- SQLite → Portable SQL, in-process or in-browser via `@objectstack/driver-sqlite-wasm`
-- In-Memory → In-process evaluation, no external database (`@objectstack/driver-memory`)
+- SQLite → Portable SQL, in-process (`@objectstack/driver-sql`) or in-browser via `@objectstack/driver-sqlite-wasm`; the filename `:memory:` needs no file and no external database
 
 ---
 
@@ -109,8 +107,8 @@ One member of `AggregationNode` was settled separately: the
 per-aggregation **`distinct`** flag is **removed** on the same terms. It was not
 removed with the others because it had
 a reader — one out of six. The engine's in-memory fallback deduplicated before
-applying the function, while `driver-sql`, `driver-turso`, `driver-mongodb`,
-`driver-memory` and the analytics SQL builder all ignored it, so
+applying the function, while `driver-sql`, `driver-turso`
+and the analytics SQL builder all ignored it, so
 `{ function: 'sum', field: 'amount', distinct: true }` answered a deduplicated sum on
 the fallback path and an ordinary sum on every SQL datasource — one query, two
 plausible numbers, chosen by which backend served it. The live deduplicating spelling
@@ -146,8 +144,7 @@ interface AggregationNode {
 //
 // The `{ field, fields, alias }` nested-select member this union used to carry
 // was REMOVED in protocol 17: nothing produced it and nothing read
-// `.fields`/`.alias`, so it was dropped by the SQL and memory drivers,
-// projected as a column named "[object Object]" by MongoDB, and refused as an
+// `.fields`/`.alias`, so it was dropped by the SQL drivers and refused as an
 // unknown field by the REST ingress. `expand` is the one spelling.
 type FieldNode = string;
 
@@ -169,7 +166,6 @@ type GroupByNode = string | {
 const customers = await engine.find('customer');
 
 // SQL: SELECT * FROM customer;
-// MongoDB: db.customer.find({})
 ```
 
 ### Select Specific Fields
@@ -180,7 +176,6 @@ const customers = await engine.find('customer', {
 });
 
 // SQL: SELECT company_name, industry, annual_revenue FROM customer;
-// MongoDB: db.customer.find({}, { company_name: 1, industry: 1, annual_revenue: 1 })
 ```
 
 ### Limit and Offset
@@ -192,7 +187,6 @@ const customers = await engine.find('customer', {
 });
 
 // SQL: SELECT * FROM customer LIMIT 10 OFFSET 20;
-// MongoDB: db.customer.find().skip(20).limit(10)
 ```
 
 ---
@@ -287,9 +281,8 @@ reading of it survives every backend, so it is rejected rather than guessed.
 
 <Callout type="warn">
   **Backend coverage.** `$like` / `$ilike` are executed by the SQL family
-  (`driver-sql`, `driver-sqlite-wasm`, `driver-turso` on both transports),
-  `driver-memory`, and the in-memory `matchesFilter` evaluator.
-  `driver-mongodb`, ObjectQL `having` and the analytics compilers **refuse**
+  (`driver-sql`, `driver-sqlite-wasm`, `driver-turso` on both transports)
+  and the in-memory `matchesFilter` evaluator. ObjectQL `having` and the analytics compilers **refuse**
   them with `INVALID_FILTER` rather than approximating them — use `$contains` /
   `$icontains` there. That split is deliberate: a backend that quietly answered
   a *different* question is the defect these operators exist to end.
@@ -386,19 +379,13 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
 <Callout type="info">
   **Status:** `$icontains` is implemented on **every** backend and every evaluation
   face, and folds the same ASCII domain on all of them: the SQL
-  family and
-  the rest (the in-memory driver's query, matcher and analytics faces, MongoDB,
-  ObjectQL's `having`, the RLS write-side `check`, and the analytics SQL
-  compilers). A filter using it means the same thing whether your tests run on the
-  in-memory double or your production runs SQL.
+  family, ObjectQL's `having`, the RLS write-side `check`, and the analytics SQL
+  compilers.
 
   The other half of the case rules above has landed too: `$contains` /
   `$startsWith` / `$endsWith` / `$notContains` are case-**sensitive**, and
-  are so on every backend. The
-  hardcoded `$options: 'i'` that folded them on MongoDB and the case-insensitive
-  regex that folded them on the in-memory driver's query and analytics faces are gone.
-  **If you were relying on `$contains` being loose on the in-memory driver, that
-  is a row-set change: write `$icontains` when you want a fold.** The shared
+  are so on every backend.
+  **Write `$icontains` when you want a fold.** The shared
   standard both halves are measured against is `FILTER_TEXT_CASES`
   (`@objectstack/spec/data`), which every driver now runs.
 </Callout>
@@ -409,9 +396,9 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
 **retired**. It
 could not mean one thing across the backends: `driver-sql` compiled it to a
 LIKE-escaped substring match, so `a.b` matched only the literal `a.b`, while
-`driver-memory` evaluated it as a real `RegExp`, so the same filter also matched
+another evaluated it as a real `RegExp`, so the same filter also matched
 `axb` — and an invalid pattern was caught and answered zero rows, in silence. A real
-regex is not implementable on all five backends: `driver-turso`'s remote transport
+regex is not implementable on every backend: `driver-turso`'s remote transport
 speaks a wire protocol with no way to register a SQLite `REGEXP` function.
 
 | Instead of | Write |
@@ -634,7 +621,7 @@ the form of the stored value it meets, so the two return the same rows. The offs
 held to every rule the `addDays` pair's offset is held to — a declared, numeric column of the
 same table, never the tenant-isolation column, no dotted path — and the analytics native-SQL
 strategy declines a query carrying an anchor so that the driver compiles it, as it does for a
-`{ $field }` comparand. The MongoDB driver refuses the anchor rather than translating it.
+`{ $field }` comparand.
 
 **The SLA held on a related record.** The shape that compiles is the same-table one: the SLA
 (or its negative) propagated onto the row, or the dataset's base object carrying the column.
@@ -705,8 +692,7 @@ not UTC, and an upper bound half-open (`$lt` the next day), before any driver
 or in-memory evaluator sees the filter, and a seam that cannot read the
 declared types applies only the half-open rewrite, to every column, and no time
 zone. A filter handed directly to a driver past those seams — `SqlDriver` or a
-driver built on it (`SqliteWasmDriver`, `TursoDriver`), `InMemoryDriver` or
-`MongoDBDriver` — or to `applyInMemoryAggregation` is compared as written: a
+driver built on it (`SqliteWasmDriver`, `TursoDriver`) — or to `applyInMemoryAggregation` is compared as written: a
 bare-day `$lte` on a `datetime` column compares against that day's midnight
 UTC. A full ISO timestamp keeps exact-instant semantics on every operator.
 
@@ -737,10 +723,8 @@ where: { metadata: { $exists: true } }
 value**, so a stored `null` counts as *no value* on every backend:
 `{ $exists: true }` compiles to `IS NOT NULL` and `{ $exists: false }` to
 `IS NULL`. It is the exact inverse of `$null` — `{ $exists: b }` selects the
-same rows as `{ $null: !b }` — and it is portable, not a NoSQL-only operator.
-On MongoDB the driver lowers it to `{ $ne: null }` / `{ $eq: null }` and never
-emits MongoDB's own `$exists`, which *would* have been key presence and would
-have kept a `null`-valued field.
+same rows as `{ $null: !b }` — and it is portable. It never asks for key presence, as
+MongoDB's own `$exists` does.
 </Callout>
 
 ### Filtering Across Relationships
@@ -777,10 +761,9 @@ only: an aggregation's `filter` and `having` refuse it, `INVALID_FILTER` / 400;
 where ids are read, at most 1000 of them, refused past that,
 `INVALID_FILTER` / 400, never truncated; the subquery form is taken only on
 the related object's own datasource; on a read verb it needs a driver that
-compiles it — the SQL drivers (every `driver-sql` dialect, Turso) compile it and
-the in-memory driver evaluates it in process, each declaring the
-`DriverCapabilities.readableIdsLeaf` bit, and on a driver without it (MongoDB,
-OData) a single-valued relation condition on a read verb is refused before
+compiles it — the SQL drivers (every `driver-sql` dialect, Turso) do, and declare the
+`DriverCapabilities.readableIdsLeaf` bit, and on a driver without it
+(OData) a single-valued relation condition on a read verb is refused before
 anything is read, `INVALID_FILTER` / 400, naming the driver and the two-step
 route (a multi-valued relation and `update` / `delete` keep the capped id read
 there); as the caller: the related object's row scope and field permissions
@@ -983,8 +966,7 @@ is the database's own rule, and the databases differ:
 | Database | `asc` | `desc` |
 |:---|:---|:---|
 | PostgreSQL, Oracle | last | first |
-| SQLite, Turso, MySQL, MariaDB, SQL Server, MongoDB | first | last |
-| In-memory driver | last | last |
+| SQLite, Turso, MySQL, MariaDB, SQL Server | first | last |
 
 So the first page of a `desc` sort on PostgreSQL can be all empty values, where the
 same query on SQLite starts with the largest ones. `SortNode` has no option for this.
@@ -1012,7 +994,7 @@ Internal callers reaching `engine.find()` directly are unaffected: a dotted
 is virtual: no driver materialises a column for it (the engine evaluates it
 *after* the driver returns), so `ORDER BY` on one hits the same unknown-column
 backstop and is **silently dropped** — 200, every row present, arbitrary order.
-Measured on a real `SqlDriver` (better-sqlite3) and on `InMemoryDriver`: rows
+Measured on a real `SqlDriver` (better-sqlite3): rows
 inserted `C A E B D` come back `C A E B D` for both `asc` and `desc`, while the
 same query on a stored column returns `A B C D E` / `E D C B A`.
 
@@ -1215,8 +1197,7 @@ const query: QueryAST = {
 <Callout type="info">
 All of them are computed on every backend. `count_distinct` lowers to
 `COUNT(DISTINCT field)` on `SqlDriver` and on the Turso driver (both transports), and is
-computed by the MongoDB driver, the in-memory driver and the engine's in-memory
-aggregation fallback. A function the schema enum never declared (`median`) is
+computed by the engine's in-memory aggregation fallback elsewhere. A function the schema enum never declared (`median`) is
 `400 INVALID_QUERY`. The remaining limit is the field's type: a `count_distinct` over a
 JSON-stored field (the structured-JSON types, `multiselect` / `checkboxes` / `tags`, or a
 field declared `multiple: true`) is refused `400 INVALID_FIELD` by the engine before any
@@ -1334,7 +1315,7 @@ estimate) while still returning duplicate rows. The key is tombstoned and
 `QueryBuilder.distinct()` was removed with it; the count suppression is gone, so
 `total` is truthful again. Unique *combinations* come from `groupBy`, deduplicated
 counts from the `count_distinct` aggregation, and one column's distinct values from
-the driver's own `distinct()` method (implemented by the SQL and in-memory drivers;
+the driver's own `distinct()` method (implemented by the SQL drivers;
 it is not part of the `IDataDriver` contract):
 
 ```typescript
@@ -1416,19 +1397,16 @@ changed. Words next to each other that hold only telephone characters are also l
 joined, as one number, beside the word-by-word reading above, so the two readings together
 find it. Two numbers in a row still mean a record that holds both. A term with any other character (`x12`) or with fewer than three digits is
 matched as text. The SQL drivers compare digits; on a driver that does not declare
-`supports.phoneDigitsMatch`, `driver-memory` and `driver-mongodb` among them, a `phone`
+`supports.phoneDigitsMatch`, a `phone`
 field is searched as text.
 
 <Callout type="info">
   **Measured today: both operators mean one thing on every driver.** The `$contains` alignment
   is complete: `SqlDriver` is
   case-exact per dialect (`GLOB` on the SQLite dialects, `LIKE` unchanged on
-  Postgres, `LIKE` over a binary cast on MySQL),
-  `driver-mongodb` no longer hardcodes `$options: 'i'`, and `driver-memory` no longer
-  uses a case-insensitive regex on its query and analytics faces. **On CASE** — this callout's
-  subject — the divergence it warned about is closed: running your tests on the
-  in-memory double no longer returns rows a SQL or MongoDB deployment would not
-  because of a fold, and `FILTER_TEXT_CASES` holds every driver to that rule.
+  Postgres, `LIKE` over a binary cast on MySQL). **On CASE** — this callout's
+  subject — the divergence it warned about is closed, and `FILTER_TEXT_CASES`
+  holds every driver to that rule.
   ⚠️ **One axis is NOT aligned, it is not a case question, and which answer you see
   depends on how you reach the data.** **Through the engine** — `ql.find()` and every
   surface above it (REST `where` / `$filter`, flow node filters, list views) — a text
@@ -1438,13 +1416,10 @@ field is searched as text.
   classes are the numeric, boolean, temporal (`date` / `datetime` / `time`) and
   structured-JSON value classes, and there is no result set to compare. **Beneath that
   door** — a DIRECT driver call, the path that refusal deliberately leaves answering —
-  each driver's own answer still stands, and they diverge: over a column whose DECLARED
+  each driver's own answer still stands: over a column whose DECLARED
   type is temporal the SQL family answers a declared no-match — `$contains` and its
-  positive siblings select nothing, `$notContains` selects every valued row — while
-  `driver-memory` canonicalises such a column to ISO text on write and so still
-  MATCHES the substring. On that one axis the in-memory double does return rows a
-  SQL deployment would not, and
-  `driver-mongodb` is **not measured** for it in either direction. `FILTER_TEXT_CASES`
+  positive siblings select nothing, `$notContains` selects every valued row — and a
+  plugin's driver may answer otherwise. `FILTER_TEXT_CASES`
   does not cover this axis and is not expected to: every row in that table is keyed on
   the STORED value, whereas the temporal rule is keyed on the DECLARED type. Whether the expansion should emit
   `$icontains` instead of `$contains` — i.e. whether search is case-insensitive by
@@ -1583,8 +1558,7 @@ const page2 = await engine.find('customer', {
 it names no `orderBy`. A driver orders any paged read by a unique column of its
 own — appended to your sort keys, or standing alone when you gave none — because
 an unordered `LIMIT`/`OFFSET` slices an arrangement nothing holds steady: SQL
-leaves row order to the plan, and MongoDB's natural order moves when a document
-does. Page 2 would otherwise repeat a row from page 1 and drop another, with
+leaves row order to the plan. Page 2 would otherwise repeat a row from page 1 and drop another, with
 every page full and every row real. A query with no
 `limit`/`offset` is untouched — nothing is being sliced, so no order is imposed.
 
@@ -1775,7 +1749,7 @@ Similarly, the following legacy field names should not be used in new code:
 |:-------|:----------|:------|
 | `filters` (array of tuples) | `where` (FilterCondition object) | Use `parseFilterAST()` to convert |
 | `sort` | `orderBy` | Array of `{ field, order }` objects |
-| `aggregate` | `aggregations` | Same `AggregationNode[]`; the SQL and MongoDB drivers read either key, but `engine.aggregate()` forwards only `aggregations` |
+| `aggregate` | `aggregations` | Same `AggregationNode[]`; the SQL drivers read either key, but `engine.aggregate()` forwards only `aggregations` |
 | `expand` (string array) | `expand` (Record) | Map of field name → nested QueryAST |
 | `skip` | `offset` | Number |
 | `select` | `fields` | Array of FieldNode (field-name strings) |

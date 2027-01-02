@@ -3796,9 +3796,9 @@ const fr = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Mot de passe",
-      passwordPlaceholder: "Créer un mot de passe (min. {min} caractères)",
+      passwordPlaceholder: "Au moins {min} caractères",
       confirmPasswordLabel: "Confirmer le mot de passe",
-      confirmPasswordPlaceholder: "Confirmez votre mot de passe",
+      confirmPasswordPlaceholder: "Répétez-le",
       passwordMismatchError: "Les mots de passe ne correspondent pas",
       passwordTooShortError: "Le mot de passe doit contenir au moins {min} caractères",
       nameRequiredError: 'Saisissez votre nom',
@@ -3973,6 +3973,7 @@ const fr = {
     shell: {
       tenantHostHint: "Vous vous connectez à ce système",
       poweredBy: "Propulsé par ObjectStack",
+      poweredByProduct: "Propulsé par {{product}}",
     },
     layout: {
       headline: "Créez des applications métier puissantes, plus vite.",
@@ -4314,7 +4315,7 @@ const fr = {
       notWritable: 'Le package de personnalisation de cette application n’est pas modifiable : son menu ne peut pas être enregistré.',
       storedUnread: 'Le menu enregistré de cette application n’a pas pu être lu : rien n’a été enregistré.',
       publishedMoved: 'Quelqu’un a publié le menu de cette application pendant l’enregistrement : rien n’a été enregistré. Enregistrez de nouveau pour appliquer vos modifications par-dessus les siennes.',
-      translationPendingDraft: 'Les noms du menu de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
+      translationPendingDraft: 'Les noms de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
       refusedNotListed: 'Le package de cette application n’est pas répertorié, son menu ne peut donc pas être modifié ici.',
       refusedPendingDraft: 'Cette application a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier son menu ici.',
       refusedWalled: 'Cette application est installée et vous ne pouvez pas personnaliser son package, son menu ne peut donc pas être modifié ici.',

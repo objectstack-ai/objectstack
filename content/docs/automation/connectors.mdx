@@ -883,7 +883,8 @@ and the discovery and client registration of an `mcp` instance. A host can
 supply its own with `AutomationServicePluginOptions.connectorAuthFetch`; it is
 handed each request's `redirect` mode and timeout `signal`, and must honor them
 as the global `fetch` does. The
-calls of a connector's own actions are sent by its provider, not with it.
+calls of a connector's own actions are sent by its provider, not with it. The `rest`,
+`openapi` and `mcp` plugins each take a `fetchImpl` for those.
 
 ### Request signing: `signed`
 

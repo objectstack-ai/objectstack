@@ -264,6 +264,7 @@ The flags that shape a listing, on top of the overrides in the table above:
 | `--readme-file` | Reads the README from that path at publish time. Not together with `--readme` |
 | `--pre-release` | Marks the version a pre-release; a version like `1.3.0-beta.1` is marked one anyway |
 | `--submit` | Submits the new version for marketplace review. Needs `marketplace` visibility and a complete listing |
+| `--dry-run` | Prints what would be sent, in every language, with the artifact's checksum, and stops. Needs no key, so whoever approves the publish can read it first |
 | `--note` | Release notes for this version, in place of the file `releaseNotesPath` names |
 
 What review checks is the control plane's business. What you see is what the CLI
@@ -277,6 +278,15 @@ again. On success it prints the version's listing status:
 | `draft` | Not submitted. With `marketplace` visibility the CLI reminds you to pass `--submit` |
 | `pending_review` | Waiting for a platform admin to approve or reject it |
 | `approved` | Live in the public catalog |
+
+When you passed `--submit` or `--auto-approve` and the version was stored without
+that review or approval, the command says so and exits `1`, so a workflow does
+not stay green over a version nobody can find.
+
+A first beta is listed like any other approved version. While every version of
+your app is a pre-release, its page offers the newest one, says that it is a
+pre-release, and installs exactly that version. From your first release on, the
+page offers the newest release, also when you publish a newer pre-release.
 
 `--auto-approve` skips the queue for platform admins only. Every other flag, the
 service-mode options and the publish-and-install shortcut are on

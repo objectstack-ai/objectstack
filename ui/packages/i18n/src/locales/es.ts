@@ -3800,9 +3800,9 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
+      passwordPlaceholder: "Mínimo {min} caracteres",
       confirmPasswordLabel: "Confirmar contraseña",
-      confirmPasswordPlaceholder: "Confirma tu contraseña",
+      confirmPasswordPlaceholder: "Repítela",
       passwordMismatchError: "Las contraseñas no coinciden",
       passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
@@ -3977,6 +3977,7 @@ const es = {
     shell: {
       tenantHostHint: "Está iniciando sesión en este sistema",
       poweredBy: "Desarrollado por ObjectStack",
+      poweredByProduct: "Desarrollado por {{product}}",
     },
     layout: {
       headline: "Cree aplicaciones empresariales potentes, más rápido.",
@@ -4318,7 +4319,7 @@ const es = {
       notWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su menú no se puede guardar.',
       storedUnread: 'No se pudo leer el menú guardado de esta aplicación, así que no se guardó nada.',
       publishedMoved: 'Alguien publicó el menú de esta aplicación mientras guardabas, así que no se guardó nada. Vuelve a guardar para aplicar tus cambios sobre los suyos.',
-      translationPendingDraft: 'Los nombres del menú de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
+      translationPendingDraft: 'Los nombres de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
       refusedNotListed: 'El paquete de esta aplicación no está en la lista, así que su menú no se puede cambiar aquí.',
       refusedPendingDraft: 'Esta aplicación tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar su menú aquí.',
       refusedWalled: 'Esta aplicación está instalada y no puedes personalizar su paquete, así que su menú no se puede cambiar aquí.',

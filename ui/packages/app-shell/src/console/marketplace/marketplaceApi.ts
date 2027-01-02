@@ -518,6 +518,12 @@ export interface InstallResponse {
 export async function installPackage(input: {
   packageId: string;
   environmentId: string;
+  /**
+   * objectstack#48215 — the version to install, sent as `version` on both
+   * doors and only when set. Absent, the control plane installs the latest
+   * release, so an app with pre-releases only needs it (`prereleaseOffer.ts`).
+   */
+  version?: string;
   seedSampleData?: boolean;
   /**
    * ADR-0131 D6 — sent as `install_mode` only when set; the control plane
@@ -550,6 +556,7 @@ export async function installPackage(input: {
   confirmAccessUpgrade?: string;
 }): Promise<InstallResponse> {
   const cloudBase = getCloudBase();
+  const withVersion = input.version ? { version: input.version } : {};
   const withMode = input.installMode ? { install_mode: input.installMode } : {};
   const withConfirm = {
     ...(input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {}),
@@ -580,6 +587,7 @@ export async function installPackage(input: {
       body: JSON.stringify({
         package_id: input.packageId,
         seed_sample_data: !!input.seedSampleData,
+        ...withVersion,
         ...withMode,
         ...withNamespace,
         ...withConfirm,
@@ -614,6 +622,7 @@ export async function installPackage(input: {
       params: {
         environment_id: input.environmentId,
         seed_sample_data: !!input.seedSampleData,
+        ...withVersion,
         ...withMode,
         ...withConfirm,
       },
@@ -1265,8 +1274,9 @@ export interface LocalInstallSeeded {
  * the timeline's `sys_activity`, whose rows are not the package's records and
  * are not what the sample-data count and the clear count), what it wrote, and
  * why each skipped row was not written: already there and left as it is
- * (`existing`), removed by a person after an earlier load (`withdrawn`), or an
- * update whose record was not found (`noRowToUpdate`).
+ * (`existing`), removed by a person after an earlier load (`withdrawn`), held
+ * back because this app's sample data was removed (`heldBack`), or an update
+ * whose record was not found (`noRowToUpdate`).
  */
 export interface LocalInstallSeededObject {
   object: string;
@@ -1275,8 +1285,16 @@ export interface LocalInstallSeededObject {
   updated: number;
   existing: number;
   withdrawn: number;
+  /** objectstack#48121 — absent from a runtime that predates it, which counts these rows as `withdrawn`. */
+  heldBack?: number;
   noRowToUpdate: number;
   errors: number;
+  /**
+   * objectstack#48059 — `false`: rows of datasets the package declares as no
+   * sample data (`sample: false`). An object seeded both ways has an entry for
+   * each. Absent for sample rows.
+   */
+  sample?: false;
 }
 
 /**
@@ -1392,6 +1410,12 @@ export interface OrgPackageSummary {
    */
   translations?: MarketplacePackageTranslations | null;
   latest_version?: string | null;
+  /**
+   * The newest pre-release of an app that has no release yet
+   * (objectstack#48431). Absent for an app with a release, and on a control
+   * plane that does not serve it yet.
+   */
+  latest_prerelease?: Pick<MarketplacePackageVersion, 'id' | 'version' | 'is_prerelease'> | null;
 }
 export interface OrgPackagesResult {
   connected: boolean;
@@ -1488,14 +1512,15 @@ export async function installLocal(input: {
 }
 
 /**
- * The install door's dry run of a package's latest version (objectstack#47392):
+ * The install door's dry run of a package's latest release, or of the version
+ * `versionId` names (objectstack#47392, objectstack#48215):
  * the door fetches and judges the version, answers every refusal that says it
  * cannot be installed at all, and installs and writes nothing. Resolves when it
  * raised none; rejects as {@link installLocal} does, `code`, `status` and
  * `details` on the error. The plan it answers is not read here.
  */
-export async function dryRunInstallLocal(packageId: string): Promise<void> {
-  await postInstallLocal({ packageId, dryRun: true });
+export async function dryRunInstallLocal(packageId: string, versionId?: string): Promise<void> {
+  await postInstallLocal({ packageId, ...(versionId ? { versionId } : {}), dryRun: true });
 }
 
 /** `POST /api/v1/marketplace/install-local`: the answer's `data`, or the refusal thrown. */
@@ -1727,6 +1752,8 @@ export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** objectstack#48121 — why the `unclear` rows are: the audit log could not be read, or the server keeps none. */
+  auditLogUnread?: boolean;
   /** Absent when there is none, and from a runtime that does not tell. */
   unclear?: number;
 }

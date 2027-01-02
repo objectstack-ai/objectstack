@@ -194,6 +194,11 @@ const READERS: Record<string, Row> = {
   },
   // [#46524] The reference check's second look, left out where the caller's read
   // door shows the referenced row in the caller's own organization.
+  // [#48252] Which table a delete of the object drops.
+  'engine-compatibility-section.ts#objectStorageOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "says the table is the remote's, so a delete of the object never drops it; it reads no row",
+  },
   'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: isFederatedObject()': {
     disposition: 'exempt',
     why: 'a federated reference target keeps the second look, so its tenant column is never asked for and never judged',
@@ -578,6 +583,18 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
+  'first-owner-company.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'writes the company of a record that has none beside the owner an update gives it, only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'first-owner-company.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'compares the owner the update writes with the one on the row in hand, on the same condition; never a federated object',
+  },
+  'first-owner-company.ts#waiting :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization of the row in hand, whose units answer for it; on the same condition, never a federated object',
+  },
   'owning-company-backfill.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'fills the company of stored records, only on the objects where `carriesOwningCompany` answers, which a federated one is not; it reads the same objects for their empty records',
@@ -835,6 +852,10 @@ const READERS: Record<string, Row> = {
   'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
+  },
+  'engine-update.ts#update :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'asks whether the row in hand has no company, and counts only with `companyItMayWrite`, which answers nothing on a federated object',
   },
   'engine-update.ts#withoutOwningCompanyColumn :: owning_company_id': {
     disposition: 'not-a-read',

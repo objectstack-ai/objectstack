@@ -2839,8 +2839,8 @@ function compileOperator(
      * defect: `translate()` is Postgres/Oracle, so on a SQLite datasource this
      * read scope compiled to a statement the engine could not PARSE — an RLS
      * policy that cannot be evaluated at all. It goes through
-     * {@link textMatch} now with `fold` set, which keeps `translate()` on
-     * Postgres, emits `lower(col) GLOB lower(?)` on SQLite, the nested-
+     * {@link textMatch} now with `fold` set, which emits `lower()` under the
+     * `"C"` collation on Postgres ([#48410]), `lower(col) GLOB lower(?)` on SQLite, the nested-
      * `REPLACE` binary fold on MySQL and — [#16028] — the same `REPLACE` chain
      * without the cast on the `unknown` residue, because a datasource whose
      * dialect nothing answered can BE SQLite and `translate()` failed to parse

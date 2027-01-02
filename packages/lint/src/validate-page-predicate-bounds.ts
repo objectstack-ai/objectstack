@@ -53,7 +53,9 @@
  * engine refuses for its types (`record.?a > 1`, `1 + "x" > 2`, `has(status)`).
  * Those are facts of the source, as its size is, so they are judged here with
  * the two oracles the component node's own condition has: `celRefusal` and
- * `engineRefusal`. Left to their own rules: a `page:tabs` item
+ * `engineRefusal`. A function handed an optional value (`isBlank(record.?a)`) is
+ * refused too, though the condition around it may answer for some records, and
+ * its finding says so (#48174). Left to their own rules: a `page:tabs` item
  * (`validate-visibility-predicates.ts`) and a line grid's `columns`
  * (`validate-page-grid-column-conditions.ts`). Not judged: a source holding
  * `${`, which the console still reads with its older reader.
@@ -90,7 +92,7 @@ import { ComponentPropsMap, pageComponentSlotPositions } from '@objectstack/spec
 import { walkPageComponents, type AnyRec } from './page-walk.js';
 import { recordsOf } from './object-graph.js';
 import { celRefusal, LEGACY_TEMPLATE_HOLE } from './validate-visibility-predicates.js';
-import { engineRefusal } from './visibility-engine-refusal.js';
+import { engineRefusal, type RefusedCall } from './visibility-engine-refusal.js';
 
 /** A CEL slot inside a page component's `properties` that overruns a platform parse bound. */
 export const PAGE_PREDICATE_OVER_BUDGET = 'page-predicate-over-budget';
@@ -204,8 +206,11 @@ const JUDGED_ELSEWHERE: Readonly<Record<string, RegExp>> = {
   'object-master-detail-form': /^\.details\[\d+\]\.columns\[\d+\]\.(?:visibleWhen|readonlyWhen|requiredWhen)$/,
 };
 
-/** Why no evaluation of `source` can answer, and the one edit that helps; `null` when one may. */
-function neverEvaluates(source: string): { detail: string; hint: string } | null {
+/**
+ * What the engine refuses about `source`, and the one edit that helps; `null`
+ * when it may answer. Every refusal but a `call` holds on every evaluation.
+ */
+function neverEvaluates(source: string): { detail: string; hint: string; call?: RefusedCall } | null {
   if (source.includes(LEGACY_TEMPLATE_HOLE)) return null;
   const refusal = celRefusal(source);
   if (refusal) {
@@ -220,6 +225,7 @@ function neverEvaluates(source: string): { detail: string; hint: string } | null
   const refused = engineRefusal(source);
   if (!refused) return null;
   const detail = `the engine refuses it: ${refused.detail}`;
+  if (refused.kind === 'type' && refused.call) return { detail, hint: refused.call.remedy, call: refused.call };
   switch (refused.kind) {
     case 'unknown-function':
       return { detail, hint: 'Call a function in `CEL_STDLIB_FUNCTIONS`, or precompute the value into a formula field and test that' };
@@ -267,7 +273,11 @@ export function validatePagePredicateBounds(stack: AnyRec): PagePredicateBoundsF
               rule: PAGE_PREDICATE_NEVER_EVALUATES,
               where,
               path: at,
-              message: `\`${slot.key}\` can never be evaluated (${never.detail}), so it never gates what it was written to gate`,
+              // [#48174] A refused call fails where it is reached, and the condition may answer without it.
+              message: never.call
+                ? `\`${slot.key}\` hands a function an optional value, \`${never.call.name}\`, which the engine refuses, `
+                  + 'so it gates nothing where it needs that call'
+                : `\`${slot.key}\` can never be evaluated (${never.detail}), so it never gates what it was written to gate`,
               hint: never.hint,
             });
           }

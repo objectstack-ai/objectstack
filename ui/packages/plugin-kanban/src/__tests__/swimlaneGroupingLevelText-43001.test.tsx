@@ -30,13 +30,14 @@ const DEF = {
     name: { type: 'text', label: 'Name' },
     client: { type: 'text', label: 'Client ID' },
     scope: { type: 'text', label: 'Scope' },
+    country: { type: 'text', label: 'Country', valueDomain: 'iso_3166_alpha2' },
     stage: { type: 'select', label: 'Stage', options: [{ value: 'open', label: 'Open' }] },
   },
 };
 const ROWS = [
-  { id: '1', name: 'Token A', client: 'console', scope: 'read', stage: 'open' },
-  { id: '2', name: 'Token B', client: null, scope: 'read', stage: 'open' },
-  { id: '3', name: 'Token C', client: 'console', scope: 'write', stage: 'open' },
+  { id: '1', name: 'Token A', client: 'console', scope: 'read', country: 'FR', stage: 'open' },
+  { id: '2', name: 'Token B', client: null, scope: 'read', country: 'FR', stage: 'open' },
+  { id: '3', name: 'Token C', client: 'console', scope: 'write', country: 'ZZ', stage: 'open' },
 ];
 
 /** Each swimlane header: its heading (or none), its title and its count. */
@@ -125,5 +126,12 @@ describe('swimlanes draw the grouping level text (objectstack#43001)', () => {
 
     const none = await lanesOf({ swimlaneField: 'client', grouping: { fields: fields.slice(0, 1) } });
     expect(texts(none.lanes)).toEqual(['▶Uncategorized(1)', '▶console(2)']);
+  });
+});
+
+describe('swimlanes by a country code field (objectstack#48012)', () => {
+  it("are titled by the country's name in the reader's language, a value that is no code as stored", async () => {
+    const { lanes } = await lanesOf({ grouping: { fields: [{ field: 'country' }] } }, { language: 'zh-Hans' });
+    expect(texts(lanes)).toEqual(['▶法国(2)', '▶ZZ(1)']);
   });
 });

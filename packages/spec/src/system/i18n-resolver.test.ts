@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ObjectTranslationDataSchema, TranslationDataSchema, TranslationItemSchema, type TranslationBundle } from './translation.zod';
 import { GetFieldLabelsResponseSchema, GetLocalesResponseSchema } from '../api/protocol.zod';
 import {
@@ -6326,6 +6326,54 @@ describe('translateDataset', () => {
       'pt-BR': { datasets: { duty_pulse: { dimensions: { owner: { description: 'Quem tem a tarefa' } } } } },
     }, { fallbackChain: ['pt-BR'] });
     expect(chained.dimensions[0].description).toBe('Quem tem a tarefa');
+  });
+
+  it('leaves out a member label that is another member\'s synonym, so the dataset still parses in that language', () => {
+    const described = DatasetSchema.parse({
+      name: 'spend',
+      label: 'Spend',
+      object: 'cost_line',
+      dimensions: [{ name: 'kind', field: 'kind', label: 'Kind', synonyms: ['tipo'] }],
+      measures: [
+        { name: 'total', aggregate: 'sum', field: 'amount', label: 'Total', synonyms: ['gasto'] },
+        { name: 'lines', aggregate: 'count', label: 'Lines' },
+      ],
+    }) as any;
+    const withLabels = (locale: string, kind: string, total: string, lines: string): TranslationBundle => ({
+      [locale]: {
+        datasets: { spend: { dimensions: { kind: { label: kind } }, measures: { total: { label: total }, lines: { label: lines } } } },
+      },
+    });
+    const labelsOf = (bundleOf: TranslationBundle, opts: object = {}) => {
+      const served = translateMetadataDocument('dataset', described, bundleOf, { locale: 'pt-BR', ...opts }) as any;
+      expect(DatasetSchema.safeParse(served).success).toBe(true);
+      return [...served.dimensions, ...served.measures].map((m: any) => m.label);
+    };
+
+    // A dimension and a measure each collide with another member; `total` keeps its own synonym.
+    expect(labelsOf(withLabels('pt-BR', 'Gasto', 'Gasto', 'TIPO'))).toEqual(['Kind', 'Gasto', 'Lines']);
+    // The next locale of the chain answers, unless it collides too.
+    const es = withLabels('es-ES', 'Clase', 'Gasto', 'tipo');
+    expect(labelsOf({ ...withLabels('pt-BR', 'Gasto', 'Gasto', 'Tipo'), ...es }, { fallbackChain: ['es-ES'] }))
+      .toEqual(['Clase', 'Gasto', 'Lines']);
+  });
+
+  it('logs a label it leaves out once per process, naming the language and both members', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const doc = {
+        name: 'logged_spend',
+        measures: [{ name: 'total', label: 'Total', synonyms: ['gasto'] }, { name: 'lines', label: 'Lines' }],
+      };
+      const served: TranslationBundle = { 'pt-BR': { datasets: { logged_spend: { measures: { lines: { label: 'Gasto' } } } } } };
+      for (let read = 0; read < 3; read++) translateMetadataDocument('dataset', doc, served, { locale: 'pt-BR' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      for (const word of ['logged_spend', 'pt-BR', '"Gasto"', '"lines"', '"gasto"', '"total"']) {
+        expect(String(warn.mock.calls[0]![0])).toContain(word);
+      }
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('returns the document unchanged with no bundle and with no name', () => {

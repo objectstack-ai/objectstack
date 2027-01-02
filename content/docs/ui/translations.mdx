@@ -89,7 +89,7 @@ export default defineStack({
 | What a dashboard widget says when it has no rows (its `emptyState`) | `dashboards.<name>.widgets.<widgetId>.emptyState.title` / `.message` / `.link.label` |
 | Dashboard global-filter label and static option labels | `dashboards.<name>.globalFilters.<filterName>.label` / `.options.<value>` — the key is the filter's `name`, or its `field` when it authors no `name`; an option is keyed by its `value` spelled as a string |
 | Analytics dataset label / description | `datasets.<name>.label` / `description` |
-| Dataset dimension and measure labels | `datasets.<name>.dimensions.<dimension>.label` / `datasets.<name>.measures.<measure>.label` |
+| Dataset dimension and measure label / description | `datasets.<name>.dimensions.<dimension>.label` / `description`, `datasets.<name>.measures.<measure>.label` / `description` |
 | Report label / description | `reports.<name>.label` / `description` — keyed by the report's `name`; overlaid on every served report, which is what the console's report index lists and the report page is headed by. A label or description an org re-authored on a packaged report is served as edited; a joined report's block headings are `reports.<name>.blocks.<block>.label` / `description`, keyed by the block's required `name` |
 | Page labels and `page:header` copy | `pages.<name>.label` / `description` / `title` / `subtitle` — on a `kind: 'slotted'` page the header under `slots.header` is the page's header |
 | Page component copy, by component id | `pages.<name>.components.<id>.title` / `description` / `label` / `placeholder` / `emptyText` — reached under `regions[].components[]` and `slots.<slot>`, through `properties.children` and a `page:tabs` / `page:accordion` panel's `items[].children` |
@@ -151,10 +151,15 @@ its own `datasets.<name>` group rather than a slot under `dashboards.<name>`
 because the same measure is drawn by many widgets across many dashboards —
 keying it per presentation would ask for the same string once per widget, and
 would leave a dataset no dashboard references unaddressable. Below the
-dataset the copy is `label` and nothing else: a dimension and a measure each
-declare exactly one display string, so `description` belongs to the dataset
-itself and writing one on a dimension or measure is rejected with a message
-saying so.
+dataset, a dimension and a measure each take a `label` and a `description`. A
+member's translated `description` is at most 500 characters, as the description
+itself is: a longer one is refused by `os validate`, `os lint`, `os build` and
+the publish of a translation (`dataset-translation-description-too-long`). So is
+a translated `label` that another member lists as a synonym
+(`dataset-translation-label-is-synonym`): a word answers to one member.
+A synonym added after the translation was published hides that label: readers of
+the language see the fallback, and the save of the dataset answers a warning that
+names the language and both members (`dataset-synonym-hides-translated-label`).
 </Callout>
 
 <Callout type="info">
@@ -330,9 +335,15 @@ holds it. Typed in the source language, the name itself changes with it; typed
 in another language, only that translation does. The other languages keep
 theirs. This covers a field, an option and a menu entry, and the names and
 descriptions of an object, an app, a page, a dashboard and its cards, a report,
-a dataset with its dimensions and measures, and an action. The editor shows the
-translation and says which language it is in; its Source tab shows the item as
-stored.
+a dataset with its dimensions and measures, an action, a list view, a permission
+set and a position. The editor shows the translation and says which language it
+is in; its Source tab shows the item as stored.
+
+A permission set and a position are saved as drafts, and so is their
+translation: it takes effect when the app is published, and **Discard draft**
+gives it up with the rest. Until then the stored translations of that language
+have a draft pending, so any other rename in that language is refused, and
+changes nothing, until the app is published or the draft is discarded.
 
 App Studio's **Customize** editor follows the same rule for an installed
 package's view, page, dataset, dashboard and report: their names and

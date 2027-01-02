@@ -6,6 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { BULK_CONFIRM_SUM_ROOT } from '@objectstack/spec/browser-safe';
+
 /**
  * Which record fields a view's PREDICATES read — the half of a view's field
  * appetite that is not its columns.
@@ -36,7 +38,8 @@
  * a view's actions read: `recordIdField`, since objectui#10277 the field a
  * `defaultFromRow` param seeds from and the `{field}` tokens of an action's
  * `target`, and since objectui#10404 the fields an `undoable` action writes,
- * whose prior values the Undo capture reads off the row. The name kept the
+ * whose prior values the Undo capture reads off the row. objectstack#48142 added
+ * the fields a bulk `confirmText` totals. The name kept the
  * "predicate" spelling because the mechanism is identical (harvest a name, gate
  * it against the declared fields, add it to `$select`); see
  * {@link listViewPredicates} for what is in the set and why.
@@ -176,6 +179,56 @@ function undoableWrittenKeys(def: Record<string, unknown>): unknown[] {
   return keys.filter((key) => key !== 'recordId');
 }
 
+/**
+ * A `{{ sum… }}` hole of a bulk `confirmText` (objectstack#48142), with its
+ * path after the root captured and any formatter part taken in. The template
+ * engine's own hole delimiters; a root that merely starts with `sum`
+ * (`{{ summary }}`) does not match.
+ */
+const BULK_CONFIRM_SUM_HOLE = /\{\{\s*sum((?:\.|\[)[\w.$[\]]*)?\s*(?:\|[^}]*)?\}\}/g;
+
+/** Is `sum` a param's own name on this def? Then its holes print the param. */
+function hasParamNamedSum(params: unknown): boolean {
+  return Array.isArray(params)
+    && params.some((param) => (param as { name?: unknown } | null | undefined)?.name === BULK_CONFIRM_SUM_ROOT);
+}
+
+/**
+ * `source` with each `{{ sum.<field> }}` hole handed to `replace`, which
+ * answers the text to put there. `<field>` is the path as written after the
+ * root (`total`), or `''` for a bare `{{ sum }}`. Returned unchanged when the
+ * def has a param named `sum`: the param keeps the name
+ * (`bulkConfirmTemplateRoots` in `@objectstack/spec`).
+ */
+export function replaceBulkConfirmSums(
+  source: string,
+  params: unknown,
+  replace: (field: string) => string,
+): string {
+  if (hasParamNamedSum(params)) return source;
+  return source.replace(BULK_CONFIRM_SUM_HOLE, (_hole, path: string | undefined) => replace((path ?? '').replace(/^\./, '')));
+}
+
+/**
+ * The fields a bulk def's `confirmText` totals with `{{ sum.<field> }}`, in
+ * first-seen order. The dialog adds them up off the selected rows, so a list
+ * that builds a projection must ask for them, shown as a column or not.
+ */
+export function bulkConfirmSumFields(defs: readonly unknown[] | null | undefined): string[] {
+  const fields = new Set<string>();
+  for (const def of defs ?? []) {
+    if (!def || typeof def !== 'object') continue;
+    const { confirmText, params } = def as { confirmText?: unknown; params?: unknown };
+    const source = predicateSource(confirmText);
+    if (!source) continue;
+    replaceBulkConfirmSums(source, params, (field) => {
+      if (BARE_IDENTIFIER.test(field)) fields.add(field);
+      return '';
+    });
+  }
+  return [...fields];
+}
+
 /** Pull the CEL source out of any of the shapes a predicate is authored in. */
 function predicateSource(pred: unknown): string | null {
   if (typeof pred === 'string') return pred.trim() || null;
@@ -225,12 +278,13 @@ export function collectPredicateFieldRefs(predicates: readonly unknown[]): strin
  * kebab (custom defs AND the built-in Edit/Delete overrides), the selection bar,
  * and the object's declared actions.
  *
- * Most entries are predicates. Five are not, and all are spelled as a synthetic
+ * Most entries are predicates. Six are not, and all are spelled as a synthetic
  * `record.<name>` so the one harvester handles them: conditional formatting's
  * native `{ field, operator, value }` shape, an action's `recordIdField`
  * (objectstack#8018), the field each `defaultFromRow` param seeds from, each
- * `{field}` token of the action's `target` (both objectui#10277), and the fields
- * an `undoable` action writes (objectui#10404). The
+ * `{field}` token of the action's `target` (both objectui#10277), the fields
+ * an `undoable` action writes (objectui#10404), and the fields a bulk def's
+ * `confirmText` totals (objectstack#48142, {@link bulkConfirmSumFields}). The
  * `recordIdField` case is the same *class* of bug the predicate harvest exists
  * to close, one surface over — the action runtime reads
  * `rowRecord[action.recordIdField]` to seed `recordIdParam`, so a key outside the
@@ -338,6 +392,8 @@ export function listViewPredicates(view: {
       }
     }
   }
+  // The fields a bulk def's confirm sentence totals over the selected rows.
+  for (const field of bulkConfirmSumFields(view.bulkActionDefs)) preds.push(`record.${field}`);
   for (const override of Object.values(view.userActions ?? {})) {
     if (!override || typeof override !== 'object') continue;
     const o = override as Record<string, unknown>;

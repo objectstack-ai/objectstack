@@ -3838,9 +3838,9 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少{min}个字符）',
+      passwordPlaceholder: '至少 {min} 个字符',
       confirmPasswordLabel: '确认密码',
-      confirmPasswordPlaceholder: '确认您的密码',
+      confirmPasswordPlaceholder: '再输入一次',
       passwordMismatchError: '两次输入的密码不一致',
       passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
@@ -4029,6 +4029,7 @@ const zh = {
     shell: {
       tenantHostHint: '您正在登录本系统',
       poweredBy: '由 ObjectStack 提供技术支持',
+      poweredByProduct: 'Powered by {{product}}',
     },
     layout: {
       headline: '更快地构建强大的业务应用。',
@@ -4367,7 +4368,7 @@ const zh = {
       notWritable: '这个应用的定制包不可写，菜单无法保存。',
       storedUnread: '无法读取这个应用已保存的菜单，所以没有保存任何内容。',
       publishedMoved: '保存期间有人发布了这个应用的菜单，所以没有保存任何内容。再次保存即可把你的修改应用在他们的修改之上。',
-      translationPendingDraft: '这个应用在当前语言下的菜单名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
+      translationPendingDraft: '这个应用在当前语言下的名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
       refusedNotListed: '这个应用的软件包未被列出，无法在这里修改它的菜单。',
       refusedPendingDraft: '这个应用在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的菜单。',
       refusedWalled: '这个应用是已安装的，你无权定制它的软件包，无法在这里修改它的菜单。',

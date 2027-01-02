@@ -14,7 +14,7 @@
 
 // Loaded here, not inside a timed case: the source under test imports it lazily.
 import '@objectstack/driver-sqlite-wasm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { DatasourceAdminService } from '../datasource-admin-service.js';
@@ -35,6 +35,8 @@ const RETIRED: Array<[driver: string, config: Record<string, unknown>, instead: 
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   for (const engine of engines.splice(0)) await engine.close?.();
 });
 
@@ -101,6 +103,28 @@ describe.each(RETIRED)('a start with a datasource on `%s`', (driver, config, ins
     const [result] = await connection.connectDeclared({ datasources: [{ name: 'spare', driver, config, autoConnect: true }] });
     expect(result).toMatchObject({ name: 'spare', status: 'failed-degraded', reason: expect.stringContaining(instead) });
     expect(ql.getDriverByName('spare')).toBeUndefined();
+  });
+
+  it('with a stored credential that cannot be read: names the retired driver, not the credential', async () => {
+    const { connection } = await start();
+    const [result] = await connection.connectDeclared({
+      datasources: [{ name: 'spare', driver, config, autoConnect: true, external: { credentialsRef: 'sys_secret:gone' } }],
+    });
+    expect(result).toMatchObject({ status: 'failed-degraded', reason: expect.stringContaining(instead) });
+    expect(result?.reason).not.toContain('credential');
+  });
+
+  it('started anyway with OS_ALLOW_DRIVER_CONNECT_FAILURE: does not promise that it becomes reachable', async () => {
+    vi.stubEnv('OS_ALLOW_DRIVER_CONNECT_FAILURE', '1');
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { connection } = await start();
+    await connection.connectDeclared({
+      datasources: [{ name: 'orders_db', driver, config }],
+      objects: [{ name: 'order', datasource: 'orders_db' }],
+    });
+    const banner = stderr.mock.calls.map(([line]) => String(line)).find((line) => line.includes('DEGRADED BOOT'));
+    expect(banner).toContain('until it is pointed at a supported database AND the server is restarted');
+    expect(banner).not.toContain('reachable');
   });
 
   it('declared, with an object bound or mapped to it, or federated and strict: the start stops and says what to do', async () => {

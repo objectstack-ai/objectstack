@@ -240,6 +240,21 @@ describe('a handler function of logic/ becomes the body', () => {
     expect(judged.error?.issues.map(({ message }) => message).join()).toContain("throws code 'NOT_DECLARED'");
   });
 
+  it('names a file with Chinese letters as its author does, in the source map and in a refusal', async () => {
+    const { handlerBundling } = await load({
+      'src/logic/订单/good.ts': "export const good = async (ctx: any) => { ctx.input.a = 'kept'; };",
+      'src/logic/订单/bad.ts': 'export const bad = (ctx: any) => ctx.input.a + quantty;',
+      'objectstack.config.ts': `import { good } from './src/logic/订单/good.js';
+        import { bad } from './src/logic/订单/bad.js';
+        export default { hooks: [
+          { name: 'good', object: 'a', events: ['beforeInsert'], handler: good, capabilities: [] },
+          { name: 'bad', object: 'a', events: ['beforeInsert'], handler: bad, capabilities: [] },
+        ] };`,
+    });
+    expect(handlerBundling.bundled.flatMap(({ map }) => JSON.parse(map).sources)).toContain('src/logic/订单/good.ts');
+    expect(JSON.stringify(handlerBundling.refusals)).toContain('src/logic/订单/bad.ts:1: `quantty` is not defined');
+  });
+
   it('is the same text in another folder, with CRLF sources and another tsconfig', async () => {
     const elsewhere = await load({
       ...Object.fromEntries(Object.entries(FILES).map(([name, text]) =>

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleDataOutcome, sampleRecordsLoaded } from '../sampleDataNotice';
 import type { LocalInstallSeeded } from '../marketplaceApi';
 
-const tally = (object: string, inPackage: boolean, o: Partial<{ inserted: number; updated: number; existing: number; withdrawn: number; noRowToUpdate: number }> = {}) => ({
+const tally = (object: string, inPackage: boolean, o: Partial<{ inserted: number; updated: number; existing: number; withdrawn: number; heldBack: number; noRowToUpdate: number }> = {}) => ({
   object, inPackage, inserted: 0, updated: 0, existing: 0, withdrawn: 0, noRowToUpdate: 0, errors: 0, ...o,
 });
 
@@ -35,6 +35,7 @@ describe('with the per-object report', () => {
     expect(sampleDataOutcome({ seeded: HOTCRM })).toEqual({
       written: 482,
       kept: 0,
+      heldBack: 0,
       outside: [{ object: 'sys_activity', count: 4 }],
       noRowToUpdate: [{ object: 'crm_sales_order', count: 1 }],
       problems: 0,
@@ -52,10 +53,37 @@ describe('with the per-object report', () => {
   });
 });
 
+describe('rows held back because the sample data was removed (objectstack#48121)', () => {
+  it('are neither kept nor in place, and alone are still said', () => {
+    const seeded: LocalInstallSeeded = {
+      mode: 'inline', inserted: 0, updated: 0, skipped: 5,
+      objects: [tally('crm_account', true, { heldBack: 5 }), tally('sys_activity', false, { heldBack: 2 })],
+    };
+    expect(sampleRecordsLoaded({ seeded })).toBeNull();
+    expect(sampleDataOutcome({ seeded })).toMatchObject({ written: 0, kept: 0, heldBack: 5 });
+  });
+});
+
+describe('rows the app needs, which are no sample data (objectstack#48059)', () => {
+  const needed = { ...tally('erp_setting', true, { inserted: 2, existing: 1 }), sample: false as const };
+
+  it('are in neither number', () => {
+    const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 5, updated: 0, skipped: 1, objects: [needed, tally('erp_product', true, { inserted: 3 })] };
+    expect(sampleRecordsLoaded({ seeded })).toBe(3);
+    expect(sampleDataOutcome({ seeded })).toMatchObject({ written: 3, kept: 0 });
+  });
+
+  it('alone leave nothing to say about sample data', () => {
+    const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 2, updated: 0, skipped: 1, objects: [needed] };
+    expect(sampleRecordsLoaded({ seeded })).toBeNull();
+    expect(sampleDataOutcome({ seeded })).toBeNull();
+  });
+});
+
 describe('CONTROL: an older runtime sends no per-object report', () => {
   it('reads the run\'s totals as before', () => {
     const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 486, updated: 0, skipped: 1 };
     expect(sampleRecordsLoaded({ seeded })).toBe(487);
-    expect(sampleDataOutcome({ seeded })).toEqual({ written: 486, kept: 1, outside: [], noRowToUpdate: [], problems: 0, details: [] });
+    expect(sampleDataOutcome({ seeded })).toEqual({ written: 486, kept: 1, heldBack: 0, outside: [], noRowToUpdate: [], problems: 0, details: [] });
   });
 });

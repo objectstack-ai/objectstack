@@ -16,6 +16,8 @@ import '@testing-library/jest-dom';
 // Reached through a dynamic import: pay its load at collection, never inside a
 // case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 
 import { RecordPageDrawerHost } from './recordDrawerStack';
 import { RecordDrawerContext } from './recordDrawerContext';
@@ -25,8 +27,8 @@ import { registerUnsavedEdits } from '../chrome/unsavedEdits';
 const OBJECTS = [{ name: 'crm_lead', label: 'Lead' }, { name: 'crm_task', label: 'Task' }];
 const ask = vi.fn(() => false);
 let releases: Array<() => void> = [];
-const hold = (message: string) => {
-  releases.push(registerUnsavedEdits(message));
+const hold = (message: string, inPane = true) => {
+  releases.push(registerUnsavedEdits(message, { inPane }));
 };
 
 beforeEach(() => {
@@ -73,7 +75,7 @@ async function openPanel(pageHoldsEdits = false) {
       <Address />
     </MemoryRouter>,
   );
-  if (pageHoldsEdits) hold('the page');
+  if (pageHoldsEdits) hold('the page', false);
   fireEvent.click(screen.getByText('task of L1'));
   await waitFor(() => expect(screen.getByText('task of L1-T')).toBeInTheDocument());
   expect(ask).not.toHaveBeenCalled();

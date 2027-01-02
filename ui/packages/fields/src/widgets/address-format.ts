@@ -104,6 +104,11 @@ export function isBlankAddress(addr: AddressValue): boolean {
 /** The `valueDomain` of a country code, whose members are the country list. */
 export const COUNTRY_CODE_VALUE_DOMAIN = 'iso_3166_alpha2';
 
+/** Whether `field` is a text field the `iso_3166_alpha2` domain governs. */
+export function isCountryCodeField(field: unknown): boolean {
+  return (field as { valueDomain?: unknown } | null | undefined)?.valueDomain === COUNTRY_CODE_VALUE_DOMAIN;
+}
+
 /** Whether `code` is a country code the platform accepts. */
 export function isCountryCode(code: unknown): code is string {
   return typeof code === 'string' && isValueDomainMember(COUNTRY_CODE_VALUE_DOMAIN, code);
@@ -142,6 +147,65 @@ export function countryName(code: string, locale: string): string {
     regionNames.set(locale, names);
   }
   return regionNames.get(locale)?.of(code) ?? code;
+}
+
+/** Lower case, no accents: "cote d'ivoire" finds "Côte d’Ivoire". */
+function searchable(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").trim().toLowerCase();
+}
+
+export interface CountryOption {
+  code: string;
+  label: string;
+  /** The reader's name and the English one, so either finds the country. */
+  names: string[];
+}
+
+const optionsByLocale = new Map<string, CountryOption[]>();
+
+/** Every country under its name in `locale`, in that language's order. */
+export function countryOptions(locale: string): CountryOption[] {
+  let options = optionsByLocale.get(locale);
+  if (!options) {
+    options = countryCodes()
+      .map((code) => {
+        const label = countryName(code, locale);
+        return { code, label, names: [searchable(label), searchable(countryName(code, 'en'))] };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, locale));
+    optionsByLocale.set(locale, options);
+  }
+  return options;
+}
+
+/** The best match first: the code or a whole name, then a name's start, then any part of one. */
+export function matchingCountries(options: CountryOption[], query: string): { found: CountryOption[]; exact: boolean } {
+  const wanted = searchable(query);
+  if (!wanted) return { found: options, exact: false };
+  const ranked: CountryOption[][] = [[], [], []];
+  for (const option of options) {
+    if (option.code.toLowerCase() === wanted || option.names.includes(wanted)) ranked[0].push(option);
+    else if (option.names.some((name) => name.startsWith(wanted))) ranked[1].push(option);
+    else if (option.names.some((name) => name.includes(wanted))) ranked[2].push(option);
+  }
+  return { found: ranked.flat(), exact: ranked[0].length > 0 };
+}
+
+/**
+ * The country list as the options a filter offers: the code is the value, the
+ * name in `locale` the label. With a `query`, only what the form's own picker
+ * finds for it, best match first.
+ */
+export function countryChoices(locale: string, query = ''): Array<{ value: string; label: string }> {
+  return matchingCountries(countryOptions(locale), query).found.map(({ code, label }) => ({ value: code, label }));
+}
+
+/**
+ * The name `value` reads as where `field` holds a country code: `undefined` for
+ * any other field, and for a value that is no code, which is shown as stored.
+ */
+export function countryFieldText(field: unknown, value: unknown, locale: string): string | undefined {
+  return isCountryCodeField(field) && isCountryCode(value) ? countryName(value, locale) : undefined;
 }
 
 /**

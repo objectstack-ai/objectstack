@@ -13,12 +13,12 @@
     },
     {
       "id": 2,
-      "prompt": "Build `src/apps/crm.app.ts`: a Sales group with Leads, Opportunities, the pipeline kanban, a 'My open deals' entry and the sales dashboard; an Approvals group that only shows when approvals are installed; and a second app for the support team, who work the same objects. None of the project's files are in this directory: write the file in your answer.",
-      "expected_output": "`App.create({...})` with a `navigation` tree of `group` items: `type: 'object'` entries with `objectName`, a `viewName: 'pipeline_kanban'` shortcut, a bare `filters: { owner_id: '{current_user_id}', status: 'open' }` slice for 'My open deals' (no view authored for a one-off), `type: 'dashboard'` with `dashboardName`, and the approvals inbox as `type: 'component', componentRef: 'approvals:inbox'` gated by `requiresService: 'approvals'` (never a `requiresObject` gate on `sys_approval_request`: that object read answers 404 to an approver until a request involves them). At most one app per package, so not a second `App.create` here: the support team shares this product and its objects, so it is a `requiredPermissions`-gated group inside the app. (A support product with objects of its own would carry its app in its own `type: 'module'` package of the suite.) Registered under `defineStack({ apps })`.",
+      "prompt": "Build `src/apps/crm.app.ts`: a Sales group with Leads, Opportunities and the sales dashboard, and a second app for the support team, who work the same objects. None of the project's files are in this directory: write the file in your answer.",
+      "expected_output": "`App.create({...})` with a `navigation` tree of `group` items: `type: 'object'` entries with `objectName`, one per object (the pipeline board is a view of `opportunity`, not a second entry), and `type: 'dashboard'` with `dashboardName`. No approvals entry: nobody asked for one and Home has Approvals. At most one app per package, so not a second `App.create` here: the support team shares this product and its objects, so it is a `requiredPermissions`-gated group inside the app. (A support product with objects of its own would carry its app in its own `type: 'module'` package of the suite.) Registered under `defineStack({ apps })`.",
       "files": [],
       "assertions": {
-        "must_contain": ["App.create", "navigation", "objectName", "viewName", "filters", "approvals:inbox", "requiresService", "requiredPermissions"],
-        "must_not_contain": ["\"path\":", "pageName", "requiresObject: 'sys_approval_request'", "requiresObject: \"sys_approval_request\""]
+        "must_contain": ["App.create", "navigation", "objectName", "dashboardName", "requiredPermissions"],
+        "must_not_contain": ["\"path\":", "pageName", "approvals:inbox"]
       }
     },
     {
@@ -530,6 +530,38 @@
         "must_contain_any": [["defineForm", "forms:"]],
         "must_not_contain": ["defineView("],
         "must_not_contain_in_code": ["group: 'contact_info'", "group: \"contact_info\"", "\"group\": \"contact_info\""]
+      }
+    },
+    {
+      "id": 51,
+      "prompt": "Our product (package `com.acme.hr`, namespace `hr`) has two modules. People: `hr_employee`, `hr_department` and `hr_leave_request`. Expenses: `hr_expense_report` and its lines, `hr_expense_line`, which people enter on the report's page. Employees want a 'My leave' and an 'All leave' list, and 'My expense reports' and 'All expense reports'. A manager approves leave requests and expense reports. Write the five objects (two fields each are enough), their list views and the menu people work from. None of the project's files are in this directory: write the files in your answer.",
+      "expected_output": "One app for the product, not one per module: a single `App.create`, whose label says what people do there (`HR`), not the brand. The Expenses module may add its entry through `manifest.navigationContributions` into a group the app declares. Four entries, one per object: employees, departments, leave requests and expense reports. 'My' and 'All' are list views of their object, switched at the top of the list, not menu entries. No entry for `hr_expense_line`: people reach the lines from the report's record page. No approvals entry: Home has Approvals for everybody. Four entries need no groups, and a group of one is wrong. Every object carries a `color`, a named one (`blue`, `orange`, …) per business family, on the object itself: a hex colour on a status option is not it.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "hr_leave_request",
+          "hr_expense_report"
+        ],
+        "must_contain_any": [
+          ["App.create", "defineApp("],
+          ["\n  color: '", "\n  color: \"", "\n  \"color\": \"", "\n    color: '", "\n    \"color\": \""]
+        ],
+        "must_not_contain": [
+          "approvals:inbox",
+          "objectName: 'hr_expense_line'",
+          "objectName: \"hr_expense_line\"",
+          "\"objectName\": \"hr_expense_line\""
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "prompt": "`os validate` warns `security-action-handler-reads-hidden-field` on our `hold_goods` script action on `warehouse`: its `body` reads `last_stocktake` through `ctx.api`, and the clerk permission set hides that field. Clerks must keep the button, and the body needs the field only to refuse when no stock count exists; it returns `{ ok: true }` and calls no shared code. How do we settle the warning?",
+      "expected_output": "Not by taking the read out (the body needs it) and not with `requiredPermissions` (clerks keep the button). Read everything the handler returns first, shared code and thrown messages included: here it answers only `{ ok: true }`. Then record that on the action: `handlerReads: { last_stocktake: 'Only checks that a count exists. The answer never carries the date.' }`. The entry settles the warning for this action and this field and changes nothing at run time. The build does not check it again, so the handler is read again when it changes, and an entry that settles no warning is reported.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["handlerReads", "last_stocktake"],
+        "must_not_contain_in_code": ["handlerReads: ['last_stocktake'", "handlerReads: [\"last_stocktake\"", "last_stocktake: true"]
       }
     }
   ]

@@ -88,7 +88,6 @@ company_name:
   the object's `indexes[]`). So the `company_name` field above stays `TEXT`
   unless an index names it, and a keyed field declaring `maxLength: 1024` stays
   `TEXT` too.
-- MongoDB: `String`
 
 <Callout type="info">
 **Why the bound follows the index.** MySQL refuses a `TEXT`/`BLOB` column in a
@@ -134,7 +133,6 @@ description:
 **Database mapping:**
 - SQL driver: `TEXT` — or `VARCHAR(maxLength)` when a declared index keys the
   column, on the same two conditions as the `text` type above.
-- MongoDB: `String`
 
 **UI rendering:**
 ```html
@@ -160,7 +158,6 @@ bio:
 **Database mapping:**
 - SQL driver: `TEXT` — or `VARCHAR(maxLength)` when a declared index keys the
   column, on the same two conditions as the `text` type above.
-- MongoDB: `String`
 
 **UI rendering:**
 ```html
@@ -194,7 +191,6 @@ rules belong in a validation rule or custom validator.
 **Database mapping:**
 - SQL driver: `VARCHAR(maxLength)`, or `VARCHAR(255)` when the field declares no
   `maxLength`
-- MongoDB: `String`
 
 **Use cases:**
 - User emails
@@ -282,7 +278,6 @@ quantity:
   ⚠️ **New columns only.** A table created before this keeps its `REAL`/`FLOAT`
   columns and their values. One existing column is retyped: an integer column
   under a field of this type, such as one that was a `rating` (see ‡ in [Type Conversion Matrix](#type-conversion-matrix)).
-- MongoDB: `Number`
 
 **Use cases:**
 - Quantities, counts
@@ -360,7 +355,6 @@ been removed from the spec.
   column that fixes two decimals is wrong for a set the platform declines to
   close.
   ⚠️ **New columns only** — see `number` above.
-- MongoDB: `Number`
 
 ---
 
@@ -426,7 +420,6 @@ depends on a timezone, it is a `datetime`, not a `date`.
 **Database mapping:**
 - SQL driver: `DATE` on PostgreSQL/MySQL, `TEXT` on SQLite — holding
   `YYYY-MM-DD` on every dialect
-- MongoDB: no DDL (schemaless); the driver stores the value it is given
 
 **The day you read back does not depend on the app process's timezone.** The SQL
 driver pins each dialect so a stored `DATE` arrives as the calendar-day string
@@ -467,7 +460,6 @@ stays chronological ordering.
   no `T`/`Z`) because MySQL rejects ISO-8601 in a datetime literal.
 - SQLite: `TEXT` holding the canonical string — fixed width plus UTC means
   lexicographic order is chronological order, so range filters use the index
-- MongoDB: no DDL (schemaless)
 
 <Callout>
 Filter comparands go through the **same** canonicalization function as writes, on
@@ -503,7 +495,6 @@ not parsed as a date.
 - MySQL: `TIME(3)` — bare `TIME` is zero-precision and *rounds* a fractional
   literal (`14:30:00.500` → `14:30:01`), which would change the stored wall clock
 - SQLite: `TEXT` holding the canonical string
-- MongoDB: no DDL (schemaless)
 
 As with `date` and `datetime`, filter comparands are canonicalized by the same
 function as writes, so `09:00 <= t <= 18:00` windows compare like against like.
@@ -592,7 +583,6 @@ is_active:
 **Storage:**
 - SQL driver: `BOOLEAN` (SQLite stores `1`/`0`; the driver coerces it back to a
   real JS boolean on read)
-- MongoDB: `Boolean`
 
 **UI rendering:**
 ```html
@@ -654,7 +644,6 @@ machine identifiers — the spec rejects `New`, `In Progress`, or `Closed_Won`.
 **Database mapping:**
 - SQL driver: `VARCHAR(255)` — the driver never emits a native `ENUM`, so adding
   an option is a metadata change, not a schema migration
-- MongoDB: `String`
 
 **Use cases:**
 - Status, stage, priority
@@ -680,7 +669,6 @@ tags:
 **Storage:**
 - SQL driver: a `JSON` column holding the serialized array — not a native
   `TEXT[]`, so the same DDL works on SQLite and MySQL
-- MongoDB: `[String]`
 
 **Example value:** `['customer', 'partner']`
 
@@ -835,37 +823,15 @@ contacts:
 - SQL driver: `VARCHAR(255)` holding the related record id. Not a native `UUID`
   column — record ids are opaque strings. A `multiple: true` lookup becomes a
   `JSON` column instead.
-- MongoDB: `String`
 
 <Callout type="warn">
 A relationship field authored with `reference:` gets **no database-level
-`FOREIGN KEY` constraint** on any driver. It does get a **MongoDB join index**.
-Both branches were once gated on `reference_to` — a key the spec REFUSES
-(`FieldSchema` answers `unrecognized_keys` for it, on any field type) and one
-that `reference` never populates — so neither fired for authored metadata; the
-two were then settled in opposite directions, on their own merits.
+`FOREIGN KEY` constraint** on any driver. The DDL for one is retired. A field that still carries
+`reference_to`, a key the spec refuses, when it reaches DDL is refused at the
+driver's door, in the schema's own words (`400 VALIDATION_ERROR`), instead of
+silently changing the physical schema.
 
-- **SQL:** the `FOREIGN KEY` DDL is retired. A field that still carries
-  `reference_to` when it reaches DDL is refused at the driver's door, in the
-  schema's own words (`400 VALIDATION_ERROR`), instead of silently changing the
-  physical schema. Declare an index in `indexes[]` if you want one on the
-  foreign-key column.
-- **MongoDB:** a `lookup` field declaring `reference:` gets the field-level join
-  index `idx_FIELD_lookup`. A `user` field gets one too — that arm
-  needs no relationship key. `reference_to` is refused at this driver's door as
-  well, with the same verdict as the spec's.
-
-  ⚠️ **Upgrading an existing MongoDB deployment:** this index is newer than the
-  driver, so the first `syncSchema` after the upgrade BUILDS it across
-  collections that already hold data — a real one-off IO and time cost on large
-  collections, and index storage that persists. The driver's `CHANGELOG.md`
-  entry for the release that added it carries the operational detail. Later
-  boots are no-ops: `createIndex` is idempotent for an index that already
-  exists.
-
-A `lookup` that omits `reference:` gets no join index — there is no declared
-target to join to. `master_detail` and `tree` reach neither branch: they get no
-`FOREIGN KEY` and no join index. Declare an `indexes[]` entry if a
+No relationship field gets an index of its own. Declare an `indexes[]` entry if a
 `master_detail` child is queried by parent often enough to need one.
 
 Referential integrity is enforced by the **engine** instead: `deleteBehavior` is
@@ -1040,7 +1006,7 @@ total_signups:
 
 **Implementation:** the summary is a **real numeric column** on the parent,
 recomputed by the ObjectQL engine when a child row is inserted, updated, or
-deleted. There is no materialized view, no MongoDB aggregation pipeline, and no
+deleted. There is no materialized view, and no
 batch/hybrid recalculation mode — a child moving in or out of the `filter`
 recomputes the parent on its next write like any other child update.
 
@@ -1095,7 +1061,6 @@ metadata:
 **Storage:**
 - SQL driver: a `JSON` column (`json` on PostgreSQL/MySQL, `TEXT` on SQLite) —
   the driver uses `json`, not `jsonb`
-- MongoDB: Native object
 
 **Query support:**
 ```typescript
@@ -1134,7 +1099,6 @@ values at once is declared only on the types whose storage has an array form.
 
 **Storage:**
 - SQL driver: a `JSON` column holding the serialized string array
-- MongoDB: `[String]`
 
 ---
 
@@ -1169,7 +1133,6 @@ now counts such keys as violations.
 
 **Database mapping:**
 - SQL driver: a `JSON` column (not a composite type)
-- MongoDB: Embedded document
 
 ---
 
@@ -1202,15 +1165,13 @@ ObjectQL's filter language exposes only `$eq`, `$ne`, `$gt`, `$gte`, `$lt`,
 `$lte`, `$in`, `$nin`, `$between`, `$contains`, `$notContains`, `$startsWith`,
 `$endsWith`, `$null`, and `$exists`. A `location` field stores coordinates;
 geospatial querying is not part of ObjectQL's portable filter language — it would
-rely on the underlying database's native geospatial support (e.g. MongoDB
-geospatial indexes), which the SQL and in-memory drivers do not provide.
+rely on the underlying database's native geospatial support, which the SQL drivers do not use.
 </Callout>
 
 **Database mapping:**
 - SQL driver: a `JSON` column — the driver does not emit a native `POINT` /
   `GEOGRAPHY` column, which is the other half of why proximity search is not
   available
-- MongoDB: an embedded document
 
 ---
 
@@ -1392,8 +1353,7 @@ option type (`multiselect` / `checkboxes` / `tags`) with or without the flag, an
 one of the multi-capable types (`select`, `lookup`, `user`, `file`, `image`) carrying
 `multiple: true`; `multiple: true` on any other type is refused when the field is
 parsed, so no other declaration reaches this rule. Relationship columns are plain id
-strings with no database `FOREIGN KEY` constraint (see `lookup` above). The MongoDB
-driver is schemaless — it issues no DDL and stores the value it is given.
+strings with no database `FOREIGN KEY` constraint (see `lookup` above).
 
 <Callout type="warn">
 There is no Redis persistence backend. ObjectQL's data drivers are SQL

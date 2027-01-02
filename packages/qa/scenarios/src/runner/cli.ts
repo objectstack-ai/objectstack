@@ -10,9 +10,11 @@
  *                        where a `generic` card is refused (`libraryOf`).
  *                        A directory of a real app's questions holds app cards
  *                        (`../app-card.ts`); a round over them is
- *                        `--modes ask --driver recorded:F` (`app-round.ts`),
- *                        takes --template to name the build, and never mixes
- *                        with the other cards
+ *                        `--modes ask --template F` (`app-round.ts`): F, the
+ *                        app's built file, is started, set up by the card's
+ *                        own command and asked, or with --driver recorded:F
+ *                        its recording is judged; it never mixes with the
+ *                        other cards
  *   --only ID[,ID]       run only these cards
  *   --modes M[,M]        scratch, template, ask, door (default: scratch,template);
  *                        ask runs only the questions and operations on a
@@ -570,6 +572,49 @@ function frameworkCommit(repo: string): string | undefined {
   }
 }
 
+/**
+ * The project operations of a round, and where its `@objectstack/*` packages
+ * came from: `packages()` reads the versions the scaffolds since the last
+ * `nextCard()` installed.
+ */
+async function roundProjects(
+  args: CliArgs,
+  { repo, work, schemaMasking }: { repo: string; work: string; schemaMasking: SchemaMasking },
+): Promise<{ ops: ProjectOps; packages(): PackageSource; nextCard(): void }> {
+  // Built and packed once, before the first card: every scaffold of this run installs the same tarballs.
+  const workspace = args.packages === 'workspace' ? await prepareWorkspacePackages(repo, join(work, 'workspace-packages')) : undefined;
+  if (workspace) console.log(`packages: workspace @ ${workspace.source.commit}${workspace.source.uncommitted ? ' + uncommitted changes' : ''} — ${workspace.tarballs.size} packed under ${join(work, 'workspace-packages')}`);
+  /** The `@objectstack/spec` versions the current card's published scaffolds installed. */
+  let publishedVersions = new Set<string>();
+
+  const ops: ProjectOps = {
+    scaffold: async (name, under, o) => {
+      const parent = join(work, under);
+      mkdirSync(parent, { recursive: true });
+      if (workspace) {
+        const done = await scaffold(parent, name, { ...workspaceScaffolder(workspace), ...o });
+        if (done.result.exit !== 0) return done;
+        return { dir: done.dir, result: await settleWorkspaceProject(done.dir, workspace) };
+      }
+      const done = await scaffold(parent, name, { ...(args.createVersion ? { version: args.createVersion } : {}), ...o });
+      const version = installedSpecVersion(done.dir);
+      if (version) publishedVersions.add(version);
+      return done;
+    },
+    os: (dir, a) => os(dir, a),
+    readArtifact,
+    namespace: readNamespace,
+    // Door mode's OAuth server, and a masking-off round's D8 opt-out (`bootEnv`).
+    boot: (dir, o) => bootDev(dir, undefined, bootEnv({ schemaMasking }, o?.authoringDoor), o?.artifact),
+    harness: (url) => new HttpApp({ baseUrl: url, adminEmail: ADMIN.email, adminPassword: ADMIN.password }),
+  };
+  return {
+    ops,
+    packages: () => (workspace ? workspace.source : { source: 'published', versions: [...publishedVersions].sort() }),
+    nextCard: () => void (publishedVersions = new Set()),
+  };
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   // `summary` reads records back; it runs nothing (`summary.ts`).
   if (argv[0] === 'summary') return summaryMain(argv.slice(1));
@@ -606,15 +651,19 @@ export async function main(argv: readonly string[]): Promise<number> {
     const refusal =
       picked.length > 0 ? 'app cards and scenario cards do not share a round: name one kind with --only'
       : refusals.length > 0 && !args.only ? 'a card of this directory is refused (above): mend it, or name the cards to run with --only'
-      : appRoundRefusal(args);
+      : appRoundRefusal(args, pickedApps);
     if (refusal) {
       console.error(refusal);
       return 2;
     }
-    const replay = makeDriver(args.driver, args) as RecordedDriver;
-    replay.assertPromptChoice(promptChoice);
+    // The login is judged, and a recording's prompts, before anything is started.
+    const asker = makeDriver(args.driver, args);
+    if (asker instanceof RecordedDriver) asker.assertPromptChoice(promptChoice);
     const framework = checkout ? frameworkCommit(repo) : undefined;
-    return runAppRound(pickedApps, replay, args, { outDir, ...(promptChoice ? { choice: promptChoice } : {}), ...(framework ? { framework } : {}) });
+    const common = { outDir, ...(promptChoice ? { choice: promptChoice } : {}), ...(framework ? { framework } : {}) };
+    if (asker instanceof RecordedDriver) return runAppRound(pickedApps, asker, args, common);
+    const { ops, packages } = await roundProjects(args, { repo, work, schemaMasking });
+    return runAppRound(pickedApps, asker, args, { ...common, live: { ops, admin: ADMIN, packages, schemaMasking } });
   }
   if (picked.length === 0) {
     console.error(`no card to run under ${cardsDir}${args.only ? ` matching ${args.only.join(',')}` : ''}`);
@@ -669,33 +718,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (promptChoice) console.log(`prompts: ${promptChoiceText(promptChoice)}`);
   if (schemaMasking === 'off') console.log(`${schemaMaskingText('off')}${args.schemaMasking === undefined ? ' — set by the environment, not by --schema-masking' : ''}`);
 
-  // Built and packed once, before the first card: every scaffold of this run installs the same tarballs.
-  const workspace = args.packages === 'workspace' ? await prepareWorkspacePackages(repo, join(work, 'workspace-packages')) : undefined;
-  if (workspace) console.log(`packages: workspace @ ${workspace.source.commit}${workspace.source.uncommitted ? ' + uncommitted changes' : ''} — ${workspace.tarballs.size} packed under ${join(work, 'workspace-packages')}`);
-  /** The `@objectstack/spec` versions the current card's published scaffolds installed. */
-  let publishedVersions = new Set<string>();
-
-  const ops: ProjectOps = {
-    scaffold: async (name, under, o) => {
-      const parent = join(work, under);
-      mkdirSync(parent, { recursive: true });
-      if (workspace) {
-        const done = await scaffold(parent, name, { ...workspaceScaffolder(workspace), ...o });
-        if (done.result.exit !== 0) return done;
-        return { dir: done.dir, result: await settleWorkspaceProject(done.dir, workspace) };
-      }
-      const done = await scaffold(parent, name, { ...(args.createVersion ? { version: args.createVersion } : {}), ...o });
-      const version = installedSpecVersion(done.dir);
-      if (version) publishedVersions.add(version);
-      return done;
-    },
-    os: (dir, a) => os(dir, a),
-    readArtifact,
-    namespace: readNamespace,
-    // Door mode's OAuth server, and a masking-off round's D8 opt-out (`bootEnv`).
-    boot: (dir, o) => bootDev(dir, undefined, bootEnv({ schemaMasking }, o?.authoringDoor)),
-    harness: (url) => new HttpApp({ baseUrl: url, adminEmail: ADMIN.email, adminPassword: ADMIN.password }),
-  };
+  const { ops, packages: packagesNow, nextCard } = await roundProjects(args, { repo, work, schemaMasking });
   const templateBytes = args.template ? readFileSync(args.template) : undefined;
   const template = templateBytes ? JSON.parse(templateBytes.toString('utf8')) : undefined;
   /** The template's file name and sha256, for a record whose template or ask mode installed it (`SuppliedTemplate`). */
@@ -720,9 +743,9 @@ export async function main(argv: readonly string[]): Promise<number> {
     // A verified build's provenance names the card file it was verified against; one that names another is stale.
     const staleProvenance = args.template ? templateProvenanceWarning(args.template, card) : undefined;
     if (staleProvenance) console.log(`warning: ${staleProvenance}`);
-    publishedVersions = new Set();
+    nextCard();
     const cardRun = await runCard(scenario, driver, ops, { modes: args.modes, iterateRun: args.iterateRun, admin: ADMIN, ...(template ? { templateArtifact: template } : {}), ...(args.templateSampleData ? { templateSampleData: true } : {}), ...(args.askRepeats !== undefined ? { askRepeats: args.askRepeats } : {}), ...(promptChoice ? { promptChoice } : {}), ...(schemaMasking === 'off' ? { schemaMasking } : {}) });
-    const packages: PackageSource = workspace ? workspace.source : { source: 'published', versions: [...publishedVersions].sort() };
+    const packages = packagesNow();
     const record = withSuppliedTemplate(runRecord({ run: `${date}-scenario-${scenario.card.id}`, date, ...(framework ? { framework } : {}), packages, driver: info, runner: 'scenario-runner', evidenceDir: work, card, ...(schemaMasking === 'off' ? { schemaMasking: 'off' as const } : {}) }, cardRun), cardRun, supplied);
     const file = join(outDir, `${date}-scenario-${scenario.card.id}.json`);
     writeFileSync(file, JSON.stringify(record, null, 2));

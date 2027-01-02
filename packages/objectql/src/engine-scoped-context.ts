@@ -46,6 +46,7 @@ import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
 import { warmContextTimezone } from './context-timezone.js';
+import { markRolledBack } from './unit-rollback.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
@@ -304,6 +305,7 @@ export class ScopedContextFacet {
       if (driver.commit) await driver.commit(trx);
       else if (driver.commitTransaction) await driver.commitTransaction(trx);
     } catch (error) {
+      markRolledBack(trx); // [#48296]
       // [#42430] Reported once the driver's rollback has returned or thrown.
       try {
         if (driver.rollback) await driver.rollback(trx);
@@ -434,6 +436,7 @@ export class ScopedContextFacet {
       if (driver?.commit) { await driver.commit(handle); committed = true; }
       else if (driver?.commitTransaction) { await driver.commitTransaction(handle); committed = true; }
     } finally {
+      if (!committed) markRolledBack(handle); // [#48296]
       closeTrioTransactionScope(handle);
       settled = settleTrioCommitQueue(handle, committed);
     }
@@ -444,6 +447,7 @@ export class ScopedContextFacet {
   /** The body of `ScopedContext#rollbackTransaction`; the method's docblock there is its contract. */
   static async rollbackTransaction(this: Pick<ScopedContextHost, 'releaseJoinedHandle' | 'txDriver'>, handle: unknown): Promise<void> {
     if (this.releaseJoinedHandle(handle)) return;
+    markRolledBack(handle); // [#48296] Before the driver is asked, so nothing goes on meanwhile.
     // [#35028] Closed either way, as on the commit face. [#42430] Settled
     // after the driver's rollback, so work told of the end finds it over.
     try {

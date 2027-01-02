@@ -490,6 +490,9 @@ export function useObjectGridGenerateColumns({
               // cell's `useQuantityUnit` owns what it means. Dropped, a quantity
               // drew as a bare number.
               if ((objectDefField as { unitConfig?: unknown }).unitConfig) fieldMeta.unitConfig = (objectDefField as { unitConfig?: unknown }).unitConfig;
+              // The list a text value is taken from: a country code reads as
+              // its country's name in the text cell.
+              if ((objectDefField as { valueDomain?: unknown }).valueDomain) fieldMeta.valueDomain = (objectDefField as { valueDomain?: unknown }).valueDomain;
               // A formula's declared `returnType` picks its face in the
               // formula cell (`FormulaCellRenderer`): `currency` draws through
               // the currency cell with the `currencyConfig` above. Dropped
@@ -783,6 +786,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.currencyConfig) fieldMeta.currencyConfig = fieldDef.currencyConfig;
             // A quantity's unit (ADR-0158), as path A copies it.
             if ((fieldDef as { unitConfig?: unknown }).unitConfig) fieldMeta.unitConfig = (fieldDef as { unitConfig?: unknown }).unitConfig;
+            // The list a text value is taken from, as path A copies it.
+            if ((fieldDef as { valueDomain?: unknown }).valueDomain) fieldMeta.valueDomain = (fieldDef as { valueDomain?: unknown }).valueDomain;
             // The formula's face, as path A copies it.
             if (fieldDef.returnType !== undefined) fieldMeta.returnType = fieldDef.returnType;
             if (fieldDef.precision !== undefined) fieldMeta.precision = fieldDef.precision;
@@ -985,6 +990,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.currencyConfig) fieldMeta.currencyConfig = fieldDef.currencyConfig;
             // A quantity's unit (ADR-0158), as path A copies it.
             if ((fieldDef as { unitConfig?: unknown }).unitConfig) fieldMeta.unitConfig = (fieldDef as { unitConfig?: unknown }).unitConfig;
+            // The list a text value is taken from, as path A copies it.
+            if ((fieldDef as { valueDomain?: unknown }).valueDomain) fieldMeta.valueDomain = (fieldDef as { valueDomain?: unknown }).valueDomain;
             // The formula's face, as path A copies it.
             if (fieldDef.returnType !== undefined) fieldMeta.returnType = fieldDef.returnType;
             if (fieldDef.precision !== undefined) fieldMeta.precision = fieldDef.precision;

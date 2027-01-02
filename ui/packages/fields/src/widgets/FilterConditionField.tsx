@@ -3,7 +3,8 @@ import { FilterBuilder, cn } from '@object-ui/components';
 import { SchemaRendererContext } from '@object-ui/react';
 import type { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
-import { createSafeTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { createSafeTranslation, useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
+import { countryChoices, isCountryCodeField } from './address-format.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
 /**
@@ -76,6 +77,8 @@ interface FilterFieldDef {
    * `400 INVALID_FILTER`.
    */
   multiple?: boolean;
+  /** The list a text value is taken from. A country code is picked by the country's name. */
+  valueDomain?: string;
 }
 
 interface BuilderCondition {
@@ -165,6 +168,7 @@ function deriveFilterFields(schema: any): FilterFieldDef[] {
       // which spells it camelCase `referenceTo`.
       referenceTo: f.reference,
       ...(f.multiple === true ? { multiple: true } : {}),
+      ...(isCountryCodeField(f) ? { valueDomain: f.valueDomain } : {}),
     });
   }
   return out;
@@ -714,8 +718,15 @@ export function FilterConditionField({
     };
   }, [canReadSchema, dataSource, objectName]);
 
-  const fields: FilterFieldDef[] | null =
-    canReadSchema && schemaAnswer?.object === objectName ? schemaAnswer.fields : null;
+  const locale = useDisplayLocale();
+  const fields = React.useMemo<FilterFieldDef[] | null>(
+    () =>
+      canReadSchema && schemaAnswer?.object === objectName
+        ? // A country field's options are the country list, in the reader's language.
+          schemaAnswer.fields.map((f) => (isCountryCodeField(f) ? { ...f, options: countryChoices(locale) } : f))
+        : null,
+    [canReadSchema, schemaAnswer, objectName, locale],
+  );
 
   /**
    * The schema read is still in flight, so no column has a type yet.

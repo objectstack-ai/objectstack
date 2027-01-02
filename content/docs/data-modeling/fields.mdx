@@ -141,9 +141,9 @@ Both keys are judged when the metadata is authored, not when a view renders it:
 - Either key on any other field type is refused, and so is `settledWhen`
   without `dueLike: true` — a settle condition on a date that is no deadline
   would change nothing.
-- `settledWhen` is checked exactly like `visibleWhen`: it must parse, read
-  fields as `record.<field>`, name fields the object declares, and read no root
-  but `record` (plus `previous`, and `parent` on a master-detail line item).
+- `settledWhen` is checked as `visibleWhen` is, over the row alone: it must
+  parse, read fields as `record.<field>`, name fields the object declares, and
+  read no root but `record`. No screen binds `previous` or `parent` for it.
   `objectstack validate`, `objectstack build` and saving the object all refuse
   anything else, naming the field.
 
@@ -370,13 +370,18 @@ applies to it. When the delete is first, the save is refused with
 waits until the other is done. If the database ends that wait, the request is
 refused with `LOCK_CONFLICT` (409) and can be sent again.
 
+This can happen when a record is deleted while a save changes a record under it
+that holds roll-up totals itself: a region is deleted while one of its orders
+gets a new total. The save locks the order and then the region, and the delete
+goes from the region down to its orders.
+
 When two records that one multi-value link names are deleted at the same moment,
 PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
 that delete is stored; send it again.
 
 A link to a deleted record can still be stored in these cases:
 
-- The data is on MySQL, SQL Server, Oracle, MongoDB, in memory, or on a remote
+- The data is on MySQL, SQL Server, Oracle, or on a remote
   libSQL server.
 - One of the two objects is not on the default datasource or is an external object,
   or the delete cascades into an object that is not on the default datasource.
@@ -469,7 +474,7 @@ between two states the `filter` both counts, does not run the parent's hooks,
 flows or audit trail. A summary above that parent is still checked, and written
 only when it is wrong. Logic that must run on every edit of a line belongs on
 the line's own object. On a database that has
-transactions but no row locks, such as MongoDB, and on an external object the
+transactions but no row locks, such as a remote libSQL server, and on an external object the
 parent is still written.
 
 If a stored total is ever wrong, for example after a direct database change,

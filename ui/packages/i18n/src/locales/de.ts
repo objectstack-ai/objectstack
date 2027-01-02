@@ -3701,9 +3701,9 @@ const de = {
       emailLabel: "E-Mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Passwort",
-      passwordPlaceholder: "Passwort erstellen (mind. {min} Zeichen)",
+      passwordPlaceholder: "Mindestens {min} Zeichen",
       confirmPasswordLabel: "Passwort bestätigen",
-      confirmPasswordPlaceholder: "Passwort bestätigen",
+      confirmPasswordPlaceholder: "Wiederholen",
       passwordMismatchError: "Passwörter stimmen nicht überein",
       passwordTooShortError: "Das Passwort muss mindestens {min} Zeichen lang sein",
       nameRequiredError: 'Geben Sie Ihren Namen ein',
@@ -3878,6 +3878,7 @@ const de = {
     shell: {
       tenantHostHint: "Sie melden sich bei diesem System an",
       poweredBy: "Bereitgestellt von ObjectStack",
+      poweredByProduct: "Bereitgestellt von {{product}}",
     },
     layout: {
       headline: "Leistungsstarke Geschäftsanwendungen schneller entwickeln.",
@@ -4217,7 +4218,7 @@ const de = {
       notWritable: 'Das Anpassungspaket dieser App ist nicht beschreibbar, daher kann ihr Menü nicht gespeichert werden.',
       storedUnread: 'Das gespeicherte Menü dieser App konnte nicht gelesen werden, daher wurde nichts gespeichert.',
       publishedMoved: 'Jemand hat das Menü dieser App während des Speicherns veröffentlicht, daher wurde nichts gespeichert. Speichern Sie erneut, um Ihre Änderungen darauf anzuwenden.',
-      translationPendingDraft: 'Die Menünamen dieser App in dieser Sprache haben unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
+      translationPendingDraft: 'Die Namen dieser App in dieser Sprache haben unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
       refusedNotListed: 'Das Paket dieser App ist nicht aufgeführt, daher kann ihr Menü hier nicht geändert werden.',
       refusedPendingDraft: 'Diese App hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort, um ihr Menü hier zu ändern.',
       refusedWalled: 'Diese App ist installiert und Sie dürfen ihr Paket nicht anpassen, daher kann ihr Menü hier nicht geändert werden.',

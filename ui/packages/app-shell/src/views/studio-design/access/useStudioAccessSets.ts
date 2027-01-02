@@ -27,8 +27,11 @@
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadataRefreshNonce } from '../useMetadataRefreshNonce.js';
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
+import { withDraftedTexts } from './studioAccessTexts.js';
+import type { StudioAccessType } from './studioAccessWrites.js';
 
 type Client = ReturnType<typeof useMetadataClient>;
 
@@ -40,6 +43,8 @@ export interface StudioAccessItem {
   draft: boolean;
   /** It is published at the package (`false`: a draft that was never published). */
   published: boolean;
+  /** A draft's name and description as readers will be served them, where its package stores translations (objectstack#47973). */
+  text?: { label?: unknown; description?: unknown };
 }
 
 /** One capability as `GET /meta/capability` serves it. */
@@ -160,13 +165,19 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
     capabilities: [],
   });
   const generation = React.useRef(0);
+  const { language } = useObjectTranslation();
   const metadataRefresh = useMetadataRefreshNonce();
 
   const load = React.useCallback(async () => {
     const mine = ++generation.current;
+    const read = async (type: StudioAccessType) => {
+      const items = await readPackageItems(client, type, packageId);
+      // A translation that cannot be read leaves each draft its stored name.
+      return withDraftedTexts(client, type, packageId, language, items).catch(() => items);
+    };
     const [sets, positions, capabilities] = await Promise.allSettled([
-      readPackageItems(client, 'permission', packageId),
-      readPackageItems(client, 'position', packageId),
+      read('permission'),
+      read('position'),
       client.list<StudioAccessCapability>('capability'),
     ]);
     if (mine !== generation.current) return;
@@ -181,7 +192,7 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
           ? capabilities.value.filter((cap) => cap && typeof cap.name === 'string')
           : [],
     });
-  }, [client, packageId]);
+  }, [client, packageId, language]);
 
   React.useEffect(() => {
     void load();

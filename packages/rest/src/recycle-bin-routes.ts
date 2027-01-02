@@ -232,10 +232,11 @@ function restoreReceipt(report: any): Record<string, unknown> {
  *
  *  - an unreadable authorization input (the engine or the security service
  *    could not be resolved) is the `/data` door's `503`;
- *  - a paging parameter its declaration refuses is `400 VALIDATION_FAILED`
- *    with `details.fields` naming it;
  *  - a sandboxed body's fault is answered as the doors answer it, its words
  *    withheld (`sandboxFaultAnswer`);
+ *  - a paging parameter its declaration refuses is `400 VALIDATION_FAILED`
+ *    with `details.fields` naming it, and so is a hook's refusal under that
+ *    code, with the hook's own sentence;
  *  - a refusal the engine or the security layer classified is answered at its
  *    own status and code, with the entry, row and parent it names as
  *    `details`, so a client can restore a parent entry first;
@@ -249,15 +250,20 @@ function answerThrown(res: any, error: any, fault: string): void {
         const nested = nestedRefusalEnvelope(mapped);
         return sendError(res, nested.status, nested.code, nested.message);
     }
-    // A paging parameter its declaration refuses (`readDeclaredQueryNumber`):
-    // the data surface's `400 VALIDATION_FAILED` naming the parameter.
-    const invalid = validationFailureDetails(error);
-    if (invalid) return sendError(res, 400, 'VALIDATION_FAILED', String(error.message), { details: { fields: invalid.fields } });
     const sandboxFault = sandboxFaultAnswer(error);
     if (sandboxFault) {
         logError('[REST] recycle-bin error:', error);
         const nested = nestedRefusalEnvelope(sandboxFault);
         return sendError(res, nested.status, nested.code, nested.message, nested.extra);
+    }
+    // A paging parameter its declaration refuses (`readDeclaredQueryNumber`):
+    // the data surface's `400 VALIDATION_FAILED` naming the parameter. A hook
+    // may refuse with the same code, and its `message` is then the sandbox's
+    // wrapper: the sentence is read as a create reads it, at a create's 400.
+    const invalid = validationFailureDetails(error);
+    if (invalid) {
+        const { message, extra } = nestedRefusalEnvelope(mapDataError(error));
+        return sendError(res, 400, 'VALIDATION_FAILED', message, { ...extra, details: { fields: invalid.fields } });
     }
     const refusal = classifiedRefusalAnswer(error);
     if (!refusal) return sendServerFault(res, 500, 'INTERNAL_ERROR', fault, error);

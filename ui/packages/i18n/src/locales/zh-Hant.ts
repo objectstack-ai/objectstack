@@ -3838,9 +3838,9 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少{min}個字元）',
+      passwordPlaceholder: '至少 {min} 個字元',
       confirmPasswordLabel: '確認密碼',
-      confirmPasswordPlaceholder: '確認您的密碼',
+      confirmPasswordPlaceholder: '再輸入一次',
       passwordMismatchError: '兩次輸入的密碼不一致',
       passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
@@ -4029,6 +4029,7 @@ const zhHant = {
     shell: {
       tenantHostHint: '您正在登入本系統',
       poweredBy: '由 ObjectStack 提供技術支援',
+      poweredByProduct: 'Powered by {{product}}',
     },
     layout: {
       headline: '更快地構建強大的業務應用。',
@@ -4367,7 +4368,7 @@ const zhHant = {
       notWritable: '這個應用的定製包不可寫，選單無法儲存。',
       storedUnread: '無法讀取這個應用已儲存的選單，所以沒有儲存任何內容。',
       publishedMoved: '儲存期間有人釋出了這個應用的選單，所以沒有儲存任何內容。再次儲存即可把你的修改應用在他們的修改之上。',
-      translationPendingDraft: '這個應用在當前語言下的選單名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
+      translationPendingDraft: '這個應用在當前語言下的名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
       refusedNotListed: '這個應用的軟體包未被列出，無法在這裡修改它的選單。',
       refusedPendingDraft: '這個應用在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的選單。',
       refusedWalled: '這個應用是已安裝的，你無權定製它的軟體包，無法在這裡修改它的選單。',

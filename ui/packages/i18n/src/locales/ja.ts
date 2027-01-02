@@ -3703,9 +3703,9 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
+      passwordPlaceholder: "{min}文字以上",
       confirmPasswordLabel: "パスワード確認",
-      confirmPasswordPlaceholder: "パスワードを再入力",
+      confirmPasswordPlaceholder: "もう一度入力",
       passwordMismatchError: "パスワードが一致しません",
       passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
@@ -3880,6 +3880,7 @@ const ja = {
     shell: {
       tenantHostHint: "このシステムにサインインしています",
       poweredBy: "Powered by ObjectStack",
+      poweredByProduct: "Powered by {{product}}",
     },
     layout: {
       headline: "強力なビジネスアプリを、より速く。",
@@ -4219,7 +4220,7 @@ const ja = {
       notWritable: 'このアプリのカスタマイズパッケージに書き込めないため、メニューを保存できません。',
       storedUnread: 'このアプリの保存済みメニューを読み取れなかったため、何も保存されませんでした。',
       publishedMoved: '保存中に他のユーザーがこのアプリのメニューを公開したため、何も保存されませんでした。もう一度保存すると、その変更の上にあなたの変更が適用されます。',
-      translationPendingDraft: 'このアプリのこの言語のメニュー名には App Studio に未公開の変更があります。そちらで公開または破棄してから、もう一度保存してください。',
+      translationPendingDraft: 'このアプリのこの言語の名前には App Studio に未公開の変更があります。そちらで公開または破棄してから、もう一度保存してください。',
       refusedNotListed: 'このアプリのパッケージが一覧にないため、ここではメニューを変更できません。',
       refusedPendingDraft: 'このアプリには App Studio に未公開の変更があります。ここでメニューを変更するには、そちらで公開または破棄してください。',
       refusedWalled: 'このアプリはインストール済みで、あなたはそのパッケージをカスタマイズできないため、ここではメニューを変更できません。',

@@ -27,6 +27,7 @@
 
 import { touchedByRollback } from './action-lock-object.js';
 import { carriedFieldTargets } from './carried-field-targets.js';
+import { datasetReferencesOf, plannedDatasetsOf } from './planned-datasets.js';
 import { boundDatasetNames } from './protocol-dataset-read-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
@@ -595,6 +596,24 @@ export class ProtocolPackageCommitsFacet {
             const copyName = rename.copyName(String(r.type), r.name);
             if (copyName !== r.name) planSetSources.set(copyName, r.name);
         }
+        // [#48282] …and for its datasets, whole: a copied object may chart one
+        // that stands on the object itself, so neither can wait for the other.
+        // A row that cannot be renamed or converted is left out, and is
+        // reported at its own turn. Only an object is told the plan: every other
+        // row refused for a dataset is tried again once the dataset is in.
+        const planDatasetSources = new Map<string, string>();
+        const plannedDatasets = plannedDatasetsOf(rows.flatMap((r) => {
+            if ((PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) !== 'dataset' || typeof r?.name !== 'string') return [];
+            const copyName = rename.copyName(String(r.type), r.name);
+            planDatasetSources.set(copyName, r.name);
+            try {
+                const stored = typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata;
+                const copy = rename.rewrite(r.type, r.name, host.convertStoredItem('dataset', stored));
+                return 'refusal' in copy ? [] : [{ type: 'dataset', name: copyName, item: copy.item }];
+            } catch {
+                return [];
+            }
+        }));
         // The planned flows a copied body calls through a `subflow` / `map`
         // step, at any depth of its regions (the publish gate's walk, over the
         // spec's region table), other than itself.
@@ -632,7 +651,7 @@ export class ProtocolPackageCommitsFacet {
         // `action:button` whose `actionType` is `'flow'`, at any depth
         // (`flowReferencesOf`, the rename's own site answer). A flow's own
         // name is never its callee.
-        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site' | 'set'; at: string };
+        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site' | 'set' | 'chart'; at: string };
         const plannedCallsOf = (singular: string, body: unknown, ownName: string): PlannedCall[] => {
             const calls = new Map<string, PlannedCall>();
             if (singular === 'flow') {
@@ -652,9 +671,13 @@ export class ProtocolPackageCommitsFacet {
             .map((ref) => ({ ...ref, copy: rename.copyName('permission', ref.set) }))
             .filter((ref) => planSetSources.get(ref.copy) === ref.set)
             .map((ref) => ({ flow: ref.copy, via: 'set', at: ref.at }));
+        // [#48282] The planned datasets a copied object charts.
+        const plannedChartsOf = (singular: string, body: unknown): PlannedCall[] => (singular !== 'object' ? [] : datasetReferencesOf(body)
+            .filter((ref) => planDatasetSources.has(ref.dataset))
+            .map((ref) => ({ flow: ref.dataset, via: 'chart', at: ref.at })));
         // The copied items that name a planned flow, with how to take each back.
         const writtenCallers: Array<{
-            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
+            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: (calledNoun: string) => Promise<void>;
         }> = [];
 
         // [#44031] The pages go in last, the other rows in stored order. The
@@ -812,6 +835,7 @@ export class ProtocolPackageCommitsFacet {
                 const calls = [
                     ...plannedCallsOf(singular, rewritten, newName),
                     ...(newName === row.name ? [] : plannedSetsOf(rawType, item)),
+                    ...plannedChartsOf(singular, rewritten),
                 ];
                 const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
@@ -855,6 +879,8 @@ export class ProtocolPackageCommitsFacet {
                     ...(singular === 'object' || singular === 'object_extension'
                         ? { plannedObjectNames: [...plannedObjectNames, ...carriedFieldTargets(rewritten)] }
                         : {}),
+                    // [#48282] …and, for an object's own charts, every dataset.
+                    ...(singular === 'object' ? { plannedDatasets } : {}),
                     // [#48246] A dataset the source binds is copied as it stands.
                     carriedDatasetNames: boundDatasetNames(rewritten),
                     ...(request.actor ? { actor: request.actor } : {}),
@@ -868,13 +894,13 @@ export class ProtocolPackageCommitsFacet {
                     };
                     writtenCallers.push({
                         name: newName, source: { type: row.type, name: row.name }, calls,
-                        undo: async () => {
+                        undo: async (calledNoun) => {
                             let healError: BatchRowHealError | undefined;
                             try {
                                 await undoBatchRowWrite(host, address, {
                                     ...(request.actor ? { actor: request.actor } : {}),
                                     source: 'protocol.duplicatePackage',
-                                    message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                                    message: `undo the copy of ${row.type}/${row.name}: a ${calledNoun} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
                                 });
                             } catch (e) {
                                 if (!(e instanceof BatchRowHealError)) throw e;
@@ -990,13 +1016,17 @@ export class ProtocolPackageCommitsFacet {
         // an item that names a set this copy did not write is taken back, or
         // it would hand out whatever set another owner holds under that name.
         // A withdrawn set (its allowlist named one) makes its own namers go.
+        //
+        // [#48282] So is an object that charts a dataset this copy did not write.
         {
             // A flow and a set may share a name, so each is kept under its type.
             const keyOf = (type: string, name: string) => `${type}/${name}`;
-            const calledKey = (c: PlannedCall) => keyOf(c.via === 'set' ? 'permission' : 'flow', c.flow);
+            const calledKey = (c: PlannedCall) => keyOf(c.via === 'set' ? 'permission' : c.via === 'chart' ? 'dataset' : 'flow', c.flow);
             const written = new Set(copied.map((c) => keyOf(PLURAL_TO_SINGULAR[c.type] ?? c.type, c.name)));
             const notWritten = new Map<string, string>();
-            for (const [type, noun, plan] of [['flow', 'flow', planFlowSources], ['permission', 'permission set', planSetSources]] as const) {
+            for (const [type, noun, plan] of [
+                ['flow', 'flow', planFlowSources], ['permission', 'permission set', planSetSources], ['dataset', 'dataset', planDatasetSources],
+            ] as const) {
                 for (const [copyName, sourceName] of plan) {
                     if (!written.has(keyOf(type, copyName))) notWritten.set(keyOf(type, copyName), `the copy of ${noun} '${sourceName}' is in failed[]`);
                 }
@@ -1011,7 +1041,7 @@ export class ProtocolPackageCommitsFacet {
                     const callee = call.flow;
                     const sourceType = PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type;
                     const isFlow = sourceType === 'flow';
-                    const calledNoun = call.via === 'set' ? 'permission set' : 'flow';
+                    const calledNoun = call.via === 'set' ? 'permission set' : call.via === 'chart' ? 'dataset' : 'flow';
                     const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
                     if (at !== -1) copied.splice(at, 1);
                     // Taken back here, so the object settle below never judges or undoes it again.
@@ -1023,13 +1053,15 @@ export class ProtocolPackageCommitsFacet {
                             ? `runs flow '${callee}' through its flow action \`${call.at}\``
                             : call.via === 'set'
                                 ? `names permission set '${callee}' at \`${call.at}\``
-                                : `names flow '${callee}' at its flow reference \`${call.at}\``;
+                                : call.via === 'chart'
+                                    ? `charts dataset '${callee}' at \`${call.at}\``
+                                    : `names flow '${callee}' at its flow reference \`${call.at}\``;
                     const reason = `the copy '${w.name}' ${names}, but this `
                         + `duplicate did not write '${callee}' (${notWritten.get(calledKey(call))}), so the copy was withdrawn with it; `
                         + `fix that ${calledNoun}, then copy again.`;
                     let undoError: unknown;
                     try {
-                        await w.undo();
+                        await w.undo(calledNoun);
                     } catch (e) {
                         undoError = e;
                     }
@@ -1309,6 +1341,8 @@ export class ProtocolPackageCommitsFacet {
             const plannedObjectNames = prepared
                 .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'object')
                 .map((p) => p.name);
+            // [#48282] …and every dataset, for the charts of an item written before it.
+            const plannedDatasets = plannedDatasetsOf(prepared);
             // [#45379] The items are saved as one batch of audit rows, and each
             // object's table is asked for once (`unmanaged-import-saves.ts`).
             const storage = new ImportedObjectStorage(host.engine);
@@ -1329,6 +1363,7 @@ export class ProtocolPackageCommitsFacet {
                             // permission sets are new writes and every grant is judged.
                             ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
                             plannedObjectNames,
+                            plannedDatasets,
                             ...(actor ? { actor } : {}),
                         });
                         copied.push({ type: item.type, name: item.name });

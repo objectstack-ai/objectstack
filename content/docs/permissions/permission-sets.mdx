@@ -428,8 +428,7 @@ packages hold the set the user may hold each package's set once. A second
 grant written through the engine is refused as a duplicate record (`409`
 `UNIQUE_VIOLATION` on the wire). Below the engine the store's indexes keep one
 grant per set, package and organization, and one grant that names no package
-per set and organization; the in-memory driver (`driver-memory`) builds no
-index for grants that name no package.
+per set and organization.
 
 The assignment writes are **governed**: tenant-level admins pass
 through to the ordinary checks; a delegated admin needs a covering

@@ -3701,9 +3701,9 @@ const ko = {
       emailLabel: "이메일",
       emailPlaceholder: "name@example.com",
       passwordLabel: "비밀번호",
-      passwordPlaceholder: "비밀번호 생성 (최소 {min}자)",
+      passwordPlaceholder: "{min}자 이상",
       confirmPasswordLabel: "비밀번호 확인",
-      confirmPasswordPlaceholder: "비밀번호를 다시 입력하세요",
+      confirmPasswordPlaceholder: "한 번 더 입력",
       passwordMismatchError: "비밀번호가 일치하지 않습니다",
       passwordTooShortError: "비밀번호는 최소 {min}자 이상이어야 합니다",
       nameRequiredError: '이름을 입력하세요',
@@ -3878,6 +3878,7 @@ const ko = {
     shell: {
       tenantHostHint: "이 시스템에 로그인하는 중입니다",
       poweredBy: "ObjectStack 제공",
+      poweredByProduct: "{{product}} 제공",
     },
     layout: {
       headline: "강력한 비즈니스 애플리케이션을 더 빠르게.",
@@ -4217,7 +4218,7 @@ const ko = {
       notWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 메뉴를 저장할 수 없습니다.',
       storedUnread: '이 앱의 저장된 메뉴를 읽을 수 없어 아무것도 저장하지 않았습니다.',
       publishedMoved: '저장하는 동안 다른 사용자가 이 앱의 메뉴를 게시하여 아무것도 저장하지 않았습니다. 다시 저장하면 그 변경 위에 내 변경이 적용됩니다.',
-      translationPendingDraft: '이 앱의 이 언어 메뉴 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
+      translationPendingDraft: '이 앱의 이 언어 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
       refusedNotListed: '이 앱의 패키지가 목록에 없어 여기서 메뉴를 변경할 수 없습니다.',
       refusedPendingDraft: '이 앱에 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 메뉴를 변경하려면 그곳에서 게시하거나 취소하세요.',
       refusedWalled: '이 앱은 설치된 앱이며 패키지를 사용자 지정할 수 없어 여기서 메뉴를 변경할 수 없습니다.',

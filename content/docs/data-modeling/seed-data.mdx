@@ -244,7 +244,7 @@ throwaway one), or call the `seed-replayer` service from host code as above.
 
 Purging the sample data of an installed package is remembered for the
 organization and the package, in `sys_seed_landed_key`. From then on an install
-of any version and an organization replay insert no seed row of that package: no
+of any version and an organization replay insert no sample row of that package: no
 new one, and none for another language. The install answers the rows it holds
 back as skipped, and the log says how many there were. Seed rows that are still
 there are treated as before.
@@ -255,9 +255,9 @@ sample data (`seedSampleData: true`). That loads the set of the organization's
 language and ends the purge. If it loads nothing because every record fails, the
 purge still holds. Deleting the sample records one by one is not a purge.
 
-- **All seed data of a package counts as sample data here**, as it does for the
-  purge itself: settings and other rows every installation needs too. After a
-  purge, a new row of that kind waits until the sample data is loaded again.
+- **Every dataset counts as sample data unless it says otherwise**, as it does for
+  the purge itself. Declare [`sample: false`](#rows-the-app-needs--sample-false) on
+  settings and other rows every installation needs.
 - **A purge from before this version** is known only on a server without an
   organization wall, and only if the package was not upgraded, reinstalled or
   uninstalled since. The next upgrade or reinstall then records it, and it holds
@@ -265,6 +265,79 @@ purge still holds. Deleting the sample records one by one is not a purge.
   Purge again to remove it: that purge is remembered.
 - **A server without an organization wall that has no organization, or several,**
   remembers no purge and no loaded row.
+
+### Rows the App Needs — `sample: false`
+
+`sample: false` on a dataset says: these rows are not sample data, the app needs
+them on every installation. A settings record is one, or the default plan a hook
+reads.
+
+```typescript
+defineSeed(ErpSettings, {
+  sample: false,
+  records: [{ name: 'default', daily_limit: 5 }],
+});
+
+// Sample data, like every dataset without the key
+defineSeed(Product, {
+  records: [{ name: 'Desk' }, { name: 'Lamp' }],
+});
+```
+
+For an installed package, the key changes the three things in this table. An app
+the server starts itself loads these rows also with
+[`OS_SKIP_SEED_DATA=1`](#starting-a-server-without-seed-data).
+
+| Case | A dataset with `sample: false` | Any other dataset |
+|---|---|---|
+| The sample data is purged | Its rows stay, and no sample-data count includes them | Its rows are deleted |
+| A version is installed after a purge | Its missing rows load | Nothing loads until the sample data is loaded again |
+| The package is installed without its sample data | Its rows load | Nothing loads |
+
+The last case is an unmanaged copy that did not ask for sample data
+(`seedSampleData`), an install that holds its sample data because an earlier
+install left some, and a package restored into an empty database.
+
+Everything else follows the dataset's other keys: `mode`, `env` and `locale` mean
+what they always do, and a row a person deleted
+[stays deleted](#a-deleted-seed-row-stays-deleted). A package whose every dataset
+has the key has no sample data to purge.
+
+- **Adding the key to an app that is already in use.** An organization that purged
+  the sample data earlier lost these rows too. The next install of a version with
+  the key brings them back, once, with the values of the seed: what the
+  organization had typed into the old rows is lost. A row that a person had
+  deleted before the purge comes back as well. A purge behind an organization wall
+  from before purges were remembered is not known, so there the rows come back
+  only when the sample data is loaded again.
+- **Name only needed rows from a needed row.** When a needed row links to a
+  sample row, a load after a purge and a load without the sample data leave an
+  optional link empty, which is no error, and refuse a row whose link is required.
+  With `mode: 'ignore'`, the default, the link stays empty when the sample data
+  loads later; a link that is part of the row's own `externalId` is written by that
+  later load in both modes. Where `env` or `locale` keeps the sample dataset out,
+  the empty link is no error only on a load without the sample data: a load with it,
+  and a load after a purge, report the link as an error.
+  `os validate` warns about such a link. A sample row may name a needed one.
+- **Only for the package's own objects.** A package marks as needed only data of
+  its own objects. On a dataset of a platform object, of another package's object,
+  or of one the package only extends, `os validate`, `os lint`, `os build` and the
+  install refuse the key. Leave it away there: the rows then load as sample data.
+- **The installer sees them.** Before an install from the marketplace, the preview
+  names what comes without asking: how many records, and for which objects, also
+  when the sample data is left out. In the install dialog for a cloud environment it
+  does so for an unmanaged copy only.
+- **Removing the key** in a later version makes the rows sample data again, so the
+  next purge deletes them.
+- **"Load sample data" loads these rows too.** It brings back one that a person
+  deleted, and its answer counts the sample rows only.
+- **Declare the platform version.** A server from before this key refuses it. An
+  install there succeeds and then loads none of the package's datasets, and a
+  server that starts the app from its artifact stops and names the key. Set
+  `engines.platform` in the manifest to the first platform version that has the
+  key. Servers enforce that range from 19.2.0 on, and an older one installs the app
+  all the same, so name the release the app needs
+  [in your release notes too](/docs/deployment/marketplace-handbook#platform-release).
 
 ### What a Purge Keeps
 
@@ -451,7 +524,7 @@ defineSeed(TestUser, {
 
 `env` is the author's choice and is in the package. The choice of the person who
 runs the server is `OS_SKIP_SEED_DATA=1`: the apps this server starts load none
-of their seed data. That is the app of the configuration, the one `os start
+of their sample data. That is the app of the configuration, the one `os start
 --artifact` names, and the app of a plugin, one added with `os plugin install`
 included.
 
@@ -466,18 +539,22 @@ The start says it in the banner, and is otherwise an ordinary start:
 ```
 
 - **`os verify` says that the seed was not run**, with the name of the setting, and
-  does not judge it. Run that check without the setting to have the seed checked.
+  does not judge it. Of an app with `sample: false` datasets it judges the rows of
+  those, and says that the sample data was not run. Run the check without the setting
+  to have the whole seed checked.
 - **Keep it set.** It is read at every start. The first start without it loads
   the seed data as a first start does.
-- **Nothing that is there changes.** On a database that holds the seed rows, none
-  is deleted and none is updated, not even by an `upsert` dataset.
-- **A new organization starts empty of these apps** on a server with several
-  organizations. Once the setting is gone, organizations founded from then on get
-  their rows. One founded while it was set stays empty until host code calls the
+- **No sample row that is there changes.** On a database that holds the sample
+  rows, none is deleted and none is updated, not even by an `upsert` dataset.
+- **A new organization starts without the sample data of these apps** on a server
+  with several organizations. Once the setting is gone, organizations founded from
+  then on get all their rows. One founded while it was set has the rows the app needs
+  and no others, until host code calls the
   [`seed-replayer` service](#a-deleted-seed-row-stays-deleted) for it.
-- **All seed data is left out, not only the samples.** An app that ships rows it
-  needs in its seed, such as a settings record, starts without them too. Create
-  them by hand, or do not use the setting for such an app.
+- **Rows the app needs still load.** A dataset with
+  [`sample: false`](#rows-the-app-needs--sample-false), such as a settings record,
+  loads as without the setting, and the banner then says `sample data not loaded`.
+  Every other dataset is left out, one whose author did not add the key included.
 - **A package somebody installs in the running server is not affected**, from the
   marketplace for example. Its install, its reseed and
   its rows for a new organization work as without the setting.
@@ -1163,6 +1240,7 @@ function defineSeed<
     env?: Array<'prod' | 'dev' | 'test'>;  // default: ['prod','dev','test']
     locale?: string[];                      // BCP-47 tags; omitted = every locale
     fallback?: true;                        // also load for a locale no other set of the object names (needs locale)
+    sample?: false;                         // the app needs these rows: no sample data (see "Rows the App Needs")
     dependsOn?: string[];                   // objects this dataset loads after (see "Load Order")
     records: Array<SeedRecord<TObj['fields']>>;  // declared fields + injectable system columns
   }

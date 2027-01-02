@@ -26,10 +26,14 @@
  *     that landed somewhere.
  *   - `withdrawn`: the landed-key record keeps it out. It landed here on an
  *     earlier load and a person removed it.
+ *   - `heldBack`: [#48121] the organization removed this package's sample
+ *     data, so no load adds a sample row until somebody loads the samples
+ *     again. The row may never have landed: no earlier load is claimed.
  *   - `noRowToUpdate`: an `update` dataset's key found no row. Such a dataset
  *     only ever writes onto a row that exists, so nothing was written.
  *
- * The last two land on no row, and are told apart by the dataset's `mode`.
+ * The last three land on no row. The dataset's `mode` tells `noRowToUpdate`, and
+ * the loader tells `heldBack` (`isHeldBackResult`).
  *
  * ## The language the samples will load in, asked before the install
  *
@@ -50,9 +54,25 @@ export interface SeedObjectTally {
     existing: number;
     /** Skipped rows the landed-key record keeps out: a person removed them after an earlier load. */
     withdrawn: number;
+    /** [#48121] Skipped rows not loaded because the organization removed the package's sample data. A row may never have been here. */
+    heldBack: number;
     /** Skipped rows of an `update` dataset whose key found no row. */
     noRowToUpdate: number;
     errors: number;
+    /** [#48059] `false`: these rows are of datasets that declare `sample: false`, no sample data. Absent for sample rows. */
+    sample?: false;
+}
+
+/** [#48059] The rows of a run that are no sample data: what a count of sample rows leaves out. */
+export function neededRowsOf(tallies: readonly SeedObjectTally[] | undefined): { inserted: number; updated: number; skipped: number } {
+    const rows = { inserted: 0, updated: 0, skipped: 0 };
+    for (const t of tallies ?? []) {
+        if (t.sample !== false) continue;
+        rows.inserted += t.inserted;
+        rows.updated += t.updated;
+        rows.skipped += t.existing + t.withdrawn + t.heldBack + t.noRowToUpdate;
+    }
+    return rows;
 }
 
 interface LoaderDatasetResult {
@@ -83,9 +103,17 @@ export function packageObjectNames(objects: readonly unknown[]): Set<string> {
 /**
  * The run split by object, in the order the loader wrote them. `results` is
  * the loader's `results` (one entry per dataset). `packageObjects` absent:
- * every object reads as the package's.
+ * every object reads as the package's. [#48059] `isNeeded` says which results
+ * are of datasets that are no sample data: an object seeded both ways has one
+ * entry for each. [#48121] `isHeldBack` says which results are of datasets a
+ * purge of the samples held back.
  */
-export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<string>): SeedObjectTally[] {
+export function tallySeedObjects(
+    results: unknown,
+    packageObjects?: ReadonlySet<string>,
+    isNeeded: (result: unknown) => boolean = () => false,
+    isHeldBack: (result: unknown) => boolean = () => false,
+): SeedObjectTally[] {
     const byObject = new Map<string, SeedObjectTally>();
     for (const raw of Array.isArray(results) ? results : []) {
         const r = (raw ?? {}) as LoaderDatasetResult;
@@ -98,7 +126,9 @@ export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<
         // inserted and updated rows are the rest of `landedIds`.
         const existing = Math.min(skipped, Math.max(0, landed - inserted - updated));
         const unmatched = skipped - existing;
-        let tally = byObject.get(r.object);
+        const needed = isNeeded(raw);
+        const slot = JSON.stringify([r.object, needed]);
+        let tally = byObject.get(slot);
         if (!tally) {
             tally = {
                 object: r.object,
@@ -107,15 +137,18 @@ export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<
                 updated: 0,
                 existing: 0,
                 withdrawn: 0,
+                heldBack: 0,
                 noRowToUpdate: 0,
                 errors: 0,
+                ...(needed ? { sample: false as const } : {}),
             };
-            byObject.set(r.object, tally);
+            byObject.set(slot, tally);
         }
         tally.inserted += inserted;
         tally.updated += updated;
         tally.existing += existing;
         if (r.mode === 'update') tally.noRowToUpdate += unmatched;
+        else if (isHeldBack(raw)) tally.heldBack += unmatched;
         else tally.withdrawn += unmatched;
         tally.errors += count(r.errored);
     }
@@ -132,6 +165,7 @@ export function describeSeedTally(tallies: readonly SeedObjectTally[]): string {
     for (const [reason, pick] of [
         ['already there', (t: SeedObjectTally) => t.existing],
         ['removed after an earlier load', (t: SeedObjectTally) => t.withdrawn],
+        ['not loaded, because the sample data was removed; loading it again brings them', (t: SeedObjectTally) => t.heldBack],
         ['no row to update', (t: SeedObjectTally) => t.noRowToUpdate],
     ] as const) {
         const hit = tallies.filter((t) => pick(t) > 0);

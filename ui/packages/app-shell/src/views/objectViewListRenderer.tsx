@@ -29,6 +29,7 @@ import { ListHeaderActionBar } from './objectViewHeaderLaunchGate.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { withUnpublishedObjectReads } from '../preview/unpublishedObjectReads.js';
 import { stagedFieldsDataSource, type StagedFields } from './objectViewNewField.js';
+import { ORGANIZATION_ROLE_COLUMN, useOrganizationRoleColumn } from './organizationRoleColumn.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { DataSource } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
@@ -434,8 +435,12 @@ export function useObjectViewListRenderer({
         return wrapped;
     }, [stagedFields, objectDef.name]);
 
+    // objectstack#48186 — the Users list's "Organization role" column.
+    const organizationRole = useOrganizationRoleColumn(objectDef.name);
+
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {
-        const ownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const shownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const ownDs = shownDs && organizationRole ? organizationRole.reads(shownDs, activeIsPersonal) : shownDs;
         const ds = designModeRecordSource(ownDs ? stagedReads(ownDs) : ownDs, designModeRefusal);
         // Combine local refreshKey with the plugin ObjectView's refreshKey for full propagation
         const combinedRefreshKey = refreshKey + (pluginRefreshKey || 0);
@@ -700,7 +705,7 @@ export function useObjectViewListRenderer({
          */
         const summaryColumns = columnsWithSummaries(listColumns.columns as ListColumn[] | string[] | undefined, listDraft.draft.summaries) as ListViewSchema['columns'];
         const summaryPickFields = offersSummaryPick
-            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.added?.[field])
+            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.added?.[field] && !(organizationRole && field === ORGANIZATION_ROLE_COLUMN))
             : undefined;
         const pickDraftSummary = (field: string, summary: ColumnSummary | null): boolean => {
             const own = columnSummaryOf(listColumns.columns as ListColumn[] | string[] | undefined, field);
@@ -791,7 +796,8 @@ export function useObjectViewListRenderer({
             // `withAddedListColumns`).
             // objectstack#36194 — and the footer calculations the draft holds,
             // drawn at once (`summaryColumns`).
-            columns: holdBlock('columns', summaryColumns),
+            // objectstack#48186 — and, on the Users list, the organization role.
+            columns: holdBlock('columns', organizationRole ? organizationRole.columns(activeView.id, summaryColumns) : summaryColumns),
             // objectui#10035 — the refresh signal, in place of the remount the
             // key used to force. The spread above carries only the plugin
             // ObjectView's counter; this page's own counter (actions, import,
@@ -1453,7 +1459,7 @@ export function useObjectViewListRenderer({
                 {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, activeIsPersonal, offersRename, offersSave, saveRefusal, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [organizationRole, fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, activeIsPersonal, offersRename, offersSave, saveRefusal, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

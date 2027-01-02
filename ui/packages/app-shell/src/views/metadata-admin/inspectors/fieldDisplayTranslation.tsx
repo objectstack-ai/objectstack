@@ -60,6 +60,7 @@ import { showTranslatedNames } from '../../../layout/designModeFieldEdits.js';
 import type { TextPath } from '../../itemTextSlots.js';
 import {
   isRecord,
+  isTranslationDrafted,
   planTranslationItems,
   storedTextAt,
   translationItemName,
@@ -265,6 +266,8 @@ export interface FieldDisplayTranslationBuffer {
   readonly dirty: boolean;
   readonly save: () => Promise<StudioSaveResult>;
   readonly cancel: () => void;
+  /** Whether the object's own save must wait: {@link save} would be refused for a pending draft of a translation its new names go with. */
+  readonly blocked: (client: Parameters<typeof isTranslationDrafted>[0]) => Promise<boolean>;
 }
 
 /**
@@ -278,6 +281,8 @@ export interface FieldDisplayTranslationBuffer {
 export function useFieldDisplayTranslationBuffer(options: {
   readonly active: boolean;
   readonly label: string;
+  /** The name the object's own save just gave it, for the toast; absent where it kept its name. */
+  readonly renamed?: () => string | undefined;
   readonly order: number;
   readonly pairFor: () => Promise<string>;
   readonly client: AppMenuSaveDoors['client'];
@@ -345,8 +350,10 @@ export function useFieldDisplayTranslationBuffer(options: {
   const ownItems = ownPackage && stored?.of === storedKey ? stored.items : null;
   const language = ownPackage && !ownItems ? null : spoken;
   const ownRef = React.useRef(own);
+  const renamedRef = React.useRef(options.renamed);
   React.useLayoutEffect(() => {
     ownRef.current = own;
+    renamedRef.current = options.renamed;
   });
   const [pending, setPending] = React.useState<FieldTranslationEdits>({});
   const stage = React.useCallback((objectName: string, fieldName: string, edit: FieldTranslationEdit) => {
@@ -410,7 +417,7 @@ export function useFieldDisplayTranslationBuffer(options: {
       for (const objectName of Object.keys(held)) {
         void (async () => adapter?.getObjectSchema(objectName))().catch(() => undefined);
       }
-      return { kind: 'saved' };
+      return { kind: 'saved', label: renamedRef.current?.() };
     } catch (err) {
       return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
     }
@@ -441,7 +448,18 @@ export function useFieldDisplayTranslationBuffer(options: {
     }),
     [active, language, pending, savedLabel, stage, ownPackage, ownItems],
   );
-  return { sink, dirty, save, cancel };
+  const blocked = React.useCallback(
+    async (drafts: Parameters<typeof isTranslationDrafted>[0]) => {
+      if (!ownPackage || !language?.source) return false;
+      for (const [objectName, fields] of Object.entries(pendingRef.current)) {
+        const item = { name: fieldTranslationName(objectName, language.locale), locale: language.locale };
+        if (await isTranslationDrafted(drafts, ownPackage, item, fieldTextsOf(objectName, fields))) return true;
+      }
+      return false;
+    },
+    [ownPackage, language],
+  );
+  return { sink, dirty, save, cancel, blocked };
 }
 
 /** A routed input: the text shown in the session language, its commit, and the sentence said under it. */

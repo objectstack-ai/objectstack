@@ -97,7 +97,7 @@ export class DefaultsAndAutonumbersFacet {
    * ADR-0053 already fixed and `SqlDriver.nowColumnDefault` already emits
    * per type. Producing a full instant for a `Field.date` would trade the old
    * cross-driver drift for a new one (SQL would keep collapsing it to a
-   * calendar day in `formatInput`, memory/mongodb would not), so the token
+   * calendar day in `formatInput`, another driver would not), so the token
    * resolves per declared type:
    *
    * | field type | stored form | matches |
@@ -156,14 +156,11 @@ export class DefaultsAndAutonumbersFacet {
    *
    *  - **The drivers already agree with this answer.** Handed a `Date`,
    *    `SqlDriver.formatInput` coerces it through `canonicalUtcDatetime`
-   *    (`toISOString()`) and `toDateOnly` (`YYYY-MM-DD`); mongodb's
-   *    `storageDatetimeValue` keeps the BSON `Date`, which is what parsing the
-   *    ISO string produces anyway, and its `storageDateValue` collapses to the
-   *    same `YYYY-MM-DD`. Normalizing here is therefore byte-identical on
-   *    every SQL and mongodb-backed store and changes exactly one thing: the
-   *    memory driver, which applies its temporal canon to filter comparands
-   *    only (`coerceTemporalValue`) and stores writes as handed. That is the
-   *    whole defect, and this is the smallest change that closes it.
+   *    (`toISOString()`) and `toDateOnly` (`YYYY-MM-DD`). Normalizing here is
+   *    therefore byte-identical on every SQL store and changes only a driver
+   *    that stores writes as handed, as the in-memory driver removed in 19.2
+   *    did. That is the whole defect, and this is the smallest change that
+   *    closes it.
    *  - **Refusal would single out one writer.** `validateRecord` accepts a
    *    `Date` on `date`/`datetime` from ANY caller by explicit decision
    *    (`if (value instanceof Date) return null`), and temporal types are not
@@ -407,7 +404,7 @@ export class DefaultsAndAutonumbersFacet {
         // token was understood by the SQL driver and NOT by the engine, so
         // `out[f.name] = dv` sent the literal string `'NOW()'` to every
         // driver. SQL hid it — `formatInput`'s safety net swapped in a real
-        // timestamp before the wire — while memory/mongodb have no such net,
+        // timestamp before the wire — while the drivers outside the SQL family had no such net,
         // so the same declaration behaved differently per datasource. That
         // split surfaced two ways: a validation-visible field was REJECTED by
         // the engine's own write validator ("must be a valid datetime"), and a
@@ -454,7 +451,7 @@ export class DefaultsAndAutonumbersFacet {
 
   /**
    * Generate values for empty `autonumber` fields on insert — ONLY for drivers
-   * that do not generate them natively (memory, mongodb). For SQL-backed objects
+   * that do not generate them natively (OData, a plugin's driver). For SQL-backed objects
    * the driver owns a persistent, atomic `_objectstack_sequences` table and
    * advertises `supports.autonumber === true`; the engine then defers entirely
    * and never pre-fills (so the persistent sequence is the single source of
@@ -689,10 +686,9 @@ export class DefaultsAndAutonumbersFacet {
    *     When the dialect names no determinable column the attribution falls back
    *     to "the engine issued a number on this row, and the row was refused as a
    *     duplicate" — deliberately, because `uniqueViolationColumn` answers
-   *     `undefined` for every index-named dialect, which includes MongoDB's
-   *     `E11000 ... index: doc_no_1`, i.e. the ONE fallback driver that can
-   *     raise this at all. Requiring a named column would make the resync
-   *     unreachable on exactly the driver that needs it. The cost of the
+   *     `undefined` for every index-named dialect, and a fallback
+   *     driver may be one of them (MongoDB's `E11000 ... index: doc_no_1` was).
+   *     Requiring a named column would make the resync unreachable there. The cost of the
    *     fallback is a wasted re-issue when an unrelated unique field is what
    *     actually conflicted: the second attempt fails the same way, and the
    *     original error is what the caller finally sees.
@@ -701,7 +697,9 @@ export class DefaultsAndAutonumbersFacet {
    *
    * This whole branch is triggered by the storage layer REJECTING the duplicate,
    * so it reaches only drivers that (1) take this fallback path at all and
-   * (2) enforce uniqueness. Measured across all five in-repo drivers:
+   * (2) enforce uniqueness. Measured across the in-repo drivers; the first two
+   * rows are of drivers removed in 19.2, kept because a plugin's driver may
+   * have either shape:
    *
    * | driver | `supports.autonumber` | fallback path? | uniqueness on the column | a collision appears as |
    * |:---|:---|:---|:---|:---|
@@ -726,27 +724,15 @@ export class DefaultsAndAutonumbersFacet {
    * then issues again, recomputes the readers and writes again, under the
    * same {@link AUTONUMBER_COLLISION_ATTEMPTS} bound.
    *
-   * So the retry protects the TWO fallback backends — and it protected only one
-   * of them until commit 56c093c4d, because `driver-memory` enforced no uniqueness at all
-   * and had nothing to reject with. Which driver ISSUES the number is a
+   * So the retry protects a fallback backend only when it enforces uniqueness:
+   * one that enforces none has nothing to reject with. Which driver ISSUES the number is a
    * separate question and is unmoved by that: a driver that declares no
    * `supports.autonumber` leaves it to the ENGINE's seeding, and `SqlDriver`
    * declares the capability, so its own sequence bootstrap answers instead.
    * `packages/runtime/src/autonumber-seed-cross-side-parity.integration.test.ts`
    * holds the two to one answer.
    *
-   * ⚠️ **This paragraph used to record a live defect; commit 56c093c4d closed it, and the
-   * ⛔ below is why the closure went where it did.** `InMemoryDriver.create` was
-   * a `table.push()` storing no constraints of any kind (#4065's WEAK-oracle
-   * docstring), so an out-of-process duplicate raised nothing for this method to
-   * catch and the number landed twice in the rendered field with no error
-   * anywhere. Since commit 56c093c4d that driver enforces field-level `unique`
-   * (`driver-memory`'s `memory-unique-constraint.ts`, with `driver-sql`'s
-   * ADR-0120 D1/D3 scoping) and refuses the collision in the ADR-0112 envelope,
-   * which `isUniqueViolationError` reads — so the branch below is reachable
-   * there and the number converges instead of duplicating.
-   *
-   * What covers driver-memory in ADDITION is the other half of this resync —
+   * What covers every fallback driver in ADDITION is the other half of this resync —
    * {@link adoptExplicitAutonumber} — which needs no constraint at all because it
    * never waits for a rejection. Between them: drift the engine can observe is
    * fixed on every driver; drift only the store can report is fixed wherever the
@@ -756,12 +742,7 @@ export class DefaultsAndAutonumbersFacet {
    * driver, NOT a pre-issue existence probe here: a probe costs a query on every
    * insert (the cost this resync was designed to avoid) and is still racy, so it
    * would trade a silent duplicate for a rarer silent duplicate at double the
-   * read cost. That argument is UNCHANGED by commit 56c093c4d and is not a historical
-   * note — it is the standing reason no probe is added here, and it is what the
-   * driver-side fix was chosen over. (`packages/drivers/**` was under the #5499
-   * investment freeze when this comment was first written, which is why the work
-   * was deferred rather than misplaced; the freeze lifted on 2026-08-11 and the
-   * remedy landed where it always belonged, in the driver.)
+   * read cost.
    *
    * # And when it does not converge
    *

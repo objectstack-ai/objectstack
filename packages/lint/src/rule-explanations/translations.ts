@@ -154,3 +154,53 @@ export const TRANSLATION_SECTION_NAME_MISSING_EXPLANATION: RuleExplanation = {
       'object, and `record:details` sections anywhere in a page\'s component tree.',
   ],
 };
+
+export const DATASET_TRANSLATION_DESCRIPTION_TOO_LONG_EXPLANATION: RuleExplanation = {
+  rule: 'dataset-translation-description-too-long',
+  covers: 'how long a translated member description may be',
+  paragraphs: [
+    'A dataset member (a measure or a dimension) says in `description` what it is in business terms, in one or ' +
+      'two sentences: at most 500 characters in each language. The dataset schema holds the description as written to ' +
+      'that, and this rule holds its translations to the same, at ' +
+      '`datasets.DATASET.dimensions.MEMBER.description` and `datasets.DATASET.measures.MEMBER.description`.',
+    'A longer translation is not served. Readers of that language get the next language of the fallback chain, or ' +
+      'the description as written, so the translation somebody wrote is shown to nobody while the app looks translated.',
+    'The fix is a shorter text. What the dataset as a whole covers belongs in the dataset\'s own description, ' +
+      '`datasets.DATASET.description`, which has no such limit. A bundle that is already published keeps loading; ' +
+      'its next validate, build or save is refused.',
+  ],
+};
+
+export const DATASET_TRANSLATION_LABEL_IS_SYNONYM_EXPLANATION: RuleExplanation = {
+  rule: 'dataset-translation-label-is-synonym',
+  covers: 'a translated member label another member answers to',
+  paragraphs: [
+    'A dataset member (a measure or a dimension) may list `synonyms`, the words people use for it in a question. ' +
+      'Within one dataset a word answers to one member, so the dataset schema refuses a synonym that is another ' +
+      'member\'s name, label or synonym. This rule holds a translated label to the same, at ' +
+      '`datasets.DATASET.dimensions.MEMBER.label` and `datasets.DATASET.measures.MEMBER.label`. Two words are the ' +
+      'same once case, width, spacing, `_` and `-` are folded.',
+    'Such a label is not served. Readers of that language get the next language of the fallback chain, or the label ' +
+      'as written.',
+    'The fix is another word for the label, or to remove the synonym from the other member. The label is judged where ' +
+      'the dataset is known: one that another package declares is judged at the publish of the translation. A ' +
+      'synonym added to a dataset later is reported at the save of the dataset, as a warning ' +
+      '(`dataset-synonym-hides-translated-label`).',
+  ],
+};
+
+export const DATASET_SYNONYM_HIDES_TRANSLATED_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'dataset-synonym-hides-translated-label',
+  covers: 'a new synonym that is a member\'s translated label',
+  paragraphs: [
+    'Within one dataset a word answers to one member. When a dataset is saved or published with a synonym that is ' +
+      'already the translated label of another of its members, that translation is no longer shown: readers of the ' +
+      'language get the next language of the fallback chain, or the label as written. Two words are the same once ' +
+      'case, width, spacing, `_` and `-` are folded.',
+    'The finding names the languages, the synonym and both members. It is a warning on the response of the save, and ' +
+      'the dataset keeps answering in every language. It is judged against the translations the environment serves, ' +
+      'of its packages and its own, so the commands do not report it: there ' +
+      '`dataset-translation-label-is-synonym` refuses the clash in the project\'s own bundles.',
+    'The fix is to remove the synonym, or to translate the other member\'s label with another word.',
+  ],
+};

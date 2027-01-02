@@ -3795,9 +3795,9 @@ const pt = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Senha",
-      passwordPlaceholder: "Criar uma senha (mín. {min} caracteres)",
+      passwordPlaceholder: "Mínimo de {min} caracteres",
       confirmPasswordLabel: "Confirmar senha",
-      confirmPasswordPlaceholder: "Confirme sua senha",
+      confirmPasswordPlaceholder: "Repita a senha",
       passwordMismatchError: "As senhas não coincidem",
       passwordTooShortError: "A senha deve ter pelo menos {min} caracteres",
       nameRequiredError: 'Informe seu nome',
@@ -3972,6 +3972,7 @@ const pt = {
     shell: {
       tenantHostHint: "Você está fazendo login neste sistema",
       poweredBy: "Desenvolvido por ObjectStack",
+      poweredByProduct: "Desenvolvido por {{product}}",
     },
     layout: {
       headline: "Crie aplicativos de negócios poderosos, com mais rapidez.",
@@ -4313,7 +4314,7 @@ const pt = {
       notWritable: 'O pacote de personalização deste aplicativo não pode ser gravado, então o menu não pode ser salvo.',
       storedUnread: 'Não foi possível ler o menu salvo deste aplicativo, então nada foi salvo.',
       publishedMoved: 'Alguém publicou o menu deste aplicativo enquanto você salvava, então nada foi salvo. Salve novamente para aplicar suas alterações sobre as dele.',
-      translationPendingDraft: 'Os nomes do menu deste aplicativo neste idioma têm alterações não publicadas no App Studio. Publique ou descarte-as lá e salve novamente.',
+      translationPendingDraft: 'Os nomes deste aplicativo neste idioma têm alterações não publicadas no App Studio. Publique ou descarte-as lá e salve novamente.',
       refusedNotListed: 'O pacote deste aplicativo não está listado, então o menu não pode ser alterado aqui.',
       refusedPendingDraft: 'Este aplicativo tem alterações não publicadas no App Studio. Publique ou descarte-as lá para alterar o menu aqui.',
       refusedWalled: 'Este aplicativo está instalado e você não pode personalizar o pacote dele, então o menu não pode ser alterado aqui.',

@@ -25,14 +25,14 @@ import { anchorGuardOf, isValidSetName, type SetDefinition } from '../../setup/p
 import type { StudioAccessItem } from './useStudioAccessSets.js';
 
 /** An item's display label: its label, else its name. */
-export function accessLabelOf(item: { name: string; body: Record<string, unknown> }): string {
-  const label = item.body.label;
+export function accessLabelOf(item: Pick<StudioAccessItem, 'name' | 'body' | 'text'>): string {
+  const { label } = item.text ?? item.body;
   return typeof label === 'string' && label.trim() ? label : item.name;
 }
 
 /** An item's description, trimmed; `''` when it has none. */
-export function accessDescriptionOf(item: { body: Record<string, unknown> }): string {
-  const d = item.body.description;
+export function accessDescriptionOf(item: Pick<StudioAccessItem, 'body' | 'text'>): string {
+  const d = (item.text ?? item.body).description;
   return typeof d === 'string' ? d.trim() : '';
 }
 

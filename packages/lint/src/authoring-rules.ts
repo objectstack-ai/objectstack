@@ -108,6 +108,8 @@ import { validateAppNavigationPresent, validateObjectShellReach } from './valida
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
 import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
+import { validateDatasetMemberTranslations } from './validate-dataset-member-translations.js';
+import { validateDatasetSynonymTranslations } from './validate-dataset-synonym-translations.js';
 import { validateBalanceSplits } from './validate-balance-splits.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -175,8 +177,11 @@ import { validateAsyncHookResultWrites } from './validate-async-hook-result-writ
 import { validateHookInsertResults } from './validate-hook-insert-results.js';
 import { validateAfterFindRelationCap } from './validate-after-find-relation-cap.js';
 import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js';
+import { validateHeldReads } from './held-read-support.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
+import { validateSeedNeededLinks } from './validate-seed-needed-links.js';
+import { validateSeedNeededObjects } from './validate-seed-needed-objects.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateFlowScriptBodies } from './validate-flow-script-bodies.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -462,6 +467,13 @@ export interface AuthoringRuleContext {
    * cannot list), the stack's own skills are judged and an unknown name is not.
    */
   agentSkills?: AgentSkillCatalog;
+  /**
+   * [#48415] Set by the runtime gate on a `dataset` write only: the i18n
+   * catalog readers are served, language tag to that language's texts, as the
+   * host read it. Read by `validateDatasetSynonymTranslations`. Absent (the
+   * CLI, or a host with no i18n service), that rule judges nothing.
+   */
+  servedTranslations?: Readonly<Record<string, unknown>>;
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
@@ -1441,6 +1453,43 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['dataset'],
     run: (stack) => validateDatasetMemberVocabulary(stack),
+  },
+  // [#48237] [#48327] A translated text of a dataset's dimension or measure that
+  // `DatasetSchema` refuses in the written text's place: a description over 500
+  // characters, a label that is another member's synonym. The translation schema
+  // takes any string, and at run time the text is left out, so only a reader of
+  // that language could notice.
+  //
+  // On the runtime door for `translation`, the one write that states such a
+  // text. The label half reads the live `datasets`, which the snapshot carries.
+  // A dataset write that adds the synonym is the next rule's.
+  {
+    name: 'validateDatasetMemberTranslations',
+    tier: 'gating',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-dataset-member-translations.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['translation'],
+    run: (stack) => validateDatasetMemberTranslations(stack),
+  },
+  // [#48415] The same clash made from the other side: the translation is
+  // published, and a dataset write adds the synonym. Advisory: the dataset is
+  // valid, and one label falls back in the languages named.
+  //
+  // On the runtime door for `dataset`, where the host hands the served catalog
+  // (`ctx.servedTranslations`). Like the vocabulary advisory it is said on
+  // every save while the clash stands. The commands hand none: there the rule
+  // above judges the stack's own bundles, and refuses.
+  {
+    name: 'validateDatasetSynonymTranslations',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-dataset-synonym-translations.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['dataset'],
+    run: (stack, ctx) => validateDatasetSynonymTranslations(stack, ctx.servedTranslations),
   },
   // [#46940] A report, widget or chart that groups a balance measure by its bare
   // date, by that date twice, or with a second balance by two dates: the dataset
@@ -2673,6 +2722,36 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['seed'],
     run: (stack) => validateSeedRepeatedKeys(stack),
+  },
+  // [#48059] A record of a dataset with `sample: false`, a row the app needs on
+  // every installation, whose reference names a row of the sample data
+  // (`seed-needed-row-names-sample`). Once the samples are purged, or were not
+  // loaded, the link lands empty or the record is refused. ADVISORY: an
+  // optional link is fine without its sample. Judges two datasets against each
+  // other, so the runtime door, which sees one `seed` item, does not ask it.
+  {
+    name: 'validateSeedNeededLinks',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-links.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack, ctx) => validateSeedNeededLinks({ ...stack, objects: objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects }),
+  },
+  // [#48059] A dataset with `sample: false` names an object its own package
+  // does not define (`seed-needed-object-not-own`). GATING, as the install
+  // refuses it too (`foreignNeededSeeds`, per package body). The runtime door
+  // sees one `seed` item and not the objects of its package.
+  {
+    name: 'validateSeedNeededObjects',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-objects.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack) => validateSeedNeededObjects(stack),
   },
   // An active state machine with no (or an empty) `initialStates`: a record
   // can be born in any state, and a `''` target can never land (the engine
@@ -4212,6 +4291,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['hook'],
     run: (stack) => validateAfterFindRelationCap(stack),
   },
+  // #48213 — a body that holds records (`lockRows`) depends on the database it
+  // will run on, which a build machine does not know: one note for the stack.
+  {
+    name: 'validateHeldReads',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/held-read-support.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: 'the save and publish door knows the database of each object, so it answers the question this note '
+      + 'leaves open: `heldReadFindings` of the same module, called by the gate in `@objectstack/metadata-protocol`.',
+    run: (stack) => validateHeldReads(stack),
+  },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is
   // logged once and DROPPED, so the rule compiles, ships, runs on every write
@@ -4289,7 +4381,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //
   // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
   // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
-  // `data.object` binding, and an object's own `listViews`. No new door.
+  // `data.object` binding, and an object's own `listViews`; and the `sections[]`
+  // predicates of an `object-master-detail-form` block, which the same form
+  // draws. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

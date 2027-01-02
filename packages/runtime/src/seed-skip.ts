@@ -2,7 +2,8 @@
 
 /**
  * The server setting with which the apps a server starts load none of their
- * seed data: `OS_SKIP_SEED_DATA=1`.
+ * seed data: `OS_SKIP_SEED_DATA=1`. [#48059] Except the datasets an app needs on
+ * every installation (`sample: false`): those load as without the setting.
  *
  * ## What it speaks of
  *
@@ -23,7 +24,7 @@
  * waits for the seed goes on, as for an app that declares none.
  */
 
-/** Set to `1`, the apps this server starts load none of their seed data. */
+/** Set to `1`, the apps this server starts load none of their seed data but the datasets with `sample: false`. */
 export const SKIP_SEED_DATA_ENV = 'OS_SKIP_SEED_DATA';
 
 /** Whether the host asked for that. Only `1` does, as for `OS_SKIP_SCHEMA_SYNC`. */

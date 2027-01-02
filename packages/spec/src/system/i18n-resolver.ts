@@ -98,6 +98,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 // `pageComponentSlotPositions()` by test), which keeps this whole module
 // zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
 import { DATASET_MEMBER_DESCRIPTION_MAX_LENGTH } from '../ui/dataset-member-description-limit.js';
+import { datasetSynonymHolder } from '../ui/dataset-term.js';
 import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { localeChain } from './locale-chain.js';
@@ -2863,21 +2864,41 @@ function lookupDatasetAttr(
   return undefined;
 }
 
+/** The dropped labels already logged in this process, at most {@link DROPPED_LABEL_LOG_LIMIT}. */
+const loggedDroppedLabels = new Set<string>();
+const DROPPED_LABEL_LOG_LIMIT = 500;
+
+/**
+ * [#48415] Log, once per process, a translated dataset member label that is not
+ * served because another member lists it as a synonym. A dataset save says so to
+ * its author (`dataset-synonym-hides-translated-label`, `@objectstack/lint`);
+ * this line covers a clash that no save made, such as a package upgrade that
+ * adds the synonym. Every read comes through here, hence the set, and the limit
+ * keeps both the set and the log bounded.
+ */
+function warnDroppedDatasetLabel(label: string, holder: NonNullable<ReturnType<typeof datasetSynonymHolder>>): void {
+  const line = `[i18n] ${label} is not served: it is the synonym "${holder.synonym}" of ${holder.group} "${holder.name}", and a word answers to one member. Translate the label with another word, or remove the synonym.`;
+  if (loggedDroppedLabels.size >= DROPPED_LABEL_LOG_LIMIT || loggedDroppedLabels.has(line)) return;
+  loggedDroppedLabels.add(line);
+  console.warn(line);
+}
+
 /**
  * `datasets.<name>.{dimensions,measures}.<member>.{label,description}` — the
  * member's `label`, and since ADR-0149 D1 its `description` (a business
  * definition, display text like the label; its `synonyms` are match input and
  * have no key).
  *
- * A translated `description` over the limit `DatasetSchema` holds a member
- * description to is read as no entry: the next locale of the chain answers,
- * else the description as written. The served dataset is parsed again before a
- * query runs, so the long text would take every number of the dataset away from
- * the readers of that one language.
+ * A translation `DatasetSchema` refuses in the member's place is read as no
+ * entry: the next locale of the chain answers, else the text as written. That
+ * is a `description` over the schema's limit, and a `label` that is another
+ * member's synonym ({@link datasetSynonymHolder}). The served dataset is parsed
+ * again before a query runs, so either one would take every number of the
+ * dataset away from the readers of that one language.
  */
 function lookupDatasetMemberAttr(
   bundle: TranslationBundle | undefined,
-  datasetName: string,
+  dataset: DatasetLike,
   group: 'dimensions' | 'measures',
   memberName: string,
   attr: 'label' | 'description',
@@ -2886,9 +2907,14 @@ function lookupDatasetMemberAttr(
   if (!bundle) return undefined;
   for (const code of localeChain(opts)) {
     const candidate =
-      pickData(bundle, code)?.datasets?.[datasetName]?.[group]?.[memberName]?.[attr];
+      pickData(bundle, code)?.datasets?.[dataset.name]?.[group]?.[memberName]?.[attr];
     if (typeof candidate !== 'string' || candidate.length === 0) continue;
     if (attr === 'description' && candidate.length > DATASET_MEMBER_DESCRIPTION_MAX_LENGTH) continue;
+    const holder = attr === 'label' ? datasetSynonymHolder(dataset, group, memberName, candidate) : undefined;
+    if (holder) {
+      warnDroppedDatasetLabel(`dataset "${dataset.name}": the ${code} label "${candidate}" of ${group} "${memberName}"`, holder);
+      continue;
+    }
     return candidate;
   }
   return undefined;
@@ -2902,13 +2928,13 @@ function lookupDatasetMemberAttr(
  * {@link translateDataset}'s rule, one level down.
  */
 function translateDatasetMembers(
-  members: unknown,
+  dataset: DatasetLike,
   catalogs: LabelCatalogs,
-  datasetName: string,
   group: 'dimensions' | 'measures',
   opts: ResolveOptions | undefined,
   base: Record<string, unknown> | undefined,
 ): unknown {
+  const members: unknown = dataset[group];
   if (!Array.isArray(members)) return members;
   let changed = false;
   const next = members.map((raw) => {
@@ -2920,11 +2946,11 @@ function translateDatasetMembers(
     const packagedMember = packagedPart(base, group, (candidate) => candidate.name === memberName);
     const label = lookupDatasetMemberAttr(
       catalogFor(catalogs, valueOverridesPackagedBase(packagedMember, 'label', member.label)),
-      datasetName, group, memberName, 'label', opts,
+      dataset, group, memberName, 'label', opts,
     );
     const description = lookupDatasetMemberAttr(
       catalogFor(catalogs, valueOverridesPackagedBase(packagedMember, 'description', member.description)),
-      datasetName, group, memberName, 'description', opts,
+      dataset, group, memberName, 'description', opts,
     );
     if (label === undefined && description === undefined) return raw;
     changed = true;
@@ -3000,8 +3026,8 @@ export function translateDataset<T extends DatasetLike>(
   const description = lookupDatasetAttr(
     catalogFor(catalogs, valueOverridesPackagedBase(base, 'description', doc.description)), name, 'description', opts,
   );
-  const dimensions = translateDatasetMembers(doc.dimensions, catalogs, name, 'dimensions', opts, base);
-  const measures = translateDatasetMembers(doc.measures, catalogs, name, 'measures', opts, base);
+  const dimensions = translateDatasetMembers(doc, catalogs, 'dimensions', opts, base);
+  const measures = translateDatasetMembers(doc, catalogs, 'measures', opts, base);
 
   return {
     ...doc,

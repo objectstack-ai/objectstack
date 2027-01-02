@@ -407,7 +407,8 @@ export class InsertFacet {
     data = normalizeNumericStringValues(this._registry.getObject(object), data);
     // A check judges the row that is written: reduce each row to its own
     // columns, so every later reader of the write reads one image of the row
-    // (`writeDataOwnKeys`). An ordinary row is kept as it is, the same reference.
+    // (`writeDataOwnKeys`). Each row is copied, so nothing filled in below reaches
+    // the caller's own object.
     data = writeDataOwnKeys(data);
 
     // [#21682] What the CALLER sent, recorded before any write middleware
@@ -1846,7 +1847,7 @@ export class InsertFacet {
           : withDeclaredColumnsOnly(result, declaredInsertColumns);
         // [#29538] …and answered on every stored declared column, as the next
         // read of the row answers it (#29408): a column the driver did not
-        // echo (driver-mongodb and driver-memory store only written keys) is
+        // echo (one that stores only written keys) is
         // `null`. A write names no projection, so it selects the whole stored
         // record. Before the formulas, so a formula over an unwritten column
         // evaluates against `null` as the read's does; inside the verb, so the
