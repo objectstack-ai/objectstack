@@ -58,7 +58,8 @@ import {
 } from './implicit-account-linking.js';
 import { withSystemReadContext } from './objectql-adapter.js';
 import { firstPasswordMark, noteAccountCreatedInRequest } from './credential-change-ends-prior-access.js';
-import { emitAuthSessionAuditEvent, identityLinkedEventFor, identityUnlinkedEventFor, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
+import { hasOtherWayIn } from './directory-hold.js';
+import { UNLINK_ACCOUNT_PATH, emitAuthSessionAuditEvent, identityLinkedEventFor, identityUnlinkedEventFor, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
 import { ipAllowListRefusalEventFor, ipRefusalAuditBoundFor } from './ip-allow-list-refusal-audit.js';
 import { sessionPolicyHoldFor, withSessionPolicyHold } from './session-policy-hold.js';
 import { holdPrincipalSessionExpiry } from './principal-session-mint.js';
@@ -196,6 +197,14 @@ export function composeDatabaseHooks(
   const accountDeleteBefore = async (account: any, ctx: any) => {
     const result = hostAccountDeleteBefore ? await hostAccountDeleteBefore(account, ctx) : undefined;
     if (result === false) return false;
+    // ADR-0166 D8 rule 10: the vendor counted a held binding as a way in.
+    if (ctx?.path === UNLINK_ACCOUNT_PATH && !(await hasOtherWayIn(this.config.dataEngine as never, account.userId, account.id))) {
+      const { APIError } = await import('better-auth/api');
+      throw new APIError('BAD_REQUEST', {
+        code: 'FAILED_TO_UNLINK_LAST_ACCOUNT',
+        message: "You can't unlink your last account",
+      });
+    }
     try {
       await recordUnlinkTombstone(account, ctx, resolveLinkingAdapter);
     } catch (e) {
