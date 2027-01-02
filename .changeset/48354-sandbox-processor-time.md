@@ -1,6 +1,6 @@
 ---
 '@objectstack/runtime': patch
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/plugin-approvals': patch
 '@object-ui/types': patch
 '@object-ui/data-objectstack': patch
