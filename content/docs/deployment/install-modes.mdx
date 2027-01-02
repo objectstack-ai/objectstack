@@ -121,6 +121,21 @@ The package is registered as code and stays the authority. Its install is
 recorded on the runtime host, so it is registered again at every boot, and a
 later version is installed over it.
 
+Every flow the package ships must be one the runtime can register. A package
+with a flow it cannot register is not installed, and neither is an upgrade to
+one: examples are a `script` node whose body has no source, and an `api` flow
+that names no secret. The answer is `422 INVALID_METADATA`. Its message names
+the flow and the reason, `error.details.refusals` lists every flow at fault with
+its place in the package, and nothing is installed or written. A dry run answers
+the same. Repair the flow and publish the package again.
+
+A flow that only waits for something to be set up does not stop the install: a
+`config.secretRef` with no value yet, a connector without credentials, a node
+type or a subflow that another package brings, a flow the package ships switched
+off. A package that is already installed still loads at the next start. Its
+broken flow stays unavailable, and the log names it, until a repaired version is
+installed.
+
 **Nothing it ships is edited in place.** What a customer changes is an item of
 the package's paired `<package id>.custom` package
 ([how](/docs/concepts/metadata-lifecycle#customizing-an-installed-package-the-paired-custom-override-adr-0146)).

@@ -166,6 +166,12 @@ const zhHant = {
           unfitBadge: '與當前系統不相容',
           details: '技術詳情',
           platformVersion: '它面向平台版本 {{requiredRange}}，而本系統執行的是 {{protocolVersion}}。請向應用提供方索取適用的版本；如果本系統有新版本，也可以先升級系統。',
+          // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+          platformMinimum: '需要 ObjectStack {{minimumVersion}} 或更高版本，當前是 {{platformVersion}}。請先升級平台，再安裝。',
+          platformRange: '此應用支援的 ObjectStack 版本是 {{requiredRange}}，當前是 {{platformVersion}}。請安裝適用於當前版本的應用版本。',
+          platformAskedBy: '提出此要求的軟體包：{{packages}}。',
+          platformRunningMinimum: '此應用需要 ObjectStack {{minimumVersion}} 或更高版本，當前是 {{platformVersion}}。它仍在執行，但部分功能可能無法正常使用。請升級平台。',
+          platformRunningRange: '此應用支援的 ObjectStack 版本是 {{requiredRange}}，當前是 {{platformVersion}}。它仍在執行，但部分功能可能無法正常使用。請安裝適用於當前版本的應用版本。',
           unfit: '該應用使用了本系統不接受的設定。請向應用提供方索取更新版本，再安裝新版本。',
           unfitOrInstalled: '此版本或本系統中已安裝的副本使用了本系統不接受的設定，技術詳情中會說明是哪一個。如果是此版本，請向應用提供方索取更新版本；如果是已安裝的副本，請先解除安裝它，再重新安裝。',
           registerFailed: '本系統無法載入該應用，可能是其他應用已使用了相同的名稱。請將技術詳情發給應用提供方。',

@@ -207,6 +207,12 @@ const ko = {
         unfitBadge: '이 시스템과 호환되지 않음',
         details: '기술 세부 정보',
         platformVersion: '이 버전은 플랫폼 버전 {{requiredRange}}용이지만 이 시스템은 {{protocolVersion}}입니다. 앱 게시자에게 맞는 버전을 요청하거나, 새 릴리스가 있으면 이 시스템을 업데이트하세요.',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'ObjectStack {{minimumVersion}} 이상이 필요하지만 이 시스템은 {{platformVersion}}입니다. 먼저 플랫폼을 업그레이드한 다음 설치하세요.',
+        platformRange: '이 앱이 지원하는 ObjectStack 버전은 {{requiredRange}}이지만 이 시스템은 {{platformVersion}}입니다. 이 릴리스를 지원하는 앱 버전을 설치하세요.',
+        platformAskedBy: '이 조건을 요구하는 패키지: {{packages}}',
+        platformRunningMinimum: '이 앱에는 ObjectStack {{minimumVersion}} 이상이 필요하지만 이 시스템은 {{platformVersion}}입니다. 앱은 계속 실행되지만 일부 기능이 제대로 작동하지 않을 수 있습니다. 플랫폼을 업그레이드하세요.',
+        platformRunningRange: '이 앱이 지원하는 ObjectStack 버전은 {{requiredRange}}이지만 이 시스템은 {{platformVersion}}입니다. 앱은 계속 실행되지만 일부 기능이 제대로 작동하지 않을 수 있습니다. 이 릴리스를 지원하는 앱 버전을 설치하세요.',
         unfit: '이 앱은 이 시스템이 허용하지 않는 설정을 사용합니다. 앱 게시자에게 업데이트된 버전을 요청한 다음 그 버전을 설치하세요.',
         unfitOrInstalled: '이 버전 또는 이미 설치된 사본이 이 시스템이 허용하지 않는 설정을 사용합니다. 어느 쪽인지는 기술 세부 정보에 나와 있습니다. 이 버전이라면 앱 게시자에게 업데이트된 버전을 요청하세요. 설치된 사본이라면 제거한 다음 다시 설치하세요.',
         registerFailed: '이 시스템이 앱을 로드하지 못했습니다. 다른 앱이 이미 같은 이름을 사용하고 있을 수 있습니다. 기술 세부 정보를 앱 게시자에게 보내세요.',

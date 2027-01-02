@@ -188,6 +188,11 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // cross-package by construction, and the per-package stack a rule is handed
   // sees one side only. Both doors refuse the same errors at the same step.
   'checkDependencyRanges',
+  // Every `engines.platform` range an install could not read, told by the
+  // install's own reader (`checkPlatformRelease`, @objectstack/metadata-core).
+  // It reads the whole artifact: a composed stack carries one package's manifest
+  // at the top too, and that range is said once. Both doors warn, neither refuses.
+  'checkPlatformRanges',
   // [#27259] Seed record VALUES, judged by the insert write's value verdict
   // (`validateInsertValues`, @objectstack/objectql) — the judge the seed load
   // runs. Not a registry rule: the verdict needs the runtime registry's field
@@ -574,6 +579,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
       'formatPermissionSetNameCollisions',
       'formatDependencyRangeDiagnostic',
       'formatReleaseNotesDiagnostic',
+      'formatPlatformRangeDiagnostic',
       'formatUnknownAuthoringKey',
       'JSON_FULL_LIST_REMEDY',
       'renderCapabilityMessage',

@@ -172,6 +172,12 @@ const en = {
           unfitBadge: 'Does not fit this system',
           details: 'Technical details',
           platformVersion: 'It is made for platform version {{requiredRange}}, and this system runs {{protocolVersion}}. Ask the app\'s publisher for a version that fits, or update this system if a newer release is available.',
+          // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+          platformMinimum: 'It needs ObjectStack {{minimumVersion}} or later, and this system runs {{platformVersion}}. Upgrade the platform first, then install.',
+          platformRange: 'This app supports ObjectStack {{requiredRange}}, and this system runs {{platformVersion}}. Install a version of the app that supports this release.',
+          platformAskedBy: 'Packages that ask for this: {{packages}}.',
+          platformRunningMinimum: 'This app needs ObjectStack {{minimumVersion}} or later, and this system runs {{platformVersion}}. It still runs, but parts of it may not work. Upgrade the platform.',
+          platformRunningRange: 'This app supports ObjectStack {{requiredRange}}, and this system runs {{platformVersion}}. It still runs, but parts of it may not work. Install a version of the app that supports this release.',
           unfit: 'The app uses settings that this system does not accept. Ask the app\'s publisher for an updated version, then install that one.',
           unfitOrInstalled: 'Either this version or the copy already installed here uses settings that this system does not accept. The technical details say which one. If it is this version, ask the app\'s publisher for an updated one. If it is the installed copy, uninstall it, then install again.',
           registerFailed: 'This system could not load the app. Another app may already use the same names. Send the technical details to the app\'s publisher.',

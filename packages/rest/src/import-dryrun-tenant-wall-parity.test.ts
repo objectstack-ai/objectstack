@@ -9,9 +9,6 @@
  * `organization_id` on the write never judged a dry-run row. Measured at this
  * door on `origin/main` f7d740376:
  *
- *   - M5a, `group`, a row naming a sister organization: the dry run answered
- *     `ok` with `organization_id` in `droppedFields`, while the commit stored
- *     the row in that organization as sent and reported no drop;
  *   - M5b, `isolated`, a row naming a foreign organization: the dry run
  *     answered `ok`, while the commit refused the row `PERMISSION_DENIED`.
  *
@@ -45,9 +42,9 @@ const MEMBER: PermissionSet = {
 
 const SYS_CTX = { isSystem: true };
 const MEMBER_CTX = { userId: 'usr_member', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const liveEngines: ObjectQL[] = [];
 afterEach(async () => {
@@ -153,18 +150,21 @@ const verdictOf = (report: any, i = 0) => {
 };
 
 describe('import dry run == real write, for the row\'s organization (#25062)', () => {
-  it('M5a, `group`: a sister organization the wall admits — no drop on either, and the commit stores it as sent', async () => {
-    const door = await boot('group', GROUP_CTX);
-    const { dry, real } = await door.bothWays([{ id: 'r2', name: 'n', organization_id: SISTER_ORG }]);
+  it('M5a, `isolated`: the active organization, named explicitly — no drop on either, and the commit stores it as sent', async () => {
+    const door = await boot('isolated', MEMBER_CTX);
+    const { dry, real } = await door.bothWays([{ id: 'r2', name: 'n', organization_id: OWN_ORG }]);
 
     expect(verdictOf(dry)).toEqual(verdictOf(real));
     expect(verdictOf(real)).toEqual({ ok: true, action: 'created', code: undefined, error: undefined, droppedFields: undefined });
-    expect(await door.stored()).toContainEqual({ id: 'r2', organization_id: SISTER_ORG });
+    expect(await door.stored()).toContainEqual({ id: 'r2', organization_id: OWN_ORG });
   });
 
-  it('M5b, `isolated`: a foreign organization the wall refuses — `PERMISSION_DENIED` on both, and nothing stored', async () => {
-    const door = await boot('isolated', MEMBER_CTX);
-    const { dry, real } = await door.bothWays([{ id: 'r2', name: 'n', organization_id: FOREIGN_ORG }]);
+  it.each([
+    ['a foreign organization', FOREIGN_ORG, MEMBER_CTX],
+    ['another organization of the caller', SISTER_ORG, MEMBER_OF_BOTH],
+  ])('M5b, `isolated`: %s the wall refuses — `PERMISSION_DENIED` on both, and nothing stored', async (_label, named, context) => {
+    const door = await boot('isolated', context);
+    const { dry, real } = await door.bothWays([{ id: 'r2', name: 'n', organization_id: named }]);
 
     expect(verdictOf(dry)).toEqual(verdictOf(real));
     expect(verdictOf(real)).toMatchObject({ ok: false, action: 'failed', code: 'PERMISSION_DENIED' });

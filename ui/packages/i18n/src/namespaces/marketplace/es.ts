@@ -221,6 +221,12 @@ const es = {
         unfitBadge: 'No compatible con este sistema',
         details: 'Detalles técnicos',
         platformVersion: 'Está hecha para la versión {{requiredRange}} de la plataforma, y este sistema usa la {{protocolVersion}}. Pide al editor de la aplicación una versión compatible, o actualiza este sistema si hay una versión más reciente.',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'Necesita ObjectStack {{minimumVersion}} o posterior, y este sistema usa la versión {{platformVersion}}. Actualiza primero la plataforma y luego instala la aplicación.',
+        platformRange: 'Esta aplicación es compatible con ObjectStack {{requiredRange}}, y este sistema usa la versión {{platformVersion}}. Instala una versión de la aplicación compatible con esta versión de la plataforma.',
+        platformAskedBy: 'Paquetes que lo requieren: {{packages}}.',
+        platformRunningMinimum: 'Esta aplicación necesita ObjectStack {{minimumVersion}} o posterior, y este sistema usa la versión {{platformVersion}}. Sigue funcionando, pero es posible que algunas partes no funcionen bien. Actualiza la plataforma.',
+        platformRunningRange: 'Esta aplicación es compatible con ObjectStack {{requiredRange}}, y este sistema usa la versión {{platformVersion}}. Sigue funcionando, pero es posible que algunas partes no funcionen bien. Instala una versión de la aplicación compatible con esta versión de la plataforma.',
         unfit: 'La aplicación usa ajustes que este sistema no acepta. Pide al editor de la aplicación una versión actualizada e instala esa.',
         unfitOrInstalled: 'Esta versión o la copia ya instalada aquí usa ajustes que este sistema no acepta. Los detalles técnicos indican cuál de las dos. Si es esta versión, pide una actualizada al editor de la aplicación. Si es la copia instalada, desinstálala y vuelve a instalar.',
         registerFailed: 'Este sistema no pudo cargar la aplicación. Puede que otra aplicación ya use los mismos nombres. Envía los detalles técnicos al editor de la aplicación.',

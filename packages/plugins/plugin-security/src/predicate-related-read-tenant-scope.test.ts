@@ -125,7 +125,7 @@ afterEach(async () => {
 });
 
 /** `kind` is org Y's row's value; org X holds one `secret` line of its own. */
-async function boot(kind: 'secret' | 'public', posture?: 'single' | 'group' | 'isolated') {
+async function boot(kind: 'secret' | 'public', posture?: 'single' | 'isolated') {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   const engine = new ObjectQL();
   engine.registerDriver(driver as never, true);
@@ -201,7 +201,7 @@ async function boot(kind: 'secret' | 'public', posture?: 'single' | 'group' | 'i
 /** Everything the caller sees of one write and one preview naming `line`. */
 async function observe(
   kind: 'secret' | 'public', line: string, caller: object = CALLER,
-  posture?: 'single' | 'group' | 'isolated', object = 'qa_inspection',
+  posture?: 'single' | 'isolated', object = 'qa_inspection',
 ) {
   const h = await boot(kind, posture);
   const ref = object === 'qa_review' ? 'reviewer' : 'line';
@@ -251,36 +251,6 @@ describe('#18682 — the related read stays inside the caller’s organization',
     expect(own.seen.committed).toBe(0);
     expect(own.seen.preview).toEqual({ valid: false, errors: [RULE_MESSAGE] });
     expect(own.readsOfLine.map((rows) => rows.length)).toEqual([1, 1]);
-  });
-});
-
-/**
- * Under `group` a member's reach is their membership set, so a member with no
- * ACTIVE organization is admitted to the preview, yet carries no `tenantId`
- * to scope the related read by. Such a caller gets no related read at all.
- */
-describe('#18682 — under `group`, a member with no active organization reads nothing related', () => {
-  const ORGLESS_MEMBER = { userId: 'u_x', accessible_org_ids: ['org_x'], positions: [], permissions: [], posture: 'MEMBER' };
-
-  it('a reference to org Y’s row ends identically whether that row is secret or public', async () => {
-    const secret = await observe('secret', 'line_y', ORGLESS_MEMBER, 'group');
-    const open = await observe('public', 'line_y', ORGLESS_MEMBER, 'group');
-
-    expect(open.seen).toEqual(secret.seen);
-    expect(secret.seen.committed).toBe(0);
-    expect(secret.seen.preview.valid).toBe(false);
-    expect(secret.seen.update).toMatchObject({ code: 'VALIDATION_FAILED' });
-    expect(secret.readsOfLine).toEqual([]);
-    expect(open.readsOfLine).toEqual([]);
-  });
-
-  it('CONTROL: WITH an active organization, org X’s own secret line reaches the rule on every door', async () => {
-    const own = await observe('public', 'line_x', { ...ORGLESS_MEMBER, tenantId: 'org_x' }, 'group');
-
-    expect(own.seen.refusal).toEqual({ code: 'VALIDATION_FAILED', message: RULE_MESSAGE });
-    expect(own.seen.preview).toEqual({ valid: false, errors: [RULE_MESSAGE] });
-    expect(own.seen.update).toEqual({ code: 'VALIDATION_FAILED', message: RULE_MESSAGE });
-    expect(own.readsOfLine.map((rows) => rows.length)).toEqual([1, 1, 1]);
   });
 });
 

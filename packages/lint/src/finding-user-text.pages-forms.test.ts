@@ -392,6 +392,9 @@ describe('form, visibility and page-sort advisories user text · from the runtim
 
     expect(issueOf(sort!, ['zh-CN']).userMessage).toContain('页面“customer_page”按“created_at”排序');
     expect(issueOf(root!, ['fr-FR']).userMessage).toContain('la page « customer_page »');
+    // The console hides a page component whose rule cannot be evaluated.
+    expect(issueOf(root!, ['en']).userMessage).toContain('the element is hidden from everyone');
+    expect(issueOf(root!, ['zh-CN']).userMessage).toContain('元素对所有人都不显示');
   });
 });
 
