@@ -256,6 +256,17 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
     }, 60_000);
   });
 
+  it.each([
+    ['mongodb', { url: 'mongodb://svc:s3cret@docs.internal/app' }, /selects MongoDB, which ObjectStack no longer supports.*PostgreSQL or MySQL/],
+    ['memory', {}, /in-memory \(mingo\) driver, which ObjectStack no longer supports.*Use SQLite instead/],
+  ])('refuses to start on a main database on the retired %s driver', async (driver, config, sentence) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = new DefaultDatasourcePlugin({ driver, config } as never, { dev: true });
+    const message = await boot({ extraPlugins: [host] }).then(() => 'started', (e: Error) => e.message);
+    expect(message).toMatch(sentence);
+    expect(message).not.toMatch(/s3cret|docs\.internal/);
+  }, 60_000);
+
   it('runs on wasm SQLite when the native build cannot load, and refuses to start when neither can', async () => {
     const native = (await boot()).getDriverForObject('notes_note');
     // Where `better-sqlite3` loads its addon; wasm SQLite's client is another class.
