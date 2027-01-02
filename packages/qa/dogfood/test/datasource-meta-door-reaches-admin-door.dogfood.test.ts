@@ -86,6 +86,9 @@ const refusal = (a: Answer) => {
     : { status: a.status, code, message: String(error ?? '') };
 };
 
+/** The one sentence for every path the disk refuses. */
+const UNUSABLE = 'the server cannot open or create the file this setting names';
+
 describe('[#21923] the metadata door and the admin door agree on a runtime datasource (showcase)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -262,11 +265,12 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body);
     expect(refusal(answer), JSON.stringify(answer.json)).toEqual(post);
     expect({ status: post.status, code: post.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
-    expect(JSON.stringify(answer.json)).toContain('"path":"config.filename"');
+    expect(JSON.stringify(answer.json)).toContain(`"path":"config.filename","message":"${UNUSABLE}"`);
+    expect(JSON.stringify(answer.json)).not.toMatch(/ENOTDIR|plain-file/);
     expect(await storedRows(name)).toEqual([]);
   });
 
-  it('an editable package that holds such a datasource is not imported, and the answer names the setting and the reason', async () => {
+  it('an editable package that holds such a datasource is not imported, and the answer names the setting and not the cause', async () => {
     const name = 'dskref_data';
     const answer = await call('POST', '/marketplace/install-local', {
       installMode: 'unmanaged',
@@ -278,7 +282,8 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     const { status, code, message } = refusal(answer);
     expect({ status, code }, JSON.stringify(answer.json)).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
     expect(message).toContain(`datasource '${name}'`);
-    expect(message).toContain(`config.filename: SQLite database file '${join(dir, 'plain-file', 'x.db')}'`);
+    expect(message?.split(`config.filename: ${UNUSABLE}`)).toHaveLength(2);
+    expect(JSON.stringify(answer.json)).not.toMatch(/ENOTDIR|plain-file/);
     expect(await storedRows(name)).toEqual([]);
   });
 

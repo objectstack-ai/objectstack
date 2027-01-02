@@ -19,10 +19,10 @@
  * landing package is a writable package the engine's registry lists. The draft
  * is seeded through the real save in draft mode.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   assertEngineDeleteDispatch,
   assertEngineFindOnePredicate,
@@ -231,6 +231,7 @@ describe('the metadata door refuses a file the admin door refuses, over the real
 });
 
 describe('the metadata door refuses a SQLite path the disk refuses, as the admin door does, over the real kernel save', () => {
+  const UNUSABLE = 'the server cannot open or create the file this setting names';
   let dir: string;
   /** A path under a regular file: nothing can open or create it. */
   let refused: string;
@@ -253,7 +254,34 @@ describe('the metadata door refuses a SQLite path the disk refuses, as the admin
       expect(err, `the ${mode} save was taken`).not.toBeNull();
       expect({ code: err.code, status: err.status, message: err.message, details: err.details })
         .toEqual({ code: admin.code, status: admin.status, message: admin.message, details: admin.details });
-      expect(err.issues).toEqual([{ path: 'config.filename', message: expect.stringContaining(refused), code: 'custom' }]);
+      expect(err.issues).toEqual([{ path: 'config.filename', message: UNUSABLE, code: 'custom' }]);
+    }
+    expect(b.rows('wh')).toEqual([]);
+  });
+
+  it('every cause gets the one sentence from both doors, and the cause goes to the server log', async () => {
+    const b = await boot();
+    await b.start();
+    symlinkSync(join(dir, 'gone', 'target.db'), join(dir, 'dangling.db'));
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const [filename, cause] of [
+        [refused, 'ENOTDIR'],
+        [relative(process.cwd(), refused), 'ENOTDIR'],
+        [join(dir, 'dangling.db'), 'does not exist'],
+        [join(dir, `${'n'.repeat(300)}.db`), 'ENAMETOOLONG'],
+      ]) {
+        const item = sqlite('wh', filename);
+        for (const door of [() => b.door.createDatasource(item, undefined, { package: LANDING }), () => save(b, structuredClone(item))]) {
+          log.mockClear();
+          const err = await thrown(door());
+          expect(err?.message).toBe(`Invalid configuration for driver 'sqlite': config.filename: ${UNUSABLE}`);
+          expect(JSON.stringify({ ...err })).not.toMatch(new RegExp(`${cause}|plain-file|dangling|${dir}`));
+          expect(log.mock.calls.flat().join('\n')).toContain(cause);
+        }
+      }
+    } finally {
+      log.mockRestore();
     }
     expect(b.rows('wh')).toEqual([]);
   });

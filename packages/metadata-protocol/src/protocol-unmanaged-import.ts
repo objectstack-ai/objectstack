@@ -106,10 +106,11 @@ function itemRefusalReason(cause: any): string {
     const said = clientFacingFailureText(cause, 'write failed').replace(/\.+$/, '');
     const issues: unknown[] = declaresClientRefusal(cause) && Array.isArray(cause?.issues) ? cause.issues : [];
     const first = issues[0] as { path?: unknown; message?: unknown } | undefined;
-    if (typeof first?.message !== 'string' || first.message === '' || said.includes(first.message)) return said;
+    const reason = typeof first?.message === 'string' ? first.message.replace(/\.+$/, '') : '';
+    if (first === undefined || reason === '' || said.includes(reason)) return said;
     const at = typeof first.path === 'string' && first.path !== '' ? `${first.path}: ` : '';
     const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
-    return `${said}: ${at}${first.message.replace(/\.+$/, '')}${more}`;
+    return `${said}: ${at}${reason}${more}`;
 }
 
 /** The body of `ObjectStackProtocolImplementation#rollBackUnmanagedImport`; the method's docblock there is its contract. */
@@ -176,7 +177,7 @@ export async function rollBackUnmanagedImport(
             ...(typeof cause?.code === 'string' ? { code: cause.code } : {}),
             ...(typeof cause?.status === 'number' ? { status: cause.status } : {}),
             ...(typeof cause?.statusCode === 'number' ? { statusCode: cause.statusCode } : {}),
-            ...(Array.isArray(cause?.issues) ? { issues: cause.issues } : {}),
+            ...(declaresClientRefusal(cause) && Array.isArray(cause?.issues) ? { issues: cause.issues } : {}),
             details: {
                 failedItem: { type: failed.type, name: failed.name },
                 copiedBeforeFailure: copiedCount,

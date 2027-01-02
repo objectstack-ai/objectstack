@@ -172,7 +172,8 @@ describe('the judgement is the probe\'s, whichever factory builds (#27512)', () 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { result: { ok: boolean; error?: string } } };
     expect(body.data.result.ok).toBe(false);
-    expect(body.data.result.error).toContain(file);
+    expect(body.data.result.error).toContain('config.filename: the server cannot open or create the file this setting names');
+    expect(body.data.result.error).not.toContain(file);
     expect(readdirSync(root)).toEqual(['blocker']);
   });
 
