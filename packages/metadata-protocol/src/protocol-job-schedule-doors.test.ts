@@ -19,8 +19,13 @@ type Row = Record<string, unknown>;
 const PKG = 'app.demo';
 const REASON = "job 'nightly' is stored and NOT scheduled: the job service did not accept its schedule";
 
-const matches = (row: Row, where: Row): boolean => Object.entries(where).every(([key, value]) =>
-  key === '$or' ? (value as Row[]).some((clause) => matches(row, clause)) : value === undefined || row[key] === value);
+function matches(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (key === '$or') return (value as Row[]).some((clause) => matches(row, clause));
+    if (key.startsWith('$')) throw new Error(`this stub does not implement the combinator ${key}`);
+    return value === undefined || row[key] === value;
+  });
+}
 
 /** An engine that stores the metadata tables in memory and nothing else. */
 function engineStub(): any {
