@@ -30,9 +30,13 @@
  * sentence, in the reader's language, where the parser says `Expected RPAREN,
  * got EOF` — and the parser alone decides whether there is a fault. A `value`
  * has no parser behind it, so there they are the whole check.
+ *
+ * The brace check tells quoted text apart too, because `{x}` in a text can be
+ * what the author wants to compare with (`notes == '{x}'`) or a field that will
+ * never be filled in (`'{record.status}' == 'open'`). `braceInText` draws that line.
  */
 
-import { validateExpression } from '@objectstack/formula';
+import { SCOPE_ROOTS, validateExpression } from '@objectstack/formula';
 import { celRefusalRows, celRefusalText } from '../celRefusalWords.js';
 import { tFormat, tOptional } from '../i18n.js';
 
@@ -56,6 +60,27 @@ const SINGLE_BRACE_RE = /(?:^|[^{])\{\s*([A-Za-z_$][\w.$]*)\s*\}(?!\})/;
  */
 const CEL_TEXT_RE =
   /\/\/[^\n]*|'''(?:\\[\s\S]|[^\\])*?(?:'''|$)|"""(?:\\[\s\S]|[^\\])*?(?:"""|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g;
+
+/** `{root.path}` where `root` is a name the platform binds: `{record.status}`, `{vars.total}`. */
+const ROOT_PATH_BRACE_RE = new RegExp(`(?<!\\{)\\{\\s*((?:${SCOPE_ROOTS.join('|')})\\.[A-Za-z_$][\\w.$]*)\\s*\\}(?!\\})`);
+
+/**
+ * The name in a brace that sits in quoted text and was meant as a reference, or
+ * `undefined` when the brace is only text. It is meant as one when
+ *   - it is a path on a root the platform binds (`{record.status}`), or
+ *   - the condition names nothing outside its quoted text (`'{status}' == 'open'`):
+ *     such a condition compares fixed texts and always gives the same answer.
+ * A `value` may well be one fixed text, so the second reading is a predicate's only.
+ */
+function braceInText(role: ExprFieldRole, source: string, code: string): string | undefined {
+  const texts = (source.match(CEL_TEXT_RE) ?? []).filter((text) => !text.startsWith('//'));
+  const re = role === 'predicate' && !/[A-Za-z_]/.test(code) ? SINGLE_BRACE_RE : ROOT_PATH_BRACE_RE;
+  for (const text of texts) {
+    const ref = re.exec(text)?.[1];
+    if (ref) return ref;
+  }
+  return undefined;
+}
 
 function balanced(src: string, open: string, close: string): boolean {
   let depth = 0;
@@ -100,15 +125,15 @@ export function validateExpressionClient(role: ExprFieldRole, raw: unknown, loca
   if (dialect && dialect !== 'cel') {
     return { message: tFormat('engine.flowExpr.celDialect', locale, { dialect }) };
   }
-  const m = SINGLE_BRACE_RE.exec(source);
-  if (m) {
-    return { message: tFormat('engine.flowExpr.braceInCondition', locale, { ref: m[1] }) };
+  const code = source.replace(CEL_TEXT_RE, ' ');
+  const ref = SINGLE_BRACE_RE.exec(code)?.[1] ?? braceInText(role, source, code);
+  if (ref) {
+    return { message: tFormat('engine.flowExpr.braceInCondition', locale, { ref }) };
   }
   const refused = role === 'predicate'
     ? validateExpression('predicate', dialect ? { dialect, source } : source).errors
     : undefined;
   if (refused?.length === 0) return null;
-  const code = source.replace(CEL_TEXT_RE, ' ');
   if (!balanced(code, '(', ')')) {
     return { message: tFormat('engine.flowExpr.unbalancedParens', locale, { source }) };
   }

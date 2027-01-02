@@ -25,6 +25,40 @@ describe('validateExpressionClient (ADR-0032 author-time)', () => {
     expect(validateExpressionClient('predicate', { dialect: 'cel', source: 'x > 1' })).toBeNull();
   });
 
+  it('reads a brace inside quoted text or a comment as text', () => {
+    for (const source of [
+      "notes == '{x}'",
+      'notes == "{ x }"',
+      "notes == 'it\\'s {x}'",
+      "notes == '{a.b}'",
+      "notes.contains('{name}') || amount > 1",
+      'amount > 1 // {record.status}',
+    ]) {
+      expect(validateExpressionClient('predicate', source), source).toBeNull();
+      expect(validateExpressionClient('value', source), source).toBeNull();
+    }
+    expect(validateExpressionClient('value', "'{x}'")).toBeNull();
+  });
+
+  it('still flags a quoted brace that was meant as a reference, in the reader\'s language', () => {
+    for (const locale of ['en-US', 'zh-CN']) {
+      for (const [source, ref] of [
+        ["'{record.status}' == 'open'", 'record.status'],
+        ["'{x} {record.status}' == notes", 'record.status'],
+        ["notes == '{x}' && '{ vars.total }' == '4'", 'vars.total'],
+        // The condition names nothing outside its texts, so it can never change.
+        ["'{status}' == 'open'", 'status'],
+        ["'{lead.status}' == 'open'", 'lead.status'],
+        // A brace outside the text, beside one inside it.
+        ["notes == '{x}' && {record.rating} >= 4", 'record.rating'],
+      ]) {
+        expect(validateExpressionClient('predicate', source, locale)?.message, source)
+          .toBe(tFormat('engine.flowExpr.braceInCondition', locale, { ref }));
+      }
+    }
+    expect(validateExpressionClient('value', "'{record.status}'")?.message).toContain('record.status');
+  });
+
   it('flags unbalanced parentheses', () => {
     expect(validateExpressionClient('predicate', '(record.a > 1')!.message).toMatch(/parenthes/i);
   });
