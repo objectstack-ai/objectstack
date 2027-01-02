@@ -791,7 +791,9 @@ export const UninstallPackageApiResponseSchema = lazySchema(() => BaseResponseSc
     advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
       'What the uninstall leaves for a person to know, in the shape a metadata save answers its findings in: one '
       + '`sync-records-left-shared` for each pull job of the package whose records a job outside it still writes. '
-      + 'Those records stay. Absent when there is nothing to say.',
+      + 'Those records stay. And one `object-storage-left`, severity `warning`, for each object whose table the '
+      + 'uninstall was asked to drop and could not: it names the table and the datasource it is still in. '
+      + 'Absent when there is nothing to say.',
     ),
   }),
 }).describe('Uninstall package response'));

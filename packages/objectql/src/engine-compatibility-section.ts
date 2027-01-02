@@ -38,7 +38,26 @@ import { ExecutionContextSchema } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { carryAdmittedSession, carryAppAutomationElevation } from '@objectstack/core';
 import type { IDataDriver } from '@objectstack/core';
+import { EXTERNAL_ERROR_CODES } from '@objectstack/spec/shared';
 import { ObjectQL, ScopedContext } from './engine.js';
+import { isFederatedObject } from './federated-object.js';
+
+/**
+ * [#48252] Where an object's records are, as the routing answered it while the
+ * object was registered. Once it has left the registry its name routes to the
+ * default database, whichever one it was in.
+ */
+export interface ObjectStorage {
+  readonly object: string;
+  readonly table: string;
+  /** The datasource that holds the table; absent for the default database. */
+  readonly datasource?: string;
+  /** Which of `datasource` and the default database holds it is not known (`package-datasource-placement.ts`). */
+  readonly placeUnknown?: true;
+  /** The table is the remote's (ADR-0015 `external`): never dropped. */
+  readonly external?: true;
+  readonly driver?: IDataDriver;
+}
 
 /**
  * The `ObjectQL` members the bodies of {@link CompatibilitySectionFacet} read — every one of
@@ -57,6 +76,7 @@ export interface CompatibilitySectionHost {
   getDriverForObject: ObjectQL['getDriverForObject'];
   getSchema: ObjectQL['getSchema'];
   registerHook: ObjectQL['registerHook'];
+  resolveDatasourceBinding: ObjectQL['resolveDatasourceBinding'];
 }
 
 /** The bodies of the "Compatibility / convenience API" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
@@ -90,13 +110,41 @@ export class CompatibilitySectionFacet {
     }
   }
 
+  /** The body of `ObjectQL#objectStorageOf`; the method's docblock there is its contract. */
+  static objectStorageOf(this: Pick<CompatibilitySectionHost, '_registry' | 'drivers' | 'resolveDatasourceBinding'>, objectName: string, stored?: unknown): ObjectStorage {
+    const registered = this._registry.getObject(objectName);
+    // An object the registry does not hold (its registration was refused) is routed by its stored definition.
+    const object = (registered ?? stored ?? { name: objectName }) as { name?: string; datasource?: string };
+    const at = { object: objectName, table: StorageNameMapping.resolveTableName({ ...object, name: object.name ?? objectName }) };
+    if (isFederatedObject(object)) return { ...at, external: true };
+    const named = registered === undefined && object.datasource && object.datasource !== 'default' ? object.datasource : undefined;
+    const binding = named === undefined ? this.resolveDatasourceBinding(objectName) : { datasource: named, via: 'explicit' as const };
+    if (!binding) return at;
+    const datasource = binding.via === 'default' ? {} : { datasource: binding.datasource };
+    if ('refusal' in binding && binding.refusal) return { ...at, ...datasource, placeUnknown: true };
+    const driver = this.drivers.get(binding.datasource);
+    return { ...at, ...datasource, ...(driver ? { driver } : {}) };
+  }
+
   /** The body of `ObjectQL#dropObjectSchema`; the method's docblock there is its contract. */
-  static async dropObjectSchema(this: Pick<CompatibilitySectionHost, '_registry' | 'getDriverForObject'>, objectName: string): Promise<void> {
-    const obj = this._registry.getObject(objectName) as any;
-    const driver = this.getDriverForObject(objectName);
-    if (!driver || typeof (driver as any).dropTable !== 'function') return;
-    const tableName = StorageNameMapping.resolveTableName(obj ?? ({ name: objectName } as any));
-    await (driver as any).dropTable(tableName);
+  static async dropObjectSchema(this: Pick<CompatibilitySectionHost, 'facade'>, objectName: string, storage: ObjectStorage = this.facade.objectStorageOf(objectName)): Promise<void> {
+    const { table, datasource, driver } = storage;
+    if (storage.external) return;
+    if (!driver) {
+      // Nothing routes the object and there is no default database: no table was ever made.
+      if (datasource === undefined) return;
+      throw new Error(storage.placeUnknown
+        ? `[ObjectQL] Table '${table}' of object '${objectName}' was not dropped: whether it is in datasource '${datasource}' or in the default database could not be read.`
+        : `[ObjectQL] Table '${table}' of object '${objectName}' was not dropped: datasource '${datasource}' is not connected.`);
+    }
+    if (typeof driver.dropTable !== 'function') return;
+    try {
+      await driver.dropTable(table);
+    } catch (error) {
+      // The platform does not own the schema of this datasource, so it made no table in it.
+      if ((error as { code?: unknown } | null)?.code === EXTERNAL_ERROR_CODES.schemaModeViolation) return;
+      throw error;
+    }
   }
 
   /** The body of `ObjectQL#datasource`; the method's docblock there is its contract. */

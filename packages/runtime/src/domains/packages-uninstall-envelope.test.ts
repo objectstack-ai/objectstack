@@ -63,6 +63,8 @@
  * never-published-metadata uninstall.
  */
 
+// Paid at module load, not inside a clocked `it()` (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
@@ -148,6 +150,35 @@ describe('#7557 (B) — a failed uninstall is reported as a failure, not wrapped
         // is a ghost grant) — they must survive the failure path, not only the
         // success path.
         expect(JSON.stringify(details)).toContain('security.package-permissions');
+    });
+
+    it('[#48252] a table the removed items left is named in the failure too', async () => {
+        const { dispatcher } = make({
+            success: false,
+            deletedCount: 1,
+            failedCount: 1,
+            deleted: [{ type: 'object', name: 'a', state: 'active' }],
+            failed: [{ type: 'object', name: 'stuck', error: 'locked', code: 'ITEM_LOCKED' }],
+            cleanups: [],
+            advisories: [{ rule: 'object-storage-left', severity: 'warning', where: 'object "a"', path: '', message: 'm', hint: '', userMessage: 'Table a is still in own_db.' }],
+        });
+
+        const r = await uninstall(dispatcher);
+
+        expect(r.response?.body?.error?.message).toBe('Deleting pkg-a left 1 item(s) behind. Table a is still in own_db.');
+    });
+
+    it('[#48252] the language of the notices is the caller\'s own, never one the request body or query names', async () => {
+        const { dispatcher, protocol } = make({ success: true, deletedCount: 1, failedCount: 0, deleted: [], failed: [], cleanups: [] });
+        const context = authed();
+        context.executionContext.locale = 'zh-CN';
+
+        const asked = await dispatcher.handlePackages('/pkg-a', 'DELETE', undefined, { userTextLocales: 'de' }, context);
+        expect(asked.response?.status).toBe(400);
+        expect(protocol.deletePackage).not.toHaveBeenCalled();
+
+        await dispatcher.handlePackages('/pkg-a', 'DELETE', { userTextLocales: ['de'] }, {}, context);
+        expect(protocol.deletePackage).toHaveBeenCalledWith(expect.objectContaining({ userTextLocales: ['zh-CN'] }));
     });
 
     it('an all-rows-failed uninstall is a 400, NOT the 404 its zero deletedCount would imply', async () => {

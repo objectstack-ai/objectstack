@@ -77,7 +77,7 @@ import {
   DisablePackageDialog,
   EditPackageDialog,
   deletePackage,
-  packageNoticesToast,
+  showPackageDeleted,
   isPackageEnabled,
   PlatformFixedBadge,
   isPlatformFixedPackage,
@@ -831,7 +831,7 @@ export function PackageDetailSheet({
       const notices = await deletePackage(id, mode);
       setDeleteOpen(false);
       // The sheet closes over a delete with nothing to say; a notice outlives it as a toast.
-      if (notices.length > 0) toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), ...packageNoticesToast(notices));
+      if (notices.length > 0) showPackageDeleted(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), notices);
       onChanged();
       onOpenChange(false);
     } catch (e: any) {
