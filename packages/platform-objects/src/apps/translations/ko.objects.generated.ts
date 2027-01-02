@@ -378,6 +378,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "상사 설정",
         description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
+        outcomeMessages: {
+          manager_banned: "상사를 업데이트했지만 새 상사는 차단된 상태입니다. 차단되어 있는 동안에는 이 사용자의 요청에 대한 승인을 요청받지 않습니다."
+        },
         params: {
           managerId: {
             label: "상사",
