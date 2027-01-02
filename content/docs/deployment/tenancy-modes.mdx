@@ -414,9 +414,10 @@ posture, these people reach no data until an administrator adds them:
   set, or while the ledger cannot be read;
 - people removed from the organization.
 
-Find them in **Setup → Users**: the **Membership** column is empty for a user who
-is not a member of the active organization. (Or compare `sys_user` with
-`sys_member`.) Add each one with an invitation or
+Find them by comparing `sys_user` with `sys_member`. In the console, the **All
+Users** list of **Setup → Users** shows it too, for the active organization: the
+**Membership** cell is empty for a user who is not a member of it (and for every
+user when the memberships cannot be read). Add each one with an invitation or
 `POST /api/v1/auth/organization/add-member` (platform administrator), at the
 membership grade that fits.
 

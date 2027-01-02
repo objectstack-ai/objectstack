@@ -1,6 +1,6 @@
 # ADR-0133: Organization management — the open basics; a mirror of cloud ADR-0081 D1/D3/D4 in the repository whose code enforces them
 
-**Status**: Accepted (2026-09-07) — accepted by the merge that landed it on `main` ([#16267](https://github.com/objectstack-ai/objectstack/pull/16267), commit `13c08356ab`), which is the acceptance act for a governed surface (Prime Directive #14). ⛔ Nothing in this file is a new decision, with one exception since 2027-01-02: the Setup menu entry, amended under [D3](#d3--the-in-shell-surface-is-the-organization-record-page-reached-by-a-templated-nav-deep-link). See [Provenance](#provenance--read-this-before-citing-this-file).
+**Status**: Accepted (2026-09-07) — accepted by the merge that landed it on `main` ([#16267](https://github.com/objectstack-ai/objectstack/pull/16267), commit `13c08356ab`), which is the acceptance act for a governed surface (Prime Directive #14). · **Amended** (2027-01-02, #48186 — the record's Setup menu entry goes; see [D3](#d3--the-in-shell-surface-is-the-organization-record-page-reached-by-a-templated-nav-deep-link)). ⛔ Nothing else in this file is a new decision; see [Provenance](#provenance--read-this-before-citing-this-file).
 - **Mirrors**: `objectstack-ai/cloud` **ADR-0081** (Status: Accepted, founder-decided in session, 2026-07-09) — **D1, D3 and D4 only**, the half whose mechanism is open code in this repository.
 - **Deliberately not mirrored**: cloud ADR-0081 **D2**, its non-goals, and its commercial consequences — cited as `cloud ADR-0081`, never restated here. ⚠️ D2 is absent for a stronger reason than the other two: it has been **reversed** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md), and the multi-organization machinery it packaged now ships in this repository (`packages/plugins/organizations`). What stays in cloud is that *record* — together with the non-goals and the commercial consequences, which the reversal leaves untouched. See [Relationship to the D2 reversal](#relationship-to-the-d2-reversal-adr-0132).
 - **Cross-checked against** (cite, do not duplicate): [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy mode; the membership lifecycle; D9 already anchors the active-organization resolution), [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md) (group tenancy posture; D12 anchors the multi-org entitlement), [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) (total organization ownership; D1/D7/D9)
@@ -176,12 +176,15 @@ is writable*.
 > the Users, Invitations and Teams entries of the same group, so the menu showed the same people twice.
 > What stays: the record page, its address and its tabs. What leads to it now: the "Open organization
 > record" link on Setup → Company Information, and the organization list where there is more than one.
+> A session with no active organization gets no link there, so in a single organization no menu path leads
+> it to the record; the address still opens it, and a membership is still added from Setup → Users.
 > A search for the entry's name finds Company Information
 > (`packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_settings_company`), which also
 > renames the organization. Who holds which membership is a column of Setup → Users, and it is changed on
-> the person's Organizations tab. ⚠️ This is a decision of this repository, directed by the maintainer on
-> #48186, and not a restatement: cloud ADR-0081 D3 still describes the entry. For the menu entry alone,
-> this amendment is the decision and the rule under [Provenance](#provenance--read-this-before-citing-this-file)
+> the person's Organizations tab. ⚠️ This is a decision of this repository and not a restatement: cloud
+> ADR-0081 D3 still describes the entry. The maintainer directed the removal on #48186; the departure from
+> the cloud record is decided by the maintainer's approval of the pull request that added this note. For
+> the menu entry alone, this amendment is the decision and the rule under [Provenance](#provenance--read-this-before-citing-this-file)
 > that the cloud record wins does not apply.
 
 As first recorded, this repository declared a navigation contribution: an
@@ -305,7 +308,7 @@ resolved here.
    corrective.
 
    **The disposition is unchanged.** This record states the deep-link contract
-   (D3) and does not assert a tab order. ⛔ What changed is the ground: not
+   (D3, whose menu entry the note of 2027-01-02 removed) and does not assert a tab order. ⛔ What changed is the ground: not
    that no tab order is declared, but that the metadata record which declares
    it is not this ADR's to govern. The item stays in this section because a
    correction belongs beside the reading it corrects.

@@ -379,7 +379,8 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
           .toEqual({ host, locale, keywords: expect.arrayContaining(byLocale[locale]) });
       }
       // The source names sit on the item; Work Queues is plugin-sharing's.
-      if (!PLUGIN_ITEMS.has(host)) expect({ host, keywords: platformItem(host)?.keywords }).toEqual({ host, keywords: expect.arrayContaining(byLocale.en) });
+      if (!PLUGIN_ITEMS.has(host)) expect({ host, keywords: platformItem(host)?.keywords })
+        .toEqual({ host, keywords: [...(FORMER_LABEL[host] ? [FORMER_LABEL[host]!.en] : []), ...byLocale.en] });
     }
     for (const gone of ['nav_organization', 'nav_queue_members', 'nav_settings_failing_jobs', 'nav_standard_unit_settings']) {
       expect(platformItem(gone)).toBeUndefined();

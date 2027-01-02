@@ -7115,7 +7115,7 @@
       "title": "The identity positions (everyone, guest, platform_admin, org_owner, org_admin) open read-only with their own intro, the Sets tab says why it is empty, and What they can do says administrators always have access",
       "since": "v19.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -7133,7 +7133,7 @@
       ],
       "acceptance": [
         {
-          "clause": "each opens with its own intro: everyone page.intro.everyone (每位登录成员都有这个岗位…高权限不能放在这里), guest page.intro.guest, platform_admin page.intro.platformAdmin (平台运维身份，不由本组织分配…), org_owner and org_admin page.intro.orgIdentity (…在「用户与组织 → 当前组织」的「成员」中修改)",
+          "clause": "each opens with its own intro: everyone page.intro.everyone (每位登录成员都有这个岗位…高权限不能放在这里), guest page.intro.guest, platform_admin page.intro.platformAdmin (平台运维身份，不由本组织分配…), org_owner and org_admin page.intro.orgIdentity (…在「用户与组织 → 用户」中打开该用户的记录，在「组织」标签页中修改)",
           "oracle": "dom",
           "verify": "read the intro text per page against the zh setup-access words (setupAccess.positions.page.intro)",
           "evidence": "intro text per position"
@@ -7192,6 +7192,12 @@
           "date": "2026-12-30",
           "change": "Source anchor re-pointed: the zh words moved from the views' copy file to the setup-access i18n namespace. From source reading at origin/main 7dce723598, not yet re-run",
           "ref": "#47138"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-02",
+          "change": "the clause on the intros: page.intro.orgIdentity now sends the reader to the person's Organizations tab, because the Organization entry left the Setup menu. The note was read on the page in eleven languages",
+          "ref": "#48186"
         }
       ]
     },
