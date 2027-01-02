@@ -24,7 +24,7 @@ A quote is then read when its customer is read **and** its company is one covere
 
 | | Reads |
 |---|---|
-| Sam, a post in South | South's quotes and those marked with the group |
+| Sam, a post in South | South's quotes and those marked with their group |
 | A quote's owner, in any company | that quote, where they read the customer |
 | View All, or `readScope: 'org'`, on the quote | every company's |
 | A pending approver | the quote they decide on |
