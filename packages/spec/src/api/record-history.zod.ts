@@ -18,8 +18,8 @@ import { lazySchema } from '../shared/lazy-schema';
  *   answers 405 `OBJECT_API_METHOD_NOT_ALLOWED`.
  * - **Which fields.** Those the caller is served unmasked today, on both sides
  *   of a change. A field whose values the object or the field turns off
- *   (`fieldHistory`) is named without values. An update with no field left is
- *   not an entry.
+ *   (`fieldHistory`), whose type is masked, or whose type has no one-line text,
+ *   is named without values. An update with no field left is not an entry.
  * - **Where it starts.** At the record's own creation. A restored record is
  *   the same record.
  * - **What it never carries.** An IP address, a browser, a whole-record
@@ -68,7 +68,8 @@ export const RecordHistoryChangeSchema = lazySchema(() => z.object({
   field: z.string().describe('The changed field, by machine name.'),
   from: z.unknown().optional().describe(
     'The stored value before the change, `null` when it was empty. A lookup holds the target\'s id. Absent, with `to`, '
-    + 'when the field\'s values are not shown (`fieldHistory`).',
+    + 'when the field\'s values are not shown: `fieldHistory` is off for it, its type is masked, or its type has no '
+    + 'one-line text.',
   ),
   to: z.unknown().optional().describe('The stored value after the change; see `from`.'),
 }).strict());

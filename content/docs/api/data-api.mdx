@@ -1222,8 +1222,9 @@ do not offer a history.
 - **Fields.** Each field is judged by what the reader may read now, for the old
   value and the new one. A field the reader may not read, or reads masked, is
   left out, and an update with no other field is not listed. A field whose
-  values are turned off (`fieldHistory: false`), or whose type has no one-line
-  text, is named without `from` and `to`.
+  values are turned off (`fieldHistory: false`), whose type is masked (a
+  credential), or whose type has no one-line text, is named without `from` and
+  `to`.
 - **Lookups** hold the target's id. Read its title as you read any record.
 - **`actor.id`** is `null` when no person made the change. `name` is absent when
   the reader cannot read that user. `impersonatedBy`, `performedBy`,
@@ -1232,6 +1233,9 @@ do not offer a history.
   keeps its history. `complete`, on the last page, is `false` when older changes
   are no longer kept online: with an `archive` datasource, the audit log keeps
   90 days online unless the retention setting says otherwise.
+  An object that stores no creation time finds its start in the create entry:
+  once that entry is no longer online, the record is answered with no entries,
+  also where later changes are still online.
 - **Pages.** A page may hold fewer entries than `limit`. Only `nextCursor` says
   whether another follows.
 
