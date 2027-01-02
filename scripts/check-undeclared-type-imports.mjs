@@ -36,6 +36,8 @@
  * install without the hoist has nothing to compare: exit 3, never a pass.
  *
  * Exit: 0 clean · 1 findings · 3 prerequisite not met.
+ *
+ * dispatch-gates: no-path-population -- reads the installed store, which the manifests and the lockfile decide, and imports of every tracked TypeScript file
  */
 
 import { execFileSync } from 'node:child_process';
@@ -50,7 +52,7 @@ import { isEntrypoint } from './invoked-as.mjs';
 const ts = await requireDefaultExport('typescript', () => import('typescript'), import.meta.url);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HIDDEN_HOIST = 'node_modules/.pnpm/node_modules';
+const HIDDEN_HOIST = join('node_modules', '.pnpm', 'node_modules');
 const BUILTINS = new Set(builtinModules);
 
 /**
