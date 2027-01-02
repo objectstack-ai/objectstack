@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 // The plugin reaches `@objectstack/runtime` through a lazy `import()`; its first
 // load is paid here, at module top, never inside a clocked `it`.
 import { EMPTY_BOOT_STUB_ID } from '@objectstack/runtime';
-import { CAPABILITY_PROVIDERS, CLOUD_TIER_PROVIDER_IDENTITIES, ObjectKernel } from '@objectstack/core';
+import { CAPABILITY_PROVIDERS, CLOUD_TIER_PROVIDER_IDENTITIES, ObjectKernel, resetCloudManagedForTesting } from '@objectstack/core';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
@@ -32,10 +32,14 @@ beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mil-missing-capabilities-'));
     vi.stubEnv('OS_HOME', '/srv/os-home');
     vi.stubEnv('OS_TENANCY_POSTURE', undefined);
+    vi.stubEnv('OS_CLOUD_MANAGED', undefined);
+    vi.stubEnv('OS_CLOUD_URL', undefined);
+    resetCloudManagedForTesting();
 });
 afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
     vi.unstubAllEnvs();
+    resetCloudManagedForTesting();
 });
 
 /** Start the door on a server that runs `running`, with what it installed before; `empty`: a server started with no app. */
@@ -124,6 +128,27 @@ describe('what an install answers', () => {
         ]);
         expect(answers[1].message).toContain('"ai" and "governance", which this edition of ObjectStack does not have');
         expect(answers[1].hint).toBe('This cannot be turned on on this server.');
+    });
+
+    it('where someone else provides the environment, nothing is said of an edition', async () => {
+        vi.stubEnv('OS_CLOUD_MANAGED', '1');
+        const [only, ...more] = said(await (await start([], { empty: true }))(app(['automation', 'ai', 'governance'])));
+        expect(more).toEqual([]);
+        expect(only).toMatchObject({
+            hosted: true,
+            capabilities: [
+                { capability: 'automation', edition: 'open' }, { capability: 'ai', edition: 'cloud' }, { capability: 'governance', edition: 'cloud' },
+            ],
+            message: `"${APP}" requires "automation", "ai" and "governance", which this server does not run: its flows do not run.`,
+            hint: 'Whoever provides this environment has to turn this on.',
+        });
+    });
+
+    it('push needs a transport of its own where the server has no control plane', async () => {
+        const hint = async () => said(await (await start([], { empty: true }))(app(['push'])))[0].hint;
+        expect(await hint()).toMatch(/restart the server\.$/);
+        vi.stubEnv('OS_CLOUD_URL', 'off');
+        expect(await hint()).toContain('"push" also needs a `push` key there');
     });
 
     it('a service an item of the package needs counts as required', async () => {

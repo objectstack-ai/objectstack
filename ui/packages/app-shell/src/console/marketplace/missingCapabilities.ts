@@ -4,7 +4,8 @@
  * The services an installed app requires and this server does not run
  * (objectstack#48202), read from the `advisories` of an install-local answer:
  * the elements whose `rule` is {@link MISSING_CAPABILITY_RULE}. The door
- * decides which they are and which edition has each; ⛔ nothing here does.
+ * decides which they are and which edition has each, and says where someone
+ * else hosts the environment, who can turn on each; ⛔ nothing here does.
  */
 
 /** The door's rule id (`marketplace-install-local-missing-capabilities.ts`, `@objectstack/cloud-connection`). */
@@ -28,7 +29,7 @@ export function missingCapabilitiesOf(answer: unknown): MissingCapabilities | un
     if (!isRecord(advisory) || advisory.rule !== MISSING_CAPABILITY_RULE || !Array.isArray(advisory.capabilities)) continue;
     for (const entry of advisory.capabilities) {
       if (!isRecord(entry) || typeof entry.capability !== 'string') continue;
-      (entry.edition === 'open' ? out.turnOn : out.notInEdition).push(entry.capability);
+      (advisory.hosted === true || entry.edition === 'open' ? out.turnOn : out.notInEdition).push(entry.capability);
     }
   }
   return out.turnOn.length + out.notInEdition.length > 0 ? out : undefined;

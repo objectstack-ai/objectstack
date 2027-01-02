@@ -31,6 +31,7 @@ import {
     CAPABILITY_PROVIDERS,
     CLOUD_TIER_PROVIDER_IDENTITIES,
     isCloudManaged,
+    isControlPlaneDeclined,
     providesCapability,
     stackDeclaredCapabilities,
     stackItemCapabilities,
@@ -59,6 +60,8 @@ export interface MissingCapabilityAdvisory {
     hint: string;
     packageId: string;
     capabilities: Array<{ capability: string; edition: CapabilityEdition }>;
+    /** Set where someone else provides the environment: whoever does can turn on each of them, whichever edition has it. */
+    hosted?: true;
 }
 
 /** The slice of a kernel this reads: its plugin table. `hasPlugin` is `ObjectKernel`'s, `getPlugins` `LiteKernel`'s. */
@@ -132,13 +135,17 @@ function consequence(names: readonly string[]): string {
  */
 async function howToTurnOn(ctx: PluginContext, names: readonly string[]): Promise<string> {
     if (isCloudManaged()) return 'Whoever provides this environment has to turn this on.';
+    // With no transport of its own the service delivers through the control plane, and refuses to start where there is none.
+    const push = names.includes('push') && isControlPlaneDeclined()
+        ? ' "push" also needs a `push` key there that names a transport of its own: this server has no control plane, and without the key it does not start.'
+        : '';
     const { EMPTY_BOOT_STUB_ID, resolveObjectStackHome } = await import('@objectstack/runtime');
     if (providerProbe(ctx)?.([`plugin.app.${EMPTY_BOOT_STUB_ID}`])) {
         return `To turn this on, add ${listed(names)} to the \`requires\` list in the file `
-            + `${join(resolveObjectStackHome(), 'dist', 'objectstack.json')} on the server, then restart the server.`;
+            + `${join(resolveObjectStackHome(), 'dist', 'objectstack.json')} on the server, then restart the server.${push}`;
     }
     return `To turn this on, add ${listed(names)} to the \`requires\` list of the app this server starts from (in its `
-        + 'objectstack.config.ts, then build that app again), then restart the server.';
+        + `objectstack.config.ts, then build that app again), then restart the server.${push}`;
 }
 
 /**
@@ -151,6 +158,8 @@ export async function missingCapabilityAdvisories(
     body: unknown,
 ): Promise<MissingCapabilityAdvisory[]> {
     const missing = await missingCapabilitiesOf(ctx, body);
+    if (missing.length === 0) return [];
+    const hosted = isCloudManaged() || undefined;
     const advisory = (of: readonly MissingCapability[], message: string, hint: string): MissingCapabilityAdvisory => ({
         rule: REQUIRED_CAPABILITY_NOT_RUNNING,
         severity: 'warning',
@@ -160,9 +169,11 @@ export async function missingCapabilityAdvisories(
         hint,
         packageId,
         capabilities: of.map(({ capability, edition }) => ({ capability, edition })),
+        ...(hosted ? { hosted } : {}),
     });
-    const here = missing.filter((m) => m.edition === 'open');
-    const elsewhere = missing.filter((m) => m.edition !== 'open');
+    // A hosted environment runs the edition that has them all, so nothing is said of an edition there.
+    const here = missing.filter((m) => hosted || m.edition === 'open');
+    const elsewhere = missing.filter((m) => !hosted && m.edition !== 'open');
     const out: MissingCapabilityAdvisory[] = [];
     if (here.length > 0) {
         const names = here.map((m) => m.capability);

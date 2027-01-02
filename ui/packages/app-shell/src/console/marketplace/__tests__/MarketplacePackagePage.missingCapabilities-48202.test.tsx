@@ -117,6 +117,11 @@ describe('the install result names what the server does not run', () => {
     ]);
   });
 
+  it('where someone else hosts the environment, a service of another edition can be turned on too', async () => {
+    await install(succeeded([{ ...missing('cloud', 'ai'), hosted: true }]));
+    expect(linesOf(await screen.findByTestId('missing-capabilities'))).toEqual([`«${K}.title»`, `«${K}.turnOn|ai»`]);
+  });
+
   it('only the triggers are missing: the flows run, but do not start by themselves', async () => {
     await install(succeeded([missing('open', 'triggers')]));
     expect(linesOf(await screen.findByTestId('missing-capabilities'))).toEqual([`«${K}.title»`, `«${K}.flowStarts»`, `«${K}.turnOn|triggers»`]);
