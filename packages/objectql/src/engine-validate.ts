@@ -401,7 +401,7 @@ export async function validate(
   // numeric string on a number field is its number here, as on the write.
   // A write reduces each row to its own columns (`writeDataOwnKeys`); the
   // preview makes that same call here, so a dry run and the write judge one
-  // image of the row. An ordinary row is the same reference.
+  // image of the row. Each row is a copy.
   const submittedRows = writeDataOwnKeys(normalizeNumericStringValues(
     schemaForValidation,
     normalizeBlankTypedValues(schemaForValidation, Array.isArray(data) ? data : [data]),

@@ -3,7 +3,7 @@
 > **v5.0 update (2026):** Throughout this document, the term *project* has been renamed to *environment* (no aliases; CLI flags, URL paths, schemas, env vars all hard-renamed). See [ADR-0006 v4 — the v5.0 rename and its no-alias decision](./0006-project-environment-split.v4.md#the-v50-rename-and-its-no-alias-decision) for the rationale. The body below is preserved verbatim for historical context.
 
 
-**Status**: Accepted (2026-05-22) · Amended 2026-04-13 — branch concept removed (see §0 Amendment).
+**Status**: Accepted (2026-05-22) · Amended 2026-04-13 — branch concept removed (see §0 Amendment). · **Amended by [ADR-0171](./0171-syncable-packages-pull-push.md)** (2027-01-02, card #48432) — §2.7's option `writeMode: 'patch'` is closed: Studio writes no source file; see the dated note there.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0003](./0003-package-as-first-class-citizen.md), [ADR-0004](./0004-cloud-multi-kernel.md), [ADR-0005](./0005-metadata-customization-overlay.md), [ADR-0006 v4](./0006-project-environment-split.v4.md) (this record was originally built on v3, superseded by v4)
 **Supersedes (parts of)**: ad-hoc HMR wiring in `packages/metadata` and the local-only POST contract between CLI and runtime.
@@ -288,6 +288,8 @@ export interface MetadataRepository {
 - Watches with `chokidar`; on change, parses → diffs hash → emits event if changed.
 - Stores the change log as a JSONL file in `.objectstack/.log/<branch>.jsonl` (gitignored).
 - `put` is **read-only** by default in this implementation — the file system is owned by the developer's IDE. Cloud-mode Studio inline edits will use the Postgres backend instead. (Optional opt-in `writeMode: 'patch'` for future "Studio writes back to source files".)
+
+> **Note (2027-01-02, [ADR-0171](./0171-syncable-packages-pull-push.md), card #48432) — that option is closed.** `writeMode: 'patch'` was never built, and Studio writes no source file. A change made in Studio reaches the files of a syncable package by `os pull` or `os sync`, which a person or an agent runs.
 
 **`PostgresRepository`** (M1)
 - Schema: `metadata_items(org, branch, type, name, version, parent_version, body, hash, actor, message, ts, deleted)` with `(org, branch, type, name)` partial-unique index on `deleted=false`.

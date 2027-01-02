@@ -37,15 +37,28 @@ describe('checkImportCell: select and multiselect cells against the field option
     expect(checkImportCell('Bogus', PRIORITY, OFF)).toEqual({ code: 'invalid_option', value: 'Bogus' });
   });
 
-  it('takes an option label in any case, and an option value exactly, after trimming', () => {
-    for (const cell of ['High', 'high', 'HIGH', '  High ', 'lo', 'Low', 'LOW']) {
+  it('takes an option label and an option value in any case, after trimming', () => {
+    for (const cell of ['High', 'high', 'HIGH', '  High ', 'lo', 'LO', ' Lo ', 'Low', 'LOW']) {
       expect(checkImportCell(cell, PRIORITY, OFF), cell).toBeUndefined();
     }
   });
 
-  it('matches an option value case-sensitively, as the server does', () => {
-    // `LO` is not the value `lo`, and not the label `Low`.
-    expect(checkImportCell('LO', PRIORITY, OFF)).toEqual({ code: 'invalid_option', value: 'LO' });
+  it('refuses a cell that two values differing only by case both answer, as the server does', () => {
+    const field = { name: 's', label: 'S', type: 'select', options: [{ label: 'One', value: 'ab' }, { label: 'Two', value: 'AB' }] };
+    expect(checkImportCell('ab', field, OFF)).toBeUndefined();
+    expect(checkImportCell('AB', field, OFF)).toBeUndefined();
+    expect(checkImportCell('Ab', field, OFF)).toEqual({ code: 'invalid_option', value: 'Ab' });
+  });
+
+  it('takes the label the author wrote beside the translated one (objectstack#48313)', () => {
+    const zh = { ...PRIORITY, options: [{ label: '低', value: 'lo' }, { label: '高', value: 'high' }] };
+    const zhTags = { ...TAGS, options: [{ label: '红', value: 'red' }, { label: '蓝', value: 'blue' }] };
+    const authored = { ...OFF, authoredOptions: new Map([['priority', PRIORITY.options], ['tags', TAGS.options]]) };
+    expect(checkImportCell('Low', zh, OFF)).toEqual({ code: 'invalid_option', value: 'Low' });
+    for (const cell of ['Low', ' low ', '低', 'lo', 'LO']) expect(checkImportCell(cell, zh, authored), cell).toBeUndefined();
+    expect(checkImportCell('Red、蓝', zhTags, authored)).toBeUndefined();
+    expect(checkImportCell('Red、Bogus', zhTags, authored)).toEqual({ code: 'invalid_option', value: 'Bogus' });
+    expect(checkImportCell('Bogus', zh, authored)).toEqual({ code: 'invalid_option', value: 'Bogus' });
   });
 
   it('compares a numeric option value as text', () => {

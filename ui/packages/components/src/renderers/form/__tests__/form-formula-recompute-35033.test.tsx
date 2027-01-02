@@ -252,6 +252,26 @@ describe('form renderer — formula fields recomputed from the live inputs (obje
     expect(screen.getByLabelText(/Mine note/).getAttribute('aria-required')).toBe('true');
   });
 
+  it('a group\'s rule on a formula the form cannot compute hides its heading and its placed table alike (objectstack#48062)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gate = { visibleWhen: "record.tier == 'gold'", visibleWhenFault: 'hidden' };
+    const { container, getObjectSchema } = renderOrderForm({
+      fields: [
+        ...INPUTS,
+        { name: 'vip', label: 'VIP', type: 'section-divider', ...gate },
+        { name: 'vip_lines', label: '', type: 'form-slot', ...gate },
+        { name: 'open_lines', label: '', type: 'form-slot' },
+        VIP_NOTE,
+      ],
+    });
+    await waitFor(() => expect(getObjectSchema).toHaveBeenCalled());
+    // The field's own rule is dropped once the plan has landed; the group's stay.
+    await waitFor(() => expect(row('vip_note')).not.toBeNull());
+    expect(container.querySelector('[data-form-slot="open_lines"]')).not.toBeNull();
+    expect(container.querySelector('[data-form-slot="vip_lines"]')).toBeNull();
+    expect(screen.queryByText('VIP')).toBeNull();
+  });
+
   it('a formula calling current_user.can() stays unservable with a user bound: the field is shown and required', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { getObjectSchema } = renderTaskForm({ fields: [OWNER, EDIT_NOTE] });
