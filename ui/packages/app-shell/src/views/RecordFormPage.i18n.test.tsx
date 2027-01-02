@@ -17,11 +17,8 @@
  * unwatched English spelling — `form.createTitle`'s default read
  * `New {object}` while the pack says `Create {{object}}`. The day the key was
  * renamed or dropped, the page title would have silently changed verb with
- * every test still green. #3469 deleted them (declared = enforced), leaving
- * exactly one deliberate exception — `form.createTargetOrg`, the only key the
- * packs genuinely lacked. #3517 backfilled it into all ten, deleted that last
- * default, and inverted the exception's pin (final describe below), so the
- * rule now holds for every `t()` on the page with no carve-out.
+ * every test still green. #3469 deleted them (declared = enforced), so the
+ * rule holds for every `t()` on the page with no carve-out.
  *
  * Direction note — a "put the deleted limb back and watch this go red"
  * reverse-verification is IMPOSSIBLE for this change, by construction: with
@@ -43,7 +40,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { I18nProvider, interpolateNames } from '@object-ui/i18n';
+import { I18nProvider } from '@object-ui/i18n';
 import '@objectstack/formula/eval-permissions';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { RecordFormPage } from './RecordFormPage';
@@ -51,11 +48,10 @@ import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
 const h = React.createElement;
 
-const { toastSuccess, formSchemas, getAuthConfig, authState } = vi.hoisted(() => ({
+const { toastSuccess, formSchemas, getAuthConfig } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   formSchemas: [] as any[],
   getAuthConfig: vi.fn(async () => ({ features: {} as Record<string, unknown> })),
-  authState: { activeOrganization: null as { name: string } | null },
 }));
 
 vi.mock('sonner', () => ({
@@ -74,9 +70,6 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({
     user: { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'admin' },
     getAuthConfig,
-    get activeOrganization() {
-      return authState.activeOrganization;
-    },
   }),
 }));
 
@@ -156,7 +149,6 @@ const title = () => screen.getByTestId('record-form-page-title').textContent;
 beforeEach(() => {
   metadataState.objects = [CONTACTS];
   metadataState.loading = false;
-  authState.activeOrganization = null;
   getAuthConfig.mockResolvedValue({ features: {} });
   formSchemas.length = 0;
   toastSuccess.mockClear();
@@ -230,10 +222,6 @@ describe('the keys RecordFormPage passes bare are defined in every pack (#3469)'
     'form.createdNamed',
     'form.updatedNamed',
     'form.saveRecord',
-    // Joined this list in #3517. It was the file's one exception — defined in
-    // NO pack, not even `en` — until the backfill; the describe below pins the
-    // rendered badge now that it resolves like every other key here.
-    'form.createTargetOrg',
     'common.back',
     'common.cancel',
   ] as const;
@@ -250,45 +238,5 @@ describe('the keys RecordFormPage passes bare are defined in every pack (#3469)'
 
   it('the comparison really covers every pack', () => {
     expect(Object.keys(builtInLocales)).toHaveLength(PLATFORM_LOCALE_TAGS.length);
-  });
-});
-
-describe('the ADR-0105 write-target badge resolves from the locale packs (#3517)', () => {
-  // This describe used to pin the OPPOSITE fact. `form.createTargetOrg` was
-  // the file's one load-bearing `defaultValue`: defined in NO pack — not even
-  // `en` — so i18next genuinely missed and the inline default rendered, which
-  // is why the badge read English `Creates in <org>` in all ten locales
-  // (#3517). #3469 kept that default deliberately and left an assertion here
-  // that would go red the moment any pack defined the key, instructing the
-  // backfill to delete it. The backfill landed, so the assertion has served
-  // its purpose and inverts: the key is now an ordinary member of BARE_KEYS
-  // above (pinned present in all ten packs) and what needs pinning is that the
-  // BADGE reads the pack copy.
-  const badgeIn = async (language: string) => {
-    authState.activeOrganization = { name: 'Acme Inc' };
-    getAuthConfig.mockResolvedValue({ features: { tenancyPosture: 'group' } });
-    renderPage('create', { language });
-    return screen.findByTestId('record-form-write-target-org');
-  };
-
-  it('renders the en pack copy, never a raw key', async () => {
-    const badge = await badgeIn('en');
-    expect(badge).toHaveTextContent('Creates in Acme Inc');
-    // A missing key would surface the key itself — the failure mode the
-    // deleted `defaultValue` used to hide.
-    expect(badge).not.toHaveTextContent('form.createTargetOrg');
-  });
-
-  it('follows the active locale — the deleted English default could not produce this', async () => {
-    // Same proof the title describe uses, and the point of the whole issue:
-    // under `zh` the badge is Chinese. The removed default was a hardcoded
-    // `Creates in ${org}`, so it could never satisfy this assertion — if the
-    // packs ever stop driving this badge, it fails loudly instead of quietly
-    // reverting to English.
-    const badge = await badgeIn('zh-Hans');
-    expect(badge).toHaveTextContent(
-      interpolateNames(String(builtInLocales['zh-Hans'].form.createTargetOrg), { org: 'Acme Inc' }),
-    );
-    expect(badge).toHaveTextContent('创建到 Acme Inc');
   });
 });

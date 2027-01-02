@@ -753,7 +753,7 @@ describe('managed extension fields (ADR-0105 D7)', () => {
     ).toEqual([]);
     // Positive half: the objects that ARE compared are the ones we think.
     expect(Object.keys(MANAGED_EXTENSION_FIELDS).filter((object) => byObject[object]).sort())
-      .toEqual(['sys_invitation', 'sys_organization', 'sys_user']);
+      .toEqual(['sys_account', 'sys_invitation', 'sys_organization', 'sys_user']);
   });
 
   it('no declared extension field collides with better-auth\'s own schema', () => {

@@ -36,9 +36,12 @@ describe('useSettledSchema', () => {
     expect(result.current.def).toBeNull();
   });
 
-  it('settles immediately with ready=true, def=null when the key is empty', async () => {
+  it.each([
+    ['empty', ''],
+    ['missing, as a node that names no object leaves it', undefined as unknown as string],
+  ])('settles immediately with ready=true, def=null when the key is %s', async (_case, key) => {
     const ds: any = { getObjectSchema: vi.fn().mockResolvedValue({ fields: {} }) };
-    const { result } = renderHook(() => useSettledSchema('', ds));
+    const { result } = renderHook(() => useSettledSchema(key, ds));
 
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(result.current.def).toBeNull();

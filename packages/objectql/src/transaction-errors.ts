@@ -149,9 +149,20 @@ export const CROSS_DATASOURCE_TRANSACTION_WRITE_CODE = 'ERR_CROSS_DATASOURCE_TRA
  * `event`) never reach this error — they are carved out and executed outside
  * the transaction on their own connection. See `enforceTransactionOrigin` and
  * `isSystemLedgerObject` in the engine.
+ *
+ * [#47852] It declares `status: 400`: the request asked one transaction for
+ * two datasources, and splitting it is the caller's to do. Undeclared, the
+ * atomic batch doors answered it as a server fault with its sentence withheld.
+ *
+ * ⚠️ So the sentence reaches the caller of a batch, and it does so BEFORE the
+ * security middleware has judged the write. It names the object and the
+ * operation, which a batch caller sent, and never a datasource: those stay on
+ * the error's fields, for the log and for code. Keep it under the 500
+ * characters a door lets through, or the remedy at its end is cut.
  */
 export class CrossDatasourceTransactionWriteError extends Error {
   readonly code = CROSS_DATASOURCE_TRANSACTION_WRITE_CODE;
+  readonly status = 400;
 
   constructor(
     public readonly object: string,
@@ -160,15 +171,10 @@ export class CrossDatasourceTransactionWriteError extends Error {
     public readonly transactionDatasource: string,
   ) {
     super(
-      `${operation} of '${object}' inside transaction() resolves to datasource '${datasource}', but the ` +
-        `transaction is open on '${transactionDatasource}' and covers only that connection — refused. ` +
-        'Executing it anyway would either run the statement on the wrong connection (the pre-v17 defect: ' +
-        'the row lands in a database that may not even have the table) or commit it on its own, so a ' +
-        'rollback of this transaction would leave it behind while the caller is told only that the whole ' +
-        'unit failed. Fix it one of two ways: keep every object written inside one transaction() on one ' +
-        `datasource (move the object, or drop the datasourceMapping rule that routes '${object}' to ` +
-        `'${datasource}'), or split the work into per-datasource units and have the caller reconcile them ` +
-        'explicitly — cross-driver atomicity is not something this engine provides. Nothing was written.',
+      `${operation} of '${object}' was refused before it ran: one transaction covers one datasource, and ` +
+        `'${object}' is on another datasource than this transaction. Nothing was written. Send its writes in requests ` +
+        'of their own: one record at a time, or as a batch of that object without `options.atomic`. In code, use one ' +
+        'transaction per datasource, or keep the objects on one (`datasource`, `datasourceMapping`).',
     );
     this.name = 'CrossDatasourceTransactionWriteError';
   }

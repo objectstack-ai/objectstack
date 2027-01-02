@@ -32,7 +32,7 @@
  * declared `scale` is pinned as inert too.
  *
  * The width is the widget's ONE width, so it reaches the edit affordances too
- * (`step`, and the blur rounding) — pinned below. Leaving those at 2 would
+ * (`step`, and the places a typed amount may have) — pinned below. Leaving those at 2 would
  * produce a JPY field that displays whole yen but offers a 0.01 spinner step
  * and rounds typed input to 1234.56 yen; reading `precision` there would give
  * a DECIMAL(18,2) amount a `1e-18` step.
@@ -214,31 +214,24 @@ describe('CurrencyField — the derived width is the widget\'s ONE width', () =>
     expect(screen.getByRole('spinbutton')).toHaveAttribute('step', '1');
   });
 
-  it('blur rounds a typed amount to the currency\'s own unit', () => {
+  // objectstack#47742 — judged at that width and said, never rounded to it.
+  it.each([
+    ['JPY', { currency: 'JPY' }, '1234.56', 'amount must be a whole number'],
+    ['USD', { currency: 'USD' }, '1234.567', 'Decimal places allowed in amount: 2'],
+    ['USD with `precision: 18`', { currency: 'USD', precision: 18 }, '1234.567', 'Decimal places allowed in amount: 2'],
+    ['KWD', { currency: 'KWD' }, '1.2345', 'Decimal places allowed in amount: 3'],
+  ])('a typed amount with more places than %s has is refused, and not rounded', (_name, field, text, message) => {
     const onChange = vi.fn();
-    renderField(null, { currency: 'JPY' }, { onChange });
+    function Host() {
+      const [value, setValue] = React.useState<any>(null);
+      return <CurrencyField field={{ name: 'amount', type: 'currency', ...field } as any} value={value} onChange={(v: any) => { onChange(v); setValue(v); }} />;
+    }
+    render(<Host />);
     const input = screen.getByRole('spinbutton');
-    fireEvent.change(input, { target: { value: '1234.56' } });
-    fireEvent.blur(input, { target: { value: '1234.56' } });
-    // Before objectui#4361: 1234.56 yen — a sub-unit amount the currency cannot express.
-    expect(onChange).toHaveBeenLastCalledWith(1235);
-  });
-
-  it('blur on a `precision: 18` USD field rounds to cents', () => {
-    const onChange = vi.fn();
-    renderField(null, { currency: 'USD', precision: 18 }, { onChange });
-    const input = screen.getByRole('spinbutton');
-    fireEvent.change(input, { target: { value: '1234.567' } });
-    fireEvent.blur(input, { target: { value: '1234.567' } });
-    expect(onChange).toHaveBeenLastCalledWith(1234.57);
-  });
-
-  it('CONTROL: blur on a USD field still rounds to cents', () => {
-    const onChange = vi.fn();
-    renderField(null, { currency: 'USD' }, { onChange });
-    const input = screen.getByRole('spinbutton');
-    fireEvent.change(input, { target: { value: '1234.567' } });
-    fireEvent.blur(input, { target: { value: '1234.567' } });
-    expect(onChange).toHaveBeenLastCalledWith(1234.57);
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.blur(input);
+    expect(onChange.mock.calls).toEqual([[Number(text)]]);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 });

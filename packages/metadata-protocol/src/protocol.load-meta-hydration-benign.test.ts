@@ -187,7 +187,7 @@ describe('loadMetaFromDb — an unprovisioned store is benign, by error TYPE (#5
             // truth — including `storeUnavailable: false` (#5897). An
             // un-provisioned store is not an outage, and a bit that fired here
             // would turn every first boot into a boot-time `error`.
-            expect(res).toEqual({ loaded: 0, errors: 0, invalid: 0, storeUnavailable: false });
+            expect(res).toEqual({ loaded: 0, errors: 0, invalid: 0, storeUnavailable: false, notRead: [], unservedObjects: [] });
             // …and a healthy first boot owes the operator no warning line.
             expect(
                 warn.mock.calls.map((c) => String(c[0])),
@@ -228,7 +228,7 @@ describe('loadMetaFromDb — every other read failure stays loud (#5841)', () =>
 
         // #5897 — the counts are unchanged (nothing was loaded, and truthfully
         // so), but the shape now ALSO says why: the read never happened.
-        expect(res).toEqual({ loaded: 0, errors: 0, invalid: 0, storeUnavailable: true });
+        expect(res).toEqual({ loaded: 0, errors: 0, invalid: 0, storeUnavailable: true, notRead: [], unservedObjects: [] });
         const skipped = warn.mock.calls
             .map((c) => String(c[0]))
             .filter((m) => m.startsWith(SKIPPED));
@@ -289,7 +289,7 @@ describe('loadMetaFromDb — every other read failure stays loud (#5841)', () =>
         const { storeUnavailable: _o, ...outageCounts } = outage;
         const { storeUnavailable: _e, ...emptyCounts } = emptyStore;
         expect(outageCounts).toEqual(emptyCounts);
-        expect(outageCounts).toEqual({ loaded: 0, errors: 0, invalid: 0 });
+        expect(outageCounts).toEqual({ loaded: 0, errors: 0, invalid: 0, notRead: [], unservedObjects: [] });
 
         expect(warn).toHaveBeenCalled();
     });

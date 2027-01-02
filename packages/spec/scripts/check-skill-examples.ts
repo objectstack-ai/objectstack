@@ -1724,7 +1724,7 @@ function prerequisiteNotMet(text: string): never {
  * page-line arithmetic (`bodyStartLine + line - 1`) is the part that silently
  * drifts: a diagnostic pointing at the wrong line is worse than none.
  */
-function selfTest(): never {
+function selfTest(): 0 {
   const failures: string[] = [];
   const check = (cond: boolean, msg: string): void => {
     if (!cond) failures.push(msg);
@@ -3139,7 +3139,7 @@ function selfTest(): never {
       '    behind a self-package is reported only for a surface that asks; and the platform skill\n' +
       '    is read by the platform surface alone.',
   );
-  process.exit(0);
+  return 0;
 }
 
 /**
@@ -3370,7 +3370,11 @@ function pkgName(pkgDir: string): string {
 }
 
 function main() {
-  if (SELF_TEST) selfTest();
+  // No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
+  if (SELF_TEST) {
+    process.exitCode = selfTest();
+    return;
+  }
 
   assertDistinctBuildDirs();
   assertGitignoredBuildDirs();
