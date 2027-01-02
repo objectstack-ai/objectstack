@@ -26,7 +26,7 @@
  *    line does.
  *
  * Further `details` members carry what the reason is about, as data
- * (`count` and `objects` for `objects_bound`, `keys` for `undeclared_key`).
+ * (`count`, `objects` and `packages` for `objects_bound`, `keys` for `undeclared_key`).
  *
  * ## The envelope is declared here, so the route relays it
  *

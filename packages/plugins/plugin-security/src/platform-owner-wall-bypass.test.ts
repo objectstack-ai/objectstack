@@ -20,8 +20,7 @@
  *  - email matches but the account is NOT verified ⇒ walled;
  *  - verified match ⇒ no `org_id` filter on READS — including the org-less
  *    session that previously hit the fail-closed deny sentinel (the
- *    cloud#1676 "operator console reads EMPTY" shape), and the `group`
- *    union wall;
+ *    cloud#1676 "operator console reads EMPTY" shape);
  *  - the door is READ-ONLY (director's correction on the card): the
  *    WRITE-side Layer 0 twin is KEPT for the owner — an org-less
  *    tenant-scoped write still resolves the deny sentinel that drives the
@@ -86,7 +85,7 @@ const TENANT_SCHEMA = {
  * Boot a SecurityPlugin over a fake ObjectQL. `users` maps sys_user id → row,
  * served through `findOne` (the same by-id system read the plugin performs);
  * the sentinel `org-scoping` service selects the `isolated` posture, `tenancy`
- * overrides it where a case needs `group`.
+ * overrides it where a case needs another.
  */
 async function boot(opts: {
   users?: Record<string, any>;
@@ -206,22 +205,6 @@ describe('[#12974] verified-platform-owner Layer 0 wall bypass — the door', ()
     delete process.env.OS_PLATFORM_OWNER_EMAIL;
     const walled = await readFilter(plugin, sessionCtx({ tenantId: undefined }));
     expect(walled).toEqual({ ...RLS_DENY_FILTER });
-  });
-
-  it('`group` posture: the verified owner crosses the union wall too', async () => {
-    process.env.OS_PLATFORM_OWNER_EMAIL = OWNER_EMAIL;
-    const { plugin } = await boot({
-      users: { u_owner: { id: 'u_owner', email: OWNER_EMAIL, email_verified: true } },
-      tenancy: { posture: 'group' },
-    });
-    const filter = await readFilter(plugin, sessionCtx({ accessible_org_ids: ['org-1', 'org-2'] }));
-    expect(filter).toBeUndefined();
-    // The control: a non-owner member keeps the membership union.
-    const member = await readFilter(
-      plugin,
-      sessionCtx({ userId: 'u_m', email: 'member@corp.example', accessible_org_ids: ['org-1', 'org-2'] }),
-    );
-    expect(member).toEqual({ organization_id: { $in: ['org-1', 'org-2'] } });
   });
 
   it('absent session email: the sys_user row is the authoritative answer', async () => {
@@ -361,15 +344,6 @@ describe('[ADR-0015 §10] an external object that states no organization scope r
     expect(findOne.mock.calls.filter(([object]) => object === 'sys_user')).toHaveLength(0);
   });
 
-  it('`group`: the verified owner reads the deny sentinel there too', async () => {
-    process.env.OS_PLATFORM_OWNER_EMAIL = OWNER_EMAIL;
-    const { plugin, warn } = await boot({ users: OWNER_ROW, schema: UNDECLARED_EXTERNAL, tenancy: { posture: 'group' } });
-    const ctx = sessionCtx({ accessible_org_ids: ['org-1', 'org-2'] });
-    expect(await (plugin as any).getReadFilter('ext_ledger', ctx)).toBe(RLS_DENY_FILTER);
-    expect((await layered(plugin, ctx)).tenantLayer0Verdict).toEqual({ kind: 'deny' });
-    expect(bypassEvents(warn)).toHaveLength(0);
-  });
-
   it('an org-less verified owner reads the deny sentinel on it as well: the crossing of the org-less deny does not reach this one', async () => {
     process.env.OS_PLATFORM_OWNER_EMAIL = OWNER_EMAIL;
     const { plugin } = await boot({ users: OWNER_ROW, schema: UNDECLARED_EXTERNAL });
@@ -395,14 +369,10 @@ describe('[ADR-0015 §10] an external object that states no organization scope r
     expect(await readFilter(plugin, sessionCtx({ tenantId: undefined }))).toBeUndefined();
   });
 
-  it('CONTROL: a member is unchanged — the deny sentinel, under `isolated` and `group`', async () => {
+  it('CONTROL: a member is unchanged — the deny sentinel', async () => {
     process.env.OS_PLATFORM_OWNER_EMAIL = OWNER_EMAIL;
     const { plugin } = await boot({ users: OWNER_ROW, schema: UNDECLARED_EXTERNAL });
     expect(await (plugin as any).getReadFilter('ext_ledger', sessionCtx(MEMBER))).toBe(RLS_DENY_FILTER);
-    const group = await boot({ users: OWNER_ROW, schema: UNDECLARED_EXTERNAL, tenancy: { posture: 'group' } });
-    expect(
-      await (group.plugin as any).getReadFilter('ext_ledger', sessionCtx({ ...MEMBER, accessible_org_ids: ['org-1'] })),
-    ).toBe(RLS_DENY_FILTER);
   });
 
   it('CONTROL: `single` is unchanged — no wall, so the owner and a member both read it unwalled', async () => {

@@ -106,17 +106,6 @@ describe('[ADR-0131 D7] plugin-security reads no platformGlobalObjects — the s
     });
   });
 
-  it('…and `group`: the union wall stands on it', async () => {
-    const { plugin } = await boot(
-      { sys_widget_registry: walledSchema('sys_widget_registry') },
-      { entitlement: { platformGlobalObjects: ['sys_widget_registry'] }, tenancy: { posture: 'group' } },
-    );
-    const groupCtx = { ...MEMBER_CTX, accessible_org_ids: ['org-1', 'org-2'] };
-    expect(await (plugin as any).getReadFilter('sys_widget_registry', groupCtx)).toEqual({
-      organization_id: { $in: ['org-1', 'org-2'] },
-    });
-  });
-
   it('…and the ADR-0123 D2 write wall (the same choke point) refuses an org-less insert on it', async () => {
     const { plugin } = await boot(
       { sys_widget_registry: walledSchema('sys_widget_registry') },

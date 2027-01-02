@@ -124,7 +124,7 @@ jobs:
           permission-merge-queues: write
           permission-contents: write
           permission-issues: write
-          permission-pull-requests: read
+          permission-pull-requests: write
 
       - name: Remove it from the queue
         if: steps.look.outputs.remove == 'true'

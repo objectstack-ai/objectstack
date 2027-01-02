@@ -40,7 +40,8 @@ import { verifyFileReferences, type FileReferenceReport } from './verify-file-re
  * A run passes only when the reconciliation reports ZERO blocking
  * discrepancies AND neither scan was truncated (`ok` covers only what was
  * read) AND no record was left unconverted because the caller may not rewrite
- * it (`leaveRecords`: a sealed row whose rewrite cannot be signed for). Advisory findings — external URLs awaiting a modelling decision,
+ * it (`leaveRecords`: a sealed row whose rewrite cannot be signed for) AND the
+ * caller names no data in use that the run did not see (`notExamined`). Advisory findings — external URLs awaiting a modelling decision,
  * stale owners, unreferenced files — never gate: they cost storage, not data.
  *
  * ## Dry run writes NOTHING
@@ -83,6 +84,12 @@ export interface FilesToReferencesOptions {
    * converted, and while there is one the gate does not pass.
    */
   leaveRecords?: BackfillOptions['leaveRecords'];
+  /**
+   * Data in use that the caller knows this run does not see (an object whose
+   * datasource could not be connected), as a sentence. While there is some the
+   * gate does not pass: the flag would vouch for it unexamined.
+   */
+  notExamined?: string | null;
 }
 
 export interface FilesToReferencesResult {
@@ -143,6 +150,7 @@ export async function runFilesToReferencesMigration(
         'collected, a malformed file value is not refused, and the media columns are not moved; no data is lost',
     );
   }
+  if (options.notExamined) gateFailures.push(options.notExamined);
   const gatePassed = gateFailures.length === 0;
 
   // ⛔ Never from a run narrowed by `objects` (see the header): the flag is a
@@ -171,6 +179,7 @@ export async function runFilesToReferencesMigration(
           unresolvable: backfill.unresolvable,
         },
         truncated: backfill.truncated || verify.truncated,
+        ...(options.notExamined ? { not_examined: options.notExamined } : {}),
       },
     });
   }

@@ -784,6 +784,37 @@
           "ctx.api"
         ]
       }
+    },
+    {
+      "id": 36,
+      "prompt": "Our engineering change orders go to the engineering lead for approval (the position `engineering_lead`). The engineer who drew the order up is in its `design_engineer` field. Often a colleague or the project assistant submits it for them, and our engineering lead sometimes draws up orders himself. The person who drew up a change order must never be the one who approves it, whoever submits it. Write the approval node's `config`, and say who decides when the engineering lead drew the order up.",
+      "expected_output": "The approval node names `approvers: [{ type: 'position', value: 'engineering_lead' }]` and `excludeUsersInFields: ['design_engineer']`: the people that user field of the record holds when the request opens are taken off the approvers, however they would reach the step (the position, a substitute, a reassignment), and their approval is refused. Marking the submitter alone (`excludeSubmitter: true`) does not do it, because somebody else submits the order: the engineer would still be asked as holder of the position; the two keys work together. A second step or an edge condition on the field does not do it either: it keeps the engineer out of one route and not out of a substitution or a reassignment. When the engineering lead drew the order up nobody is left, and `onEmptyApprovers` says who stands in: the organization's administrators by default (`admin_rescue`), or `fallback` with `fallbackApprovers` to name a deputy; the automatic approval policy is refused beside this key. The `design_engineer` field should be read-only for the people it keeps out.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "excludeUsersInFields",
+          "design_engineer",
+          "onEmptyApprovers"
+        ],
+        "must_contain_any": [
+          [
+            "type: 'position'",
+            "type: \"position\"",
+            "\"type\": \"position\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "onEmptyApprovers: 'auto_approve'",
+          "onEmptyApprovers: \"auto_approve\"",
+          "\"onEmptyApprovers\": \"auto_approve\"",
+          "record.design_engineer !=",
+          "design_engineer != current_user",
+          "record.design_engineer ==",
+          "{ type: 'expression'",
+          "{ type: \"expression\"",
+          "\"type\": \"expression\""
+        ]
+      }
     }
   ]
 }

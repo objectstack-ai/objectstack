@@ -39,6 +39,7 @@ import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import {
     ConflictError,
+    assertPlatformRelease,
     assertProtocolCompat,
     isInstalledOrganizationCustomizationPackage,
     organizationCustomizationRefusalError,
@@ -1155,6 +1156,7 @@ export class ProtocolPackageCommitsFacet {
         // 5. The handshake `installPackage` asks too — asked here so a refusal
         //    precedes the base.
         assertProtocolCompat(declared.data.manifest);
+        assertPlatformRelease(declared.data.manifest);
 
         // 6. A NEW base, under a namespace nobody owns.
         const registry: any = (host.engine as any).registry;
@@ -1541,7 +1543,9 @@ export class ProtocolPackageCommitsFacet {
      *   other item keeps its newest-first place. A restore whose body
      *   a judge refused is asked again once the revert has changed another
      *   row ({@link revertWalk}): a view that names a field again is judged
-     *   with the object that holds the field back in place.
+     *   with the object that holds the field back in place. So is a removal
+     *   refused because something still holds the item: what holds it can be of
+     *   the same commit.
      * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,
@@ -1566,7 +1570,7 @@ export class ProtocolPackageCommitsFacet {
      *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
      *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'getServicesRegistry' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -2015,8 +2019,8 @@ export class ProtocolPackageCommitsFacet {
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }
-                    // …and a position or permission set people still hold is not
-                    // removed, as the delete door refuses it (`protocol-held-name.ts`).
+                    // …and a position or permission set people still hold, or a
+                    // datasource with objects on it, is not removed, as the delete door refuses it (`protocol-held-name.ts`).
                     const heldName = current ? await heldNameDeleteRefusal(host, {
                         singularType: singularPlanType(it), name: it.name, packageId: commitPackageId,
                         stillShipped: host.isArtifactBacked(it.type, it.name)
@@ -2024,7 +2028,8 @@ export class ProtocolPackageCommitsFacet {
                         ...(request.actor ? { actor: request.actor } : {}),
                     }) : undefined;
                     if (heldName) {
-                        failed.push({ type: it.type, name: it.name, error: heldName.message, code: heldName.code });
+                        // What holds it can be of this commit, and not taken back yet.
+                        refusedForNow(it, { type: it.type, name: it.name, error: heldName.message, code: heldName.code });
                         continue;
                     }
                     // Created by this commit → soft-remove (metadata only; table stays).
