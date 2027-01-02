@@ -114,6 +114,7 @@ export class CompatibilitySectionFacet {
   static objectStorageOf(this: Pick<CompatibilitySectionHost, '_registry' | 'drivers' | 'resolveDatasourceBinding'>, objectName: string, stored?: unknown): ObjectStorage {
     const registered = this._registry.getObject(objectName);
     // An object the registry does not hold (its registration was refused) is routed by its stored definition.
+    // Only by the datasource that definition names: its package's default is not read, as no door is known to reach that.
     const object = (registered ?? stored ?? { name: objectName }) as { name?: string; datasource?: string };
     const at = { object: objectName, table: StorageNameMapping.resolveTableName({ ...object, name: object.name ?? objectName }) };
     if (isFederatedObject(object)) return { ...at, external: true };
