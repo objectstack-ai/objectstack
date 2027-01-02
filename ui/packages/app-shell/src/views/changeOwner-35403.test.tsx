@@ -292,7 +292,9 @@ describe('the default edit form shows the owner read-only, with the action besid
     mountForm(freshId(), withHidden(true));
     expect(screen.queryByTestId('form-owner-line')).toBeNull();
     expect(screen.queryByText('Account Manager')).toBeNull();
-    mountForm(freshId(), withHidden(false));
+    const shown = freshId();
+    seedRecordVerdict(null, 'crm_deal', shown, 'transfer', Promise.resolve(DENY));
+    mountForm(shown, withHidden(false));
     expect(screen.getByTestId('form-owner-line')).toBeTruthy();
   });
 
