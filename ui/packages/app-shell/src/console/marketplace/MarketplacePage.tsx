@@ -81,6 +81,7 @@ import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
+import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
@@ -889,6 +890,7 @@ function MarketplacePageBody() {
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
               <ClosedSetsNote sets={orgMsg.closedSets} />
               <FlowAddressesNote advisories={orgMsg.advisories} />
+              <UniqueRulesNote advisories={orgMsg.advisories} remedy="reinstall" />
               <OpenAddressesNote source={orgMsg} />
               {orgMsg.ok && orgMsg.credentials ? (
                 <ConnectorCredentialsStep

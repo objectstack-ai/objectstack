@@ -152,6 +152,7 @@ import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
+import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -1113,6 +1114,7 @@ function MarketplacePackagePageBody() {
           ok: true,
           message: t('marketplace.install.unmanagedSuccess', { version: result.version, name, base: result.targetPackageId }),
           unmanaged: { strippedLocks: result.strippedLocks },
+          advisories: result.advisories,
           ...withProtocolNote,
         });
         emitMetadataRefresh();
@@ -1785,6 +1787,7 @@ function MarketplacePackagePageBody() {
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
         <ClosedSetsNote sets={localResult.closedSets} />
         <FlowAddressesNote advisories={localResult.advisories} />
+        <UniqueRulesNote advisories={localResult.advisories} remedy={localResult.unmanaged ? 'saveCopy' : 'reinstall'} />
         <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:

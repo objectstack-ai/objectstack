@@ -318,6 +318,13 @@ const zhHant = {
           reason: '原因：{{reason}}',
           open: '開啟「應用升級提示」',
         },
+        uniqueRules: {
+          title: '以下「唯一」設定尚未生效，因為已有記錄存在重複值：',
+          together: '{{object}}（多個欄位組合）',
+          reinstall: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再在應用市場中開啟該應用，選擇「重新安裝」。',
+          importAgain: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再匯入一次同一個檔案。',
+          saveCopy: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再在應用搭建中開啟該物件，改動任意一處（例如填寫描述）並儲存。',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

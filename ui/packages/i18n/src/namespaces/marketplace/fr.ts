@@ -373,6 +373,13 @@ const fr = {
         reason: "Raison : {{reason}}",
         open: "Ouvrir Avis de mise à niveau",
       },
+      uniqueRules: {
+        title: 'Le réglage « Unique » n’est pas encore appliqué, car des enregistrements existants répètent une valeur :',
+        together: '{{object}} (plusieurs champs ensemble)',
+        reinstall: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis choisissez « Réinstaller » sur la page Marketplace de cette application.',
+        importAgain: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis importez de nouveau le même fichier.',
+        saveCopy: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis ouvrez l’objet dans App Studio, modifiez un élément, par exemple sa description, et enregistrez.',
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

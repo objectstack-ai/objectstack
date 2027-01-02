@@ -1362,6 +1362,8 @@ export interface LocalUnmanagedInstallResult {
   note?: string;
   /** As on the managed answer ({@link LocalManagedInstallResult.protocolCheckSkipped}). */
   protocolCheckSkipped?: ProtocolCheckSkipped;
+  /** As on the managed answer ({@link LocalManagedInstallResult.advisories}). */
+  advisories?: LocalManagedInstallResult['advisories'];
   /** `skipped` when the package bundles sample data: a copy loads none of it. */
   seeded?: LocalInstallSeeded;
 }

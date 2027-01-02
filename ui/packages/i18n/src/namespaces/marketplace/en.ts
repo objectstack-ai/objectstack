@@ -328,6 +328,13 @@ const en = {
           reason: 'Reason: {{reason}}',
           open: 'Open Upgrade Notices',
         },
+        uniqueRules: {
+          title: 'The “Unique” setting is not in force yet, because existing records repeat a value:',
+          together: '{{object}} (several fields together)',
+          reinstall: 'Repeated values can still be entered. Change or delete the repeated records, then choose “Reinstall” on this app’s Marketplace page.',
+          importAgain: 'Repeated values can still be entered. Change or delete the repeated records, then import the same file again.',
+          saveCopy: 'Repeated values can still be entered. Change or delete the repeated records, then open the object in App Studio, make any change, for example to its description, and save.',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

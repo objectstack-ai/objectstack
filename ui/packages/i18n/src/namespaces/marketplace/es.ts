@@ -373,6 +373,13 @@ const es = {
         reason: "Motivo: {{reason}}",
         open: "Abrir Avisos de actualización",
       },
+      uniqueRules: {
+        title: 'El ajuste «Único» aún no se aplica, porque hay registros existentes que repiten un valor:',
+        together: '{{object}} (varios campos juntos)',
+        reinstall: 'Todavía se pueden introducir valores repetidos. Cambie o elimine los registros repetidos y luego elija «Reinstalar» en la página de esta aplicación en el Marketplace.',
+        importAgain: 'Todavía se pueden introducir valores repetidos. Cambie o elimine los registros repetidos y luego importe de nuevo el mismo archivo.',
+        saveCopy: 'Todavía se pueden introducir valores repetidos. Cambie o elimine los registros repetidos, luego abra el objeto en App Studio, haga cualquier cambio, por ejemplo en su descripción, y guarde.',
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

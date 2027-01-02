@@ -111,6 +111,7 @@ import { useDependencyMissingText } from '../../console/marketplace/dependencyMi
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
 import { FlowAddressesNote, type InstallAdvisories } from '../../console/marketplace/FlowAddressesNote.js';
+import { hasUnenforcedUniqueRules, UniqueRulesNote } from '../../console/marketplace/UniqueRulesNote.js';
 import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
@@ -516,15 +517,17 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
 }
 
 /**
- * The addresses an imported package opens to callers who are not signed in, or
- * `null` when the runtime could not read them (objectstack#43415). The note's words are the lazy `marketplace` namespace's,
- * so it draws once that is ready. One that cannot be fetched says so and offers
- * to try again: the note is never dropped in silence.
+ * The notes of an import whose words are the lazy `marketplace` namespace's:
+ * the unique rules the import left off (objectstack#47640), and the addresses
+ * the package opens to callers who are not signed in, or `null` when the
+ * runtime could not read them (objectstack#43415). They draw once the namespace
+ * is ready. One that cannot be fetched says so and offers to try again: a note
+ * is never dropped in silence.
  */
-function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[] | null }) {
+function ImportedNotes({ openAddresses, advisories }: { openAddresses: OpenAddress[] | null | undefined; advisories: InstallAdvisories | undefined }) {
   const { t: translate } = useObjectTranslation();
   const namespace = useMarketplaceNamespace();
-  if (namespace.status === 'ready') return <OpenAddressesNote source={{ openAddresses }} />;
+  if (namespace.status === 'ready') return <><UniqueRulesNote advisories={advisories} remedy="importAgain" /><OpenAddressesNote source={{ openAddresses }} /></>;
   if (namespace.status === 'loading') return <Skeleton className="mt-2 h-10 w-full" />;
   return (
     <div className="mt-2 flex items-center gap-2 text-foreground">
@@ -1115,7 +1118,7 @@ export function PackagesPage() {
   // (objectstack#30326) — imported, its platform protocol range unchecked.
   // `openAddresses`: the addresses the answer says the package opens to callers
   // who are not signed in, `null` when it could not read them (objectstack#43415).
-  // `advisories`: the answer's own list, read for the flows whose short address the import ended (objectstack#44414).
+  // `advisories`: the answer's own list, read for the flows whose short address the import ended (objectstack#44414) and the unique rules it left off (objectstack#47640).
   const [importMsg, setImportMsg] = React.useState<{
     kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[] | null;
     advisories?: InstallAdvisories;
@@ -1532,7 +1535,8 @@ export function PackagesPage() {
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
           <FlowAddressesNote advisories={importMsg.advisories} />
-          {importMsg.openAddresses !== undefined ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
+          {importMsg.openAddresses !== undefined || hasUnenforcedUniqueRules(importMsg.advisories)
+            ? <ImportedNotes openAddresses={importMsg.openAddresses} advisories={importMsg.advisories} /> : null}
         </div>
       )}
 

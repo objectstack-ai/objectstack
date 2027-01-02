@@ -357,6 +357,13 @@ const de = {
         reason: "Grund: {{reason}}",
         open: "Upgrade-Hinweise öffnen",
       },
+      uniqueRules: {
+        title: 'Die Einstellung „Eindeutig“ gilt noch nicht, weil vorhandene Datensätze einen Wert mehrfach enthalten:',
+        together: '{{object}} (mehrere Felder zusammen)',
+        reinstall: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und wählen Sie dann auf der Marktplatz-Seite dieser App „Neu installieren“.',
+        importAgain: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und importieren Sie dann dieselbe Datei erneut.',
+        saveCopy: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze, öffnen Sie dann das Objekt in App Studio, ändern Sie etwas, zum Beispiel die Beschreibung, und speichern Sie.',
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).
