@@ -93,6 +93,7 @@ import { platformDataDirectory } from './platform-data-directory.js';
 import { bootWithoutUnusedLocalFile } from './unused-local-file.js';
 import { bootOverProjectDatabase, type UnbuiltProjectOption } from './unbuilt-stored-metadata.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
+import { SetupDatasourcesPlugin, setupDatasourceSecrets } from './setup-datasources.js';
 
 export type { PendingSchemaWork };
 export { reportedDatabase } from './declared-default-database.js';
@@ -830,7 +831,7 @@ export class DeclaredDatasourceConnectionPlugin {
   /** ADR-0116: the service `init()` registers on every path. */
   providesServices = [DATASOURCE_CONNECTION_SERVICE];
 
-  constructor(private readonly options: { readOnlyProbe?: boolean; dataDirectory?: string; scope?: 'every' | 'platform' } = {}) {}
+  constructor(private readonly options: { readOnlyProbe?: boolean; dataDirectory?: string; scope?: 'every' | 'platform'; setup?: boolean } = {}) {}
 
   init = async (ctx: any) => {
     // Lazy, as every driver-adjacent import in this module is (#5726).
@@ -853,6 +854,8 @@ export class DeclaredDatasourceConnectionPlugin {
       },
       logger: ctx.logger,
       ...(envCredentials ? { envCredentials } : {}),
+      // [#47949] Without this a stored credential reads as "no secret store".
+      ...(this.options.setup ? { secrets: setupDatasourceSecrets(ctx) } : {}),
     });
     scopeDeclaredConnects(service, {
       scope: this.options.scope ?? 'every',
@@ -1511,6 +1514,13 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      * examined none of its tables.
      */
     composeDeclaredDatasources?: boolean;
+    /**
+     * [#47949] Connect the datasources made in Setup too, which live in a
+     * `sys_metadata` row alone (`./setup-datasources.ts`). For the two commands
+     * whose verified run answers for every object. Beside
+     * {@link composeDeclaredDatasources}, whose connection service it uses.
+     */
+    connectSetupDatasources?: boolean;
 }
 
 /**
@@ -1746,8 +1756,11 @@ async function bootStack(opts: SchemaStackBoot, absentPrimary: { inMemory?: bool
       readOnlyProbe: opts.readOnlyProbe === true,
       dataDirectory: await platformDataDirectory(projectRoot),
       scope: opts.composeDeclaredDatasources === true ? 'every' : 'platform',
+      setup: opts.connectSetupDatasources === true,
     }) as any);
   }
+  // [#47949] Last, so it connects once every app is registered.
+  if (opts.connectSetupDatasources === true) await kernel.use(new SetupDatasourcesPlugin() as any);
   await runtime.start();
 
   // #13332 — the kernel bootstrap is over, and with it the window the
@@ -1882,9 +1895,13 @@ async function bootStack(opts: SchemaStackBoot, absentPrimary: { inMemory?: bool
   }
   sortPendingSchemaWork(pendingSchemaWork);
   // [#21529] The tables the held-back sync would create: measured absent.
-  const absentTables = new Set(
-    pendingSchemaWork.filter((w) => w.kind === 'create_table').map((w) => w.table),
-  );
+  // [#47949] By database: an object that moved to another one after the sync (a
+  // datasource made in Setup connects then) is asked about where it is now.
+  const absentTables = new Map<string, Set<SqlDriverLike | undefined>>();
+  for (const work of pendingSchemaWork) {
+    if (work.kind !== 'create_table') continue;
+    absentTables.set(work.table, (absentTables.get(work.table) ?? new Set()).add(pendingOwners.get(work)));
+  }
 
   // [#22579] Which driver reported each drift entry — where it is applied.
   const driftOwners = new Map<ManagedDriftEntry, SqlDriverLike>();
@@ -1998,8 +2015,12 @@ async function bootStack(opts: SchemaStackBoot, absentPrimary: { inMemory?: bool
     nonObjectTables: packageStorage ? [packageStorage.table] : [],
     // The driver keys its deferred work by physical table, so ask in the same
     // name (`StorageNameMapping`, the mapping the driver itself applies).
-    tableAbsent: (objectName: string): boolean =>
-      absentTables.has(StorageNameMapping.resolveTableName({ name: objectName })),
+    tableAbsent: (objectName: string): boolean => {
+      const lacking = absentTables.get(StorageNameMapping.resolveTableName({ name: objectName }));
+      if (lacking === undefined) return false;
+      const at = engineDriverOf(kernel, objectName);
+      return at === null || !plannedDrivers.includes(at) || lacking.has(at);
+    },
     /**
      * Every object this booted stack knows about — the same set the plan is
      * computed against.

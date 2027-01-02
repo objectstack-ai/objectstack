@@ -500,12 +500,12 @@ describe('files-to-references in a project, over what it does not examine', () =
   // [#47951] The stored row is the definition of a datasource made in Setup, and its mode counts as a declared one does.
   it.each([
     ['external, with a block on the object', 'external', true, true], ['external, without the block', 'external', false, true],
-    ['validate-only', 'validate-only', true, true], ['no schemaMode, with the block', undefined, true, false],
+    ['validate-only', 'validate-only', true, true], ['no schemaMode, with the block, and down', undefined, true, false],
   ] as const)('a datasource made in Setup that is %s', async (_case, schemaMode, block, passes) => {
     await sql(db, 'DELETE FROM fri_doc');
     const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
       + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
-    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', ...(schemaMode ? { schemaMode, external: {} } : {}), config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'postgres', origin: 'runtime', ...(schemaMode ? { schemaMode, external: {} } : {}), config: { url: 'postgres://x@127.0.0.1:1/none' } });
     await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { scan: { name: 'scan', label: 'Scan', type: 'image' } }, ...(block ? { external: { remoteName: 'far' } } : {}) });
     const applied = await run('--apply', '--yes', '--json');
     const named = [{ object: 'studio_far', datasource: 'made_ds' }];
@@ -519,12 +519,12 @@ describe('files-to-references in a project, over what it does not examine', () =
     expect(JSON.parse(details).external_objects).toEqual(passes ? ['studio_far'] : undefined);
   }, CASE_TIMEOUT_MS);
 
-  // The server connects such a datasource at its start; no `os migrate` boot does.
-  it('an object in a datasource made in Setup closes the gate, and the answer says why', async () => {
+  // [#47949] One that is up is connected and examined: `setup-datasources.integration.test.ts`.
+  it('an object in a datasource made in Setup that is down closes the gate, and the answer says why', async () => {
     await sql(db, 'DELETE FROM fri_doc');
     const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
       + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
-    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'postgres', origin: 'runtime', config: { url: 'postgres://x@127.0.0.1:1/none' } });
     await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { scan: { name: 'scan', label: 'Scan', type: 'image' } } });
     const applied = await run('--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object: 'studio_far', datasource: 'made_ds' }] });
@@ -532,9 +532,8 @@ describe('files-to-references in a project, over what it does not examine', () =
     expect(await flagRows()).toEqual(notVerified);
     const human = await run();
     expect(human.exitCode).toBe(1);
-    expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).toMatch(/Make each datasource named here reachable from where this runs\. Made in Setup, and not connected here: 'made_ds' \(.*ECONNREFUSED/);
     expect(human.printed).toContain("its stored definition has to say so: schemaMode 'external'");
-    expect(human.printed).not.toContain('reachable from where this runs');
   }, CASE_TIMEOUT_MS);
 });
 

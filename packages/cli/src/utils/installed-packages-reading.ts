@@ -71,6 +71,7 @@ import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { isMissingTableError, operatorFacingErrorText } from '@objectstack/types';
 import { printInfo, printWarning, printWarningToStderr } from './format.js';
 import { refuseUndeclaredObjects } from './migrate-object-scope.js';
+import { SETUP_DATASOURCES_SERVICE, SETUP_OBJECTS_UNSETTLED_SERVICE, type SetupDatasourcesNotConnected } from './setup-datasources.js';
 
 export interface InstalledPackagesProbe {
   /** Compose this last: it reads the ledger on `kernel:ready`. `null` when no door is composed. */
@@ -423,8 +424,10 @@ export interface InstalledAppsAlone {
   readonly external?: readonly ObjectOutOfReach[];
   /** Those of {@link external} with a file field: what an unexamined file reference means is said for them. */
   readonly externalWithFiles?: readonly string[];
-  /** Those of their datasources that were made in Setup: no `os migrate` boot connects one, reachable or not. */
+  /** Those of their datasources that were made in Setup, where this boot connects none or did not get to this one. */
   readonly madeInSetup?: readonly string[];
+  /** [#47949] On a boot that connects the datasources made in Setup: those it could not connect, with the reason. */
+  readonly setupNotConnected?: SetupDatasourcesNotConnected;
 }
 
 /** One object whose datasource could not be connected, and the package it is of. */
@@ -570,24 +573,44 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
     getDriverForObject?: (name: string) => unknown;
   } | undefined;
   const datasource = engine?.resolveEffectiveDatasource?.(objectName);
+  const owner = engine?.registry?.getObjectOwner?.(objectName)?.packageId;
+  // [#47949] One made in Setup that this boot did not connect holds what the server serves of it, also where an
+  // app made in Studio has records in the default database: whether the datasource has newer ones is not known here.
+  const meant = datasource !== undefined && setupNotConnectedOf(kernel)?.has(datasource)
+    ? datasource
+    : setupService(kernel, SETUP_OBJECTS_UNSETTLED_SERVICE)?.get(objectName);
+  if (meant !== undefined) return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource: meant };
   if (datasource === undefined || engine?.getDriverForObject === undefined || engine.getDriverForObject(objectName)) return null;
-  const owner = engine.registry?.getObjectOwner?.(objectName)?.packageId;
   return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
+}
+
+/** What {@link SETUP_DATASOURCES_SERVICE} says, on a boot that connects the datasources made in Setup. */
+const setupNotConnectedOf = (kernel: MeasuredBoot['kernel']): SetupDatasourcesNotConnected | undefined => setupService(kernel, SETUP_DATASOURCES_SERVICE);
+
+function setupService(kernel: MeasuredBoot['kernel'], name: string): ReadonlyMap<string, string> | undefined {
+  try {
+    const tried = kernel.getService(name);
+    return tried instanceof Map ? tried : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What `sys_metadata` holds of the datasources an object is out of reach in ({@link storedDatasources}). */
 interface StoredDatasources {
-  /** Those made in Setup: each lives in a stored row alone, and only the server connects it, at its start. */
+  /** Those made in Setup that this boot has no verdict on: each lives in a stored row alone. */
   readonly madeInSetup: readonly string[];
   /** The `schemaMode` each stored definition declares, by name. */
   readonly modes: ReadonlyMap<string, unknown>;
+  /** {@link InstalledAppsAlone.setupNotConnected}. */
+  readonly setupNotConnected?: SetupDatasourcesNotConnected;
 }
 
 /**
  * Those of `datasources` that have a stored row, as Setup writes one. A boot here
- * has no verdict on the connection of one made in Setup, unless the host brings
- * `DatasourceAdminServicePlugin` itself: then it has one, and the stored mode
- * still counts. A legacy organization's row declares no mode here, as the server
+ * has no verdict on the connection of one made in Setup, unless it connects them
+ * (`./setup-datasources.ts`) or the host brings `DatasourceAdminServicePlugin`
+ * itself: then it has one, and the stored mode still counts. A legacy organization's row declares no mode here, as the server
  * leaves it out; where the database gives no answer which rows those are, none
  * does, so the check closes. A row that cannot be read names none.
  */
@@ -614,7 +637,12 @@ async function storedDatasources(kernel: MeasuredBoot['kernel'], datasources: re
       for (const { id, name, metadata } of rows) if (!legacy.has(String(id))) modes.set(name, schemaModeOf(metadata));
     }
   } catch { /* unanswered: no stored mode counts, and what is out of reach closes the check */ }
-  return { madeInSetup, modes };
+  const tried = setupNotConnectedOf(kernel);
+  if (tried === undefined) return { madeInSetup, modes };
+  // A row with no verdict is one this boot did not take up: the server restores none of those.
+  const setupNotConnected = new Map([...tried].filter(([name]) => asked.has(name)));
+  for (const name of madeInSetup) if (!tried.has(name)) setupNotConnected.set(name, 'its stored definition is one that the server does not restore');
+  return { madeInSetup: [], modes, setupNotConnected };
 }
 
 /** The `schemaMode` in a stored datasource definition. One that does not parse declares none. */
@@ -648,11 +676,11 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
   // What the datasource declares, and nothing else: a missing or mistyped mode is a datasource of this platform's,
   // and an object's own `external` block says nothing of who owns the database.
   // The definition of one made in Setup is its stored row; one in code of the same name wins, as on the server.
-  const { madeInSetup, modes: stored } = await storedDatasources(kernel, outOfReach.map(({ datasource }) => datasource));
+  const { madeInSetup, modes: stored, setupNotConnected } = await storedDatasources(kernel, outOfReach.map(({ datasource }) => datasource));
   const modes = new Map<string, unknown>([...stored, ...(engine?.listDatasourceDefs?.() ?? []).map(({ name, schemaMode }) => [name, schemaMode] as const)]);
   const externalDatasources = new Set([...modes].filter(([, mode]) => mode === 'external' || mode === 'validate-only').map(([name]) => name));
   const onExternal = outOfReach.filter(({ datasource }) => externalDatasources.has(datasource)).map(({ object }) => object);
-  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach, onExternal, madeInSetup });
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach, onExternal, madeInSetup, setupNotConnected });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
@@ -674,7 +702,7 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
       const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
       if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
     }
-    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach, onExternal, madeInSetup };
+    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach, onExternal, madeInSetup, setupNotConnected };
   } catch (error) {
     return unread(error instanceof Error ? error.message : String(error));
   }
@@ -892,7 +920,7 @@ export function dataInUseUnseen(composition: ReadComposition): string | null {
     ...(unreached === null ? ['Then run this again.'] : [reachTheDatasources(composition, ' Then run this again.')]),
   ];
   const { installedAppsAlone: alone } = composition;
-  if (alone?.outOfReach.some(({ datasource }) => alone.madeInSetup?.includes(datasource))) {
+  if (alone?.outOfReach.some(({ datasource }) => alone.madeInSetup?.includes(datasource) || alone.setupNotConnected?.has(datasource))) {
     next.push("Where another system owns such a database, its stored definition has to say so: schemaMode 'external'.");
   }
   return `${gaps.join(', and ')}. They were NOT examined, so this is no verified run. ${next.join(' ')}`;
@@ -923,12 +951,15 @@ export function unexaminedFields({ installedAppsAlone: alone }: ReadComposition)
 
 /**
  * What an operator does about {@link InstalledAppsAlone.outOfReach}, and `then`.
- * About a datasource made in Setup there is nothing to do: no boot here connects one.
+ * About a datasource made in Setup there is nothing to do on a boot that connects
+ * none. On one that does ([#47949]) each is named with the reason it gave.
  */
 function reachTheDatasources({ installedAppsAlone: alone }: ReadComposition, then = ''): string {
   const kept = (alone?.outOfReach ?? []).map(({ datasource }) => datasource);
   const inSetup = new Set((alone?.madeInSetup ?? []).filter((name) => kept.includes(name)));
-  const reach = (which: string): string => `Make each ${which}datasource named here reachable from where this runs.${then}`;
+  const why = [...alone?.setupNotConnected ?? []].filter(([name]) => kept.includes(name)).map(([name, reason]) => `'${name}' (${reason.replace(/\.$/, '')})`);
+  const tried = why.length === 0 ? '' : ` Made in Setup, and not connected here: ${why.join(', ')}.`;
+  const reach = (which: string): string => `Make each ${which}datasource named here reachable from where this runs.${tried}${then}`;
   if (inSetup.size === 0) return reach('');
   const named = [...inSetup].map((name) => `'${name}'`).join(', ');
   const setup = `Made in Setup: ${named}. This command does not connect a datasource made in Setup, even when its database is up, so what it `

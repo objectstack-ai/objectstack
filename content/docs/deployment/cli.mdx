@@ -1804,12 +1804,27 @@ text and under `--json`, except in the cases named below:
   `--apply`, keep a copy of such a file. Where this server is allowed to write to
   that object, you can write the value again as the id of a stored file instead. `files-to-references` says this, in the dry run
   too, and names the objects with a file field.
-- **A datasource made in Setup** is connected by the server when it starts, never
-  by these commands, even when its database is up. While an object that the command
-  checks names it, the second row applies, the message says so, and no verified run
-  can be recorded. One stored as external stops nothing, like any other external
-  datasource. These commands do not notice yet when only an app's
-  `defaultDatasource` names it.
+- **A datasource made in Setup** is connected by these two commands as the server
+  connects it, and the objects kept there are checked with the rest: those that name
+  it, and those of an app whose `defaultDatasource` names it, an app made in Studio
+  included. A dry run changes nothing in that database. `files-to-references --apply`
+  converts file values there, and `--apply` of either command creates a table or
+  column that the server would create at its next start.
+  One that is down, switched off or cannot be opened makes the second row apply, and
+  the message gives the reason. So does one whose SQLite file is not there: run the
+  command where the server runs, from the directory it runs in. While such a
+  datasource is not connected, an app made in Studio that names it as its
+  `defaultDatasource` is named too, even if it has records in the default database.
+  If the datasource has a stored password, run the command with the server's
+  `OS_SECRET_KEY` or key file: these commands never make a key. Where a plugin
+  provides the key instead, `value-shapes` cannot open it, and no verified run can be
+  recorded while an object it checks is kept there. One stored as
+  external stops nothing, like any other external datasource, and the records that an
+  app made in Studio has in the default database are then checked there.
+  One difference from the server: if an installed app declares a datasource of the same
+  name, these commands connect the app's, and the server connects the one made in Setup.
+  Give one of them another name before you rely on the recorded run.
+  The other `os migrate` commands do not connect one, and do not check what it holds.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
   and a flag that an earlier run had verified is closed by `--apply` until a run

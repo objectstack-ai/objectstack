@@ -322,6 +322,7 @@ export default class MigrateFilesToReferences extends Command {
         composeHostStack: true,
         composeInstalledPackages: true,
         composeDeclaredDatasources: true,
+        connectSetupDatasources: true,
       };
       if (apply && !narrowed) {
         const composition = withExternalApart(await compositionBeforeWriting(composed));
