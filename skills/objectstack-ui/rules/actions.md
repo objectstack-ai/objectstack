@@ -12,8 +12,7 @@ that returns or assigns values writes nothing
 or `.updateById(id, patch)` in `language: 'js'`
 with `capabilities: ['api.write']`; without it, a write is refused at
 save (`action-body-write-capability-undeclared`). So is any other gated call
-missing its token (`action-body-capability-undeclared`): add the one the
-message names.
+missing its token (`action-body-capability-undeclared`).
 
 ## Where Actions Appear (`locations`)
 
@@ -22,16 +21,16 @@ message names.
 | `list` | No record: the list page toolbar; one ticked row is its `recordId`, several are refused (no `_selectedIds`) |
 | `record` | One record, the default: the record page and list rows |
 | `record_page` | The record page only; `component: 'action:menu'` puts it in ⋯ |
-| `record_row` | List rows only |
+| `record_row` | List rows only (when drawn: below) |
 | `record_related` | A record's related list |
 | `record_section` | Body section/tab of a record |
 | `selection` | Many records: every grid view's selection bar |
 
 A page `ListView`, grid or related list draws every row's actions; a list page
 only a ticked row's (two: `selection` ones). A button per row there:
-`selection: { type: 'none' }` on the view (no bulk action). A row draws ONE
-button, its first visible `variant: 'primary'` action (none: no button), the
-rest in its ⋮ menu.
+`selection: { type: 'none' }` on the view (no bulk action). A grid row draws
+ONE button, its first visible `variant: 'primary'` action (none: no button),
+the rest in its ⋮ menu; on a phone or a record page's related list, all in ⋮.
 
 ## Button Order (`actionLayout`)
 
@@ -51,7 +50,7 @@ name draws nothing.
 
 ## Visibility, Disable & Feedback
 
-- `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped: `objectstack-formula`); when false it is **hidden**.
+- `visible` — a bare CEL predicate over the current record (prefer `P\`...\``; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped: `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
 - `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
@@ -154,7 +153,7 @@ A sentence the body writes into a record is read organization-wide:
 the same actions declare it under `texts` and ask for it by key,
 `await ctx.text('email_subject', { subject: input.subject })`, as a hook does (objectstack-data →
 Lifecycle Hooks → Declared texts), translated at the same node's `texts.<key>.message`.
-A sentence that is only shown (in the answer) takes `locale: 'caller'` as there:
+A sentence that is only shown takes `locale: 'caller'` as there:
 the caller's language, ⛔ never for one a record keeps.
 
 ## New Tab
@@ -166,11 +165,11 @@ omitted, absolute URLs open a new tab, relative in place.
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
 A redirect URL computed after a fetch: `opensInNewTab:
-true` pre-opens the tab on click, then sends
+true` pre-opens the tab, then sends
 it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip: a backend
 path starting with `/` (external URL: refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
-auth (the tab carries no in-app session):
+auth (the tab carries no session):
 `{ type: 'script', target: 'crm_open_invoice_pdf', opensInNewTab: true, newTabUrl: '/api/v1/invoice/{recordId}/pdf' }`.
 
 ## Parameter Patterns
@@ -227,6 +226,5 @@ export const AddInvoiceLineAction = defineAction({
 });
 ```
 
-Lines written past the action (API, an agent, an import unless automations are
-off) are priced by a `beforeInsert` hook on the line (objectstack-data →
+Lines written past the action (API, an agent, an import with automations on) are priced by a `beforeInsert` hook on the line (objectstack-data →
 Lifecycle Hooks), `runAs: 'system'` when the writer cannot read it.
