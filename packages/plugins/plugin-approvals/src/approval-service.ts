@@ -211,6 +211,7 @@ import {
   type StrandedContinuationSignal,
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
+  pendingRunIsGone,
   releaseDeadReviseWindows,
 } from './approval-service/run-liveness.js';
 import {
@@ -586,7 +587,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private strandScanCursor: string | null = null;
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
-  /** The returned requests whose run the dead-run sweep that last read them found gone ({@link releaseDeadReviseWindows}). Per process: a restart costs one more sweep. */
+  /** The pending and returned requests whose run the dead-run sweep that last read them found gone ({@link pendingRunIsGone}, {@link releaseDeadReviseWindows}). Per process: a restart costs one more sweep. */
   private readonly runsGoneBefore = new Set<string>();
   /** Where the dead-run sweep's walk over the marked requests stopped ({@link returnedRequestsToSweep}). */
   private returnedScanCursor: string | null = null;
@@ -8636,8 +8637,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { scanned: 0, released: 0 };
     }
 
+    // Whether the suspension store holds no pause of the run and no process is
+    // advancing it: it has no row, or still reports paused. Both reads are
+    // strict, so an unreadable store throws and is never read as a run gone.
+    const runGone = async (runId: string): Promise<boolean> => {
+      if (typeof this.automation?.hasSuspendedRun !== 'function' || await this.automation.hasSuspendedRun(runId)) return false;
+      const run = await this.automation.getRun!(runId, { strict: true });
+      return !run || run.status === 'paused';
+    };
+    const olderThanBound = (since: unknown): boolean =>
+      this.clock.now().getTime() - new Date(since as string).getTime() >= RECONCILER_AGE_BOUND_MS;
+
     let released = 0;
     for (const raw of rows) {
+      const goneBefore = this.runsGoneBefore.delete(String(raw?.id));
       try {
         const runId = raw?.flow_run_id ? String(raw.flow_run_id) : '';
         if (!runId) continue;   // not node-driven — no run owns it, nothing to check
@@ -8653,9 +8666,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           });
           continue;
         }
-        if (!status || !TERMINAL_RUN_STATUSES.has(status)) continue;
+        const ended = !!status && TERMINAL_RUN_STATUSES.has(status);
+        // [#48173] No end was recorded, and yet the run may be gone: the
+        // process stopped after this step opened its request and before the
+        // engine stored the pause (`run-liveness.ts`).
+        if (!ended && !(await pendingRunIsGone({
+          runId, status, requestId: String(raw.id), overdue: olderThanBound(raw.created_at), runGone, goneBefore, runsGoneBefore: this.runsGoneBefore,
+        }))) continue;
 
-        if (await this.abandonForDeadRun(raw, runId, status)) released++;
+        if (await this.abandonForDeadRun(raw, runId, ended ? status! : 'gone')) released++;
       } catch (err: any) {
         // One bad row never stops the sweep (mirrors runEscalations).
         this.logger?.warn?.('[approvals] dead-run release failed for request', {
@@ -8672,13 +8691,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         return typeof run?.status === 'string' ? run.status : undefined;
       },
       olderOutcomeWaits: (raw) => this.olderOutcomeWaits(raw),
-      runGone: async (runId) => {
-        if (typeof this.automation?.hasSuspendedRun !== 'function' || await this.automation.hasSuspendedRun(runId)) return false;
-        const run = await this.automation.getRun!(runId, { strict: true });
-        return !run || run.status === 'paused';
-      },
+      runGone,
       goneBefore: this.runsGoneBefore,
-      overdue: (raw) => this.clock.now().getTime() - new Date(raw.updated_at ?? raw.created_at).getTime() >= RECONCILER_AGE_BOUND_MS,
+      overdue: (raw) => olderThanBound(raw.updated_at ?? raw.created_at),
       superseded: async (raw) => (await supersededReturnedIds(this.engine, [raw])).has(String(raw.id)),
       resubmitted: async (requestId) => {
         const rows = await this.engine.find('sys_approval_action', {
@@ -8824,10 +8839,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Finalise one pending request whose owning run is terminal. Mirrors the
+   * Finalise one pending request whose owning run is terminal, or `gone`. Mirrors the
    * shape of {@link recall} — the claim on the request, then its audit row,
-   * approver-index sync and the optional status-field mirror. No resume/cancel of the run: it is already
-   * terminal, which is precisely why we are here.
+   * approver-index sync and the optional status-field mirror. No resume/cancel of the run: it has already
+   * stopped, which is precisely why we are here.
    *
    * [#43144] What another approval on the record since holds is left to it
    * ({@link leftToOtherApprovals}); the request is closed the same way.
