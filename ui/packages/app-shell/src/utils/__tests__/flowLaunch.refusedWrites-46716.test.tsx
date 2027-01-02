@@ -31,9 +31,14 @@ const DUPLICATE = { code: 'UNIQUE_VIOLATION', message: 'A record with this numbe
 const answer = (refusedWrites: unknown, over: Record<string, unknown> = {}) =>
   ({ success: true, data: { success: true, status: 'completed', refusedWrites, ...over } });
 
-function warnings(json: unknown, language = 'en') {
+const LABELS: Record<string, string> = { invoice: 'Invoice', invoice_line: 'Invoice line' };
+const dataSource = { getObjectSchema: vi.fn(async (name: string) => ({ name, label: LABELS[name] })) };
+const objectLabel = (def: { name: string; label: string }) => def.label;
+const fieldLabel = (_o: string, _f: string, fallback: string) => fallback;
+
+async function warnings(json: unknown, language = 'en', ctx: Record<string, unknown> = {}) {
   const warning = vi.fn();
-  announceFlowRefusedWrites(json, { t, language }, { warning });
+  await announceFlowRefusedWrites(json, { t, language, objectLabel, dataSource, ...ctx }, { warning });
   return warning.mock.calls;
 }
 
@@ -42,21 +47,21 @@ beforeEach(() => {
 });
 
 describe('announceFlowRefusedWrites', () => {
-  it('says how many records were not created, and that the reason is the first one\'s', () => {
-    expect(warnings(answer([{ object: 'invoice', total: 5, written: 2, refused: 3, first: DUPLICATE }]))).toEqual([
-      ['Records not created: 3 of 5', { description: 'The first one: A record with this number already exists.' }],
+  it('says how many records were not created, and that the reason is the first one\'s', async () => {
+    expect(await warnings(answer([{ object: 'invoice', total: 5, written: 2, refused: 3, first: DUPLICATE }]))).toEqual([
+      ['Records not created (Invoice): 3 of 5', { description: 'The first one: A record with this number already exists.' }],
     ]);
   });
 
-  it('gives the reason as it is when one record was refused', () => {
-    expect(warnings(answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first: DUPLICATE }]))).toEqual([
-      ['Records not created: 1 of 1', { description: 'A record with this number already exists.' }],
+  it('gives the reason as it is when one record was refused', async () => {
+    expect(await warnings(answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first: DUPLICATE }]))).toEqual([
+      ['Records not created (Invoice): 1 of 1', { description: 'A record with this number already exists.' }],
     ]);
   });
 
-  it('prefers the text marked for the user', () => {
+  it('prefers the text marked for the user', async () => {
     const first = { ...DUPLICATE, userMessage: 'This invoice was already sent.' };
-    expect(warnings(answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first }]))[0][1].description)
+    expect((await warnings(answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first }])))[0][1].description)
       .toBe('This invoice was already sent.');
   });
 
@@ -64,32 +69,44 @@ describe('announceFlowRefusedWrites', () => {
     await loadBuiltInLocale('zh-Hans');
     const first = { code: 'PERMISSION_DENIED', message: 'insert on invoice denied for profile sales' };
     const json = answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first }]);
-    expect(warnings(json)[0][1].description).toBe("You don't have permission to save this record.");
-    expect(warnings(json, 'zh-Hans')[0][1].description).toBe('您没有权限保存这条记录。');
+    expect((await warnings(json))[0][1].description).toBe("You don't have permission to save this record.");
+    expect((await warnings(json, 'zh-Hans'))[0][1].description).toBe('您没有权限保存这条记录。');
   });
 
-  it('shows the numbers alone where no refusal carries a code', () => {
-    expect(warnings(answer([{ object: 'invoice', total: 2, written: 0, refused: 2 }]))).toEqual([['Records not created: 2 of 2']]);
+  it('shows the numbers alone where no refusal carries a code', async () => {
+    expect(await warnings(answer([{ object: 'invoice', total: 2, written: 0, refused: 2 }]))).toEqual([['Records not created (Invoice): 2 of 2']]);
   });
 
-  it('warns once per object', () => {
-    expect(warnings(answer([
+  it('warns once per object, and names it', async () => {
+    expect((await warnings(answer([
       { object: 'invoice', total: 5, written: 2, refused: 3 },
       { object: 'invoice_line', total: 4, written: 3, refused: 1 },
-    ])).map((c) => c[0])).toEqual(['Records not created: 3 of 5', 'Records not created: 1 of 4']);
+    ]))).map((c) => c[0])).toEqual(['Records not created (Invoice): 3 of 5', 'Records not created (Invoice line): 1 of 4']);
   });
 
-  it('says nothing without the member, and leaves out an entry without its numbers', () => {
-    expect(warnings(answer(undefined))).toEqual([]);
-    expect(warnings(answer('3'))).toEqual([]);
-    expect(warnings(answer([null, {}, { total: '5', refused: 3 }, { total: 5, refused: 0 }]))).toEqual([]);
-    expect(warnings(null)).toEqual([]);
+  it('names the object in the reader\'s language, and by its API name where its label cannot be read', async () => {
+    const json = answer([{ object: 'invoice', total: 2, written: 0, refused: 2 }]);
+    const translated = (def: { name: string; label: string }) => (def.name === 'invoice' ? '发票' : def.label);
+    expect((await warnings(json, 'zh-Hans', { objectLabel: translated }))[0][0]).toBe('Records not created (发票): 2 of 2');
+    const failing = { getObjectSchema: async () => { throw new Error('offline'); } };
+    for (const source of [failing, {}, undefined]) {
+      expect((await warnings(json, 'en', { dataSource: source }))[0][0]).toBe('Records not created (invoice): 2 of 2');
+    }
+  });
+
+  it('says nothing without the member, and leaves out an entry without its object or its numbers', async () => {
+    expect(await warnings(answer(undefined))).toEqual([]);
+    expect(await warnings(answer('3'))).toEqual([]);
+    expect(await warnings(answer([
+      null, {}, { object: 'invoice', total: '5', refused: 3 }, { object: 'invoice', total: 5, refused: 0 }, { total: 5, refused: 3 },
+    ]))).toEqual([]);
+    expect(await warnings(null)).toEqual([]);
   });
 });
 
 describe('launchConsoleFlow', () => {
   const REFUSED = [{ object: 'invoice', total: 2, written: 0, refused: 2, first: DUPLICATE }];
-  const launch = (json: unknown) => launchConsoleFlow({
+  const launch = (json: unknown, language = 'en') => launchConsoleFlow({
     fetch: vi.fn(async () => new Response(JSON.stringify(json), { status: 200, headers: { 'Content-Type': 'application/json' } })),
     baseUrl: '',
     action: { name: 'make_invoices', type: 'flow', target: 'make_invoices' },
@@ -97,15 +114,22 @@ describe('launchConsoleFlow', () => {
     recordId: 'o-1',
     triggerParams: {},
     objects: [],
-    language: 'en',
-    droppedFields: { t, fieldLabel: (_o: string, _f: string, fallback: string) => fallback, dataSource: {} },
+    language,
+    droppedFields: { t, fieldLabel, objectLabel, dataSource },
   });
 
   it('warns beside the flow\'s own success toast', async () => {
     const { judged } = await launch(answer(REFUSED, { successMessage: 'Invoices made' }));
     expect(judged.result.success).toBe(true);
     expect(toasts.success.mock.calls).toEqual([['Invoices made']]);
-    expect(toasts.warning.mock.calls.map((c) => c[0])).toEqual(['Records not created: 2 of 2']);
+    await vi.waitFor(() => expect(toasts.warning.mock.calls.map((c) => c[0])).toEqual(['Records not created (Invoice): 2 of 2']));
+  });
+
+  it('reads a permission denial in the language it was started in', async () => {
+    await loadBuiltInLocale('zh-Hans');
+    const first = { code: 'PERMISSION_DENIED', message: 'insert on invoice denied for profile sales' };
+    await launch(answer([{ object: 'invoice', total: 1, written: 0, refused: 1, first }]), 'zh-Hans');
+    await vi.waitFor(() => expect(toasts.warning.mock.calls.map((c) => c[1].description)).toEqual(['您没有权限保存这条记录。']));
   });
 
   it('adds nothing to a failed run\'s own message', async () => {

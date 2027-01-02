@@ -274,10 +274,10 @@
       "children": {
         "platform": {
           "status": "live",
-          "evidence": "packages/metadata-core/src/protocol-handshake.ts#resolveDeclaredRange (`const platform = manifest.engines?.platform?.trim()` — limb 2, tagged `source: 'engines.platform'`); packages/cli/src/commands/lint.ts#lintConfig (second term of the `hasRange` disjunction)",
-          "verifiedAt": "2026-08-28",
+          "evidence": "packages/metadata-core/src/protocol-handshake.ts#resolveDeclaredRange (`const platform = manifest.engines?.platform?.trim()` — limb 2, tagged `source: 'engines.platform'`); packages/metadata-core/src/platform-release.ts#checkPlatformRelease (the range of every package of the install, against the running release, minor and patch included); packages/cli/src/commands/lint.ts#lintConfig (second term of the `hasRange` disjunction)",
+          "verifiedAt": "2027-01-01",
           "evidenceScope": "in-repo",
-          "note": "2026-08-28: RE-ANCHORED (commit 9ee2dcfbd) and REPOINTED — the lint citation was accurate; `protocol-handshake.ts:85` had rotted into the docblock above the consumer (the #12772 sentence about not having two readers with two priority orders), seven lines short of the read. Re-closed by hand against c459da6bc."
+          "note": "Read twice. As the stand-in for a missing `engines.protocol` the handshake compares it by major, at every load. `platform-release.ts` also checks it at every install door against the running release, beside `engines.protocol` and refused as OS_PLATFORM_INCOMPATIBLE; a start only logs it (#47767)."
         },
         "protocol": {
           "status": "live",

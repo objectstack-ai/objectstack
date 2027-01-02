@@ -163,6 +163,7 @@ describe('[#44101] the explain report names the company', () => {
     for (const reports of [before.none, before.one]) {
       expect(reports!.map((report) => report.record?.visible)).toEqual([true, true, false]);
       for (const report of reports!) expect(report).not.toHaveProperty('companies');
+      expect(reports!.map((report) => report.reason)).toEqual([{ kind: 'default_everyone' }, { kind: 'default_everyone' }, { kind: 'none' }]);
     }
   });
 
@@ -299,7 +300,9 @@ describe('[#44101] the explain report names the company', () => {
     const keep = async (who: Person, operation: string, of: string, as = `${who} ${operation} ${of}`) => {
       // The dialog reads structured fields only: the English prose, the per-layer trace and the field story stay out.
       const report = await about(who, operation, of);
-      const { readFilter: _filter, ...kept } = { ...report, layers: report.layers.map(({ detail: _detail, record: _trace, fieldChannels: _fields, ...layer }) => ({ ...layer, detail: '' })) };
+      // The decision's own reason is the one its companies carry (`explain-says-why-47971.dogfood.test.ts`).
+      expect(report.reason, as).toEqual(report.companies?.reason);
+      const { readFilter: _filter, reason: _reason, ...kept } = { ...report, layers: report.layers.map(({ detail: _detail, record: _trace, fieldChannels: _fields, ...layer }) => ({ ...layer, detail: '' })) };
       let text = JSON.stringify(kept);
       for (const [person, userId] of Object.entries(id)) text = text.replaceAll(userId, `u_${person}`);
       for (const [label, recordId] of Object.entries(record)) text = text.replaceAll(recordId, label);

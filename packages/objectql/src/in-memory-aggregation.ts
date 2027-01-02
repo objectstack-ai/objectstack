@@ -86,7 +86,7 @@
 // every entry: labels fell back to raw ids, and cross-object rebucketing filed
 // every row under `'(restricted)'` while the grand total still reconciled.
 
-import { bucketDateKey, compensatedSum, temporalStorageForm } from '@objectstack/core';
+import { bucketDateKey, decimalTotal, temporalStorageForm } from '@objectstack/core';
 import type { QueryAST, GroupByNode, AggregationNode, DateGranularityValue } from '@objectstack/spec/data';
 import {
   aggregationFilterClause,
@@ -347,17 +347,14 @@ function aggregateBucket(
       case 'count_distinct':
         out[alias] = new Set(values.filter((v) => v != null)).size;
         break;
-      // [#20489] Both arms add through ONE compensated fold
-      // ({@link compensatedSum}) — the summation SQLite's own `sum` / `avg`
-      // use — so the rows path and SQLite's native path answer the same double.
-      // [#20544] The fold is `@objectstack/core`'s now, and driver-memory's
-      // two faces and the analytics draft preview call the same one.
+      // [#20489, #47904] Both arms add with `@objectstack/core`'s `decimalTotal`:
+      // the exact sum of the decimals, which the SQL faces answer too.
       case 'sum':
-        out[alias] = compensatedSum(values.map(toNumber));
+        out[alias] = decimalTotal(values.map(toNumber)).sum();
         break;
       case 'avg': {
         const nums = values.filter((v) => v != null).map(toNumber);
-        out[alias] = nums.length === 0 ? null : compensatedSum(nums) / nums.length;
+        out[alias] = nums.length === 0 ? null : decimalTotal(nums).average();
         break;
       }
       // [#11152] `min`/`max` read a BOOLEAN as the number it is worth (0/1) —

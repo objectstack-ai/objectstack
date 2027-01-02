@@ -153,6 +153,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // dataset already ungrouped before the write is cancelled by the stored
       // pass. Door cases in `validate-dataset-record-mode-measures.test.ts`.
       'validateDatasetRecordModeMeasures',
+      'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
       'validatePresetComparands', // #8793 — at this door before #4716
       // [#15254] The reference-integrity suite, dispatched here so its
       // object-judging members run. The entry arrives; the suite's per-member
@@ -628,6 +629,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateManagedApiMethods',
       'validateTransferCascades', // [#37397] — see the roster pin above
       'validateDatasetRecordModeMeasures', // [#36083] — see the roster pin above
+      'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
       'validatePresetComparands',
       'validateReferenceIntegrity', // [#15254]
       'validateTitleFormatRetired', // [#29007] — see the roster pin above

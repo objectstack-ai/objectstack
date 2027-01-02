@@ -32,14 +32,14 @@ const HERE = resolve(fileURLToPath(import.meta.url), '..');
  */
 const CLI = resolve(HERE, '../bin/run-dev.js');
 
-const pkg = (id: string, type: 'app' | 'module', version: string, dependencies?: Record<string, string>) => ({
+const pkg = (id: string, type: 'app' | 'module', version: string, dependencies?: Record<string, string>, platform?: string) => ({
   manifest: {
     id,
     name: id,
     namespace: 'crm',
     version,
     type,
-    engines: { protocol: '^19' },
+    engines: { protocol: '^19', ...(platform === undefined ? {} : { platform }) },
     ...(dependencies ? { dependencies } : {}),
   },
 });
@@ -53,7 +53,7 @@ const FIXTURES = {
   /** Core bumped to 2.0.0 while the module still declares ^1.0.0: the install admits it. */
   mismatch: [
     pkg('com.acme.core', 'app', '2.0.0'),
-    pkg('com.acme.orders', 'module', '1.0.0', { 'com.acme.core': '^1.0.0' }),
+    pkg('com.acme.orders', 'module', '1.0.0', { 'com.acme.core': '^1.0.0' }, 'latest'),
   ],
   /** The same artifact with the range met. */
   control: [
@@ -145,6 +145,9 @@ describe('an in-artifact range the sibling version does not meet is reported, ne
     const out = JSON.parse(run.stdout) as { valid?: boolean; warnings?: unknown };
     expect(out.valid).toBe(true);
     expect(dependencyCodes(out.warnings)).toEqual([['dependency-range-unmet-in-artifact', MISMATCH_AT]]);
+    // The module's `engines.platform` is one no install can read (#47767).
+    expect(((out.warnings ?? []) as Diagnostic[]).filter((d) => d.code?.startsWith('platform-')).map((d) => [d.code, d.path]))
+      .toEqual([['platform-range-unreadable', 'packages[1].manifest.engines.platform']]);
   }, 180_000);
 
   it('os lint: a warning-severity issue at the entry', async () => {

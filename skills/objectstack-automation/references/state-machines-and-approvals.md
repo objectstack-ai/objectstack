@@ -56,20 +56,14 @@ const rule: StateMachineValidation = {
 
 ### Approvals (Flow Nodes)
 
-There is no standalone approval-process type (ADR-0019). An approval is
+There is no standalone approval-process type and no `approvals: [...]` stack
+collection (ADR-0019). An approval is
 authored as an **Approval node** (`type: 'approval'`) on an ordinary flow — the
-run **suspends** when it reaches the node and **resumes** down the node's
-`approve` / `reject` out-edge once a decision is recorded. Multi-step review is
-successive Approval nodes.
-
-> There is no `approvals: [...]` stack collection. The approval *state* (`sys_approval_request` /
-> `sys_approval_action`, the record lock, the status mirror, approver
-> resolution) is owned by `plugin-approvals`.
+run **suspends** at the node until a decision is recorded (*Branching* below).
+Multi-step review is successive Approval nodes.
 
 A record-triggered flow, as JSON: high-value opportunities need manager
-sign-off, and director sign-off too when the amount clears 500k. In TypeScript
-the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
-`{ dialect, source }` envelope.
+sign-off, and director sign-off too when the amount clears 500k.
 
 - The trigger is the START node's config.
 - Decision routing lives on the OUT-EDGES, not in node config: a `decision`
@@ -136,8 +130,7 @@ round N+1 with a fresh approver slate.
    unchecked. The node takes **no config**.
 2. **`type: 'back'` resubmit edge** — the type
    legalizes the cycle: `registerFlow` validates the graph **minus `back` edges**
-   as a DAG, so an **unmarked** cycle is rejected. At
-   run time a back-edge traverses normally.
+   as a DAG, so an **unmarked** cycle is rejected.
 3. **`maxRevisions`** on the approval `config` (default `3`) — the budget of
    send-backs per run; exceeding it **auto-rejects** (resumes down the `reject`
    edge). `maxRevisions: 0` disables send-back, so never pair `0` with a `revise`
@@ -162,9 +155,9 @@ const edges: FlowEdge[] = [
 > (error `flow-approval-revise-target-not-service-owned`), a window that never
 > loops back (a dead end `registerFlow` accepts), and a resubmit edge without
 > `type: 'back'`. Resubmit is never a record-save.
-> A window's out-edge is labelled exactly `resubmit`, never translated:
-> publish refuses (`flow-approval-decision-unrouted`) one whose out-edges
-> carry labels and not that one.
+> The window's out-edge back carries the label `resubmit`, never translated,
+> or no label: publish refuses (`flow-approval-decision-unrouted`) a window
+> whose out-edges carry labels and not that one.
 
 ### Recording a decision
 
@@ -183,9 +176,7 @@ outputs resume the run as
 `vars.<nodeId>.<key>` (Dynamic approvers ② below). A decision carrying an
 undeclared key is rejected; `decision` / `requestId` are reserved. A declaration marked
 `required: true` must carry a non-blank value to **approve** (never to
-reject) — enforced before any write, with no elevation bypass, so the run
-cannot resume past the node with the key a later `expression` approver reads
-still missing.
+reject) — enforced before any write, with no elevation bypass.
 
 A typed entry renders the matching picker in the decision dialog, and `type`
 and `multiple` are also enforced at the decision, on approve and reject alike,
@@ -221,8 +212,8 @@ pending request only and calls a closed record unlocked.
 
 | `type` | Resolves to |
 |:-|:-|
-| `user` | A specific user id (`value` = user id) |
-| `position` | Holders of a position — `value` = the position machine name, resolved via `sys_user_position` (ADR-0090 D3) |
+| `user` | `value` = the user's id |
+| `position` | Holders of a position — `value` = the position machine name |
 | `org_membership_level` | The **org-membership tier** — `value` is one of `owner`/`admin`/`delegated_admin`/`member`. **NOT** a position: `{ type: 'org_membership_level', value: 'crm_sales_manager' }` matches nobody; use `position`. Spelled `role` before ADR-0090 D3 — that spelling is deprecated, still resolves, and is removed in the next major |
 | `team` | Members of a flat `sys_team` |
 | `department` | A department + all descendant departments |
@@ -332,33 +323,31 @@ export const DynamicApprovalFlow = defineFlow({
 });
 ```
 
-Object-hook `ctx` is a different vocabulary — see **objectstack-data**
-`references/data-hooks.md`.
-
 ### Node Config (`ApprovalNodeConfigSchema`)
 
 | Field | Purpose |
 |:-|:-|
-| `approvers` | Who may act (≥ 1 — see Approver Types above). Each approver may carry an optional **`group`** label (e.g. `{ type: 'position', value: 'crm_auditor', group: 'finance' }`) — with `behavior: 'per_group'`, approvers sharing a label form one group; unlabelled approvers each form their own |
-| `behavior` | `first_response` (first approver decides), `unanimous` (all must approve), `quorum` (`minApprovals` of N), or `per_group` (EACH approver `group` must reach `minApprovals`). In every mode a single rejection finalizes the node as `rejected`. Default `first_response` |
-| `minApprovals` | Approvals required — total for `quorum`, per group for `per_group`. Omitted ⇒ ALL resolvable approvers under `quorum`, `1` per group; clamped at runtime so a misconfiguration can never deadlock |
+| `approvers` | Who may act (≥ 1 — see Approver Types above). Each approver may carry a **`group`** label (`{ type: 'position', value: 'crm_auditor', group: 'finance' }`) — with `behavior: 'per_group'`, approvers sharing a label form one group; unlabelled approvers each form their own |
+| `behavior` | `first_response`, `unanimous`, `quorum` (`minApprovals` of N), or `per_group` (EACH approver `group` must reach `minApprovals`). In every mode a single rejection finalizes the node as `rejected`. Default `first_response` |
+| `minApprovals` | Approvals required — total for `quorum`, per group for `per_group`. Omitted ⇒ ALL resolvable approvers under `quorum`, `1` per group; clamped to the resolvable approvers |
 | `lockRecord` | Lock the record from edits while pending. Default `true` |
 | `restorePriorValues` | Restore the record when a request ends unapproved (*Branching* below). Default `true` |
 | `approvalStatusField` | Business-object field to mirror `pending`/`approved`/`rejected`/`returned`/`recalled` onto (should be readonly) |
-| `onEmptyApprovers` | What an EMPTY resolved slate does: `admin_rescue` (default — request opens on the organization's administrators; never waves through, never kills the run), `fail` (node fails — treat an empty slate as a config bug), `auto_approve` (skip the request, continue down `approve` with `output.autoApproved = true` — opt-in because it silently waves the record through), `fallback` (request opens on the sibling `fallbackApprovers` instead — same shape as `approvers`, required by this policy and refused under any other; a fallback that itself resolves to nobody degrades to `admin_rescue`). Declare it explicitly on any node with an `expression` approver (linted) |
-| `excludeSubmitter` | `true` drops the run's submitter (`submitter_id`) from the resolved slate, whatever approver type produced them — segregation of duties; a slate it empties takes the `onEmptyApprovers` route, never a silent pass. `onEmptyApprovers: 'auto_approve'` is **refused** beside it (it would approve exactly the request this exists to stop): use `admin_rescue`, `fail` or `fallback`. Default `false` |
+| `onEmptyApprovers` | What an EMPTY resolved slate does: `admin_rescue` (default — request opens on the organization's administrators; never waves through, never kills the run), `fail` (node fails — treat an empty slate as a config bug), `auto_approve` (skip the request, continue down `approve` with `output.autoApproved = true`), `fallback` (request opens on the sibling `fallbackApprovers` instead — same shape as `approvers`, required by this policy and refused under any other; a fallback that itself resolves to nobody degrades to `admin_rescue`). Declare it explicitly on any node with an `expression` approver (linted) |
+| `excludeSubmitter` | `true` drops the run's submitter (`submitter_id`) from the resolved slate, whatever approver type produced them — segregation of duties; a slate it empties takes the `onEmptyApprovers` route, never a silent pass. `onEmptyApprovers: 'auto_approve'` is **refused** beside it. Default `false` |
+| `excludeUsersInFields` | User fields of the record (`['created_by', 'design_engineer']`; plain names, no dotted path) whose people may not approve this step, whoever submits and however they reach it (a position, a substitute, a reassignment). Read once, when the request opens; `onEmptyApprovers` decides who stands in, for a `minApprovals` place too, and `'auto_approve'` is **refused** beside it. Make the fields read-only for those people |
+| `outcomeNotice` | Who tells the submitter how the request ended: `platform` (default: inbox and e-mail), `flow`, `flow_on_approve` or `flow_on_reject`. A flow whose own `notify` tells the submitter on an outcome edge names that outcome here, or they are told twice; the platform then sends nothing for it, whether or not the flow does |
 | `decisionOutputs` | Decision outputs a decision may carry: bare keys (free text) **or typed declarations** `{ key, label?, type: 'text'\|'user'\|'department'\|'position'\|'team', multiple?, required? }`, enforced at the decision — see *Recording a decision* |
 | `escalation` | Optional per-node SLA — `{ enabled, timeoutHours, clock, calendar?, action: reassign\|auto_approve\|auto_reject\|notify, escalateTo?, notifySubmitter }`. `clock` sets how `timeoutHours` counts: `'wall_clock'` (default) counts nights, weekends and holidays; `'working_time'` counts working hours on a working calendar (`sys_work_calendar`, maintained per organization in Setup): the `calendar` code, else the organization's default, else refused — never wall-clock. While the calendar cannot count the deadline (none resolves, or not maintained that far) the request does not escalate: its row carries `sla_due_refusal` instead of `sla_due_at`, the inbox shows why, and each sweep retries. `calendar` without `clock: 'working_time'` is lint error `approval-escalation-calendar-without-working-time`. `escalateTo` is a **position machine name** (resolved like a `position` approver) or a specific user id — never a membership tier. `reassign` without `escalateTo` degrades to notify (linted) |
 | `maxRevisions` | Send-backs per run before auto-reject (ADR-0044) |
 
 ### Branching, side-effects & rejection
 
-Mostly wired on the **graph**, not in node config:
-
-- **On approve / on reject** — wire downstream nodes (`update_record`,
-  `http`, a `notify` node, …) to out-edges labelled exactly `approve` and
-  `reject`. With only one, or another spelling (`Approved`), publish refuses
-  the flow (`flow-approval-decision-unrouted`): both branches would run.
+- **On approve / on reject** — an approval step has one out-edge labelled
+  exactly `approve` and one labelled `reject`, and a decision goes on along the edge
+  that carries its label: wire downstream nodes (`update_record`, `http`, a
+  `notify` node, …) there. With only one, or another spelling (`Approved`),
+  publish refuses the flow (`flow-approval-decision-unrouted`).
 - **A write on that branch that may be refused** (a record hook, a validation
   rule, a permission) — draw a `fault` edge from that step to a handler
   (SKILL.md § Failure routing): the refusal takes it and the decision answers
@@ -372,7 +361,8 @@ Mostly wired on the **graph**, not in node config:
   save changed, and those first changed in a revise window, unless the node
   sets `restorePriorValues: false`. A field changed since the request opened
   (`moved`) or a closed value (`closed_value`) is skipped, one that did not
-  take is `not_landed`; the `restore` trail row and the answer's `restored`
+  take is `not_landed`, and a number and its unit or currency go back, or stay,
+  together; the `restore` trail row and the answer's `restored`
   and `skipped` name each field. The reject or recall answer's
   `restore.status` reads `restored` (a field holds its value from before the
   triggering save), `unchanged`, `not_recorded` or `refused` (a rule or hook

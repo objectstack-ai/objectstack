@@ -10,8 +10,8 @@
  * left them out. A page component `visibleWhen` calling a function the CEL
  * environment does not register (`totallyBogusFn(1)`) was refused by
  * `os validate`, `os build` and `os lint`, and saved clean through Studio,
- * REST `/meta/page` and MCP. At render the predicate faults, the visibility
- * fallback is `true`, and the component renders unconditionally.
+ * REST `/meta/page` and MCP. At render the predicate faults and the console
+ * hides the component from every viewer.
  *
  * ## The crossing
  *
@@ -45,6 +45,7 @@ import {
   VISIBILITY_PREDICATE_OVER_BUDGET,
   VISIBILITY_PREDICATE_SYNTAX,
   VISIBILITY_PREDICATE_HAS_ARGUMENT,
+  VISIBILITY_PREDICATE_TYPE_FAULT,
   VISIBILITY_PREDICATE_UNKNOWN_FUNCTION,
   VISIBILITY_PAGE_VARIABLE_UNDECLARED,
   VISIBILITY_ROOT_MISLAYERED,
@@ -63,6 +64,7 @@ const FAMILY_IDS = new Set<string>([
   VISIBILITY_PREDICATE_OVER_BUDGET,
   VISIBILITY_PREDICATE_SYNTAX,
   VISIBILITY_PREDICATE_HAS_ARGUMENT,
+  VISIBILITY_PREDICATE_TYPE_FAULT,
   VISIBILITY_PREDICATE_UNKNOWN_FUNCTION,
   VISIBILITY_PAGE_VARIABLE_UNDECLARED,
   VISIBILITY_ROOT_MISLAYERED,
@@ -103,6 +105,9 @@ const REFUSED = [
   // [#25281] A `has()` argument the engine refuses: a bare name, an index as the last step.
   { body: 'has(status)', rule: VISIBILITY_PREDICATE_HAS_ARGUMENT, subject: '`status`' },
   { body: 'has(record.items[0])', rule: VISIBILITY_PREDICATE_HAS_ARGUMENT, subject: '`record.items[0]`' },
+  // [#46879] Types that never fit together.
+  { body: '1 + "x" > 2', rule: VISIBILITY_PREDICATE_TYPE_FAULT, subject: 'int + string' },
+  { body: 'record.?rating > 1', rule: VISIBILITY_PREDICATE_TYPE_FAULT, subject: 'hidden from every viewer' },
 ] as const;
 
 /**
@@ -138,6 +143,7 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       // #24814 — the expression rule's one page pass, the action copy template
       // slots (warnings only); first because it is the registry's first rule.
       'validateStackExpressions',
+      'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
       'validatePresetComparands',
       // #30023 — the reference-integrity suite, for its one `page` member
       // (`validateSortableFields`: a stored page sort the list door refuses).
@@ -158,6 +164,8 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       ...FAMILY,
       // #24953 / #25002 — the props-bag CEL slots' bounds refusal, after the family.
       'validatePagePredicateBounds',
+      // #46579 — the conditions of a line grid column written in the page.
+      'validatePageGridColumnConditions',
       // A line table's total over an amount some line editors may not read (a warning).
       'validateFormTotalVisibility',
       // #40293 — a `object-grid` / `object-kanban` / `list-view` block's
@@ -221,6 +229,7 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
     // it on a view write.
     expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
       'validateStackExpressions',
+      'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
       'validatePresetComparands',
       'validateReferenceIntegrity',
       // #40293 — a list view's `conditionalFormatting` option-label comparand,

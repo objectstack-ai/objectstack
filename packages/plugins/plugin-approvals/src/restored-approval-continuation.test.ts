@@ -1451,6 +1451,41 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     expect(seen.after_reject).toEqual(ON_THE_CEILING);
   });
 
+  // [#47181] Every door says which language its caller reads; the steps it runs
+  // answer in it. A replay answers nobody, so no journal keeps one.
+  it('every door hands the run the language of its caller, and the run keeps its own', async () => {
+    const automation = boot();
+    const asked: unknown[] = [];
+    const resume = automation.resume.bind(automation);
+    automation.resume = (runId, signal) => { asked.push([signal?.branchLabel, signal?.locale]); return resume(runId, signal); };
+    const inChinese = <C extends object>(ctx: C) => ({ ...ctx, locale: 'zh-CN' }) as any;
+    const pending = async () => (await data.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+
+    const first = await parked(automation);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'redo' } as any, inChinese(APPROVER_CTX));
+    await service.resubmit(first.id, { actorId: 'submitter' } as any, inChinese(SUBMITTER_CTX));
+    const second = await pending();
+    await service.recall(second.id, { actorId: 'submitter' }, inChinese(SUBMITTER_CTX));
+    const third = await parked(automation);
+    await service.decide(third.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, inChinese(APPROVER_CTX));
+    const fourth = await parked(automation);
+    await service.decide(fourth.id, { decision: 'approve', actorId: 'u1', comment: 'SLA' }, SYSTEM_CTX);
+
+    expect(asked).toEqual([['revise', 'zh-CN'], ['resubmit', 'zh-CN'], ['reject', 'zh-CN'], ['approve', 'zh-CN'], ['approve', undefined]]);
+  });
+
+  it.each(['recall', 'reject'] as const)('a stranded %s keeps no language of its caller for the replay', async (act) => {
+    const automation = boot();
+    const req = await parked(automation);
+    rejectThrowsOnce = true;
+    await (act === 'recall'
+      ? service.recall(req.id, { actorId: 'submitter' }, { ...SUBMITTER_CTX, locale: 'zh-CN' })
+      : service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' }, { ...APPROVER_CTX, locale: 'zh-CN' }).catch(() => undefined));
+    const journal = JSON.parse((await rowOf(req.id)).node_config_json).__strandedContinuation;
+    expect(journal).toMatchObject({ decision: act });
+    expect(journal).not.toHaveProperty('locale');
+  });
+
   it('CONTROL: a recall the submitter asks for herself keeps the identity the run paused with', async () => {
     const automation = boot();
     const req = await parked(automation);

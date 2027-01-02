@@ -66,7 +66,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "授予来源",
-        help: "当 source != manual 时，对应规则名 / 团队 ID"
+        help: "这项访问权限来自哪条共享规则或哪个团队。由他人手动共享时为空。"
       },
       granted_by: {
         label: "授权人",
@@ -144,7 +144,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "接收方类型",
-        help: "把访问权限给谁。选择团队、业务单元、岗位或队列时，其中的每个人都会获得访问权限；选择「业务单元及下级」还会包含该单元下属的所有单元；选择「记录上的用户」时，每条记录会共享给该记录自身某个字段里保存的用户——把那个字段填作接收方即可。",
+        help: "把访问权限给谁。「用户」只给一个人；「团队」「业务单元」「岗位」「队列」给其中的每个人，「业务单元及下级」还包含该单元下属的所有单元。「记录上的用户」把每条记录共享给该记录自身某个字段里保存的用户——把那个字段填作接收方即可。在提供以下选项时，「记录上的业务单元」把每条记录共享给该记录自身某个字段里保存的业务单元中的每个人，「记录上的业务单元及下级」还包含该单元下属的所有单元。",
         options: {
           user: "用户",
           team: "团队",
@@ -259,11 +259,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "过期时间",
-        help: "设置后，超过此时间点 resolveToken 将返回 null"
+        help: "到了这个时间，链接不再可用。为空表示不会到期。"
       },
       email_allowlist: {
         label: "邮箱白名单",
-        help: "当 audience=email 时校验的小写邮箱地址"
+        help: "仅用于“指定邮箱”这一受众：可以使用此链接的邮箱地址。"
       },
       password_hash: {
         label: "密码哈希",
@@ -290,11 +290,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最近使用时间",
-        help: "由 resolveToken 标记；仪表盘据此高亮显示活跃链接"
+        help: "最近一次通过此链接查看共享内容的时间。从未使用过则为空。"
       },
       use_count: {
         label: "使用次数",
-        help: "每次成功解析时由 resolveToken 递增"
+        help: "通过此链接查看共享内容的次数。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           title: "还没有队列",
           message: "队列是一组共同处理新工作的人：记录在队列中等待，直到其中一人接手。先创建队列，再添加队列成员。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "全部成员"
       }
     },
     _validations: {

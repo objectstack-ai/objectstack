@@ -21,7 +21,7 @@ import {
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
-import { addressedPosition, readsAsPlatformAdminAddress } from '../approver-address.js';
+import { actingAddresses, addressedPosition, readsAsPlatformAdminAddress } from '../approver-address.js';
 import {
   ApproverCompanyLevels, companyOf, groupedBy, recordCompanies, type ApprovalSubject, type HeldPlace, type ReadRows,
 } from './approver-company-levels.js';
@@ -36,7 +36,7 @@ import {
 } from './approver-directory.js';
 import { peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
-import { accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
+import { accountNamedBy, accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
 
 /** What `ApprovalService` hands its one {@link ApproverHolders}. */
 export interface ApproverHoldersDeps {
@@ -873,6 +873,18 @@ export class ApproverHolders {
    */
   async storedSlotAddress(target: string): Promise<string> {
     return (await this.accountOfAddress(target))?.email ?? target;
+  }
+
+  /**
+   * Every address a slot of the person `address` names can hold: their user id
+   * and their account's email, whichever of the two `address` is
+   * (`actingAddresses`, `approver-address.ts`). Positions they hold are left
+   * out: such a slot is not theirs alone. An address that names no account (a
+   * `kind:value` one, an unknown id) is only itself. A failed read throws.
+   */
+  async personSlotAddresses(address: string): Promise<string[]> {
+    const account = await accountNamedBy(this.membershipDeps, address);
+    return account ? actingAddresses({ userId: account.id, email: account.email }) : [address];
   }
 
   /**

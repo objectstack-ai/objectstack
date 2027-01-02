@@ -71,6 +71,8 @@ import {
   readDryRunAnswer,
   type PublishPreview,
 } from '../../utils/publish-dry-run.js';
+import { publishedBundle } from '../../utils/artifact-actions.js';
+import { publishSizeNotice } from '../../utils/package-body-size.js';
 
 /**
  * The one rule for a manifest id is `PackageSchema.manifestId` — the schema for
@@ -927,7 +929,7 @@ export default class PackagePublish extends Command {
       const versionBody = (): Record<string, any> => {
         const body: Record<string, any> = {
           version,
-          bundle: artifact,
+          bundle: publishedBundle(artifact),
           is_pre_release: flags['pre-release'] || /-(alpha|beta|rc|dev|preview|staging|pr)/i.test(version),
         };
         if (flags.note) body.release_notes = flags.note;
@@ -941,6 +943,9 @@ export default class PackagePublish extends Command {
         }
         return body;
       };
+      // [#47976] Said before the first request; the control plane decides.
+      const sizeNotice = publishSizeNotice(publishedBundle(artifact));
+      if (sizeNotice) printWarning(sizeNotice);
       // The confirmations this run sends, and the command its stops name.
       const sent = { access: flags['confirm-access-upgrade'], schema: flags['confirm-upgrade'] };
       const retryCommand = (): string => this.retryCommand ?? publishRetryCommand(this.argv, installTarget?.environmentId);

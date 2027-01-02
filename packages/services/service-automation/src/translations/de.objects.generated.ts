@@ -96,7 +96,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "Referenz der Anmeldedaten",
-        help: "Der Name der Anmeldedaten, den eine Konnektor-Instanz angibt (`auth.credentialRef`), genau wie geschrieben."
+        help: "Der Name der Anmeldedaten, den eine Konnektor-Instanz angibt, genau wie geschrieben."
       },
       value: {
         label: "Wert",
@@ -347,15 +347,20 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Ergebnis",
-        help: "Was aus dem Start geworden ist. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
+        help: "Was aus dem Start geworden ist. „Wartet“: Der Lauf ist angehalten, und bis er endet, wird kein zweiter gestartet. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, sofort oder nach einer Pause, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
         options: {
+          waiting: "Wartet",
           succeeded: "Erfolgreich",
           failed: "Fehlgeschlagen"
         }
       },
       settled_at: {
         label: "Ergebnis erfasst am",
-        help: "Wann das Ergebnis eingetragen wurde, direkt nachdem der gestartete Flow zurückgekehrt ist. Leer, solange „Ergebnis“ leer ist."
+        help: "Wann das Ergebnis eingetragen wurde: sobald der hier gestartete Lauf angehalten hat oder beendet war. Leer, solange „Ergebnis“ leer ist."
+      },
+      paused_run_id: {
+        label: "Angehaltener Lauf",
+        help: "Der Lauf, der wartet. Schlägt er später fehl, bleibt er hier stehen, bis der nächste Joblauf des Flows den Fehler gemeldet hat. Sonst leer."
       },
       created_at: {
         label: "Erstellt am"
@@ -402,7 +407,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "Art der Quelle",
-        help: "Die Quelle, die die Zuordnung angibt: „Konnektor“ (`connectorSource`) oder „Datenquelle“ (`datasourceSource`). Leer, wenn die Synchronisierung abgelehnt wurde, bevor die Zuordnung gelesen war.",
+        help: "Die Quelle, die die Zuordnung angibt: „Konnektor“ oder „Datenquelle“. Leer, wenn die Synchronisierung abgelehnt wurde, bevor die Zuordnung gelesen war.",
         options: {
           connector: "Konnektor",
           datasource: "Datenquelle"
@@ -438,7 +443,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "„Abgeschlossen“: Alle gelesenen Zeilen wurden geschrieben, und auch von früher abgelehnten Zeilen ist keine mehr offen. „Eingeschränkt“: Die Synchronisierung ist beendet, aber einige Zeilen wurden beim Schreiben abgelehnt (siehe „Abgelehnt“) oder früher abgelehnte Zeilen sind noch nicht geschrieben (siehe „Anzahl noch nicht geschrieben“), oder die Antwort eines Konnektors enthielt an der Stelle `paging.nextPath` der Zuordnung nichts, sodass die Quelle weitere, nicht gelesene Datensätze haben kann. „Fehlgeschlagen“: Die Synchronisierung wurde abgelehnt oder abgebrochen (siehe „Fehlerursache“).",
+        help: "„Abgeschlossen“: Alle gelesenen Zeilen wurden geschrieben, und auch von früher abgelehnten Zeilen ist keine mehr offen. „Eingeschränkt“: Die Synchronisierung ist beendet, aber einige Zeilen wurden beim Schreiben abgelehnt (siehe „Abgelehnt“) oder früher abgelehnte Zeilen sind noch nicht geschrieben (siehe „Anzahl noch nicht geschrieben“), oder die Antwort eines Konnektors enthielt an der Stelle, die die Zuordnung für die nächste Seite nennt, nichts, sodass die Quelle weitere, nicht gelesene Datensätze haben kann. „Fehlgeschlagen“: Die Synchronisierung wurde abgelehnt oder abgebrochen (siehe „Fehlerursache“).",
         options: {
           running: "Wird ausgeführt",
           completed: "Abgeschlossen",
@@ -476,7 +481,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Als gelöscht markiert",
-        help: "Zeilen, die diese Synchronisierung als in der Quelle gelöscht markiert hat: Sie fehlten beim vollständigen Lesen der ganzen Quelle oder trugen den Wert aus `deletedField` der Quelle."
+        help: "Zeilen, die diese Synchronisierung als in der Quelle gelöscht markiert hat: Sie fehlten beim vollständigen Lesen der ganzen Quelle oder trugen die Löschmarkierung der Quelle."
       },
       cleared_deleted_count: {
         label: "Markierungen aufgehoben",
@@ -484,7 +489,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Umgang mit Löschungen",
-        help: "Was die Synchronisierung mit Zeilen gemacht hat, die in der Quelle gelöscht wurden. `judged`: Die ganze Quelle wurde vollständig gelesen, und jede nicht gelesene Zeile wurde markiert. `by deletedField`: Eine inkrementelle Synchronisierung hat nach dem Feld `deletedField` der Quelle markiert. `ignored`: Löschungen werden ignoriert (`deletePolicy: 'ignore'`). `unjudged, …`: nicht beurteilt, gefolgt vom Grund, aus dem eine vollständige Synchronisierung fehlende Zeilen nicht markiert hat: `null watermark` (Zeilen mit leerem Positionsfeld), `no paging declared` (keine Seitenaufteilung angegeben), `next page marker not found` (die Antwort enthielt an der Stelle `paging.nextPath` nichts, der Pfad ist vielleicht falsch geschrieben) oder `rows refused` (Zeilen abgelehnt); in Einträgen aus der Zeit, bevor Konnektoren alle Seiten lasen, auch `pages not followed` (weitere Seiten nicht gelesen). `unjudged, deletedField not seen`: `deletedField` ist angegeben, aber keine gelesene Zeile enthielt es, sodass alle als nicht gelöscht gelten (trifft bei einer vollständigen Synchronisierung auch einer der Gründe oben zu, wird dieser eingetragen). Das ist normal bei einer Quelle, die das Kennzeichen nur bei gelöschten Zeilen sendet. Sonst deutet es darauf hin, dass die Quelle das Feld nicht mehr hat, vor allem, wenn „Markierungen aufgehoben“ nicht 0 ist. Leer, wenn die Synchronisierung fehlgeschlagen ist, und bei einem Konnektor, dessen Zielobjekt keine Herkunftsspalten hat: Dann werden Löschungen nicht beurteilt."
+        help: "Was die Synchronisierung mit Zeilen gemacht hat, die in der Quelle gelöscht wurden. `judged`: Die ganze Quelle wurde vollständig gelesen, und jede nicht gelesene Zeile wurde markiert. `by deletedField`: Eine inkrementelle Synchronisierung hat nach der Löschmarkierung der Quelle markiert. `ignored`: Löschungen werden ignoriert. `unjudged, …`: nicht beurteilt, gefolgt vom Grund, aus dem eine vollständige Synchronisierung fehlende Zeilen nicht markiert hat: `null watermark` (Zeilen mit leerem Positionsfeld), `no paging declared` (keine Seitenaufteilung angegeben), `next page marker not found` (die Antwort enthielt an der Stelle, die die Zuordnung für die nächste Seite nennt, nichts, der Pfad ist vielleicht falsch geschrieben) oder `rows refused` (Zeilen abgelehnt); in Einträgen aus der Zeit, bevor Konnektoren alle Seiten lasen, auch `pages not followed` (weitere Seiten nicht gelesen). `unjudged, deletedField not seen`: Die Zuordnung nennt ein Feld für die Löschmarkierung, aber keine gelesene Zeile enthielt es, sodass alle als nicht gelöscht gelten (trifft bei einer vollständigen Synchronisierung auch einer der Gründe oben zu, wird dieser eingetragen). Das ist normal bei einer Quelle, die das Kennzeichen nur bei gelöschten Zeilen sendet. Sonst deutet es darauf hin, dass die Quelle das Feld nicht mehr hat, vor allem, wenn „Markierungen aufgehoben“ nicht 0 ist. Leer, wenn die Synchronisierung fehlgeschlagen ist, und bei einem Konnektor, dessen Zielobjekt keine Herkunftsspalten hat: Dann werden Löschungen nicht beurteilt."
       },
       skipped_null_watermark: {
         label: "Übersprungen (Positionsfeld leer)",
@@ -492,11 +497,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "Abgelehnte Zeilen",
-        help: "Die ersten 50 Zeilen, die diese Synchronisierung abgelehnt hat, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode und dem Feld; die Gesamtzahl steht unter „Abgelehnt“. Der Schlüssel ist der `upsertKey`-Wert der Zeile und kann personenbezogen sein, daher sehen ihn nur Administratoren. Leer, wenn keine Zeile abgelehnt wurde."
+        help: "Die ersten 50 Zeilen, die diese Synchronisierung abgelehnt hat, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode und dem Feld; die Gesamtzahl steht unter „Abgelehnt“. Der Schlüssel ist der Wert, über den die Zuordnung Zeilen abgleicht, und kann personenbezogen sein, daher sehen ihn nur Administratoren. Leer, wenn keine Zeile abgelehnt wurde."
       },
       open_refused_rows: {
         label: "Noch nicht geschriebene Zeilen",
-        help: "Zeilen, die diese oder eine frühere Synchronisierung abgelehnt und seither keine geschrieben hat, höchstens 200, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode, dem Feld sowie dem Lauf und Zeitpunkt der letzten Ablehnung; `more: true` heißt, dass es mehr waren. Steht nur bei dem Lauf, der die Leseposition hält. Eine Zeile fällt heraus, wenn eine Synchronisierung sie schreibt oder wenn eine vollständige Synchronisierung endet, ohne sie abzulehnen. Bei Zeilen, die in der Quelle gelöscht sind oder keinen Schlüssel haben, geht es nur auf die zweite Art. Gibt eine `connectorSource` kein `paging` an, entfernt eine vollständige Synchronisierung nur die Zeilen, die sie geschrieben hat. Schlüssel können personenbezogen sein, daher sehen sie nur Administratoren."
+        help: "Zeilen, die diese oder eine frühere Synchronisierung abgelehnt und seither keine geschrieben hat, höchstens 200, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode, dem Feld sowie dem Lauf und Zeitpunkt der letzten Ablehnung; `more: true` heißt, dass es mehr waren. Steht nur bei dem Lauf, der die Leseposition hält. Eine Zeile fällt heraus, wenn eine Synchronisierung sie schreibt oder wenn eine vollständige Synchronisierung endet, ohne sie abzulehnen. Bei Zeilen, die in der Quelle gelöscht sind oder keinen Schlüssel haben, geht es nur auf die zweite Art. Gibt ein Konnektor keine Seitenaufteilung an, entfernt eine vollständige Synchronisierung nur die Zeilen, die sie geschrieben hat. Schlüssel können personenbezogen sein, daher sehen sie nur Administratoren."
       },
       open_refused_count: {
         label: "Anzahl noch nicht geschrieben",
@@ -504,15 +509,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Prüfung der Quellfelder",
-        help: "Ob geprüft wurde, dass die Quelle noch alle Felder hat, die die Zuordnung liest. `judged`: Alle sind da. `unjudged, …`: nicht beurteilt, gefolgt vom Grund: `incremental pull` (ein Konnektor hat nur Geändertes gelesen, und die Quelle gibt keine Antwortstruktur an), `no rows read` (keine Zeilen gelesen) oder `columns not readable` (weder das Lesen noch die Strukturabfrage des Treibers gab Auskunft). Lassen sich die Felder der Quelle beurteilen, gilt das auch für das Feld aus `deletedField`. Leer, wenn die Synchronisierung fehlgeschlagen ist; fehlt ein Feld, schlägt sie fehl, und „Fehlerursache“ nennt das."
+        help: "Ob geprüft wurde, dass die Quelle noch alle Felder hat, die die Zuordnung liest. `judged`: Alle sind da. `unjudged, …`: nicht beurteilt, gefolgt vom Grund: `incremental pull` (ein Konnektor hat nur Geändertes gelesen, und die Quelle gibt keine Antwortstruktur an), `no rows read` (keine Zeilen gelesen) oder `columns not readable` (weder das Lesen noch die Strukturabfrage des Treibers gab Auskunft). Lassen sich die Felder der Quelle beurteilen, gilt das auch für das Feld mit der Löschmarkierung. Leer, wenn die Synchronisierung fehlgeschlagen ist; fehlt ein Feld, schlägt sie fehl, und „Fehlerursache“ nennt das."
       },
       watermark_field: {
         label: "Positionsfeld",
-        help: "Das Feld, dessen Wert die Leseposition ist: `datasourceSource.watermark.field` oder das Zielfeld, in das der `watermark` eines Konnektors kopiert wird."
+        help: "Das Feld, dessen Wert die Leseposition ist: das Feld der Datenquelle, das die Zuordnung als Position nennt, oder das Zielfeld, in das die Position eines Konnektors kopiert wird."
       },
       watermark_from: {
         label: "Gelesen ab",
-        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird (`rereadSeconds` oder `rereadAmount`), falls angegeben. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
+        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird, falls angegeben. Ist keine gespeichert, beginnt eine Datenquelle bei dem Startwert, den die Zuordnung nennt (immer, wenn sie stets vollständig lesen soll); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
       },
       watermark_committed: {
         label: "Gespeicherte Leseposition",
@@ -528,7 +533,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "Grund der Einschränkung",
-        help: "Warum die Synchronisierung mit `degraded` endete: wie viele Zeilen sie abgelehnt hat, wie viele abgelehnte Zeilen noch nicht geschrieben sind, oder der `paging.nextPath`, an dem die Antwort der Quelle nichts enthielt. Leer bei jedem anderen Status und bei Läufen, die vor diesem Feld aufgezeichnet wurden."
+        help: "Warum die Synchronisierung mit `degraded` endete: wie viele Zeilen sie abgelehnt hat, wie viele abgelehnte Zeilen noch nicht geschrieben sind, oder die Stelle für die nächste Seite, an der die Antwort der Quelle nichts enthielt. Leer bei jedem anderen Status und bei Läufen, die vor diesem Feld aufgezeichnet wurden."
       },
       failure_reason: {
         label: "Fehlerursache",

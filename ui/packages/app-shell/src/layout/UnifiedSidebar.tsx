@@ -54,7 +54,6 @@ import { useNavTargetColor, useNavTargetIcon } from '../hooks/useNavTargetIcon.j
 import { ContentItemTile, favoriteItemObject } from './contentItemTile.js';
 import { recentItemObject } from '../console/home/recentItemTypeLabel.js';
 import { readRecentObjects } from '../console/home/readRecentObjects.js';
-import { appSegmentOf } from '../console/home/appLastOpened.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { matchAppBySegment } from '../utils/index.js';
@@ -72,6 +71,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { useAppContextSelectors } from './ContextSelectors.js';
+import { declaredSelectorIds, describeUnknownNavName } from '../views/navUnknownName.js';
 import { AppMark } from './AppMark.js';
 import { CONSOLE_BELOW_TOP_BAR } from './consoleTopBar.js';
 import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
@@ -374,15 +374,10 @@ export function UnifiedSidebar({
   const activeAppKey = appIdentityKey(apps, activeApp);
   // A Studio package entry is labelled from the package list (objectui#11863),
   // which this sidebar does not load, so it is left out here rather than drawn
-  // as its id. The Studio landing lists the recent packages. From 768 px up
-  // the list is this app's own (objectstack#36112, 「这个应用里的最近使用」):
-  // an entry was opened in the app its address names, resolved as the router
-  // resolves it; Home lists every app's. The phone drawer is unchanged.
-  const recentItems = allRecentItems.filter(
-    (item) =>
-      item.type !== 'package' &&
-      (isMobile || (!!activeApp && matchAppBySegment(enabledApps, appSegmentOf(item.href)) === activeApp)),
-  );
+  // as its id. The Studio landing lists the recent packages. Only the phone
+  // drawer lists these rows: from 768 px up an app's sidebar has no Recent
+  // (objectstack#47339), because the workbench lists every app's.
+  const recentItems = isMobile ? allRecentItems.filter((item) => item.type !== 'package') : [];
   // `type: 'action'` nav items dispatch through here (framework#4509). The
   // sidebar renders inside ConsoleShell's GlobalActionRuntimeProvider, so this
   // resolves to the fully-wired console runner — confirm/param/result dialogs
@@ -439,6 +434,8 @@ export function UnifiedSidebar({
   // a fresh object here redrew all of them each time the shell re-rendered.
   // `contextValues` is a fresh map every render, so it is keyed by its text.
   const contextValuesKey = JSON.stringify(contextValues);
+  // objectstack#47788 — keyed the same way: which names exist, with a value or not.
+  const selectorIdsKey: string | undefined = JSON.stringify(declaredSelectorIds(activeApp));
   const currentUserId = user?.id ?? null;
   const currentOrgId = activeOrganization?.id ?? null;
   const navTemplateContext = React.useMemo(
@@ -446,10 +443,11 @@ export function UnifiedSidebar({
       currentUserId,
       currentOrgId,
       contextValues: JSON.parse(contextValuesKey) as Record<string, string>,
+      contextSelectorIds: selectorIdsKey === undefined ? undefined : (JSON.parse(selectorIdsKey) as string[]),
       // objectstack#41604 — an entry's own bound value, its `recordId`'s `{data}`.
       entryData,
     }),
-    [currentUserId, currentOrgId, contextValuesKey, entryData],
+    [currentUserId, currentOrgId, contextValuesKey, selectorIdsKey, entryData],
   );
 
   // Area management.
@@ -778,7 +776,7 @@ export function UnifiedSidebar({
 
   // objectstack#39948 — whether Favorites and Recent are open: one choice per
   // person, the same in every app (Favorites open, Recent closed until they
-  // choose). The workbench's Recent lists every app's entries.
+  // choose). Recent is drawn by the workbench and by a phone's drawer.
   const { sections, setSectionOpen } = useSidebarSections();
   const onFavoritesCollapsedChange = React.useCallback(
     (collapsed: boolean) => setSectionOpen('favorites', !collapsed),
@@ -1071,6 +1069,7 @@ export function UnifiedSidebar({
              onAction={dispatchNavAction}
              t={t}
              templateContext={navTemplateContext}
+             describeUnknownName={describeUnknownNavName}
            />
            )}
     </>
@@ -1200,7 +1199,8 @@ export function UnifiedSidebar({
            {/* Recent Items — a disclosure whose state is kept (objectstack#39948).
                The workbench lists every app's, compact (`workbenchRecentRow`);
                its desktop menu lists none, because the home page does
-               (objectstack#46560). */}
+               (objectstack#46560). Any other app lists its recent items in
+               the phone drawer alone (objectstack#47339). */}
            {homeMenu ? null : workbench ? (
              <WorkbenchRecentSection
                apps={enabledApps}
@@ -1285,6 +1285,7 @@ export function UnifiedSidebar({
              onAction={dispatchNavAction}
              t={t}
              templateContext={navTemplateContext}
+             describeUnknownName={describeUnknownNavName}
            />
 
            {/* Starred Apps */}

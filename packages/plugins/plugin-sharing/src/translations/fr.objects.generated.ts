@@ -66,7 +66,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Accordé via",
-        help: "Nom de règle / ID d’équipe quand source != manual"
+        help: "La règle de partage ou l’équipe d’où vient cet accès. Vide lorsque quelqu’un a partagé l’enregistrement à la main."
       },
       granted_by: {
         label: "Accordé par",
@@ -144,7 +144,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Type de destinataire",
-        help: "Qui reçoit l’accès. Choisir une équipe, une unité commerciale, un poste ou une file d’attente donne l’accès à toutes les personnes qu’ils contiennent. « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle que vous choisissez. « Utilisateur de l’enregistrement » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire.",
+        help: "Qui reçoit l’accès. « Utilisateur » le donne à une seule personne. « Équipe », « Unité commerciale », « Poste » et « File d’attente » le donnent à toutes les personnes de l’élément choisi, et « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle-ci. « Utilisateur de l’enregistrement » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire. Lorsque ces choix sont proposés, « Unité commerciale de l’enregistrement » partage chaque enregistrement avec toutes les personnes de l’unité commerciale indiquée dans l’un de ses propres champs, et « Unité commerciale de l’enregistrement et subordonnées » couvre aussi chaque unité sous celle-ci.",
         options: {
           user: "Utilisateur",
           team: "Équipe",
@@ -259,11 +259,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expire le",
-        help: "Si défini, resolveToken renvoie null après cet horodatage"
+        help: "À partir de ce moment, le lien ne fonctionne plus. Vide : il n’expire pas."
       },
       email_allowlist: {
         label: "Liste d’adresses autorisées",
-        help: "Adresses en minuscules vérifiées quand audience=email"
+        help: "Seulement pour l’audience « Adresses e-mail précises » : les adresses pour lesquelles ce lien fonctionne."
       },
       password_hash: {
         label: "Empreinte du mot de passe",
@@ -290,11 +290,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Dernière utilisation",
-        help: "Horodaté par resolveToken ; le tableau de bord s’en sert pour mettre en avant les liens actifs"
+        help: "Dernière consultation du contenu partagé par ce lien. Vide si le lien n’a jamais servi."
       },
       use_count: {
         label: "Nombre d’utilisations",
-        help: "Incrémenté par resolveToken à chaque résolution réussie"
+        help: "Nombre de consultations du contenu partagé par ce lien."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           title: "Aucune file d’attente pour le moment",
           message: "Une file d’attente est un groupe de personnes qui se partagent le travail entrant : un enregistrement y attend jusqu’à ce que l’une d’elles le prenne. Créez une file, puis ajoutez ses membres."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "Tous les membres"
       }
     },
     _validations: {

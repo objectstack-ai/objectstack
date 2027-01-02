@@ -198,6 +198,13 @@ concurrency:
 # the lane naming it; without the flag it is fail-fast again, and a red there
 # hides every gate behind it once more — still red, one red per cycle.
 #
+# A gate of the shape `tsx X --self-test && tsx X` carries `timeout-minutes: 3`
+# (#48098): Node can stand still for ever in `process.exit()` after the
+# self-test, and without a limit of its own such a step held the lane until
+# the job's limit. Measured over 60 green runs of 2027-01-01: the
+# slowest took 22 s, so 3 minutes is eight times that. A step cut off there
+# has the outcome `failure`; the gates behind it run and the verdict names it.
+#
 # One gate feeds a later one: `check:authorable-surface` writes the gitignored
 # json-schema tree that `check:docs` renders from (both in
 # `typecheck-source-gates`). When the first cannot generate the tree, the
@@ -2786,6 +2793,7 @@ jobs:
       - name: Error-code provenance guard
         id: error-code-provenance-guard
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:error-code-provenance
 
       # Rationale: `scripts/check-auth-mount-ledger.mjs` header (#10534, #9941, #10050).
@@ -4198,6 +4206,7 @@ jobs:
       - name: Duration-shaped spec keys carry their unit in the key name
         id: duration-shaped-spec-keys-carry-their-unit
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:duration-unit-keys
 
       # ── THE LANE'S VERDICT (#23191): the last step, and the one that keeps a
@@ -5327,6 +5336,7 @@ jobs:
       - name: Check the export-origins baseline resolves as recorded
         id: check-the-export-origins-baseline-resolves
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:export-origins
 
       # The authorable KEY surface — what a metadata author may write, which for
@@ -5403,6 +5413,7 @@ jobs:
       - name: Check the skill sections served to MCP clients keep their headings and valid JSON
         id: check-the-skill-sections-served-to-mcp-clients
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:skill-served-sections
 
       # Rationale: `scripts/check-skill-frame-sync.mjs` header (#5130, #5451, #5799).
@@ -5564,6 +5575,7 @@ jobs:
       - name: Check every shipped template manifest satisfies TemplateManifestSchema
         id: check-every-shipped-template-manifest
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:template-manifests
 
       # #11344. `packages/spec/llms.txt` is hand-kept, has no generator, and
@@ -5583,6 +5595,7 @@ jobs:
       - name: Check the shipped llms.txt still describes this package
         id: check-the-shipped-llms-txt-still-describes
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec check:llms-txt
 
       # ── THE LANE'S VERDICT (#23191): the last step, and the one that keeps a
@@ -6271,6 +6284,7 @@ jobs:
       - name: Check no exported spec type resolves to `any`
         id: check-no-exported-spec-type-resolves-to-any
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec run check:exported-any
 
       # [#11927] The same question, asked of the SDK boundary instead of the
@@ -6302,6 +6316,7 @@ jobs:
       - name: Check no exported client callable resolves to `any`
         id: check-no-exported-client-callable-resolves
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/client run check:exported-any-returns
 
       # Third axis on the same surface: api-surface/ shows a name on two
@@ -6315,6 +6330,7 @@ jobs:
       - name: Check no new same-name dual-source spec exports
         id: check-no-new-same-name-dual-source-spec
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec run check:dual-source-exports
 
       # [#10199] The mechanized form of the 2026-08-20 ruling on #10096:
@@ -6351,6 +6367,7 @@ jobs:
       - name: Check declared browser-reachable spec entries link no zod
         id: check-declared-browser-reachable-spec
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec run check:browser-reachable-entries
 
       # Anti-drift for the skill EXAMPLES, not just the skill reference indexes
@@ -6366,6 +6383,7 @@ jobs:
       - name: Check skills TypeScript examples compile
         id: check-skills-typescript-examples-compile
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec run check:skill-examples
 
       # Rationale: `packages/lint/scripts/check-doc-formula-expressions.mjs` header
@@ -6400,6 +6418,7 @@ jobs:
       - name: Check docs YAML examples parse against live spec schemas
         id: check-docs-yaml-examples-parse-against-live
         continue-on-error: true
+        timeout-minutes: 3
         run: pnpm --filter @objectstack/spec run check:yaml-examples
 
       # Same anti-drift class as the gates above, for the generated translation

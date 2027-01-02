@@ -125,29 +125,31 @@ export const RecycleBinSnapshotRowSchema = z.object({
 export type RecycleBinSnapshotRow = z.input<typeof RecycleBinSnapshotRowSchema>;
 
 /**
- * A reference the delete cleared (a `set_null` lookup pointing at a removed
- * row). A restore re-links it only if the field still holds no value
+ * A reference to a removed row that was cleared: by the delete (a `set_null`
+ * lookup of a live row), or by the restore of a row that named the removed one
+ * and came back after it was deleted, whatever that field's delete rule
+ * (#47088). A restore re-links it only if the field still holds no value
  * (ADR-0148 D2): a reference somebody pointed elsewhere since stays put.
  */
 export const RecycleBinClearedReferenceSchema = z.object({
   object: z.string().min(1).describe('Object of the live row whose reference was cleared'),
   id: z.string().min(1).describe('Id of the live row whose reference was cleared'),
-  field: z.string().min(1).describe('The lookup field the delete cleared'),
+  field: z.string().min(1).describe('The lookup or tree field that was cleared'),
   value: z.string().min(1).describe('The id the field held, a row in this entry'),
-}).describe('A set_null reference the delete cleared, re-linked on restore when still empty');
+}).describe('A reference to a row of this entry that the delete, or a later restore of the row holding it, cleared; re-linked on restore when still empty');
 export type RecycleBinClearedReference = z.input<typeof RecycleBinClearedReferenceSchema>;
 
 /**
  * The snapshot a recycle-bin entry holds (ADR-0148 D1): the cascade set, the
- * master first and its details in cascade order, and the references the
- * delete cleared. The entry is the unit of restore: a detail that went with
+ * master first and its details in cascade order, and the references to them
+ * that were cleared. The entry is the unit of restore: a detail that went with
  * its master comes back with its master, never alone.
  */
 export const RecycleBinSnapshotSchema = z.object({
   rows: z.array(RecycleBinSnapshotRowSchema).min(1)
     .describe('The removed rows, the master first, then its details in cascade order'),
   clearedReferences: z.array(RecycleBinClearedReferenceSchema)
-    .describe('The set_null references the delete cleared'),
+    .describe('The references to these rows that the delete cleared, and those a later restore of another record came back without'),
 }).describe('The cascade set a recycle-bin entry holds');
 export type RecycleBinSnapshot = z.input<typeof RecycleBinSnapshotSchema>;
 

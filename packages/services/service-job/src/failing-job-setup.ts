@@ -2,41 +2,19 @@
 
 /**
  * What Setup shows of the notice about jobs that keep failing (#45484): its
- * settings page with the menu entry that opens it, its texts, and its topic for
- * the topic pickers. The notice itself is `failing-job-notice.ts`.
+ * settings page, its texts, and its topic for the topic pickers. The page opens
+ * from the toolbar of the Job Runs list (`open_failing_jobs` on `sys_job_run`).
+ * The notice itself is `failing-job-notice.ts`.
  */
 
 import type { PluginContext } from '@objectstack/core';
 import { FAILING_JOBS_TOPIC } from './failing-job-notice.js';
-import { FAILING_JOBS_NAMESPACE, failingJobsSettingsManifest } from './failing-job-settings.js';
+import { failingJobsSettingsManifest } from './failing-job-settings.js';
 import {
   enFailingJobMessages as EN,
   failingJobsTranslations,
   type FailingJobMessageId,
 } from './translations/failing-job-notice.js';
-
-/**
- * The entry of the settings page, contributed with the job service, which
- * registers the page. Its label is keyed in `@objectstack/platform-objects`'
- * bundles, where every Setup entry has its label. It follows the entries that
- * package files in the group (200), Job Runs last among them.
- */
-export const FAILING_JOBS_NAV_CONTRIBUTION = {
-  app: 'setup',
-  group: 'group_audit_data',
-  priority: 300,
-  items: [
-    {
-      id: 'nav_settings_failing_jobs',
-      type: 'url',
-      label: 'Failing Jobs',
-      url: `/apps/setup/system/settings/${FAILING_JOBS_NAMESPACE}`,
-      icon: 'alarm-clock-off',
-      requiredPermissions: ['manage_platform_settings'],
-      requiresService: 'settings',
-    },
-  ],
-};
 
 const text = (id: FailingJobMessageId) => ({ key: `messages.${id}`, fallback: EN[id] });
 

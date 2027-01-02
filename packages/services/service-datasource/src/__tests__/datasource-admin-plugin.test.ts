@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+// Paid at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/driver-sqlite-wasm';
 import { describe, it, expect, vi } from 'vitest';
 // The factory reaches the SQL drivers through a lazy `await import()`; their first
 // load is paid here, at collection, never inside a clocked case
@@ -694,6 +696,13 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       expect((await svc.getDatasource('crm_wh'))?.origin).toBe('code');
       expect((await svc.getDatasource('rt_none'))?.origin).toBe('runtime');
       expect((await svc.getDatasource('rt_code'))?.origin).toBe('runtime');
+
+      // [#47784] What the metadata door asks before its own delete: a stored row
+      // under a code name repairs it, so only the runtime name is judged.
+      await b.metadata.register('object', 'on_code', { name: 'on_code', datasource: 'crm_wh' });
+      await b.metadata.register('object', 'on_rt', { name: 'on_rt', datasource: 'rt_none' });
+      expect(await svc.removalRefusal('crm_wh')).toBeUndefined();
+      expect(await svc.removalRefusal('rt_none')).toMatchObject({ status: 400, details: { objects: ['on_rt'] } });
 
       // Editable as runtime, both of them; the code name stays refused.
       await expect(b.service.updateDatasource('rt_none', { label: 'Edited' })).resolves.toMatchObject({ origin: 'runtime' });

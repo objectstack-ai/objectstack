@@ -179,6 +179,13 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
   const [reverting, setReverting] = useState<string | null>(null);
   const [asking, setAsking] = useState<PendingRevert | null>(null);
 
+  // objectstack#46635 — who made each change, by name; the id stands where the directory has none.
+  const actorNames = useHistoryActorNames((commits ?? []).flatMap((c) => (c.actor ? [c.actor] : [])));
+  const personOf = (id: string): string => {
+    const who = actorNames.get(id);
+    return who?.kind === 'resolved' ? who.name : id;
+  };
+
   // The one read this panel waits for, up to a minute while the system starts.
   // A later read, another package and closing the panel end it.
   const readRef = useRef<AbortController | null>(null);
@@ -321,30 +328,22 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
                       </Badge>
                     ) : null}
                     {/*
-                      objectui#9266 — ONE interpolated key, not a number glued to a
-                      bare unit word. The old spelling composed the phrase here
-                      (`{c.itemCount} {t('preview.history.items')}`), so the packs
-                      could only supply a noun that had to agree with a number they
-                      never saw: six of the ten rendered `1 Elemente` / `1 éléments`
-                      / `1 elementos` / `1 itens` / `1 элементов` / `1 عناصر`.
-                      Passing `count` lets each pack own BOTH the word order and the
-                      agreement — the same repair, and the same reasoning, as
-                      `fields.textarea.charactersRemaining`: a formulation whose
-                      grammar does not bend on the number is correct at every count
-                      without ten plural entries per pack. ⛔ A real `_one`/`_other`
-                      family is NOT the fix here: `all-locales-key-parity.test.ts`
-                      requires identical key sets across the ten packs, so `ru` can
-                      have no `_few` and `ar` no `_two`/`_many`, and those categories
-                      fall through to the base key — measured, `ru` would still read
-                      `2 элементов` at the counts a build history most often shows.
+                      objectui#9266 — the count goes INTO the key, so each pack owns
+                      the word order and the agreement. objectstack#46635 — it reads
+                      the shared count family (objectui#11445), which carries every
+                      plural form a pack needs: "1 item", "3 items".
                     */}
                     <span>
-                      {t('preview.history.items', {
-                        count: c.itemCount,
-                        defaultValue: '{{count}} item(s)',
-                      })}
+                      {t('common.itemCount', { count: c.itemCount, defaultValue: '{{count}} items' })}
                     </span>
-                    {c.actor ? <span>· {c.actor}</span> : null}
+                    {c.actor ? (
+                      <span
+                        data-testid="commit-actor"
+                        title={actorNames.get(c.actor)?.kind === 'resolved' ? c.actor : undefined}
+                      >
+                        · {personOf(c.actor)}
+                      </span>
+                    ) : null}
                     {c.createdAt ? <span>· {relativeTime(c.createdAt)}</span> : null}
                   </p>
                   {c.memberItems ? (

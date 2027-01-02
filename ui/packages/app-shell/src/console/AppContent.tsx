@@ -97,6 +97,7 @@ import { AgentRunLinkHost } from '../views/agentRunLinkHost.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
 import { skeletonKindForPath, skeletonKindForTarget } from './skeletonKindForPath.js';
 import { landingAwareSkeletonKind } from './lastLandingKind.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 
 // Route-based code splitting — lazy-load less-frequently-used routes.
 //
@@ -2348,7 +2349,9 @@ function AppRootLanding({
 }) {
   const gates = useNavMemberGates();
   // objectstack#41604 — an entry's own bound value gives its `recordId`'s `{data}`.
-  const landingCtx: NavTemplateContext = { ...ctx, entryData: gates.entryData };
+  // objectstack#47788 — an entry that names a value which does not exist is no landing.
+  const contextSelectorIds = declaredSelectorIds(app);
+  const landingCtx: NavTemplateContext = { ...ctx, contextSelectorIds, entryData: gates.entryData };
   const location = useLocation();
   // objectstack#35881 — on a phone the app's root is the app's home: its whole
   // menu, drawn by the sidebar into this page (`PhoneAppHome`), rather than a
@@ -2413,7 +2416,7 @@ function AppRootLanding({
     // without the stand-in it would have no route, and the root would land on
     // the next entry before the read answers.
     {
-      ...ctx,
+      ...landingCtx,
       entryData: (item) => (gates.readEntry(item).status === 'pending' ? PENDING_RECORD_ID : gates.entryData(item)),
     },
   );

@@ -1400,7 +1400,7 @@
       "title": "Shell nav personalization: sidebar collapse, pins and the user's pinned order, favorites and recents each persist and stay navigable across reload; the header's crumbs follow the route and rebuild on reload; the authored menu keeps the app's order",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1414,9 +1414,9 @@
       "steps": [
         "sidebar collapse, at 768 px or wider: collapse the sidebar (its head's 'Collapse sidebar' button, or Ctrl+B): it hides and takes no width, and there is no icon mode. Open its floating menu from the window's left edge or the page header's expand button and confirm an item still NAVIGATES from it; reload — the collapsed state persists (cookie sidebar_state, packages/components/src/ui/sidebar.tsx SIDEBAR_COOKIE_NAME)",
         "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<app>:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section, and as a row of the workbench sidebar's Favorites on a tile in its app's colour; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
-        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<app>:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
+        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites rows UnifiedSidebar draws after them. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<app>:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
         "favorites star/unstar: favorite a record with the star button in its record header (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; the same star removes it",
-        "recents rail: visit several records/objects/dashboards; the sidebar Recent section (collapsed by default, top 5 — useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter) lists them; reload — recents survive",
+        "recents: visit several records/objects/dashboards (useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter), then open the Workbench. At 768 to 1023 px its sidebar's Recent section (collapsed by default, top 5) lists them all; from 1024 px up its home's Recent block lists the records and dashboards and leaves the objects and their list views out. Reload — recents survive. At 768 px or wider the showcase app's own sidebar draws no Recent section",
         "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
         "authored menu (any viewport): the app's own menu — every row outside the Pinned section — offers no reorder: no drag grip, no aria-roledescription=\"sortable\", no aria-describedby=\"nav-pinned\" (the pinned list's DndContext id, which names dnd-kit's drag instructions) and no cursor-grab on its links, and dragging a menu row moves nothing (a browser's native link-drag ghost is not a reorder). Its order is the app's authored navigation order: each level sorted by order, lower first, ties in authored array order (objectui packages/layout/src/navOrder.ts byNavOrder). Then plant the retired per-user key — localStorage objectui-nav-order-<app name> holding a JSON map of __root__ and each group id to that level's ids reversed, the shape the retired useNavOrder read — and reload: the menu order does not change, because UnifiedSidebar no longer reads the key",
         "record which persistence each feature uses: pins and their order, favorites and recents are UserDataAdapter-backed (cross-device sync; pins, their order and favorites are one sys_user_preference row, key ui.favorites), collapse is local (cookie sidebar_state)"
@@ -1447,9 +1447,9 @@
           "evidence": "pre/post-reload favorites list"
         },
         {
-          "clause": "the Recents rail lists recently-visited entities (top 5) and survives reload (RecentItemsProvider)",
+          "clause": "the Workbench lists recently-visited entities and the list survives reload (RecentItemsProvider): all kinds in its sidebar's Recent at 768 to 1023 px (top 5), no object or list view in its home's Recent from 1024 px up; no other app's sidebar has a Recent section at 768 px or wider",
           "oracle": "dom",
-          "verify": "the visited entities appear in the Recent section after reload",
+          "verify": "the visited entities appear in the Workbench's Recent at each of the two widths after reload, and the showcase app's sidebar holds no [data-testid=\"sidebar-recent\"]",
           "evidence": "visit sequence + post-reload recents"
         },
         {
@@ -1475,7 +1475,8 @@
       ],
       "traps": ["hydration-race", "shared-browser-tab", "stale-console-bundle", "automation-input"],
       "source": [
-        "objectui packages/app-shell/src/layout/UnifiedSidebar.tsx (no menu reorder: useNavOrder is gone and a stored objectui-nav-order-<app> key is not read; the app arm passes NavigationRenderer enablePinning={!isMobile}, pinnedOrder={pinnedIds}, onPinnedReorder={reorderPins}; Recent section; applyPins)",
+        "objectui packages/app-shell/src/layout/UnifiedSidebar.tsx (no menu reorder: useNavOrder is gone and a stored objectui-nav-order-<app> key is not read; the app arm passes NavigationRenderer enablePinning={!isMobile}, pinnedOrder={pinnedIds}, onPinnedReorder={reorderPins}; Recent section in the phone drawer alone; applyPins)",
+        "objectui packages/app-shell/src/layout/workbenchRecentRow.tsx + console/home/useHomeRecentRows.ts (the Workbench's Recent: its sidebar section and its home block)",
         "objectui packages/layout/src/NavigationRenderer.tsx (enableReorder / onReorder RETIRED; the Pinned section, headed console.nav.favorites, is PinnedNavigationList: its own DndContext id nav-pinned, PointerSensor after 5px, KeyboardSensor start and end Space and cancel Escape, the row's link as the drag activator with cursor-grab and aria-describedby, DropIndicator data-drop-indicator; orderPinnedItems by pinnedOrder; menu levels sorted by byNavOrder only)",
         "objectui packages/layout/src/navOrder.ts (byNavOrder — the authored order: order ascending, ties in array order)",
         "objectui packages/app-shell/src/hooks/useNavPins.ts (togglePin → nav:<app>:<navId> favorite, MAX_PINS 20, UserDataAdapter-backed, legacy objectui-nav-pins migration; pinnedIds in the user's order; reorderPins)",
@@ -1513,7 +1514,8 @@
           "date": "2026-12-31",
           "change": "steps[1], steps[2], acceptance[1], acceptance[2], source: a pin's id names its app, nav:<app>:<navId> (one stored as nav:<navId> before keeps that id), and the workbench sidebar's Favorites list every app's pins (ui/packages/app-shell/src/layout/workbenchMenuFavorites.tsx). Not re-run",
           "ref": "#47342"
-        }
+        },
+        { "revision": 7, "date": "2027-01-01", "change": "the recents step, clause and source follow the console: from 768 px up no app's sidebar but the Workbench's draws a Recent section (#47339), and the Workbench home's Recent leaves objects and list views out (#47340). The step visited entities and read the showcase app's sidebar, which now has no such section. The persistence contract is unchanged", "ref": "#47339" }
       ]
     },
     {
@@ -1826,7 +1828,7 @@
       "title": "The package manifest is enforced at the install boundary: an incompatible `engines` range is refused before the registry write, the namespace gate holds ownership, and a namespace-less runtime package has one derived",
       "since": "v15",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1850,7 +1852,7 @@
         "boot the showcase on its own port and DB; sign in as admin. Read the runtime's version from the running server, the `version` field of GET /api/v1 (the discovery document), and take its leading major as RT: the protocol major and the package major are one integer, held in lockstep by packages/spec/src/kernel/protocol-version.test.ts (packages/cli/src/utils/protocol-version-gap.ts says why). GET /api/v1/meta carries no protocol field (QA run #33025), so it is not the read; and derive every range below from RT — never from a literal",
         "BASELINE: POST /api/v1/packages with { manifest: { id: 'com.example.qa-manifest-probe-a', name: 'Manifest Probe A', version: '1.0.0', scope: 'project', type: 'app', namespace: 'qa_mfp', engines: { protocol: '^RT' } } }; capture status + body and GET it back — this is the compatible control every refusal below is judged against. Every probe manifest below carries the same scope 'project' (the manifest's scope enum is cloud | system | project, default project — packages/spec/src/kernel/manifest.zod.ts; a scope such as 'custom' is refused 400 VALIDATION_ERROR before any gate this item scores is reached)",
         "INCOMPATIBLE: POST id 'com.example.qa-manifest-probe-old' with engines: { protocol: '^(RT-1)' }; capture the refusal IN FULL (status, code, message, rangeSource, targetMajor, migrateCommand). Then GET /api/v1/packages/com.example.qa-manifest-probe-old and GET /api/v1/packages and confirm NO row exists for that id. AHEAD: POST 'com.example.qa-manifest-probe-new' with engines: { protocol: '^(RT+1)' } (a package built for a newer protocol than this runtime), capture that refusal in full too, and take the same two reads",
-        "PRECEDENCE, both directions: POST 'com.example.qa-manifest-probe-prec-ok' with engines: { protocol: '^RT', platform: '^(RT-1)' } → expect install (protocol is consulted first, so the incompatible platform range is never reached); POST 'com.example.qa-manifest-probe-prec-no' with engines: { protocol: '^(RT-1)', platform: '^RT' } → expect refusal whose diagnostic names `engines.protocol` as the range source",
+        "PRECEDENCE, both directions: POST 'com.example.qa-manifest-probe-prec-ok' with engines: { protocol: '^RT', platform: '^(RT-1)' } → expect 422 OS_PLATFORM_INCOMPATIBLE with details.platformVersion and details.unmet naming the package and `^(RT-1)` (the protocol handshake admits it, then the release check beside it reads `engines.platform`), and no row for the id; repeat it with platform: '>=RT.0.0' → expect install; POST 'com.example.qa-manifest-probe-prec-no' with engines: { protocol: '^(RT-1)', platform: '^RT' } → expect refusal whose diagnostic names `engines.protocol` as the range source",
         "LEGACY leg: POST 'com.example.qa-manifest-probe-legacy' with NO `engines` and engine: { objectstack: '^(RT-1).0.0' } → expect refusal whose diagnostic names `engine.objectstack` as the source; repeat with '^RT.0.0' → expect install. The legacy range must be a FULL semver (the manifest schema's engine.objectstack regex wants major.minor.patch): a bare '^(RT-1)' is refused 400 VALIDATION_ERROR at parse and never reaches the handshake. This proves the third precedence rung is wired, not merely typed",
         "GRANDFATHERED: POST 'com.example.qa-manifest-probe-norange' with no `engines` and no `engine` at all → expect install, plus the server's `[protocol] package '…' declares no engines.protocol range` warning in the log",
         "UNPARSED: POST 'com.example.qa-manifest-probe-wsrange' with engines: { protocol: 'workspace:*' } → expect install, plus the `declares an unrecognized engines.protocol range` warning. This is the direction that would break every workspace-linked package if it inverted",
@@ -1872,9 +1874,9 @@
           "evidence": "both refusal bodies (the older and the AHEAD probe) with every named field shown"
         },
         {
-          "clause": "the declared range is resolved PROTOCOL-FIRST, and all three rungs are wired: `engines.protocol` is consulted before `engines.platform`, which is consulted before the legacy `engine.objectstack`. A manifest whose `engines.protocol` admits this runtime installs even when its `engines.platform` does not; the mirrored manifest is refused with `rangeSource: engines.protocol`; and a manifest carrying only the legacy `engine.objectstack` is judged on it in both directions",
+          "clause": "the declared range is resolved PROTOCOL-FIRST, and all three rungs are wired: `engines.protocol` is consulted before `engines.platform`, which is consulted before the legacy `engine.objectstack`. A manifest whose `engines.protocol` admits this runtime passes the handshake whatever its `engines.platform` says, and is then refused OS_PLATFORM_INCOMPATIBLE by the release check when the running release is outside that range (packages/metadata-core/src/platform-release.ts); the mirrored manifest is refused with `rangeSource: engines.protocol`; and a manifest carrying only the legacy `engine.objectstack` is judged on it in both directions",
           "oracle": "api",
-          "verify": "the four probes of steps 4-5 — precedence-ok installs, precedence-no is refused naming engines.protocol, legacy-incompatible is refused naming engine.objectstack, legacy-compatible installs. ⚠️ A precedence that reads the LAST declared key instead of the first passes the two single-key probes and fails only the mixed pair, which is why the mixed pair is the load-bearing one",
+          "verify": "the probes of steps 4-5 — precedence-ok is refused OS_PLATFORM_INCOMPATIBLE and never OS_PROTOCOL_INCOMPATIBLE, and installs once its platform range is met, precedence-no is refused naming engines.protocol, legacy-incompatible is refused naming engine.objectstack, legacy-compatible installs. ⚠️ A precedence that reads the LAST declared key instead of the first passes the two single-key probes and fails only the mixed pair, which is why the mixed pair is the load-bearing one",
           "evidence": "the four responses, with the rangeSource of each refusal"
         },
         {
@@ -1988,6 +1990,12 @@
           "date": "2026-12-22",
           "change": "steps[7] and acceptance[4]: leg (c) is the refusal of a platform-reserved namespace. base, system and sys belong to the platform (packages/metadata-core/src/platform-reserved-markers.ts), so the install door answers 400 INVALID_REQUEST before the ownership gate and the exemption cannot be reached over HTTP. QA record #42739 met the refusal. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 13,
+          "date": "2027-01-01",
+          "change": "steps[3] and acceptance[2]: `engines.platform` beside a fitting `engines.protocol` is checked too, against the running release, minor and patch included (packages/metadata-core/src/platform-release.ts), so the precedence-ok probe is refused OS_PLATFORM_INCOMPATIBLE and no longer installs. The precedence of the handshake is unchanged. Read from source, not driven live",
+          "ref": "#47767"
         }
       ]
     },

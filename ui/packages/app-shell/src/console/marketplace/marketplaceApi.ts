@@ -192,6 +192,15 @@ export interface OpenAddress {
   new?: true;
 }
 
+/** The server's closed shape (`PlatformUnmet` in `@objectstack/metadata-core`). */
+export interface PlatformUnmet {
+  platformVersion: string;
+  /** Each package of the app whose range is not met. */
+  unmet: ReadonlyArray<{ packageId: string; requiredRange: string }>;
+  /** The release to upgrade to; absent when no newer one would do. */
+  minimumVersion?: string;
+}
+
 export interface MarketplacePackageVersion {
   id: string;
   version: string;
@@ -220,14 +229,17 @@ export interface MarketplacePackageVersion {
   /** Compatibility ranges ({ platform, protocol }). */
   engines?: { platform?: string; protocol?: string } | null;
   /**
-   * This server's verdict on that range, on the rows of the catalog list only:
-   * what its install door would answer, with the refusal's code. Absent when it
-   * did not judge the version (no range, or a server that serves no verdict),
+   * This server's verdict on those ranges: what its install door would answer,
+   * with the refusal's code, and with the versions when the release is what does
+   * not fit (`OS_PLATFORM_INCOMPATIBLE`). Absent when it did not judge the version (no range, or a server that serves no verdict),
    * which is never "fits". Of the range alone: the install door's dry run also
-   * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
+   * judges the content. The answer for one package carries it too, on each of
+   * its versions (objectstack#47392). `packages/cloud-connection/src/marketplace-row-verdict.ts`
    * makes it.
    */
-  protocol_check?: { compatible: true } | { compatible: false; code: string };
+  protocol_check?:
+    | { compatible: true }
+    | { compatible: false; code: string; platformVersion?: string; requiredRange?: string; minimumVersion?: string };
   /** Whether the artifact carries a verified publisher signature. */
   signed?: boolean;
   /** Whether the marketplace counter-signed (reviewed + approved) this version. */
@@ -1129,6 +1141,12 @@ export interface LocalInstallEntry {
    *  compatible re-install act on it. */
   notLoaded?: LocalInstallNotLoaded;
   /**
+   * objectstack#47767 — present when the app runs here and declares an
+   * ObjectStack release (`engines.platform`) this system does not run, as after
+   * the platform moved under it. Read with `readPlatformUnmet`.
+   */
+  platformUnmet?: PlatformUnmet;
+  /**
    * objectstack#39798 — present when the package is installed and its sample
    * data was deliberately not loaded, while this scope holds none of its rows:
    * `restored` after a restart restored the app into an empty database,
@@ -1194,7 +1212,7 @@ export interface LocalManagedInstallResult {
   protocolCheckSkipped?: ProtocolCheckSkipped;
   /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
   openAddresses?: OpenAddress[] | null;
-  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`). */
+  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`; `FlowAddressesNote`). */
   advisories?: Array<{ rule: string; severity: 'info' | 'warning'; message: string; [key: string]: unknown }>;
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
@@ -1698,14 +1716,17 @@ export async function uninstallLocal(manifestId: string): Promise<void> {
 }
 
 /**
- * The sample rows a purge leaves in place, because deleting them would delete a
- * record the seed did not create or because a record that stays requires them
- * (objectstack#43160). `count` is `holdingRecords + needed`.
+ * The rows a purge leaves in place, because deleting them would delete a record
+ * the seed did not create or because a record that stays requires them
+ * (objectstack#43160), or because nothing shows whether they are sample data at
+ * all (`unclear`, objectstack#47862). `count` is their sum.
  */
 export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** Absent when there is none, and from a runtime that does not tell. */
+  unclear?: number;
 }
 
 export interface LocalSampleDataResult {

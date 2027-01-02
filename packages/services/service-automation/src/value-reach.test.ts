@@ -11,12 +11,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { suppliedBy, type ValueSupplier } from '@objectstack/core';
 import { defineActionDescriptor, FlowSchema, getBuiltinNodeConfigContracts, type FlowParsed } from '@objectstack/spec/automation';
-import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { FLOW_SCRIPT_RUNNER_SERVICE, RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine } from './engine.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { canReach, inputReads, landsWhereShown, listReads, writesAreShown } from './value-reach.js';
 import { withSuppliersAt } from './value-suppliers-key.js';
 import { noteExecutor } from './own-executors.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+import { installBuiltinNodes } from './builtin/index.js';
 import { registerConnectorNodes } from './builtin/connector-nodes.js';
 import { registerLogicNodes } from './builtin/logic-nodes.js';
 import { registerLoopNode } from './builtin/loop-node.js';
@@ -531,25 +535,74 @@ describe('what is told from the definition', () => {
   });
 
   const inner = { nodes: [{ label: 'S', ...set('inner', { seen: 1 }) }], edges: [] };
-  it.each([
-    ['loop', { collection: [1], body: inner }, ['item']],
-    ['map', { collection: [1], flowName: 'quiet' }, ['item']],
-    ['subflow', { flowName: 'quiet' }, []],
-    ['parallel', { branches: [inner, { ...inner, nodes: [{ label: 'T', ...set('inner2', { more: 1 }) }] }] }, []],
-    ['try_catch', { try: { nodes: [{ id: 'bad', label: 'B', type: 'subflow', config: { flowName: 'gone' } }], edges: [] }, catch: inner }, ['$error']],
-    ['assignment', { assignments: { sum: 1 } }, ['sum']],
-    ['decision', {}, []],
-  ])('every name a step that names none leaves in the run counts as written: %s', async (type, config, some) => {
-    const held: string[][] = [];
-    engine.registerNodeExecutor({ type: 'look', async execute(_node, variables) { held.push([...variables.keys()]); return { success: true }; } });
-    flow('quiet', [set('nothing', { seen: 1 })]);
-    const step = { id: 'other', type, config };
-    flow('run', [{ id: 'one', type: 'look' }, step, { id: 'two', type: 'look' }]);
-    expect((await start('run')).success).toBe(true);
-    const left = held[1]!.filter((name) => !held[0]!.includes(name) && !name.startsWith('one.'));
-    expect(left).toEqual(expect.arrayContaining(some));
-    const told = parse([ask(), step]);
-    for (const name of left) expect(canReach(told, 'ask', list(name.split('.')[0]!)), name).toBe(true);
+  const SENT = { variables: { title: 'Ann', note: 'ok' } };
+  /** A step of each built-in type, what it must leave in the run at least, and, where it waits, its answer. */
+  const LEAVES: Array<[type: string, step: Record<string, unknown>, some: string[], answer?: Record<string, unknown>]> = [
+    ['loop', { config: { collection: [1], body: inner } }, ['item']],
+    ['map', { config: { collection: [1], flowName: 'quiet' } }, ['item']],
+    ['subflow', { config: { flowName: 'quiet' } }, ['other.output']],
+    ['parallel', { config: { branches: [inner, { ...inner, nodes: [{ label: 'T', ...set('inner2', { more: 1 }) }] }] } }, ['seen', 'more']],
+    ['try_catch', { config: { try: { nodes: [{ id: 'bad', label: 'B', type: 'subflow', config: { flowName: 'gone' } }], edges: [] }, catch: inner } }, ['$error']],
+    ['assignment', { config: { assignments: { sum: 1 } } }, ['sum']],
+    ['decision', { config: {} }, []],
+    ['get_record', { config: { objectName: 'task', filter: { id: 'one' }, outputVariable: 'got' } }, ['got', 'other.id']],
+    ['create_record', { config: { objectName: 'task', fields: { title: 'Two' }, outputVariable: 'made' } }, ['made', 'other.id']],
+    ['update_record', { config: { objectName: 'task', filter: { id: 'one' }, fields: { title: 'One again' } } }, ['other.object']],
+    ['delete_record', { config: { objectName: 'task', filter: { id: 'one' } } }, ['other.object']],
+    ['http', { config: { url: 'https://example.com/hook', durable: true } }, ['other.deliveryId']],
+    ['notify', { config: { title: 'Hello', recipients: 'ben' } }, ['other.delivered']],
+    ['save_notice', { config: { message: 'Saved' } }, []],
+    ['script', { config: { body: { language: 'js', source: 'return 1' }, outputVariable: 'sum' } }, ['sum', 'other.result']],
+    ['screen', { config: { fields: [{ name: 'title', type: 'text' }, { name: 'note', type: 'text' }] } }, ['title', 'note'], SENT],
+    ['wait', { waitEventConfig: { eventType: 'signal', signalName: 'go' } }, ['other.note'], { output: { note: 'ok' } }],
+  ];
+  /** An engine with every step type it brings, over a store that holds one `task`. */
+  async function engineOfItsOwn() {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    const ql = new ObjectQL({ logger: log } as never) as any;
+    ql.registerDriver(driver, true);
+    ql.registry.registerObject({ name: 'task', label: 'Task', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }, 'own', 'own');
+    await installDefaultOrganization(ql);
+    await ql.insert('task', { id: 'one', title: 'One' }, { context: { isSystem: true } });
+    const services: Record<string, unknown> = {
+      data: ql,
+      messaging: { emit: async () => ({ delivered: 1, failed: 0 }), isHttpDeliveryReady: () => true, enqueueHttp: async () => 'delivery' },
+      [FLOW_SCRIPT_RUNNER_SERVICE]: { runsAuthoredScripts: true, run: async () => 1 },
+    };
+    const own = new AutomationEngine(log, new InMemorySuspendedRunStore());
+    installBuiltinNodes(own, { logger: log, getService: (name: string) => services[name] } as never);
+    return { own, close: () => driver.disconnect() };
+  }
+
+  it.each(LEAVES)('every name a step leaves in the run counts as written: %s', async (type, more, some, answer) => {
+    const { own, close } = await engineOfItsOwn();
+    try {
+      const held: string[][] = [];
+      own.registerNodeExecutor({ type: 'look', async execute(_node, variables) { held.push([...variables.keys()]); return { success: true }; } });
+      own.registerFlow('quiet', definition('quiet', [set('nothing', { seen: 1 })]) as never);
+      const step = { id: 'other', type, ...more };
+      const whole: any = definition('run', [{ id: 'one', type: 'look' }, step, { id: 'two', type: 'look' }]);
+      // A save notice answers the write that started the run, and only that.
+      if (type === 'save_notice') whole.nodes[0].config = { triggerType: 'record-after-create', objectName: 'task' };
+      own.registerFlow('run', whole);
+      const ran = await own.execute('run', { userId: 'ann', ...(type === 'save_notice' && { saveNotice: { set() {} } }) } as never);
+      const end = answer ? await own.resume(ran.runId!, answer as never) : ran;
+      expect(end.success, end.error).toBe(true);
+      const left = held[1]!.filter((name) => !held[0]!.includes(name) && !name.startsWith('one.'));
+      expect(left).toEqual(expect.arrayContaining(some));
+      const told = definition('run', [ask(), step]) as unknown as FlowParsed;
+      for (const name of left) expect(canReach(told, 'ask', list(name.split('.')[0]!)), name).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('and no step type the engine brings is left out of that, but the one whose handler writes every name', async () => {
+    const { own, close } = await engineOfItsOwn();
+    await close();
+    expect(own.getRegisteredNodeTypes().filter((type) => type !== 'connector_action').sort()).toEqual(LEAVES.map(([type]) => type).sort());
+    expect(canReach(parse([ask(), { id: 'other', type: 'connector_action', connectorConfig: { connectorId: 'erp', actionId: 'pull', input: {} } }]), 'ask', list('any_name'))).toBe(true);
   });
 
   it.each([
@@ -561,6 +614,7 @@ describe('what is told from the definition', () => {
     ['one that does not say', 'decision', [undefined], false],
     ['the first of an approval', 'approval', ['plugin'], true],
     ['the first of a revise window', 'approval_revise', ['plugin'], true],
+    ['the first of a hand-over', 'approval_reassign', ['plugin'], true],
     ['the approvals plugin\'s, after one of another plugin', 'approval', ['plugin', 'plugin'], false],
     ['any, of a type that is not known', 'of_a_plugin', ['plugin', 'plugin'], true],
     ['none', 'decision', [], true],

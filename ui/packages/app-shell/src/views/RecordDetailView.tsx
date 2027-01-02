@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
-import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useHref, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, InlineEditUploadGateProvider, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
@@ -57,10 +57,11 @@ import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordReadBasisNote } from './RecordReadBasisNote.js';
 import { readsByApprovalStepOnly, withRecordWritesWithheld } from './recordReadBasis.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, withReadOnlyMasterDetails, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { documentHref } from './documentHref.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { PrefetchUpcomingRelatedCounts, RecordDrawerUpcomingContext, RecordPageDrawerHost, RecordPaneBarToggles, useRecordPane, useRecordPaneBar, useRecordPageReturn } from './recordDrawerStack.js';
+import { PrefetchUpcomingRelatedCounts, RecordDrawerUpcomingContext, RecordPageDrawerHost, RecordPaneBarToggles, leaveRecordPage, useRecordPane, useRecordPaneBar, useRecordPageReturn } from './recordDrawerStack.js';
 import { feedReadVerdictOf, useRecordDiscussion, type FeedReadVerdict, type FeedSource, type MentionSuggestion } from './useRecordDiscussion.js';
 import { COMMENTS_PANEL_WIDTH, RecordCommentsAside, commentsPanelPlacement, useCommentsPanelOpen, useWindowWidth } from './recordCommentsPanel.js';
 import {
@@ -98,6 +99,7 @@ import { withElementApiRereadOnSuccess } from '../utils/elementApiRereadAfterAct
 import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
+import { actionContextUser } from '../utils/actionContextUser.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
@@ -205,8 +207,6 @@ interface RecordDetailViewProps {
   embedded?: boolean;
 }
 
-const FALLBACK_USER = { id: 'current-user', name: 'Demo User' };
-
 /**
  * The horizontal inset an authored record page gives its body: the `page`
  * renderer's `p-3 md:p-4 lg:p-6` (`@object-ui/components`
@@ -268,13 +268,11 @@ const RECORD_PAGE_COLUMNS_BAR_INSET = 'mx-3';
  * strictly, unchanged.
  */
 export function resolveActionUser(
-  user: { id: string; name: string; image?: string } | null | undefined,
+  user: Parameters<typeof actionContextUser>[0],
   permissionsLoaded: boolean,
   systemPermissions: string[] | undefined,
-): { id: string; name: string; avatar?: string; systemPermissions?: string[] } {
-  const identity = user
-    ? { id: user.id, name: user.name, avatar: user.image }
-    : FALLBACK_USER;
+): ReturnType<typeof actionContextUser> & { systemPermissions?: string[] } {
+  const identity = actionContextUser(user);
   return permissionsLoaded
     ? { ...identity, systemPermissions }
     : identity;
@@ -790,6 +788,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // (objectstack#35853: 「第 N 条，共 M 条 · 视图名」). The view's name and the
   // bar's ✕ return to the list as it was left (objectstack#35854). A record
   // drawn in a pane has the pane's bar.
+  const rootHref = useHref('/');
   const pageReturn = useRecordPageReturn(embedded ? undefined : recordId);
   const pageStepper = useMemo<RecordTopBarStepper | undefined>(
     () => (pageReturn.stepper && originFromState?.label
@@ -2407,9 +2406,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         triggerParams: flowParams,
         objects,
         language,
-        // The run's `droppedFields` warning (objectstack#33009): labels read
+        // The run's `droppedFields` and `refusedWrites` warnings: labels read
         // through this page's data source, the console's adapter.
-        droppedFields: { t: t as TranslateFn, fieldLabel, dataSource },
+        droppedFields: { t: t as TranslateFn, fieldLabel, objectLabel, dataSource },
       });
       const judged = launch.judged;
       // Paused at a `screen` node: FlowRunner renders the form + resumes, and
@@ -2440,7 +2439,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, dataSource, enqueueScreenFlow]);
+  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, objectLabel, dataSource, enqueueScreenFlow]);
 
   // Server-side action handler — POST /api/v1/actions/{object}/{action},
   // built from @object-ui/core's `createServerActionHandler` via the shared
@@ -2743,6 +2742,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     if (objectName && pureRecordId) decidedRecordRef.current = `${objectName}:${pureRecordId}`;
     void approvalsRef.current.refresh();
     notifyRecordChanged();
+    // The bell's and the phone bar's count of waiting approvals (objectstack#47919).
+    notifyDataChanged({ objectName: SYS_APPROVAL_REQUEST_OBJECT });
   }, [notifyRecordChanged, objectName, pureRecordId]);
 
   // Discover reverse references: other objects with lookup/master_detail fields
@@ -3713,7 +3714,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // see `resolveActionUser` for why that matters (framework#3923).
   const currentUser = useMemo(
     () => resolveActionUser(user, permissionsLoaded, systemPermissions),
-    [user?.id, user?.name, user?.image, permissionsLoaded, systemPermissions],
+    [user?.id, user?.name, user?.email, user?.image, permissionsLoaded, systemPermissions],
   );
 
   // ── Feed loading signal (objectui#3209) ──────────────────────────────────
@@ -5577,7 +5578,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // objectstack#36557 — ✕ is the first control of the navigation row, on
   // every desktop face: back to the list the page came from as it was left
   // (objectstack#35854), else the object's default list.
-  const closePage = pageReturn.toList ?? (objectListPath ? () => navigate(objectListPath) : undefined);
+  // Either way it asks first while an edit is unsaved (objectstack#47735).
+  const closePage = pageReturn.toList
+    ?? (objectListPath ? () => leaveRecordPage(() => navigate(objectListPath), documentHref(rootHref, objectListPath)) : undefined);
   const pageClose = closePage ? (
     <RecordTopBarButton label={t('common.close', { defaultValue: 'Close' })} onClick={closePage} data-testid="record-page-close">
       <X className="h-3.5 w-3.5" />
@@ -6110,6 +6113,10 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             // which is what the platform action route writes.
             ...(Array.isArray(objectDef?.actions) ? { objectActions: objectDef.actions } : {}),
             user: currentUser,
+            // The server's origin, as the shell runtime passes it: without it
+            // a link to the server opens on the Console's origin when the two
+            // differ (objectstack#46231).
+            apiBase: import.meta.env.VITE_SERVER_URL || '',
             org: actionContextOrg(activeOrganization),
           }}
           onConfirm={confirmHandler}

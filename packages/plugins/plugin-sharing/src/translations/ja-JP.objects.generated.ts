@@ -66,7 +66,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "付与元",
-        help: "source != manual の場合のルール名 / チーム ID"
+        help: "このアクセス権の元になった共有ルールまたはチーム。誰かが手動で共有した場合は空です。"
       },
       granted_by: {
         label: "付与者",
@@ -144,7 +144,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "受信者タイプ",
-        help: "誰にアクセスを与えるか。チーム・事業単位・役職・キューを選ぶと、そこに属する全員がアクセスできます。「事業単位と下位組織」を選ぶと、その配下のすべての単位も対象になります。「レコード上のユーザー」を選ぶと、各レコードはそのレコード自身のフィールドに保持されているユーザーに共有されます。そのフィールドを受信者として指定してください。",
+        help: "誰にアクセスを与えるか。「ユーザー」は一人だけに与えます。「チーム」「ビジネスユニット」「ポジション」「キュー」は、選んだものに属する全員に与え、「ビジネスユニットと下位階層」はその配下のすべてのユニットも対象にします。「レコード上のユーザー」を選ぶと、各レコードはそのレコード自身のフィールドに保持されているユーザーに共有されます。そのフィールドを受信者として指定してください。選択肢に表示される場合、「レコード上のビジネスユニット」は、各レコードをそのレコード自身のフィールドに保持されているビジネスユニットの全員に共有し、「レコード上のビジネスユニットと下位階層」はその配下のすべてのユニットも対象にします。",
         options: {
           user: "ユーザー",
           team: "チーム",
@@ -157,7 +157,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "受信者",
-        help: "アクセスを与える具体的なユーザー・チーム・事業単位・役職・キュー。受信者種別が「レコード上のユーザー」の場合は、共有先のユーザーを保持しているレコードのフィールド名。"
+        help: "アクセスを与える具体的なユーザー・チーム・ビジネスユニット・ポジション・キュー。受信者タイプが「レコード上のユーザー」の場合は、共有先のユーザーを保持しているレコードのフィールド名。"
       },
       within_record_company: {
         label: "レコードの会社の中だけ",
@@ -259,11 +259,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "有効期限",
-        help: "設定すると、このタイムスタンプ以降は resolveToken が null を返します"
+        help: "この日時になると、リンクは使えなくなります。空の場合は期限がありません。"
       },
       email_allowlist: {
         label: "メール許可リスト",
-        help: "audience=email のときに照合される小文字のメールアドレス"
+        help: "対象者が「特定のメールアドレス」の場合のみ：このリンクを使えるメールアドレス。"
       },
       password_hash: {
         label: "パスワードハッシュ",
@@ -290,11 +290,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最終使用日時",
-        help: "resolveToken によって記録されます。ダッシュボードでアクティブなリンクを強調表示するために使用されます"
+        help: "このリンクで共有内容が最後に閲覧された日時。一度も使われていない場合は空です。"
       },
       use_count: {
         label: "使用回数",
-        help: "解決が成功するたびに resolveToken によって加算されます"
+        help: "このリンクで共有内容が閲覧された回数。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "キューはまだありません",
           message: "キューは、入ってくる仕事を分担する人のグループです。レコードは、メンバーの誰かが引き受けるまでキューで待機します。キューを作成してから、メンバーを追加してください。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "すべてのメンバー"
       }
     },
     _validations: {

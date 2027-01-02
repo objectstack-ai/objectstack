@@ -66,7 +66,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Gewährt über",
-        help: "Regelname / Team-ID, wenn source != manual"
+        help: "Die Freigaberegel oder das Team, von der oder dem dieser Zugriff stammt. Leer, wenn jemand den Datensatz von Hand freigegeben hat."
       },
       granted_by: {
         label: "Gewährt von",
@@ -144,7 +144,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Empfängertyp",
-        help: "Wer Zugriff erhält. Wählen Sie ein Team, einen Geschäftsbereich, eine Position oder eine Warteschlange, erhält jede Person darin Zugriff. „Geschäftsbereich und untergeordnete“ umfasst zusätzlich jeden Bereich unter dem gewählten. „Benutzer im Datensatz“ teilt jeden Datensatz mit dem oder den Benutzern, die in einem seiner eigenen Felder stehen — geben Sie dieses Feld als Empfänger an.",
+        help: "Wer Zugriff erhält. „Benutzer“ gibt ihn einer einzelnen Person. „Team“, „Geschäftsbereich“, „Position“ und „Warteschlange“ geben ihn jeder Person darin, und „Geschäftsbereich und untergeordnete“ umfasst zusätzlich jeden Bereich unter dem gewählten. „Benutzer im Datensatz“ teilt jeden Datensatz mit dem oder den Benutzern, die in einem seiner eigenen Felder stehen — geben Sie dieses Feld als Empfänger an. Wo sie angeboten werden, teilt „Geschäftsbereich im Datensatz“ jeden Datensatz mit allen Personen des Geschäftsbereichs, der in einem seiner eigenen Felder steht, und „Geschäftsbereich im Datensatz und untergeordnete“ umfasst zusätzlich jeden Bereich darunter.",
         options: {
           user: "Benutzer",
           team: "Team",
@@ -259,11 +259,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Läuft ab am",
-        help: "Wenn gesetzt, gibt resolveToken nach diesem Zeitpunkt null zurück"
+        help: "Ab diesem Zeitpunkt funktioniert der Link nicht mehr. Leer heißt, dass er nicht abläuft."
       },
       email_allowlist: {
         label: "E-Mail-Positivliste",
-        help: "Kleingeschriebene Adressen, geprüft bei audience=email"
+        help: "Nur für die Zielgruppe „Bestimmte E-Mail-Adressen“: die Adressen, für die dieser Link funktioniert."
       },
       password_hash: {
         label: "Passwort-Hash",
@@ -290,11 +290,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Zuletzt verwendet",
-        help: "Von resolveToken gestempelt; das Dashboard hebt damit aktive Links hervor"
+        help: "Wann der geteilte Inhalt zuletzt über den Link angesehen wurde. Leer, wenn der Link nie verwendet wurde."
       },
       use_count: {
         label: "Nutzungszähler",
-        help: "Wird von resolveToken bei jeder erfolgreichen Auflösung erhöht"
+        help: "Wie oft der geteilte Inhalt über den Link angesehen wurde."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Noch keine Warteschlangen",
           message: "Eine Warteschlange ist eine Gruppe von Personen, die eingehende Arbeit teilen: Ein Datensatz wartet darin, bis eine von ihnen ihn übernimmt. Legen Sie eine Warteschlange an und fügen Sie dann ihre Mitglieder hinzu."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "Alle Mitglieder"
       }
     },
     _validations: {

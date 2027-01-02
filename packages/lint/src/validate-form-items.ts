@@ -204,8 +204,10 @@ export function validateFormObjectBindings(stack: AnyRec, options?: FormObjectBi
         rule: FORM_OBJECT_UNKNOWN,
         where: `form "${form.name}"`,
         path: `${form.path}.object`,
-        message: `binds object "${form.object}", which exists nowhere in this deployment.`,
-        hint: `Bind the form to an object that exists, or save the object "${form.object}" before you publish the form.`,
+        message:
+          `binds object "${form.object}", which is not a published object of this deployment (no installed package, ` +
+          'platform object or published object has that name; a draft does not count).',
+        hint: `Bind the form to an object that exists, or publish the object "${form.object}" before the form or together with it.`,
       });
   }
   return findings;

@@ -183,23 +183,11 @@ describe('#7738 — a federated read carries NO org-scope predicate', () => {
       // `applyTenantScope` early-returns on undefined/null/'' — any of the
       // three means no `organization_id` predicate reaches the remote.
       expect(call!.options?.tenantId ?? undefined).toBeUndefined();
-      // The `group`-posture union (`IN (...) OR IS NULL`) is the SAME predicate
+      // The `tenantIds` set (`IN (...)`) is the SAME predicate
       // on the same absent column, so it must not survive either.
       expect(call!.options?.tenantIds ?? undefined).toBeUndefined();
     },
   );
-
-  it('withholds the tenantIds union too under the `group` posture', async () => {
-    const { engine, observed } = await makeEngine({ posture: 'group' });
-    await engine.find(
-      'showcase_ext_customer',
-      {},
-      { context: { ...MEMBER, accessible_org_ids: ['org_a', 'org_b'] } },
-    );
-    const call = observed.find((c) => c.object === 'showcase_ext_customer' && c.method === 'find');
-    expect(call!.options?.tenantId ?? undefined).toBeUndefined();
-    expect(call!.options?.tenantIds ?? undefined).toBeUndefined();
-  });
 });
 
 // ── The load-bearing half ────────────────────────────────────────────────────
@@ -235,20 +223,6 @@ describe('#7738 non-regression — an ORDINARY object is still org-scoped', () =
       expect(call!.options?.tenantIds).toBeUndefined();
     },
   );
-
-  it('still threads the `group`-posture tenantIds union for a managed object', async () => {
-    const { engine, observed } = await makeEngine({ posture: 'group' });
-    await engine.find(
-      'showcase_account',
-      {},
-      { context: { ...MEMBER, accessible_org_ids: ['org_a', 'org_b'] } },
-    );
-    const call = observed.find((c) => c.object === 'showcase_account' && c.method === 'find');
-    // The union scopes the read; the `tenantId` beside it is a member of the
-    // union (the context's active organization here is not one).
-    expect(call!.options?.tenantId).toBe('org_a');
-    expect(call!.options?.tenantIds).toEqual(['org_a', 'org_b']);
-  });
 
   it('still stamps the tenant column on an ordinary WRITE', async () => {
     // The write half of the same wall (`injectTenantOnInsert`) reads the same

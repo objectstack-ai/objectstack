@@ -312,6 +312,11 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // objectstack#45905: a job's stored name. `{}` names no job, so it draws the
   // text cell's face too.
   ['job-ref', '[Object]', false],
+  // A notification's topic and channel, and an approval action's note: `{}`
+  // names none of them, so each draws the text cell's face too.
+  ['notification-topic', '[Object]', false],
+  ['notification-channel', '[Object]', false],
+  ['approval-note', '[Object]', false],
   // objectstack#31217: the sharing-rule object picker's key, the same default
   // text face as `object-ref`.
   ['shareable-object-ref', '[Object]', false],
@@ -392,6 +397,9 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['sharing-rule-ref', 'srule_eu_accounts'],
   ['setting-ref', 'fiscal_year_start'],
   ['job-ref', 'sharing_passed_dates_recompute'],
+  ['notification-topic', 'approval.ooo_skipped'],
+  ['notification-channel', 'inbox'],
+  ['approval-note', 'usr_a → usr_b'],
   ['position-ref', 'sales_manager'],
   ['permission-ref', 'admin_full_access'],
   ['filter-condition', '{"priority":"urgent"}'],

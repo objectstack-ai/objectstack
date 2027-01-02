@@ -992,6 +992,15 @@ export const ERROR_CODE_LEDGER = {
     // runtime's protocol, or bringing the metadata to the floor by another
     // path and then running `--from 16`.
     'OS_PROTOCOL_INCOMPATIBLE',
+    // [#47767] The app's `engines.platform`, or that of one of its packages,
+    // does not admit the running platform release, minor and patch included
+    // (`PlatformIncompatibleError`, `platform-release.ts`). 422 for the reason
+    // the protocol refusal gives. A code of its own: that one's details are
+    // about protocol majors and its remedy is often a migration, here it is
+    // always the release. `error.details` carries `platformVersion`, `unmet`
+    // (each package and its range) and, when a newer release would do,
+    // `minimumVersion`.
+    'OS_PLATFORM_INCOMPATIBLE',
   ],
   '@objectstack/objectql': [
     // [ADR-0142 D4] A by-id write carrying the engine-internal precondition
@@ -1755,6 +1764,12 @@ export const ERROR_CODE_LEDGER = {
     // names each item. The code the publish doors answer the same item with,
     // registered under `@objectstack/metadata-protocol`: provenance, not identity.
     'NOT_OVERRIDABLE',
+    // [#47976] `POST /marketplace/install-local` over the door's own bound of
+    // 32 MiB (or the operator's higher limit): refused with size and bound, with
+    // nothing installed (`marketplace-install-local-plugin.ts`). Fourth EMITTER of
+    // the code `@objectstack/rest` registers; the same condition. Provenance, not
+    // identity (see above).
+    'PAYLOAD_TOO_LARGE',
     'PLUGIN_INSTALL_FAILED',
     'PLUGIN_MANIFEST_INVALID',
     'PLUGIN_REGISTER_FAILED',
@@ -1805,7 +1820,7 @@ export const ERROR_CODE_LEDGER = {
     'AUTOMATION_UNSCOPED_RUN_DATA_ACCESS',
     'EXECUTION_ERROR',
     'INVALID_SCREEN_INPUT',       // [#21724] resume input violates the suspended screen's declared field contract (400, retryable)
-    'INVALID_SIGNAL',             // resume signal writes engine-internal variables
+    'INVALID_SIGNAL',             // resume signal refused with the run left parked (400): it writes an engine-internal variable or a reserved key, names a branch the parked node does not have, supplies what the step does not ask for, or sends an `output` key with too many parts or whose place the run already holds
     // [#21106] The connector sync executor (`connector-pull.ts`,
     // `pullConnectorSource`) stamps this row and `UNSUPPORTED_TRANSFORM` below
     // onto `ConnectorPullError.code` through its local `refuse(code, status,

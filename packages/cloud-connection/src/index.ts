@@ -36,6 +36,8 @@ export { MarketplaceProxyPlugin } from './marketplace-proxy-plugin.js';
 export type { MarketplaceProxyPluginConfig } from './marketplace-proxy-plugin.js';
 export { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 export type { MarketplaceInstallLocalPluginConfig } from './marketplace-install-local-plugin.js';
+// [#47976] The bound the install door reads a package under, so a client can name it before it sends one.
+export { MAX_INSTALL_BODY_BYTES } from './request-json-body.js';
 // [#32176] The install-local doors' multi-replica refusal message, spelled once,
 // so `os package install`'s pin reads the same text the door answers.
 export { multiReplicaInstallLocalRefusalMessage } from './marketplace-install-local-plugin.js';
@@ -84,6 +86,10 @@ export type {
 export { deleteSampleRows } from './marketplace-install-local-purge.js';
 export type { DeleteSampleRowsInput, KeptSampleRows, SamplePurgeOutcome } from './marketplace-install-local-purge.js';
 export type { RowRef, SeedRowGuardEngine } from './marketplace-install-local-purge-guard.js';
+// [#48056] Whether the seed created a row, or somebody else did: the one rule,
+// for a host whose own cleanup starts from row ids and must ask it first.
+export { readSampleOrigins } from './marketplace-install-local-sample-origin.js';
+export type { SampleCandidate, SampleOrigin, SampleOriginEngine } from './marketplace-install-local-sample-origin.js';
 // [#43415] Which addresses an app opens to callers who are not signed in, as
 // this runtime serves them: a host that installs packages without the
 // install-local ledger lists them with the rule the install answer uses.

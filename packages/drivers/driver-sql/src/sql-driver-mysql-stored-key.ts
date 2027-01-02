@@ -76,6 +76,24 @@ export function outsideRange(value: unknown, range: StoredRange): 'max_value' | 
   return signed < range.least || signed > range.most ? past : undefined;
 }
 
+/**
+ * [#45982] One spelling for every text of the same number, so a key that was sent
+ * can be found under the one MySQL prints: `12` in a `decimal(10,2)` comes back as
+ * `12.00`, and `7.0`, `+7`, `007` and `70e-1` in a `decimal(20,0)` as `7`.
+ * `undefined` for a value that is no number.
+ */
+export function sameNumber(value: unknown): string | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') return undefined;
+  const [, sign, whole, fraction = '', exponent = '0'] = NUMBER.exec(String(value)) ?? [];
+  if (whole === undefined || whole + fraction === '') return undefined;
+  const digits = whole + fraction;
+  const first = digits.search(/[1-9]/);
+  if (first === -1) return '0';
+  let end = digits.length;
+  while (digits[end - 1] === '0') end -= 1;
+  return `${sign === '-' ? '-' : ''}${digits.slice(first, end)}e${Number(exponent) - fraction.length + digits.length - end}`;
+}
+
 /** The most a text column holds, in characters or in bytes. */
 export interface TextLength {
   readonly most: number;

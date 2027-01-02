@@ -54,6 +54,7 @@ import {
   type MetadataAreaHost,
 } from '../metadata-admin/metadataAreaHost.js';
 import { t, useMetadataLocale } from '../metadata-admin/i18n.js';
+import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import {
   STUDIO_ALL_PACKAGES_SEGMENT,
@@ -69,11 +70,12 @@ import { isSetupCounterpartType, readSetupArrival, setupCounterpartObject, setup
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
-import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
+import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoorTypes.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
 import { isPlatformObjectOfPackage } from './platformObjects.js';
+import { studioMetadataItemAddress } from './studioAddress.js';
 import { StudioAccessAreaCreate, StudioAccessAreaItem } from './access/StudioAccessAreaItem.js';
 import { isStudioAccessItemType, studioAccessAreaAddress } from './access/studioAccessAddress.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
@@ -247,6 +249,71 @@ function PlatformObjectDesigner({
   );
 }
 
+/**
+ * objectstack#46873 — the package that owns object `name`, where that is
+ * another than the writable package the area is open on, else `null`;
+ * `undefined` while asking. An object that is only a draft is served by no
+ * read, and one whose read fails or whose owner is not listed has nowhere to
+ * go, so each of these opens where it was asked for.
+ */
+function useForeignObjectOwner(name: string, packageId: string | null): string | null | undefined {
+  const client = useMetadataClient();
+  const at = `${packageId}/${name}`;
+  const [answer, setAnswer] = React.useState<{ at: string; owner: string | null } | null>(null);
+  React.useEffect(() => {
+    if (packageId === null) return;
+    let cancelled = false;
+    Promise.all([client.get<Record<string, unknown>>('object', name, { packageId }), fetchListedPackageSummaries()]).then(
+      ([object, packages]) => {
+        const owner = object?._packageId;
+        if (!cancelled) setAnswer({ at, owner: typeof owner === 'string' && owner !== packageId && packages.has(owner) ? owner : null });
+      },
+      () => {
+        if (!cancelled) setAnswer({ at, owner: null });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, name, packageId, at]);
+  if (packageId === null) return null;
+  return answer?.at === at ? answer.owner : undefined;
+}
+
+/**
+ * objectstack#36904 — the object designer, full-screen on the object's
+ * address. objectstack#46873 — on a writable package that does not own the
+ * object (an app's `.custom` pair, which holds only what is added to it, or a
+ * person's own package), the server refuses every save of it, so the address
+ * forwards to the object at its owner, its tab and arrival kept.
+ */
+function ObjectDesigner({ name, packageId, editor }: { name: string; packageId: string; editor: AreaEditorProps }): React.ReactElement {
+  const locale = useMetadataLocale();
+  const { search, state } = useLocation();
+  const readOnly = useMetadataAreaHost()?.readOnly === true;
+  const owner = useForeignObjectOwner(name, readOnly ? null : packageId);
+  if (owner === undefined) return <AreaLoading locale={locale} />;
+  if (owner !== null) {
+    const query = new URLSearchParams(search);
+    query.set('package', owner);
+    return <Navigate to={studioMetadataItemAddress(owner, 'object', name, { query })} replace state={state} />;
+  }
+  return (
+    <div className="h-full min-h-0" data-testid="studio-object-designer">
+      <DataPillar
+        packageId={packageId}
+        objectName={name}
+        readOnly={readOnly}
+        customization={editor.customization}
+        publishNonce={editor.publishNonce}
+        onDraftSaved={editor.onDraftSaved}
+        onHeldEditChange={editor.onHeldEditChange}
+        onReviewChanges={editor.onReviewChanges}
+      />
+    </div>
+  );
+}
+
 function AreaItemOpen({
   type,
   name,
@@ -283,21 +350,7 @@ function AreaItemOpen({
     return <PlatformObjectDesigner name={name} organizationPackageId={host.packageId} editor={editor} />;
   }
   if (opens.designer && host?.packageId && type === 'object') {
-    // objectstack#36904 — the object designer, full-screen on the object's address.
-    return (
-      <div className="h-full min-h-0" data-testid="studio-object-designer">
-        <DataPillar
-          packageId={host.packageId}
-          objectName={name}
-          readOnly={host.readOnly}
-          customization={editor.customization}
-          publishNonce={editor.publishNonce}
-          onDraftSaved={editor.onDraftSaved}
-          onHeldEditChange={editor.onHeldEditChange}
-          onReviewChanges={editor.onReviewChanges}
-        />
-      </div>
-    );
+    return <ObjectDesigner name={name} packageId={host.packageId} editor={editor} />;
   }
   if (opens.designer && host?.packageId && type === 'flow') {
     // objectstack#36903 — the flow designer, full-screen on the flow's address.

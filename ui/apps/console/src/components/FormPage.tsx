@@ -126,7 +126,7 @@
  */
 
 import { Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams, type Location, type NavigationType } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   CASCADE_OPTION_WIDGET_TYPES,
@@ -153,6 +153,7 @@ import {
   resolveColSpan,
   resolveSectionGroupReferences,
   sectionedGridLayout,
+  unresolvedGroupHandoff,
   useOccSave,
 } from '@object-ui/plugin-form/core';
 // ADR-0059's published door for a host that renders field widgets OUTSIDE the
@@ -201,6 +202,7 @@ import { pickLocalized, recordSaveMessage, useObjectTranslation, useSafeFieldLab
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec } from '@object-ui/app-shell';
 import type { ObjectFormSection } from '@object-ui/types';
 import { thankYouRecordFieldNames } from '@objectstack/spec/browser-safe';
+import { PublicFormBrand } from './PublicFormBrand';
 import { resolveSubmitRedirect } from './submitRedirect';
 
 const API_BASE = (import.meta.env.VITE_SERVER_URL || '') + '/api/v1';
@@ -497,6 +499,23 @@ function readFormQuery(query: URLSearchParams): string {
 }
 
 /**
+ * Whether `to`, which names the form `from` already shows, is a person opening
+ * it again: a menu entry, a link or an action (objectstack#47748). The router
+ * replaces the entry for a link to the very address shown and pushes any other.
+ *
+ * The console writes to this address too, and those writes are not that: an
+ * overlay's parameter put in or taken out (`useUrlOverlay` replaces, the record
+ * form pushes its own), or state on the entry (the phone menu's, the area's).
+ * Back and Forward are not either.
+ */
+function opensAgain(from: Location, to: Location, type: NavigationType): boolean {
+  if (type === 'POP' || from.key === to.key || to.state != null) return false;
+  if (to.search === from.search && to.pathname === from.pathname) return true;
+  const query = new URLSearchParams(to.search);
+  return type === 'PUSH' && readFormQuery(query) === query.toString();
+}
+
+/**
  * What the renderer actually does after a successful submit: every authorable
  * {@link SubmitBehavior}, plus the one behaviour the PLATFORM supplies rather
  * than the author.
@@ -693,12 +712,8 @@ interface RenderableSection {
    */
   visibleWhenFault?: ObjectFormSection['visibleWhenFault'];
   fields: RenderableField[];
-  /**
-   * Every field the section names was left out by {@link withoutUnservedFields}.
-   * A stacked page then draws no card for it. A section its author wrote with
-   * no fields does not carry this, and draws as it always did.
-   */
-  emptied?: boolean;
+  /** The field group the section names, when it resolved to nothing: see {@link withoutUnservedFields}. */
+  unresolvedGroup?: string;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -1014,6 +1029,7 @@ export function buildSections(
       visibleWhen: sec.visibleWhen,
       visibleWhenFault: sec.visibleWhenFault,
       fields,
+      ...unresolvedGroupHandoff(sec),
     };
   });
 }
@@ -2608,16 +2624,23 @@ function focusRow(form: HTMLFormElement | null, { name, control }: FocusAsk): vo
  * shows itself. An entry's own `label` or `type` does not make a field exist.
  * An entry that names no field is not judged.
  *
- * Sections keep their place, an emptied one included: a tab and a wizard step
- * are drawn per section.
+ * A section left with no field goes too, and with it its tab, step or card
+ * (objectstack#47752). So does one whose field group came to nothing for a
+ * reader of a trimmed definition. Both as the record forms decide it
+ * (`readableSections.ts` in `@object-ui/plugin-form`): a section its author
+ * left empty stays, and so does a mistyped group for an author.
  */
 function withoutUnservedFields(
   sections: RenderableSection[],
   isServed: (name: string) => boolean,
 ): RenderableSection[] {
-  return sections.map((sec) => {
+  // No object declares a field without a name, so this asks who reads.
+  const isTrimmed = !isServed('');
+  return sections.flatMap((sec) => {
+    if (sec.unresolvedGroup !== undefined) return isTrimmed ? [] : [sec];
     const fields = sec.fields.filter((f) => typeof f.name !== 'string' || isServed(f.name));
-    return fields.length === sec.fields.length ? sec : { ...sec, fields, emptied: fields.length === 0 };
+    if (fields.length === sec.fields.length) return [sec];
+    return fields.length === 0 ? [] : [{ ...sec, fields }];
   });
 }
 
@@ -2904,8 +2927,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     ? rowsLeft.length > 0 ? rowRefusal.say(rowsLeft) : null
     : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
-  /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
-  const opened = `${identifier}?${asked}`;
+  /** How often the form was opened again from its closing message: see {@link opensAgain}. */
+  const [openedAgain, setOpenedAgain] = useState(0);
+  /** The form and the record the address names. */
+  const named = `${identifier}?${asked}`;
+  /** What the page has open now. A save that outlives it must not touch the form that replaced its own. */
+  const opened = `${named}#${openedAgain}`;
   /**
    * How often this page has left what it had open, for another form or for
    * good. A count, not the address: a record left and opened again has the same
@@ -3002,6 +3029,16 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     setCompletedSteps(new Set());
     setInvalidSteps(new Set());
   }, [opened]);
+  // Only from the closing message: a form not yet submitted keeps what was typed.
+  const navigationType = useNavigationType();
+  const shown = useRef({ named, location });
+  useEffect(() => {
+    const from = shown.current;
+    shown.current = { named, location };
+    if (submitted && from.named === named && opensAgain(from.location, location, navigationType)) {
+      setOpenedAgain((n) => n + 1);
+    }
+  }, [named, location, navigationType, submitted]);
 
   // Load spec on mount / when identifier or the record it targets changes.
   useEffect(() => {
@@ -3048,7 +3085,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     return () => { cancelled = true; };
     // `target`/`editingId` are derived from `search`, already a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, identifier, search, channel]);
+  }, [mode, identifier, search, channel, openedAgain]);
 
   /**
    * The object's `formula` fields, recomputed from the live values for the
@@ -3758,6 +3795,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     );
   }
 
+  /** Whose form a visitor is on, above the form and every closing message. */
+  const brand = mode === 'public' ? <PublicFormBrand /> : null;
+
   // `created-record` reaches this branch only on the fallback path above (no
   // id in the response, or nowhere to land) — a successful redirect navigates
   // away instead. It carries no author-supplied title/message, so it renders
@@ -3769,6 +3809,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         : { title: undefined, message: undefined };
     return (
       <div className="mx-auto max-w-2xl p-6">
+        {brand}
         <div className="rounded-md border bg-card p-6 text-center">
           <h2 className="mb-2 text-lg font-semibold">
             {title ?? t('publicForm.thankYouTitle')}
@@ -3787,6 +3828,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     if (redirect?.kind === 'refused') {
       return (
         <div className="mx-auto max-w-2xl space-y-4 p-6">
+          {brand}
           <div className="rounded-md border bg-card p-6 text-center">
             <h2 className="mb-2 text-lg font-semibold">{t('publicForm.thankYouTitle')}</h2>
             <p className="text-sm text-muted-foreground">
@@ -3801,6 +3843,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     }
     return (
       <div className="mx-auto max-w-2xl p-6 text-center text-sm text-muted-foreground">
+        {brand}
         {t('publicForm.redirectPending')}
       </div>
     );
@@ -4089,6 +4132,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
 
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
+      {brand}
       <header className="mb-6">
         <h1 className="text-xl font-semibold">
           {/*
@@ -4144,7 +4188,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // would renumber every later section the moment one hid, remounting
           // their inputs and taking the caret with them. `null` keeps each
           // surviving section on the key it already had.
-          if (sec.emptied || !isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
+          if (!isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
           return (
           <section key={i} className="rounded-md border bg-card p-4 sm:p-5">
             {sec.label && (

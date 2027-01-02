@@ -293,6 +293,8 @@ export interface MetaItemsListOptions {
  * `transferable: false` is counted but never handed over, and `reason` says
  * why: `multi_valued` (a multi-valued user field) or `transfer_off` (the owner
  * field of an object whose Change Owner switch, `userActions.transfer`, is off).
+ * The approval requests waiting on the user are one row, `sys_approval_request`
+ * and `pending_approvers`.
  */
 export interface UserAssignedWorkSummary {
   userId: string;
@@ -323,6 +325,8 @@ export interface UserWorkTransferReport {
   updated: number;
   failed: number;
   remaining: number;
+  /** `sys_approval_request` where the approvals could not be read; `remaining` then leaves them out. */
+  unreadable?: string[];
 }
 
 /**
@@ -565,6 +569,12 @@ export interface RecycleBinRestoreReport {
   recordId: string;
   rows: Array<{ object: string; id: string }>;
   relinked: number;
+  /**
+   * [#47088] The optional references that lost a record that is gone: the field
+   * came back empty, or, multi-valued, without that record. Absent when there is
+   * none to tell. A field the caller may not query is left out.
+   */
+  emptied?: Array<{ object: string; id: string; field: string }>;
 }
 
 /**
@@ -7739,8 +7749,11 @@ export class ObjectStackClient {
           /**
            * Hand up to 500 of `userId`'s records to the active user `toUserId`
            * (optionally only on `objects`), and answer what moved, what failed
-           * and how many remain; call again until `remaining` is 0. A banned or
-           * unknown `toUserId` is refused before anything moves.
+           * and how many remain. Call again until `remaining` is 0 or a call
+           * moves nothing (`updated` is 0): what is refused stays, and needs
+           * another `toUserId`. An approval request moves by the approvals
+           * service's reassign, under its rules.
+           * A banned or unknown `toUserId` is refused before anything moves.
            */
           transfer: async (
               userId: string,

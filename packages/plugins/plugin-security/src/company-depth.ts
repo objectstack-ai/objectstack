@@ -16,9 +16,6 @@
  *
  *  - An organization with fewer than two companies has nothing to keep apart:
  *    `company` is `org` there, on every object.
- *  - A request that reads several organizations (posture `group`) judges each
- *    record by its own: an organization with fewer than two companies is reached
- *    whole, and of another one the posts of this request cover no company.
  *  - On an object whose records name no company it adds nothing.
  *  - A person who acts through an agent: a ceiling of `company` on the agent's
  *    sets is held at no post, so it is the companies of the units the PERSON
@@ -41,7 +38,6 @@
 import {
   reachesNoCompany,
   recordsNameACompany,
-  recordsNameAnOrganization,
   NO_COMPANY_REACHED,
   resolvePostCompanies,
   unitedCompanyReach,
@@ -49,8 +45,7 @@ import {
   type PostCompaniesEngine,
   type PostPlace,
 } from '@objectstack/core';
-import type { CompanyReach, RecordDepth } from '@objectstack/spec/contracts';
-import type { TenancyPosture } from '@objectstack/spec/security';
+import type { RecordDepth } from '@objectstack/spec/contracts';
 import type { WriteEpochSource } from './write-epoch-source.js';
 
 /** What `company` adds to a depth; `undefined` where it adds nothing. */
@@ -59,7 +54,7 @@ export type CompanyDepthReach = RecordDepth['companies'];
 /** Whose posts are asked about, and what the answer may be kept by. */
 export interface CompanyDepthRequest {
   readonly object: string;
-  /** The person's context: `userId`, `tenantId`, `accessible_org_ids`. */
+  /** The person's context: `userId`, `tenantId`. */
   readonly context: any;
   /** The object the answer is kept by: the address list the posts were read from, or the context. */
   readonly anchor: object;
@@ -82,21 +77,16 @@ export interface CompanyDepthHost {
   readonly ql: unknown;
   readonly logger?: { warn?: (message: string, meta?: Record<string, unknown>) => void };
   readonly epoch: Pick<WriteEpochSource, 'current'>;
-  readonly tenancyPosture: TenancyPosture;
   readonly resolveKernelService: ((name: string) => unknown) | null;
 }
 
 const text = (value: unknown): string | null => (value === undefined || value === null || value === '' ? null : String(value));
 
-/** What one request's posts cover, and what is reached in the other organizations it reads. */
+/** What one request's posts cover. */
 interface Coverage {
   readonly posts: PostCompanies;
   /** The organization the posts apply in. */
   readonly organization: string | null;
-  /** Has every organization the request reads fewer than two companies? */
-  readonly every: boolean;
-  /** Where several organizations are read: the one the posts apply in, and those with fewer than two companies. */
-  readonly several?: { readonly organization: string; readonly whole: readonly string[] };
 }
 
 /** One per plugin. */
@@ -108,11 +98,10 @@ export class CompanyDepth implements CompanyDepthAsker {
   async reachOf(request: CompanyDepthRequest): Promise<CompanyDepthReach> {
     const covered = await this.coverage(request);
     if (!covered) return undefined;
-    if (covered.every) return 'every';
+    if (covered.posts.fewerThanTwoCompanies) return 'every';
     const schema = (this.host.ql as { getSchema?: (name: string) => unknown } | null | undefined)?.getSchema?.(request.object);
     if (!schema) return undefined;
-    const marked = recordsNameACompany(schema) ? unitedCompanyReach(request.posts.map((post) => covered.posts.reach(post))) : NO_COMPANY_REACHED;
-    const reach = covered.several ? amongSeveral(marked, covered.several, recordsNameAnOrganization(schema)) : marked;
+    const reach = recordsNameACompany(schema) ? unitedCompanyReach(request.posts.map((post) => covered.posts.reach(post))) : NO_COMPANY_REACHED;
     return reachesNoCompany(reach) ? undefined : reach;
   }
 
@@ -158,16 +147,7 @@ export class CompanyDepth implements CompanyDepthAsker {
     const ql = this.host.ql as PostCompaniesEngine;
     const userId = String(context.userId);
     const organizationId = text(context.tenantId) ?? await onlyOrganizationOf(this.host.resolveKernelService);
-    const covered = await resolvePostCompanies(ql, { userId, organizationId, posts });
-    const accessible = this.host.tenancyPosture === 'group' && Array.isArray(context.accessible_org_ids) ? context.accessible_org_ids as unknown[] : [];
-    const others = [...new Set(accessible.map(text))].filter((id): id is string => id !== null && id !== organizationId);
-    if (organizationId === null || others.length === 0) return { posts: covered, organization: organizationId, every: covered.fewerThanTwoCompanies };
-    const whole = covered.fewerThanTwoCompanies ? [organizationId] : [];
-    for (const other of others) {
-      const there = await resolvePostCompanies(ql, { userId, organizationId: other, posts: [{ unit: null }] });
-      if (there.fewerThanTwoCompanies) whole.push(other);
-    }
-    return { posts: covered, organization: organizationId, every: whole.length === others.length + 1, several: { organization: organizationId, whole: whole.sort() } };
+    return { posts: await resolvePostCompanies(ql, { userId, organizationId, posts }), organization: organizationId };
   }
 }
 
@@ -175,14 +155,4 @@ export class CompanyDepth implements CompanyDepthAsker {
 export async function onlyOrganizationOf(resolveKernelService: CompanyDepthHost['resolveKernelService']): Promise<string | null> {
   const tenancy = resolveKernelService?.('tenancy') as { defaultOrgId?: () => Promise<string | null> } | undefined | null;
   return typeof tenancy?.defaultOrgId === 'function' ? text(await tenancy.defaultOrgId()) : null;
-}
-
-/**
- * `marked`, the reach in the organization the posts apply in, for a request
- * that reads others too. Where the records cannot be told by organization, only
- * the marks count: a company's id is of one organization.
- */
-function amongSeveral(marked: CompanyReach, { organization, whole }: NonNullable<Coverage['several']>, told: boolean): CompanyReach {
-  if (!told) return { companies: marked.companies, withoutCompany: false };
-  return { ...marked, ...(marked.withoutCompany ? { organization } : {}), ...(whole.length > 0 ? { wholeOrganizations: whole } : {}) };
 }

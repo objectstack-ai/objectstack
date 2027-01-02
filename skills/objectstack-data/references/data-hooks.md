@@ -15,13 +15,13 @@
 | Event | When It Fires | Use Cases |
 |:-|:-|:-|
 | `beforeFind` | Before any read — `find` **and** `findOne` | Filter queries by user context, log access |
-| `afterFind` | After any read | Transform results, enrich data |
+| `afterFind` | After any read | Enrich results |
 | `beforeInsert` | Before creating a record | Set defaults, validate, normalize |
-| `afterInsert` | After creating a record | Send notifications, create related records |
+| `afterInsert` | After creating a record | Create related records |
 | `beforeUpdate` | Before updating a record (single **or** bulk `multi:true`) | Validate changes, check permissions |
-| `afterUpdate` | After updating a record | Trigger workflows, sync external systems |
-| `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
-| `afterDelete` | After deleting a record | Clean up related data, notify users |
+| `afterUpdate` | After updating a record | Sync external systems |
+| `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Prevent deletion |
+| `afterDelete` | After deleting a record | Clean up related data |
 | `beforeRestore` | Before a recycle-bin restore writes a record (no insert hook runs), once per record. `ctx.input` is the whole record; no `previous`, as on insert | Refuse a restore that breaks a rule. It cannot change the record: a changed `ctx.input` refuses the restore |
 | `afterRestore` | After a restore wrote its records, once per record | Put back what `afterDelete` removed |
 
@@ -43,7 +43,7 @@
 |:-|:-|:-|
 | **Can modify** | `ctx.input` | `ctx.result` |
 | **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction |
-| **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete` / `afterRestore`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
+| **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. On PostgreSQL a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete` / `afterRestore`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
 | **Error handling** | Aborts by default (`onError: 'abort'`) | **Also aborts by default**; set `onError: 'log'` on side-effect hooks |
 
 ---
@@ -71,7 +71,6 @@ const myHook = defineHook({
   // Required
   events: ['beforeInsert', 'beforeUpdate'],
 
-  // The logic: a sandboxed body
   body: {
     language: 'js',
     source: `/* statements against ctx */`,
@@ -86,9 +85,6 @@ const myHook = defineHook({
 
   // Optional: Conditional execution (CEL predicate over `record`)
   condition: P`record.status == 'active' && record.amount != null && record.amount > 1000`,
-
-  // Optional
-  description: 'Validates account data before save',
 
   // Optional
   onError: 'abort',  // 'abort' | 'log'
@@ -228,7 +224,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.email` | `{ send }` | Gated by `email.send`. |
 | `ctx.activity` | `{ append }` | Gated by `activity.append`. |
 | `ctx.notice` | `(message) => void` | **Tell the saver what this save set in motion** — answered as the create/update `notice`, shown on the save toast. No capability; insert/update only; last call wins. [`rules/lifecycle.md` § Save Notice](../rules/lifecycle.md#save-notice). |
-| `ctx.text` | `(key, params?) => Promise<string>` | A declared sentence in the organization's language — [`texts`](#declared-texts-texts). |
+| `ctx.text` | `(key, params?) => Promise<string>` | A declared sentence, in the organization's language unless marked — [`texts`](#declared-texts-texts). |
 | `ctx.timezone` | string | The organization's IANA time zone (`UTC` for an anonymous request). Its day is `new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date())`; `toISOString().slice(0, 10)` is the UTC day, another day for some hours. |
 | `ctx.currency` | string \| `undefined` | The organization's default currency (ISO 4217). `undefined` when none is set or the settings cannot be read: refuse by a declared code, never write a currency of your own. |
 | `ctx.title` | `(field?) => Promise<string \| null>` | **Name the record, not its id.** `ctx.title()` resolves this object's `nameField`, a **formula** included (no extra read); `ctx.title('account_id')` resolves a lookup's title (needs `api.read`). `null` when there is no title, never the id. **Per door:** `body` has it; a deprecated `handler` gets it at runtime, undeclared on `HookContext` (TS2339 when annotated) — use `body`; `ql.registerHook` and a bare `ObjectQL` `bindHooks` lack it. |
@@ -294,7 +290,6 @@ await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 
 By id only. Past `min` / `max` it throws, `e.code` `INCREMENT_OUT_OF_BOUNDS`, nothing
 written. On `CONCURRENT_UPDATE` repeat it: uncaught, it fails the hook like any throw. Rules
 and hooks judge the new number. An empty field is refused: declare `defaultValue: 0`.
-MongoDB refuses it (`NOT_IMPLEMENTED`).
 
 **Many records, each with its own values** (a document's stock lines): one `updateEach`,
 never a loop of `update`.
@@ -327,7 +322,7 @@ to `.object(…)`; one spelled another way **throws inside the VM** —
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
 | `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `updateEach` / `delete` |
-| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
+| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
 | `email.send` | `ctx.email.send({ to, subject, text })` — mail via the mail service; sender, user and organization are stamped (`BodyMailSendInputSchema`). **Not in a hook body** (refused at parse and at bind): a message cannot be taken back if the hook's write rolls back. Mail on a record change goes through an action, a job or a flow. |
@@ -675,7 +670,7 @@ with no start or end is neither checked nor counted.
 ## Registration Methods
 
 **1. Declarative — `defineStack({ hooks })`, the default.** `AppPlugin` auto-binds
-these at startup: no `register*Hook` boilerplate. A string-named `handler` (deprecated) resolves through the stack's
+these at startup. A string-named `handler` (deprecated) resolves through the stack's
 `functions` map.
 
 <!-- os:check -->
@@ -708,8 +703,6 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 ---
 
 ## Best Practices
-
-✅ **DO** — set `async: true` for non-critical background work.
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`
@@ -784,7 +777,7 @@ export default defineHook({
 
 ### Declared texts (`texts`)
 
-A sentence the hook writes into a record (a task's subject, a logged summary) is
+A sentence the hook writes into a record is
 read by the whole organization: declare it in `texts` and ask for it with
 `ctx.text(key, params?)` — no capability; a `js` body or a `handler`, never an
 `expression` body.
@@ -798,6 +791,12 @@ await ctx.api.object('crm_task').insert({ subject, related_to_lead: ctx.result.i
 
 - In the **organization's** language (Setup → Localization, else the app's
   `i18n.defaultLocale`), never the saver's.
+- A sentence that is only shown (a field an `afterFind` hook fills, an action's
+  answer) is marked `locale: 'caller'`, the only value `locale` takes:
+  `overdue: { message: '{{ amount }} overdue.', params: ['amount'], locale: 'caller' }`
+  is answered in the reader's language, else the organization's (a job, a
+  record-change run). ⛔ Never on a sentence a record keeps: it stays in its
+  writer's language for all readers, and nothing refuses it.
 - Translated first, then the `{{ }}` holes are filled from `params` (holes as in `refusals`).
 - A missing translation never fails the hook: the declared `message` is written.
 - An unreadable Localization setting rejects `ctx.text`; catch it to write anyway.
@@ -809,9 +808,8 @@ await ctx.api.object('crm_task').insert({ subject, related_to_lead: ctx.result.i
 
 ## References
 
-- `node_modules/@objectstack/spec/src/data/hook.zod.ts` — Hook schema definition, HookContext interface
+- `node_modules/@objectstack/spec/src/data/hook.zod.ts`
 - [objectstack-platform/references/plugin-hooks.md](../../objectstack-platform/references/plugin-hooks.md) — plugin/kernel hooks (a different extension point)
-- [objectstack-automation](../../objectstack-automation/SKILL.md) — Flows and Workflows
 - [objectstack-project/SKILL.md](../../objectstack-project/SKILL.md) — testing an app's hooks (`bootStack`); a plugin's: objectstack-platform
 
 ---

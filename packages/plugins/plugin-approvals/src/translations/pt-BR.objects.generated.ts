@@ -33,7 +33,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Origem",
-        help: "Origem da solicitação — `flow:<flowName|nodeId>` para aprovações conduzidas por nó"
+        help: "De onde vem a solicitação: `flow:` seguido do nome do fluxo ou, quando ele não é conhecido, do ID do nó."
       },
       process_package: {
         label: "Aplicativo de origem",
@@ -128,6 +128,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Não avaliada desde",
         help: "Quando esta solicitação foi decidida, enquanto o que segue a decisão ainda não foi avaliado."
+      },
+      resubmitting_since: {
+        label: "Reenvio em andamento desde",
+        help: "Quando o solicitante reenviou esta solicitação devolvida para revisão, enquanto a próxima rodada ainda não foi aberta."
       },
       node_config_json: {
         label: "Configuração do nó",

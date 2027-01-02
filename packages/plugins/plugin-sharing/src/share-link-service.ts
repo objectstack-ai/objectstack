@@ -1306,9 +1306,9 @@ export class ShareLinkService implements IShareLinkService {
    * `resolveToken`'s response (which carries neither counter; its two public
    * HTTP callers project a nine-field whitelist that excludes both). It is
    * made by the declarations: `sys_share_link` declares `use_count` as
-   * "Incremented by resolveToken on every successful resolution" and
-   * `last_used_at` as "Stamped by resolveToken; used by the dashboard to
-   * highlight active links", both `readonly: true` — which is exactly why this
+   * "How many times the shared content was viewed through this link." and
+   * `last_used_at` as "When the shared content was last viewed through this
+   * link.", both `readonly: true` — which is exactly why this
    * write goes out under `SYSTEM_CTX` (`isSystem` exempts statically readonly
    * fields). And the shipped `active_links` grid lists both columns. So after
    * a swallowed refusal: HTTP 200 to the holder, and an admin grid asserting a

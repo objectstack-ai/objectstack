@@ -68,7 +68,15 @@
  * the recycle bin, and restoring it first lets this one through; that answer,
  * like `RESTORE_PARENT_IN_RECYCLE_BIN`, comes only when nothing permanent stands
  * for any row. A multi-valued field is refused when none of its targets is left.
- * An OPTIONAL lookup is not judged: the row comes back as it stood.
+ *
+ * [#47088] An OPTIONAL lookup to a record that is gone refuses nothing: the row
+ * comes back with that field empty (a multi-valued one without that record), and the answer names it
+ * ({@link RecycleBinRestoreResult.emptied}). `restore-gone-references.ts` holds
+ * the rule. Every step after the checks reads the rows with those fields empty.
+ *
+ * [#47716] A cleared reference whose row is itself in the bin by now is filled in
+ * the row as that row's entry holds it, so the row comes back with it:
+ * `restore-held-references.ts`. `relinked` counts live rows only, so not this one.
  *
  * A re-link to a restored row the caller cannot read is refused 400 by the
  * `engine.update` that writes it, `reference_not_found` on the field, and what
@@ -93,6 +101,12 @@
  * The writes then run in one unit of work: in one transaction when every
  * object involved is stored by the bin's driver, and otherwise with each write
  * undone on failure, as the capture compensates (`capture.ts`).
+ *
+ * [#48054] The roll-up totals of the parents are stored in that transaction, so
+ * nobody reads a total without a record that is back. Without one, or where a
+ * parent is stored by another driver, they follow the unit ({@link totalsRideUnit}).
+ * A total that cannot be stored is answered as a create answers it in its unit:
+ * the rows stay, and `ERR_SUMMARY_RECOMPUTE` is thrown after the commit.
  *
  * ## Why raw
  *
@@ -123,6 +137,7 @@ import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
 import { isReadRefusal } from '../engine-file-reference-hydration.js';
+import type { InsertHost } from '../engine-insert.js';
 import type { EffectiveObjectPermissionsResolver } from '../engine-security-resolvers.js';
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
@@ -132,7 +147,10 @@ import { displayLabels } from '../duplicate-record-error.js';
 import { ValidationError, resolveFieldLabel, type ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
+import { recycleBinTakesObject } from './capture.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
+import { emptyGoneReferences, liveTargets, storedReferenceIds, type EmptiedReference, type GoneReferences } from './restore-gone-references.js';
+import { referencesHeldInBin, rowsWithReferences } from './restore-held-references.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
 
 const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
@@ -175,7 +193,7 @@ export type ApprovalCancelledRestoreJudge = (
 /** What {@link restoreRecycleBinEntry} reads off the engine. */
 export interface RecycleBinRestoreHost {
   readonly _registry: { getObject(name: string): unknown };
-  readonly logger: Pick<Logger, 'debug' | 'warn' | 'error'>;
+  readonly logger: Pick<Logger, 'debug' | 'info' | 'warn' | 'error'>;
   /**
    * The approvals plugin's restore judge, read off the engine's
    * {@link APPROVAL_CANCELLED_RESTORE_JUDGE} slot at use; `undefined` when no
@@ -205,7 +223,7 @@ export interface RecycleBinRestoreHost {
   /** The caller's locale and translator, which a refusal names a field's label in (`engine-validation-messages.ts`). */
   validationMessageContext(object: string, context?: { locale?: string }): ValidationMessageContext;
   /** [#45882] The insert members the hook contexts of a restore are built from. */
-  readonly hookHost: RestoreHookHost;
+  readonly hookHost: RestoreHookHost & Pick<InsertHost, 'getSummaryDescriptors'>;
   /** [#45882] Does a hook on `event` match `object`? */
   hasHooksFor(event: string, object: string): boolean;
 }
@@ -232,8 +250,14 @@ export interface RecycleBinRestoreResult {
   readonly recordId: string;
   /** Every row written back, the master first: object and id. */
   readonly rows: ReadonlyArray<{ readonly object: string; readonly id: string }>;
-  /** How many cleared references were re-linked. */
+  /** How many cleared references of live rows were re-linked. */
   readonly relinked: number;
+  /**
+   * [#47088] The optional references that lost a record that is gone: the field
+   * came back empty, or, multi-valued, without that record. Absent when there is
+   * none to tell. A field the caller may not query is left out.
+   */
+  readonly emptied?: readonly EmptiedReference[];
 }
 
 /** A field as the restore reads it off an object's schema. */
@@ -632,25 +656,40 @@ export async function restoreRecycleBinEntry(
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
     await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
-    const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), snapshot.rows, opCtx.context);
-    const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, hooks?.context ?? opCtx.context, hooks);
-
+    const gone = await emptyGoneReferences(this, snapshot.rows, (targets) => parentEntriesOf.call(this, targets, id, opCtx.context, 'answer'), opCtx.context);
+    const { rows } = gone;
+    const { told: emptied, untold } = await emptiedToTell.call(this, gone.emptied, opCtx.context);
+    const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), rows, opCtx.context);
+    const heldInBin = await referencesHeldInBin(this, rows, snapshot.clearedReferences, (held) => parentEntriesOf.call(this, held, id, opCtx.context, 'answer'), opCtx.context);
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
     // per object, as an insert recomputes from the rows it wrote.
     const byObject = new Map<string, Array<Record<string, unknown>>>();
-    for (const row of snapshot.rows) {
+    for (const row of rows) {
       const record = { ...row.values, id: row.id };
-      const rows = byObject.get(row.object);
-      if (rows) rows.push(record); else byObject.set(row.object, [record]);
+      const records = byObject.get(row.object);
+      if (records) records.push(record); else byObject.set(row.object, [record]);
     }
     const failures: SummaryRecomputeFailure[] = [];
-    for (const [object, records] of byObject) {
-      failures.push(...await this.recomputeSummaries(object, records, null, opCtx.context));
+    const recompute = async (inUnit?: (object: string) => boolean): Promise<void> => {
+      for (const [object, records] of byObject) {
+        if (inUnit && !inUnit(object)) continue;
+        failures.push(...await this.recomputeSummaries(object, records, null, opCtx.context));
+        byObject.delete(object);
+      }
+    };
+    const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, { handedOver: gone.handedOver, heldInBin }, hooks?.context ?? opCtx.context, hooks, recompute);
+    if (untold.length > 0) {
+      this.logger.info('[recycle-bin] a restore emptied references to records that are gone, and its answer does not name these fields', {
+        entryId: id, count: untold.length, fields: [...new Set(untold.map((e) => `${e.object}.${e.field}`))],
+      });
     }
+
+    // What the unit did not store with the rows.
+    await recompute();
 
     // One `data.record.restored` per row that came back: a restore is its own
     // event, never a create (ADR-0148 D2), so a record-created trigger does not fire.
-    for (const row of snapshot.rows) {
+    for (const row of rows) {
       const record = { ...row.values, id: row.id };
       await this.publishDataEvent('restored', row.object, { recordId: row.id, after: record, organizationRow: record, context: opCtx.context });
     }
@@ -658,13 +697,42 @@ export async function restoreRecycleBinEntry(
     const result: RecycleBinRestoreResult = {
       entryId: id,
       object: entry.object_name as string,
-      recordId: typeof entry.record_id === 'string' ? entry.record_id : snapshot.rows[0].id,
-      rows: snapshot.rows.map((r) => ({ object: r.object, id: r.id })),
+      recordId: typeof entry.record_id === 'string' ? entry.record_id : rows[0].id,
+      rows: rows.map((r) => ({ object: r.object, id: r.id })),
       relinked,
+      ...(emptied.length > 0 ? { emptied } : {}),
     };
     if (failures.length > 0) throw new SummaryRecomputeError(failures, result);
     return result;
   });
+}
+
+/**
+ * [#47088] The emptied references, split into those of a field the caller may
+ * query ({@link readableRecords}), which the answer names, and the rest, which
+ * the log counts once the restore has landed. A read that fails is a no: what
+ * the answer names never ends the restore.
+ */
+async function emptiedToTell(
+  this: Pick<RecycleBinRestoreHost, 'find' | 'logger'>,
+  emptied: readonly EmptiedReference[],
+  context: ExecutionContext | undefined,
+): Promise<{ told: EmptiedReference[]; untold: EmptiedReference[] }> {
+  const answers = new Map<string, boolean>();
+  for (const { object, id, field } of emptied) {
+    const key = `${object}\u0000${field}`;
+    if (answers.has(key)) continue;
+    try {
+      answers.set(key, (await readableRecords.call(this, object, field, [id], context)) !== undefined);
+    } catch (error) {
+      this.logger.warn('[recycle-bin] the caller\'s read of a field a restore emptied failed, so its answer does not name the field', {
+        object, field, error: redactBoundStatement(error),
+      });
+      answers.set(key, false);
+    }
+  }
+  const named = (e: EmptiedReference) => answers.get(`${e.object}\u0000${e.field}`) === true;
+  return { told: emptied.filter(named), untold: emptied.filter((e) => !named(e)) };
 }
 
 /** A stored instant as ISO text: a driver may hand a timestamp back as text or as a `Date`. */
@@ -800,9 +868,6 @@ async function judgeRestore(
   }
 }
 
-/** How many ids one read of {@link missingLookupTargets} asks for. */
-const TARGET_PROBE_SIZE = 200;
-
 /**
  * [#47070] The required `lookup` fields of the entry's rows that name only
  * records that are gone, in row order. Each target is asked for once, however
@@ -829,8 +894,7 @@ async function missingLookupTargets(
       if (def?.type !== 'lookup' || def.required !== true || typeof def.reference !== 'string') continue;
       const target = def.reference;
       if (!this._registry.getObject(target)) continue;
-      const stored = row.values[field];
-      const ids = (Array.isArray(stored) ? stored : [stored]).filter((v) => holdsValue(v) && typeof v !== 'object').map(String);
+      const ids = storedReferenceIds(row.values[field]);
       if (ids.length === 0 || ids.some((id) => inEntry.has(`${target}\u0000${id}`))) continue;
       named.push({ row, field, target, ids });
       const ofTarget = asked.get(target) ?? new Set<string>();
@@ -838,26 +902,7 @@ async function missingLookupTargets(
       asked.set(target, ofTarget);
     }
   }
-  const system = { ...(context?.transaction !== undefined ? { transaction: context.transaction } : {}), isSystem: true } as ExecutionContext;
-  const live = new Map<string, ReadonlySet<string>>();
-  for (const [target, wanted] of asked) {
-    const ids = [...wanted];
-    const found = new Set<string>();
-    try {
-      for (let i = 0; i < ids.length; i += TARGET_PROBE_SIZE) {
-        const chunk = ids.slice(i, i + TARGET_PROBE_SIZE);
-        for (const record of await this.find(target, { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length, context: system })) {
-          found.add(String(record.id));
-        }
-      }
-      live.set(target, found);
-    } catch (error) {
-      if (isDeclaredReadFault(error)) throw error;
-      this.logger.warn('[recycle-bin] the records a restored row must name could not be read, so the restore did not check that they exist', {
-        object: target, error: redactBoundStatement(error),
-      });
-    }
-  }
+  const live = await liveTargets(this, asked, context, isDeclaredReadFault);
   return named.filter(({ target, ids }) => {
     const found = live.get(target);
     return found !== undefined && !ids.some((id) => found.has(id));
@@ -956,6 +1001,9 @@ async function pendingRelink(
 /** How many entries one page of {@link parentEntriesOf}'s snapshot walk reads. */
 const PARENT_SCAN_PAGE_SIZE = 200;
 
+/** How many entries that walk reads at most for a restore that goes through whatever it finds. */
+const OPTIONAL_SCAN_MAX = 2_000;
+
 /**
  * The OTHER entries that hold the given parents, as their master or as a row
  * of their cascade, keyed `object\u0000id`; a parent no entry holds is absent.
@@ -967,14 +1015,25 @@ const PARENT_SCAN_PAGE_SIZE = 200;
  * first is one indexed read per parent object (`object_name` / `record_id`);
  * the second has no column to read, so the parents still unanswered are looked
  * for in ONE walk over the entries, a page at a time by key, each snapshot's
- * rows searched, stopping once every parent is answered. It runs only on the
- * refusal path.
+ * rows searched, stopping once every parent is answered.
+ *
+ * It runs where a row names a record that is gone: before a refusal, and, for an
+ * optional reference (#47088) or a cleared one whose row is gone (#47716), on a
+ * restore that goes through. A record removed
+ * for good is in no entry, so that walk reads {@link OPTIONAL_SCAN_MAX} entries at
+ * most: a large bin must not keep the entry from coming back. An object the bin
+ * never takes is not looked for.
+ *
+ * `cutOff` says what a walk that did not finish does. A refusal needs the
+ * answer, so that walk has no bound and the restore fails. An optional reference refuses nothing: it takes
+ * the entries found, and the log says that the walk was cut off.
  */
 async function parentEntriesOf(
   this: RecycleBinRestoreHost,
   parents: Array<{ object: string; id: string }>,
   entryId: string,
   context: ExecutionContext | undefined,
+  cutOff: 'fail' | 'answer' = 'fail',
 ): Promise<Map<string, string>> {
   const keyOf = (object: string, id: string) => `${object}\u0000${id}`;
   const driver = this.getDriver(RECYCLE_BIN_OBJECT);
@@ -983,18 +1042,22 @@ async function parentEntriesOf(
   const idsByObject = new Map<string, string[]>();
   for (const p of parents) idsByObject.set(p.object, [...(idsByObject.get(p.object) ?? []), p.id]);
   for (const [object, ids] of idsByObject) {
-    const asMaster = ((await driver.find(
-      RECYCLE_BIN_OBJECT,
-      { object: RECYCLE_BIN_OBJECT, where: { object_name: object, record_id: { $in: ids } }, fields: ['id', 'record_id'], limit: ids.length },
-      driverOptions,
-    )) ?? []) as Array<Record<string, unknown>>;
+    const asMaster: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < ids.length; i += PARENT_SCAN_PAGE_SIZE) {
+      const chunk = ids.slice(i, i + PARENT_SCAN_PAGE_SIZE);
+      asMaster.push(...((await driver.find(
+        RECYCLE_BIN_OBJECT,
+        { object: RECYCLE_BIN_OBJECT, where: { object_name: object, record_id: { $in: chunk } }, fields: ['id', 'record_id'], limit: chunk.length },
+        driverOptions,
+      )) ?? []));
+    }
     for (const entry of asMaster) {
       if (entry.id == null || entry.record_id == null || String(entry.id) === entryId) continue;
       const key = keyOf(object, String(entry.record_id));
       if (!held.has(key)) held.set(key, String(entry.id));
     }
   }
-  const wanted = new Set(parents.map((p) => keyOf(p.object, p.id)).filter((k) => !held.has(k)));
+  const wanted = new Set(parents.filter((p) => recycleBinTakesObject(p.object)).map((p) => keyOf(p.object, p.id)).filter((k) => !held.has(k)));
   if (wanted.size === 0) return held;
   const walk = keysetWalk<Record<string, unknown>>(
     async (q) => ((await driver.find(
@@ -1002,7 +1065,7 @@ async function parentEntriesOf(
       { object: RECYCLE_BIN_OBJECT, ...(q.where !== undefined ? { where: q.where } : {}), orderBy: q.orderBy, limit: q.limit, fields: ['id', 'snapshot'] },
       driverOptions,
     )) ?? []) as Array<Record<string, unknown>>,
-    { pageSize: PARENT_SCAN_PAGE_SIZE },
+    { pageSize: PARENT_SCAN_PAGE_SIZE, ...(cutOff === 'answer' ? { max: OPTIONAL_SCAN_MAX } : {}) },
   );
   for await (const page of walk.pages()) {
     for (const entry of page) {
@@ -1015,6 +1078,12 @@ async function parentEntriesOf(
       }
       if (wanted.size === 0) return held;
     }
+  }
+  if (walk.truncated && cutOff === 'answer') {
+    this.logger.warn('[recycle-bin] the walk over the recycle bin was cut off, so a field that came back empty may not be filled when its record is restored', {
+      entryId, scanned: walk.scanned,
+    });
+    return held;
   }
   if (walk.truncated) {
     // A store that did not apply the seek stopped the walk before the end of
@@ -1030,6 +1099,20 @@ async function parentEntriesOf(
   return held;
 }
 
+/**
+ * [#48054] Do the roll-ups over `object` go into the restore's transaction? Only
+ * when the rows, the bin and every parent up the roll-up graph ride it: the
+ * engine refuses a write on another driver inside one (`enforceTransactionOrigin`),
+ * and that total would be stale for good. A driver without transactions has none.
+ */
+function totalsRideUnit(this: RecycleBinRestoreHost, object: string, writeContext: ExecutionContext | undefined): boolean {
+  const reached = new Set([RECYCLE_BIN_OBJECT, object]);
+  for (const from of reached) {
+    if (from !== RECYCLE_BIN_OBJECT) for (const { parentObject } of this.hookHost.getSummaryDescriptors(from)) reached.add(parentObject);
+  }
+  return [...reached].every((name) => this.buildDriverOptions(name, writeContext)?.transaction != null);
+}
+
 /** One write the unit made, and how to undo it when no transaction covers it. */
 interface Done {
   readonly covered: boolean;
@@ -1038,16 +1121,22 @@ interface Done {
 
 /**
  * Write the entry back in one unit of work: the `beforeRestore` hooks; the
- * rows, master first; the re-links; the `afterRestore` hooks; the entry's
- * removal. Answers how many references were re-linked.
+ * rows, master first; the re-links; the references other entries take over,
+ * emptied here or held there; the `afterRestore` hooks; the entry's removal; the
+ * parents' totals, where they ride the unit ({@link totalsRideUnit}). Answers how
+ * many references were re-linked.
  */
 async function writeBack(
   this: RecycleBinRestoreHost,
   entryId: string,
   rows: RecycleBinSnapshotRow[],
   clearedReferences: RecycleBinClearedReference[],
+  /** The references other entries take over, by entry: to re-link later, and into the rows they hold. */
+  { handedOver, heldInBin }: Pick<GoneReferences, 'handedOver'> & { heldInBin: GoneReferences['handedOver'] },
   context: ExecutionContext | undefined,
   hooks: RestoreHooks | undefined,
+  /** Recompute the roll-ups over the objects of the entry `inUnit` admits. */
+  recompute: (inUnit: (object: string) => boolean) => Promise<void>,
 ): Promise<number> {
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const objects = new Set<string>([...rows.map((r) => r.object), ...clearedReferences.map((r) => r.object)]);
@@ -1115,10 +1204,35 @@ async function writeBack(
         )) ?? []) as Array<Record<string, unknown>>;
         if (after.length > 0 && relinkedValue(field, after[0][ref.field], ref.value) === undefined) relinked += 1;
       }
+      for (const holder of new Set([...handedOver.keys(), ...heldInBin.keys()])) {
+        const binOptions = this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext);
+        const [held] = ((await binDriver.find(
+          RECYCLE_BIN_OBJECT,
+          { object: RECYCLE_BIN_OBJECT, where: { id: holder }, fields: ['id', 'snapshot'], limit: 1 },
+          binOptions,
+        )) ?? []) as Array<Record<string, unknown>>;
+        const snapshot = parseSnapshot(held?.snapshot);
+        // Restored or purged since it was read: nothing is left to fill the field again.
+        if (!snapshot) continue;
+        const references = handedOver.get(holder) ?? [];
+        const filled = rowsWithReferences(snapshot.rows, heldInBin.get(holder) ?? [], (ref, current) => {
+          const field = fieldsOf(this._registry.getObject(ref.object))[ref.field];
+          return field === undefined ? undefined : relinkedValue(field, current, ref.value);
+        });
+        if (references.length === 0 && filled === undefined) continue;
+        await binDriver.update(RECYCLE_BIN_OBJECT, holder, {
+          snapshot: { ...snapshot, rows: filled ?? snapshot.rows, clearedReferences: [...snapshot.clearedReferences, ...references] },
+        }, binOptions);
+        done.push({
+          covered: binOptions?.transaction != null,
+          undo: async () => { await binDriver.update(RECYCLE_BIN_OBJECT, holder, { snapshot }, binOptions); },
+        });
+      }
       await hooks?.after(writeContext, stored);
       // The entry goes last: a restore that did not land keeps its entry, one
       // that an `afterRestore` hook refused included.
       await binDriver.delete(RECYCLE_BIN_OBJECT, entryId, this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext));
+      await recompute((object) => totalsRideUnit.call(this, object, writeContext));
       return relinked;
     } catch (error) {
       for (const step of done.reverse()) {

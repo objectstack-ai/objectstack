@@ -31,7 +31,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "Autenticação de dois fatores ativada",
-        help: "Indica se a autenticação de dois fatores está ativada para este usuário. Mantido pelo plugin `twoFactor` do better-auth."
+        help: "Indica se este usuário configurou a autenticação de dois fatores. Mantido pelo sistema."
       },
       role: {
         label: "Função na plataforma",
@@ -73,7 +73,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "Número de telefone",
-        help: "Número de telefone para login (E.164 recomendado). Único por usuário; gerenciado pelo better-auth quando o plugin phoneNumber está ativado."
+        help: "Número de telefone com que o usuário pode entrar quando a entrada por telefone está ativada. Inclua o código do país, por exemplo +5511912345678. Dois usuários não podem ter o mesmo número."
       },
       phone_number_verified: {
         label: "Telefone verificado",
@@ -1083,7 +1083,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "Cargos de destino",
-        help: "Nomes dos cargos atribuídos ao aceitar. Os conjuntos de permissões de cada cargo devem estar na lista de permitidos do adminScope do emissor."
+        help: "Cargos que a pessoa recebe ao aceitar o convite. Quem convida só pode escolher cargos que tem permissão para atribuir; para um administrador delegado, são aqueles cujos conjuntos de permissões estão todos no seu “Escopo de administração”."
       }
     },
     _views: {
@@ -1438,11 +1438,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Função na unidade de negócios",
-        help: "`lead` é o responsável no dia a dia; `deputy` pode substituir o responsável no roteamento de aprovações.",
+        help: "O que esta pessoa faz na unidade de negócios. \"Líder\" a dirige no dia a dia, \"Substituto\" é a segunda pessoa no comando e \"Membro\" são todas as outras.",
         options: {
-          member: "membro",
-          lead: "líder",
-          deputy: "substituto"
+          member: "Membro",
+          lead: "Líder",
+          deputy: "Substituto"
         }
       },
       is_primary: {
@@ -1942,7 +1942,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "Segredo do cliente",
-        help: "Segredo do cliente OAuth — armazenado como um resumo SHA-256, nunca em texto simples (`storeClientSecret` do `@better-auth/oauth-provider`, que por padrão usa hash sempre que o plugin jwt está ativado; ligado em `AuthManager.buildPluginList()` do plugin-auth, ramo oidcProvider). Mostrado uma vez no registro."
+        help: "O segredo com que o aplicativo comprova sua identidade. Apenas o hash dele é guardado, por isso ele é exibido uma única vez: ao registrar o aplicativo ou ao renovar o segredo."
       },
       redirect_uris: {
         label: "URIs de redirecionamento",
@@ -2480,11 +2480,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "Configuração OIDC",
-        help: "JSON: clientId, clientSecret, endpoints, scopes, mapping, pkce (gerenciado pelo better-auth)"
+        help: "As configurações da conexão OIDC, em JSON: ID do cliente, endpoints, escopos e mapeamento de atributos. O segredo fica em “Segredo do cliente OIDC”. Mantido pelo sistema."
       },
       saml_config: {
         label: "Configuração SAML",
-        help: "JSON: entryPoint, cert, identifierFormat, mapping (gerenciado pelo better-auth)"
+        help: "As configurações da conexão SAML, em JSON: endereço de entrada, certificado, formato do identificador de nome e mapeamento de atributos. Mantido pelo sistema."
       },
       allow_idp_initiated: {
         label: "Permitir login iniciado pelo IdP",
@@ -3040,19 +3040,19 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "Nome de exibição",
-        help: "displayName SCIM conforme enviado pelo IdP"
+        help: "O nome do grupo como o provedor de identidade o envia."
       },
       display_name_key: {
         label: "Chave do nome de exibição",
-        help: "Chave de unicidade derivada do displayName normalizado em minúsculas, mantida pelo @better-auth/scim; não grave diretamente."
+        help: "O nome do grupo sem diferenciar maiúsculas de minúsculas. O sistema o usa para evitar nomes de grupo repetidos; não o altere."
       },
       external_id: {
         label: "ID externo",
-        help: "externalId atribuído pelo IdP, quando o IdP envia um"
+        help: "O ID que o provedor de identidade dá ao grupo. Vazio se ele não enviar nenhum."
       },
       external_id_key: {
         label: "Chave do ID externo",
-        help: "Chave de unicidade derivada do externalId, mantida pelo @better-auth/scim; não grave diretamente."
+        help: "Formado a partir do ID externo. O sistema o usa para evitar IDs externos repetidos; não o altere."
       },
       order_key: {
         label: "Chave de ordenação",
@@ -3122,11 +3122,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externo",
-        help: "O externalId atribuído pelo IdP à identidade excluída"
+        help: "O ID que o provedor de identidade tinha dado à identidade excluída."
       },
       external_id_key: {
         label: "Chave do ID externo",
-        help: "Chave de unicidade derivada do externalId, mantida pelo @better-auth/scim; não grave diretamente."
+        help: "Formado a partir do ID externo. O sistema o usa para evitar IDs externos repetidos; não o altere."
       },
       user_id: {
         label: "Usuário",
@@ -3263,11 +3263,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "Nome de usuário",
-        help: "userName SCIM conforme enviado pelo IdP"
+        help: "O nome de usuário como o provedor de identidade o envia."
       },
       user_name_key: {
         label: "Chave do nome de usuário",
-        help: "Chave de unicidade derivada do userName normalizado em minúsculas, mantida pelo @better-auth/scim; não grave diretamente."
+        help: "O nome de usuário sem diferenciar maiúsculas de minúsculas. O sistema o usa para evitar nomes de usuário repetidos; não o altere."
       },
       primary_email: {
         label: "E-mail principal"
@@ -3302,11 +3302,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externo",
-        help: "externalId atribuído pelo IdP, quando o IdP envia um"
+        help: "O ID que o provedor de identidade dá ao usuário. Vazio se ele não enviar nenhum."
       },
       external_id_key: {
         label: "Chave do ID externo",
-        help: "Chave de unicidade derivada do externalId, mantida pelo @better-auth/scim; não grave diretamente."
+        help: "Formado a partir do ID externo. O sistema o usa para evitar IDs externos repetidos; não o altere."
       },
       active: {
         label: "Ativo",
@@ -3351,11 +3351,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "ID externo do grupo",
-        help: "O externalId do grupo como o provedor de identidade o envia. Defina este ou o nome de exibição, não ambos."
+        help: "O ID do grupo como o provedor de identidade o envia. Preencha este campo ou “Nome de exibição do grupo”, não ambos."
       },
       group_display_name: {
         label: "Nome de exibição do grupo",
-        help: "O displayName do grupo, com correspondência exata. Usado quando o mapeamento não indica um ID externo."
+        help: "O nome do grupo como o provedor de identidade o envia, com correspondência exata. Usado quando “ID externo do grupo” está vazio."
       },
       permission_set: {
         label: "Conjunto de permissões",
@@ -3464,6 +3464,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Tópico",
         help: "Tópico da notificação, por exemplo task.assigned, collab.mention"
       },
+      title: {
+        label: "Título",
+        help: "O título com que a notificação foi enviada, ou o tópico dela quando foi enviada sem título."
+      },
       payload: {
         label: "Conteúdo",
         help: "Entradas do modelo levadas aos canais (title/body/url/actor/source/…)"
@@ -3545,7 +3549,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "Anexo",
     pluralLabel: "Anexos",
-    description: "Vínculo polimórfico entre um sys_file e qualquer outro registro",
+    description: "Vincula um arquivo ao registro em que ele está anexado.",
     fields: {
       id: {
         label: "ID do anexo"
@@ -3655,7 +3659,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3741,7 +3745,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3995,6 +3999,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tarefas com falha"
+      },
       run_again: {
         label: "Executar novamente",
         confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
@@ -4506,7 +4513,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuário",
-        help: "Usuário proprietário quando scope=user; nulo caso contrário."
+        help: "O usuário a quem esta configuração pertence, quando \"Escopo\" é \"Usuário\". Vazio caso contrário."
       },
       value: {
         label: "Valor",
@@ -4599,7 +4606,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "Segredo",
     pluralLabel: "Segredos",
-    description: "Armazenamento de cifras gravado por três produtores privilegiados (veja managedBy); cada um guarda seu identificador na própria coluna. Nunca guarda texto simples.",
+    description: "Guarda criptografados os valores secretos usados por configurações, registros, fontes de dados e pelo log de auditoria. Quem usa um valor mantém apenas uma referência a ele. Texto sem criptografia nunca é guardado aqui.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4622,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "Namespace",
-        help: "Rótulo com escopo do produtor, não um namespace de configurações em geral: `SettingsService` grava o namespace de configurações, a criptografia de campos `secret` do mecanismo grava o nome do objeto e o vinculador de fontes de dados grava o escopo fornecido pelo chamador (padrão `datasource`). Veja managedBy."
+        help: "Onde o segredo é usado: o namespace de uma configuração, o objeto de um campo criptografado ou de um selo do log de auditoria ou, em uma fonte de dados, o nome informado ao salvar, normalmente “datasource”. Junto com “Chave”, ajuda a encontrar um segredo; não mostra com certeza o que o usa."
       },
       key: {
         label: "Chave",
@@ -4631,7 +4638,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "Versão",
-        help: "Incrementado cada vez que rotateKey() reenvolve esta linha."
+        help: "Aumenta cada vez que o segredo é criptografado de novo."
       },
       ciphertext: {
         label: "Texto cifrado",
@@ -4792,7 +4799,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID da solicitação",
-        help: "Correlaciona com sys_audit_log / rastreamento."
+        help: "ID da solicitação que fez a alteração. Vazio quando nenhum foi registrado."
       }
     },
     _views: {
@@ -4970,7 +4977,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "Chaves ativas (`active`) verificam assinaturas de plugins; uma chave revogada (`revoked`) é recusada pelo nome e nunca é reativada.",
+        help: "Chaves com status \"Ativa\" verificam assinaturas de plugins. Uma chave com status \"Revogada\" é recusada pelo nome e nunca é reativada.",
         options: {
           active: "Ativa",
           revoked: "Revogada"
@@ -5079,7 +5086,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "Chave de seed",
-        help: "A chave natural da linha de seed: os nomes dos campos externalId do seu conjunto de dados com os valores usados para localizar a linha, em JSON (`[[\"name\",\"Acme\"]]`)."
+        help: "Identifica uma linha dos dados iniciais: os campos usados para encontrá-la e seus valores, em JSON, por exemplo `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID do registro",
+        help: "O registro que os dados iniciais criaram. Vazio quando já havia um registro com a mesma chave ou quando ele foi carregado antes de esta informação ser guardada."
       },
       organization_id: {
         label: "Organização",
@@ -5087,7 +5098,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Carregada em",
-        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+        help: "Quando um carregamento dos dados iniciais criou pela última vez o registro desta chave nesta organização, ou o encontrou ali pela primeira vez."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           title: "Nenhuma unidade de medida ainda",
           message: "Unidades padrão como quilograma (KGM) e peça (H87) já estão disponíveis. Adicione uma unidade aqui apenas quando a sua organização precisar de uma que elas não cubram."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Casas decimais das unidades padrão"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Fonte",
-        help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+        help: "O nome da fonte: é ele que se informa onde uma fonte de conhecimento é pedida, por exemplo em um termo de pesquisa."
       },
       source_label: {
         label: "Nome da fonte",
@@ -5560,7 +5576,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fonte de conhecimento",
-        help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."
+        help: "A única fonte de conhecimento à qual o termo se aplica, pelo nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Vazio: todas as fontes de conhecimento da implantação."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5606,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fonte de conhecimento",
-            helpText: "NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples. Informada, seus próprios termos de pesquisa se aplicam e os trechos de cada termo são contados nela."
+            helpText: "O nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Se informado, os termos de pesquisa próprios dessa fonte se aplicam e os trechos de cada termo são contados nela."
           }
         },
         resultDialog: {

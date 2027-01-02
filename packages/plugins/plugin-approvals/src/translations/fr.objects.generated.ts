@@ -33,7 +33,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Source",
-        help: "Origine de la demande — `flow:<flowName|nodeId>` pour les approbations pilotées par un nœud"
+        help: "D’où vient la demande : `flow:` suivi du nom du flux, ou de l’ID du nœud quand le nom du flux n’est pas connu."
       },
       process_package: {
         label: "Application source",
@@ -128,6 +128,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Non évaluée depuis",
         help: "Date à laquelle cette demande a été décidée, tant que la suite de la décision n'a pas encore été évaluée."
+      },
+      resubmitting_since: {
+        label: "Nouvelle soumission en cours depuis",
+        help: "Date à laquelle le demandeur a soumis à nouveau cette demande renvoyée pour révision, tant que le tour suivant n'est pas ouvert."
       },
       node_config_json: {
         label: "Configuration du nœud",

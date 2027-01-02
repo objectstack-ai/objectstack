@@ -31,7 +31,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "Two-Factor Enabled",
-        help: "Whether two-factor authentication is enabled for this user. Maintained by the better-auth `twoFactor` plugin."
+        help: "Whether this user has set up two-factor authentication. Maintained by the system."
       },
       role: {
         label: "Platform Role",
@@ -73,7 +73,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "Phone Number",
-        help: "Sign-in phone number (E.164 recommended). Unique per user; managed by better-auth when the phoneNumber plugin is enabled."
+        help: "Phone number the user can sign in with when phone sign-in is turned on. Include the country code, for example +14155550123. Two users cannot have the same number."
       },
       phone_number_verified: {
         label: "Phone Verified",
@@ -1083,7 +1083,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "Placement Positions",
-        help: "Position names assigned on acceptance. Every position's permission sets must be allowlisted by the issuer's adminScope."
+        help: "Positions the person receives when they accept the invitation. Whoever invites can only choose positions they may assign themselves; for a delegated administrator, these are the positions whose permission sets are all listed in their “Admin Scope”."
       }
     },
     _views: {
@@ -1438,11 +1438,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Function in Business Unit",
-        help: "`lead` is the day-to-day head; `deputy` may stand in for the lead in approval routing.",
+        help: "What this person does in the business unit. “Lead” heads it day to day, “Deputy” is second in charge, and “Member” is everyone else.",
         options: {
-          member: "member",
-          lead: "lead",
-          deputy: "deputy"
+          member: "Member",
+          lead: "Lead",
+          deputy: "Deputy"
         }
       },
       is_primary: {
@@ -1942,7 +1942,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "Client Secret",
-        help: "OAuth client secret — stored as a SHA-256 digest, never plaintext (`@better-auth/oauth-provider`'s `storeClientSecret`, which defaults to hashed whenever the jwt plugin is enabled; wired in plugin-auth's `AuthManager.buildPluginList()`, oidcProvider branch). Shown once at registration."
+        help: "The secret the application proves its identity with. Only a hash of it is kept, so it is shown once: when the application is registered or its secret is rotated."
       },
       redirect_uris: {
         label: "Redirect URIs",
@@ -2480,11 +2480,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC Config",
-        help: "JSON: clientId, clientSecret, endpoints, scopes, mapping, pkce (managed by better-auth)"
+        help: "The OIDC connection settings, as JSON: client ID, endpoints, scopes and attribute mapping. The secret is kept in “OIDC Client Secret”. Maintained by the system."
       },
       saml_config: {
         label: "SAML Config",
-        help: "JSON: entryPoint, cert, identifierFormat, mapping (managed by better-auth)"
+        help: "The SAML connection settings, as JSON: sign-in address, certificate, name ID format and attribute mapping. Maintained by the system."
       },
       allow_idp_initiated: {
         label: "Allow IdP-Initiated Sign-In",
@@ -3040,19 +3040,19 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "Display Name",
-        help: "SCIM displayName as sent by the IdP"
+        help: "The group's name as the identity provider sends it."
       },
       display_name_key: {
         label: "Display Name Key",
-        help: "Derived case-folded displayName uniqueness key maintained by @better-auth/scim; do not write directly."
+        help: "The group's name without the difference between upper and lower case. The system uses it to prevent duplicate group names; do not edit it."
       },
       external_id: {
         label: "External ID",
-        help: "IdP-assigned externalId, when the IdP sends one"
+        help: "The ID the identity provider gives this group. Empty when it sends none."
       },
       external_id_key: {
         label: "External ID Key",
-        help: "Derived externalId uniqueness key maintained by @better-auth/scim; do not write directly."
+        help: "Built from the external ID. The system uses it to prevent duplicate external IDs; do not edit it."
       },
       order_key: {
         label: "Order Key",
@@ -3122,11 +3122,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "External ID",
-        help: "The IdP-assigned externalId of the deleted identity"
+        help: "The ID the identity provider had given the deleted identity."
       },
       external_id_key: {
         label: "External ID Key",
-        help: "Derived externalId uniqueness key maintained by @better-auth/scim; do not write directly."
+        help: "Built from the external ID. The system uses it to prevent duplicate external IDs; do not edit it."
       },
       user_id: {
         label: "User",
@@ -3263,11 +3263,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "User Name",
-        help: "SCIM userName as sent by the IdP"
+        help: "The user name as the identity provider sends it."
       },
       user_name_key: {
         label: "User Name Key",
-        help: "Derived case-folded userName uniqueness key maintained by @better-auth/scim; do not write directly."
+        help: "The user name without the difference between upper and lower case. The system uses it to prevent duplicate user names; do not edit it."
       },
       primary_email: {
         label: "Primary Email"
@@ -3302,11 +3302,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "External ID",
-        help: "IdP-assigned externalId, when the IdP sends one"
+        help: "The ID the identity provider gives this user. Empty when it sends none."
       },
       external_id_key: {
         label: "External ID Key",
-        help: "Derived externalId uniqueness key maintained by @better-auth/scim; do not write directly."
+        help: "Built from the external ID. The system uses it to prevent duplicate external IDs; do not edit it."
       },
       active: {
         label: "Active",
@@ -3351,11 +3351,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "Group External ID",
-        help: "The group's externalId as the identity provider sends it. Set this or the display name, not both."
+        help: "The group's ID as the identity provider sends it. Fill in this or “Group Display Name”, not both."
       },
       group_display_name: {
         label: "Group Display Name",
-        help: "The group's displayName, matched exactly. Used when the mapping names no external ID."
+        help: "The group's name as the identity provider sends it, matched exactly. Used when “Group External ID” is empty."
       },
       permission_set: {
         label: "Permission Set",
@@ -3464,6 +3464,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Topic",
         help: "Notification topic, e.g. task.assigned, collab.mention"
       },
+      title: {
+        label: "Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Template inputs carried to channels (title/body/url/actor/source/…)"
@@ -3545,7 +3549,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "Attachment",
     pluralLabel: "Attachments",
-    description: "Polymorphic link between a sys_file and any other record",
+    description: "Links a file to the record it is attached to.",
     fields: {
       id: {
         label: "Attachment ID"
@@ -3655,7 +3659,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Sent At",
-        help: "Set when status transitions to \"sent\""
+        help: "When the message was sent. Empty until then."
       },
       related_object: {
         label: "Related Object",
@@ -3741,7 +3745,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Sent At",
-        help: "Set when status transitions to \"sent\""
+        help: "When the message was sent. Empty until then."
       },
       related_object: {
         label: "Related Object",
@@ -3995,6 +3999,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Failing Jobs"
+      },
       run_again: {
         label: "Run Again",
         confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
@@ -4506,7 +4513,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "User",
-        help: "Owning user when scope=user; null otherwise."
+        help: "The user this setting belongs to, when “Scope” is “User”. Empty otherwise."
       },
       value: {
         label: "Value",
@@ -4599,7 +4606,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "Secret",
     pluralLabel: "Secrets",
-    description: "Cipher store written by three privileged producers (see managedBy); each holds its handle in its own column. Never holds plaintext.",
+    description: "Stores, encrypted, the secret values that settings, records, data sources and the audit log use. Whatever uses a value keeps only a reference to it. Plain text is never stored here.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4622,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "Namespace",
-        help: "Producer-scoped label, not a settings namespace in general: `SettingsService` writes the settings namespace, the engine's `secret`-field encryption writes the object name, the datasource binder writes its caller-supplied scope (default `datasource`). See managedBy."
+        help: "Where the secret is used: the namespace of a setting, the object of an encrypted field or of an audit log seal or, for a data source, the name given when it was saved, normally “datasource”. Together with “Key” it helps to find a secret; it does not show for certain what uses it."
       },
       key: {
         label: "Key",
@@ -4631,7 +4638,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "Version",
-        help: "Bumps each time rotateKey() re-wraps this row."
+        help: "Goes up each time the secret is encrypted again."
       },
       ciphertext: {
         label: "Ciphertext",
@@ -4792,7 +4799,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Request ID",
-        help: "Correlates with sys_audit_log / tracing."
+        help: "ID of the request that made the change. Empty when none was recorded."
       }
     },
     _views: {
@@ -4888,11 +4895,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       plan_hash: {
         label: "Plan Hash",
-        help: "On run_started: hash of the plan shape. A resume whose plan hash differs REFUSES — resuming a changed plan against an old journal would apply chunk boundaries the journal never described."
+        help: "Recorded when a run starts: a fingerprint of its plan. A run is not resumed when its plan no longer has the same fingerprint, because the chunks would not match this journal."
       },
       chunk_index: {
         label: "Chunk Index",
-        help: "On chunk_started / chunk_done / compensated: the run-global chunk index."
+        help: "For an entry about one chunk (started, done or compensated): the number of that chunk within the run."
       },
       attempt: {
         label: "Attempt",
@@ -4900,7 +4907,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       detail: {
         label: "Detail (JSON)",
-        help: "JSON payload — the chunk plan on run_started, the error on run_failed or a failed compensation."
+        help: "Details as JSON: the chunk plan when a run starts, or the error when a run or a compensation fails."
       },
       created_at: {
         label: "Created At",
@@ -4970,7 +4977,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "`active` keys verify plugin signatures; a `revoked` key is refused by name and never re-activated.",
+        help: "“Active” keys verify plugin signatures. A “Revoked” key is refused by name and never becomes active again.",
         options: {
           active: "Active",
           revoked: "Revoked"
@@ -5079,7 +5086,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "Seed Key",
-        help: "The seed row's natural key: its dataset's externalId field names with the values the row was matched by, JSON-encoded (`[[\"name\",\"Acme\"]]`)."
+        help: "Identifies a row of the seed data: the fields it was matched by and their values, as JSON, for example `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "Record ID",
+        help: "The record the seed data created for the key. Empty when a record with the same key was already there, and for records loaded before this was kept."
       },
       organization_id: {
         label: "Organization",
@@ -5087,7 +5098,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Landed At",
-        help: "When the seed loader first recorded the key in this organization."
+        help: "When a load of seed data last created the record of this key in this organization, or first found it there."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           title: "No units of measure yet",
           message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Standard Unit Decimals"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+        help: "The source's name: what to enter where a knowledge source is asked for, such as on a search term."
       },
       source_label: {
         label: "Source Name",
@@ -5560,7 +5576,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+        help: "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync Status. Empty: every knowledge source of the deployment."
       },
       enabled: {
         label: "Enabled",
@@ -5590,7 +5606,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Knowledge Source",
-            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+            helpText: "The name shown in the Source field of Knowledge Sync Status. When set, that source's own search terms apply and each term's passages are counted there."
           }
         },
         resultDialog: {

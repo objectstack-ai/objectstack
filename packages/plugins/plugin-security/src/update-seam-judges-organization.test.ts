@@ -22,9 +22,9 @@
  * Real `ObjectQL` (source), real `SqlDriver`, real `SecurityPlugin`; an
  * innermost probe middleware reads the seam once every other middleware ran.
  *
- * - SET: a walled update by id and by predicate, under `isolated` and `group`,
- *   alone or composed with a business `check`. An admitted re-point is then
- *   stored as sent.
+ * - SET: a walled update by id and by predicate, under `isolated`, alone
+ *   or composed with a business `check`. An admitted value is then stored as
+ *   sent.
  * - UNSET: the seam a business `check` installs under `single`, where no wall
  *   exists.
  * - NO SEAM: a platform operator crossing on a private object, a system
@@ -100,9 +100,9 @@ const SETS = [MEMBER, PLATFORM_ADMIN, DELEGATOR_SET];
 
 const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
-const GROUP_ADMIN_CTX = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const ADMIN_OF_BOTH = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const OPERATOR_FOR_DELEGATOR = {
   userId: 'usr_operator',
   tenantId: OWN_ORG,
@@ -112,7 +112,7 @@ const OPERATOR_FOR_DELEGATOR = {
   onBehalfOf: { userId: DELEGATOR },
 };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 interface Sighting { installed: boolean; judgesOrganization: unknown }
 
@@ -278,27 +278,11 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
     expect(await b.table('qa_account')).toEqual(SEEDED());
   });
 
-  it('`group`: a re-point to a sister organization is SET and stored there, by id and by predicate, with nothing reported', async () => {
-    const one = await boot('group');
-    const viaId = await one.update('qa_account', byId(SISTER_ORG), { context: GROUP_CTX });
-    expect(viaId.outcome.ok, viaId.outcome.message).toBe(true);
-    expect(viaId.dropped).toEqual([]);
-    expect(one.sightings).toEqual([JUDGED]);
-    expect(await one.table('qa_account')).toEqual(SEEDED(SISTER_ORG));
+  it('a re-point outside the active organization is refused, a membership elsewhere or none, by id and by predicate, and nothing moves', async () => {
+    const b = await boot('isolated');
 
-    const two = await boot('group');
-    const viaPredicate = await two.update('qa_account', { organization_id: SISTER_ORG }, predicateOptions(GROUP_CTX));
-    expect(viaPredicate.outcome.ok, viaPredicate.outcome.message).toBe(true);
-    expect(viaPredicate.dropped).toEqual([]);
-    expect(two.sightings).toEqual([JUDGED]);
-    expect(await two.table('qa_account')).toEqual(SEEDED(SISTER_ORG));
-  });
-
-  it('`group`: a re-point outside the membership set is still refused, by id and by predicate, and nothing moves', async () => {
-    const b = await boot('group');
-
-    const viaId = await b.update('qa_account', byId(FOREIGN_ORG), { context: GROUP_CTX });
-    const viaPredicate = await b.update('qa_account', { organization_id: FOREIGN_ORG }, predicateOptions(GROUP_CTX));
+    const viaId = await b.update('qa_account', byId(FOREIGN_ORG), { context: MEMBER_OF_BOTH });
+    const viaPredicate = await b.update('qa_account', { organization_id: SISTER_ORG }, predicateOptions(MEMBER_OF_BOTH));
 
     expectWallRefusal(viaId.outcome, 'qa_account');
     expectWallRefusal(viaPredicate.outcome, 'qa_account');
@@ -306,10 +290,10 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
   });
 
   it('a walled update under a business `check`: the composed seam carries the member, and the check still runs', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const admitted = await b.update('qa_checked', { id: 'r1', name: 'fine', organization_id: SISTER_ORG }, { context: GROUP_CTX });
-    const refused = await b.update('qa_checked', { id: 'r2', name: 'forbidden', organization_id: SISTER_ORG }, { context: GROUP_CTX });
+    const admitted = await b.update('qa_checked', { id: 'r1', name: 'fine', organization_id: OWN_ORG }, { context: MEMBER_OF_BOTH });
+    const refused = await b.update('qa_checked', { id: 'r2', name: 'forbidden', organization_id: OWN_ORG }, { context: MEMBER_OF_BOTH });
 
     expect(admitted.outcome.ok, admitted.outcome.message).toBe(true);
     expect(refused.outcome.ok, 'the business check still refuses its own row').toBe(false);
@@ -318,7 +302,7 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
     // The refused one never reaches the engine: step 3.6 refuses its by-id
     // image (the stored row merged with the change set) before `next()`.
     expect(b.sightings).toEqual([JUDGED]);
-    expect(await b.table('qa_checked')).toEqual(SEEDED(SISTER_ORG));
+    expect(await b.table('qa_checked')).toEqual(SEEDED());
   });
 
   it('`single` with a business `check`: the seam is installed and the member is UNSET, so a re-point is taken as before', async () => {
@@ -333,9 +317,9 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
   });
 
   it('a platform operator crossing on a private object: no seam at all, and the re-point is taken as before', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const { outcome, dropped } = await b.update('qa_vault', byId(FOREIGN_ORG), { context: GROUP_ADMIN_CTX });
+    const { outcome, dropped } = await b.update('qa_vault', byId(FOREIGN_ORG), { context: ADMIN_OF_BOTH });
 
     expect(outcome.ok, outcome.message).toBe(true);
     expect(b.sightings).toEqual([NO_SEAM]);
@@ -344,7 +328,7 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
   });
 
   it('a system context installs no seam, and stores what it sends', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
     const { outcome } = await b.update('qa_account', byId(FOREIGN_ORG), { context: SYS_CTX });
 
@@ -354,9 +338,9 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
   });
 
   it('an ARRAY update payload: step 3.7 composes no seam for it, so nothing declares the organization judged, and nothing moves', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const { outcome } = await b.update('qa_account', [{ organization_id: SISTER_ORG }], { where: { id: 'r1' }, context: GROUP_CTX });
+    const { outcome } = await b.update('qa_account', [{ organization_id: OWN_ORG }], { where: { id: 'r1' }, context: MEMBER_OF_BOTH });
 
     expect(outcome.ok, 'an array payload is not a write the engine completes').toBe(false);
     expect(b.sightings).toEqual([NO_SEAM]);
@@ -366,11 +350,11 @@ describe('[#24822] step 3.7 declares a single-payload update\'s organization jud
 
 describe('[#24822] the `sys_` scope: the update spare covers exactly the objects the insert spare covers', () => {
   it(`a tenant-scoped \`sys_\` object: step 3.7 sets the member, and the row still keeps its organization, reported as before`, async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const viaId = await b.update(SYS_OBJECT, byId(SISTER_ORG), { context: GROUP_CTX });
-    const viaPredicate = await b.update(SYS_OBJECT, { organization_id: SISTER_ORG }, predicateOptions(GROUP_CTX));
-    const strict = await b.update(SYS_OBJECT, byId(SISTER_ORG), { context: GROUP_CTX, strictReadonlyWrites: true });
+    const viaId = await b.update(SYS_OBJECT, byId(OWN_ORG), { context: MEMBER_OF_BOTH });
+    const viaPredicate = await b.update(SYS_OBJECT, { organization_id: OWN_ORG }, predicateOptions(MEMBER_OF_BOTH));
+    const strict = await b.update(SYS_OBJECT, byId(OWN_ORG), { context: MEMBER_OF_BOTH, strictReadonlyWrites: true });
 
     expect(viaId.outcome.ok, viaId.outcome.message).toBe(true);
     expect(viaPredicate.outcome.ok, viaPredicate.outcome.message).toBe(true);
@@ -383,9 +367,9 @@ describe('[#24822] the `sys_` scope: the update spare covers exactly the objects
 
   for (const [object, rowId] of [['sys_user_position', 'upos_grantee'], ['sys_user_permission_set', 'ups_grantee']] as const) {
     it(`${object}: a member's re-point is refused by the RBAC administration gate, as before`, async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
 
-      const { outcome } = await b.update(object, { id: rowId, organization_id: SISTER_ORG }, { context: GROUP_CTX });
+      const { outcome } = await b.update(object, { id: rowId, organization_id: SISTER_ORG }, { context: MEMBER_OF_BOTH });
 
       expect(outcome.ok).toBe(false);
       expect(outcome.code).toBe('PERMISSION_DENIED');
@@ -395,16 +379,16 @@ describe('[#24822] the `sys_` scope: the update spare covers exactly the objects
     });
 
     it(`${object}: the column is declared WRITABLE, so the strip never took it: an administrator's re-point meets the grant's own guards, as before`, async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
       expect((b.engine.getSchema(object) as { fields?: Record<string, { readonly?: boolean }> })?.fields?.organization_id?.readonly, 'not read-only').not.toBe(true);
 
-      const outside = await b.update(object, { id: rowId, organization_id: FOREIGN_ORG }, { context: GROUP_ADMIN_CTX });
-      const inside = await b.update(object, { id: rowId, organization_id: SISTER_ORG }, { context: GROUP_ADMIN_CTX });
+      const outside = await b.update(object, { id: rowId, organization_id: FOREIGN_ORG }, { context: ADMIN_OF_BOTH });
+      const inside = await b.update(object, { id: rowId, organization_id: OWN_ORG }, { context: ADMIN_OF_BOTH });
 
       expectWallRefusal(outside.outcome, object);
       expect(inside.outcome.ok, inside.outcome.message).toBe(true);
       expect(inside.dropped).toEqual([]);
-      expect((await b.table(object)).find((row) => row.id === rowId)?.organization_id).toBe(SISTER_ORG);
+      expect((await b.table(object)).find((row) => row.id === rowId)?.organization_id).toBe(OWN_ORG);
     });
   }
 });
@@ -417,29 +401,6 @@ describe('[#24822] the `sys_` scope: the update spare covers exactly the objects
  * declares it.
  */
 describe('[#24822 · ADR-0090 D10] a delegated re-point by a crossing operator is held to the delegator\'s wall', () => {
-  it('`group`: an organization the delegator holds is stored as sent, by id and by predicate, with nothing reported', async () => {
-    const one = await boot('group');
-    const viaId = await one.update('qa_vault', byId(SISTER_ORG), { context: OPERATOR_FOR_DELEGATOR });
-    expect(viaId.outcome.ok, viaId.outcome.message).toBe(true);
-    expect(viaId.dropped).toEqual([]);
-    expect(one.sightings).toEqual([JUDGED]);
-    expect(await one.table('qa_vault')).toEqual(SEEDED(SISTER_ORG));
-
-    const two = await boot('group');
-    const viaPredicate = await two.update('qa_vault', { organization_id: SISTER_ORG }, predicateOptions(OPERATOR_FOR_DELEGATOR));
-    expect(viaPredicate.outcome.ok, viaPredicate.outcome.message).toBe(true);
-    expect(await two.table('qa_vault')).toEqual(SEEDED(SISTER_ORG));
-  });
-
-  it('`group`: an organization the delegator does not hold is refused by the delegator\'s wall, and nothing moves', async () => {
-    const b = await boot('group');
-
-    const { outcome } = await b.update('qa_vault', byId(FOREIGN_ORG), { context: OPERATOR_FOR_DELEGATOR });
-
-    expectWallRefusal(outcome, 'qa_vault');
-    expect(await b.table('qa_vault')).toEqual(SEEDED());
-  });
-
   it('`isolated`: the active organization is stored as sent and not reported; another one is refused', async () => {
     const b = await boot('isolated');
 

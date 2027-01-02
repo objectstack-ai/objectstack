@@ -868,13 +868,9 @@ describe('ObjectQL Engine', () => {
         });
     });
 
-    describe('group posture widens driver scope to the membership union (#3623, ADR-0105 D2)', () => {
-        // Regression: the engine stamped only the active-org `tenantId` into
-        // driver options, so the SQL driver's native equality scope ANDed
-        // under the Layer 0 union and collapsed `group` reads back to
-        // active-org reach. Under the group posture (reported by the
-        // SecurityPlugin-wired provider) the engine now ALSO threads the
-        // caller's `accessible_org_ids` as `tenantIds`.
+    describe('the driver scope follows the active organization, never the membership set (ADR-0105 D2)', () => {
+        // The caller belongs to two organizations; the driver is handed the
+        // active one alone.
         beforeEach(async () => {
             engine.registerDriver(mockDriver, true);
             await engine.init();
@@ -882,13 +878,7 @@ describe('ObjectQL Engine', () => {
         });
 
         const lastFindOpts = () => (mockDriver.find as any).mock.calls.at(-1)?.[2];
-        const groupCtx = { tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_b'] } as any;
-
-        it('threads accessible_org_ids as tenantIds under the group posture', async () => {
-            (engine as any).setTenancyPostureProvider(() => 'group');
-            await engine.find('task', {}, { context: groupCtx });
-            expect(lastFindOpts()).toMatchObject({ tenantId: 'org_a', tenantIds: ['org_a', 'org_b'] });
-        });
+        const memberOfBoth = { tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_b'] } as any;
 
         it('no provider (no enforcement layer) → the env posture decides: `single` scopes nothing, a wall is equality', async () => {
             // [ADR-0131 D8] With no `tenancy` service the engine reads the
@@ -897,11 +887,11 @@ describe('ObjectQL Engine', () => {
             const prior = process.env.OS_TENANCY_POSTURE;
             try {
                 delete process.env.OS_TENANCY_POSTURE;
-                await engine.find('task', {}, { context: groupCtx });
+                await engine.find('task', {}, { context: memberOfBoth });
                 expect(lastFindOpts()?.tenantId).toBeUndefined();
                 expect(lastFindOpts()?.tenantIds).toBeUndefined();
                 process.env.OS_TENANCY_POSTURE = 'isolated';
-                await engine.find('task', {}, { context: groupCtx });
+                await engine.find('task', {}, { context: memberOfBoth });
                 expect(lastFindOpts()?.tenantIds).toBeUndefined();
                 expect(lastFindOpts()).toMatchObject({ tenantId: 'org_a' });
             } finally {
@@ -910,17 +900,9 @@ describe('ObjectQL Engine', () => {
             }
         });
 
-        it('isolated posture → equality only (the union is a group-only widening)', async () => {
+        it('isolated posture → equality only', async () => {
             (engine as any).setTenancyPostureProvider(() => 'isolated');
-            await engine.find('task', {}, { context: groupCtx });
-            expect(lastFindOpts()?.tenantIds).toBeUndefined();
-        });
-
-        it('group with an absent/empty accessible set → equality only (fail toward isolation)', async () => {
-            (engine as any).setTenancyPostureProvider(() => 'group');
-            await engine.find('task', {}, { context: { tenantId: 'org_a', accessible_org_ids: [] } as any });
-            expect(lastFindOpts()?.tenantIds).toBeUndefined();
-            await engine.find('task', {}, { context: { tenantId: 'org_a' } as any });
+            await engine.find('task', {}, { context: memberOfBoth });
             expect(lastFindOpts()?.tenantIds).toBeUndefined();
         });
 

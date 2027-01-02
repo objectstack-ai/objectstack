@@ -155,6 +155,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "다이제스트 키",
         help: "일괄(다이제스트) 전송용 recipient|channel|window 그룹 키이며, 일반 전송은 null입니다."
       },
+      title: {
+        label: "알림 제목",
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 토픽을 표시합니다."
+      },
       payload: {
         label: "페이로드",
         help: "발송용으로 렌더링한 알림 콘텐츠의 스냅샷입니다."

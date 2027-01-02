@@ -76,14 +76,23 @@ describe('objectstack#45521 — what the form stages', () => {
     expect(fieldEdit(base(), form, true)?.options).toEqual([{ value: 'low' }]);
   });
 
-  it('a name whose translation reads as the field does is still the translation\'s', () => {
+  it('in the source language a name that is translated changes with its translation, one that is not alone (objectstack#47973)', () => {
     const renamed = (shown: typeof AS_STORED) => fieldEdit(base(RISK, shown), { ...openFieldForm(base(), undefined), label: 'Danger' });
-    expect(renamed({ ...AS_STORED, field: () => 'Risk' })).toEqual({ shown: 'Danger', own: true, translation: { locale: 'en', label: 'Danger' } });
-    expect(renamed({ ...AS_STORED, option: (value) => ({ low: 'Low', mid: 'Mid', old: 'Old' })[value]! })).toMatchObject({ translation: { locale: 'en', label: 'Danger' } });
+    expect(renamed({ ...AS_STORED, field: () => 'Risk' })).toEqual({ shown: 'Danger', own: true, label: 'Danger', translation: { locale: 'en', label: 'Danger' } });
+    const optionsTranslated = { ...AS_STORED, option: (value: string) => ({ low: 'Low', mid: 'Mid', old: 'Old' })[value]! };
+    expect(renamed(optionsTranslated)).toEqual({ shown: 'Danger', own: true, label: 'Danger' });
+    const start = base(RISK, optionsTranslated);
+    const form = openFieldForm(start, undefined);
+    expect(fieldEdit(start, { ...form, options: [form.options[0], { ...form.options[1], label: 'Middle' }] })).toEqual({
+      shown: 'Risk',
+      own: true,
+      options: [{ value: 'low' }, { value: 'mid', label: 'Middle' }, { value: 'old', withdrawn: true }],
+      translation: { locale: 'en', options: { mid: 'Middle' } },
+    });
     expect(renamed(AS_STORED)).toEqual({ shown: 'Danger', own: true, label: 'Danger' });
   });
 
-  it('a name typed over a translation is that language\'s, never the field\'s own', () => {
+  it('in another language a name typed over a translation is that language\'s, never the field\'s own', () => {
     const chinese = { field: () => '风险', option: (value: string, text: string) => (value === 'low' ? '低' : text) };
     const start = base(RISK, chinese, { locale: 'zh-CN', source: false });
     const form = openFieldForm(start, undefined);

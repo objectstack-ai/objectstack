@@ -846,7 +846,7 @@ function lengthOf(v: unknown): number {
 /**
  * What the type check says of a mixed result, see {@link registerNumericCoercions}.
  */
-export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand';
+export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand' | 'as-decimal';
 
 /**
  * Register mixed `double <op> int` / `int <op> double` arithmetic overloads.
@@ -881,7 +881,9 @@ export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand';
  * every row and `100 - record.n == 93` is false. It stays only as the engine's
  * second reading, `leftOperandReading` in `cel-engine.ts`. `at-compile` is
  * `by-value` with one difference: a decimal written first keeps its type. Only
- * the compile check asks for it, and `compileEnv` there says why.
+ * the compile check asks for it, and `compileEnv` there says why. `as-decimal`
+ * keeps the type for both, and refuses what answers: it is asked only for a fault
+ * that no row escapes (`certain-decimal-fault.ts`, #47061).
  */
 export function registerNumericCoercions(env: Environment, reading: MixedNumberReading = 'by-value'): Environment {
   const ops: Record<string, (a: number, b: number) => number> = {
@@ -893,7 +895,7 @@ export function registerNumericCoercions(env: Environment, reading: MixedNumberR
   };
   // Undeclared, cel-js takes the left operand's type.
   const decimalFirst = reading === 'by-value' ? ': dyn' : '';
-  const wholeFirst = reading === 'by-left-operand' ? '' : ': dyn';
+  const wholeFirst = reading === 'by-left-operand' ? '' : reading === 'as-decimal' ? ': double' : ': dyn';
   for (const [op, fn] of Object.entries(ops)) {
     const impl = (a: unknown, b: unknown) => fn(Number(a), Number(b));
     env.registerOperator(`double ${op} int${decimalFirst}`, impl);

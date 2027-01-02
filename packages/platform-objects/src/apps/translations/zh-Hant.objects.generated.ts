@@ -31,7 +31,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "已啟用雙因素驗證",
-        help: "該使用者是否已啟用雙因素驗證。由 better-auth 的 `twoFactor` 外掛維護。"
+        help: "該使用者是否已設定雙因素驗證。由系統維護。"
       },
       role: {
         label: "平台角色",
@@ -73,7 +73,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "手機號碼",
-        help: "用於登入的手機號（建議 E.164 格式）。每個使用者唯一；啟用 phoneNumber 外掛時由 better-auth 管理。"
+        help: "啟用手機號碼登入時，使用者用來登入的手機號碼。請包含國碼，例如 +886912345678。兩個使用者不能使用同一個號碼。"
       },
       phone_number_verified: {
         label: "手機已驗證",
@@ -1083,7 +1083,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "指派職位",
-        help: "接受邀請時指派的職位名稱。每個職位的權限集都必須在邀請發起人的 adminScope 允許清單內。"
+        help: "接受邀請後指派的職位。發出邀請的人只能選擇自己有權指派的職位；對委派管理員來說，就是權限集都列在其「委派管理範圍」中的職位。"
       }
     },
     _views: {
@@ -1438,7 +1438,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "業務單位內職能",
-        help: "`lead` 表示日常負責人；`deputy` 可在核准路由中代替負責人。",
+        help: "此人在該業務單位中承擔的職能。「負責人」負責日常管理，「副負責人」是第二負責人，其他人都是「成員」。",
         options: {
           member: "成員",
           lead: "負責人",
@@ -1942,7 +1942,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "用戶端金鑰",
-        help: "OAuth 用戶端金鑰（靜態儲存時會雜湊/加密）"
+        help: "應用程式用來證明身分的密鑰。系統只保存它的雜湊值，因此只在註冊應用程式或輪換密鑰時顯示一次。"
       },
       redirect_uris: {
         label: "重新導向 URI",
@@ -2480,11 +2480,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC 設定",
-        help: "JSON：clientId、clientSecret、端點、scopes、對應、pkce（由 better-auth 管理）"
+        help: "OIDC 連線設定，JSON 格式：用戶端 ID、各個位址、授權範圍和屬性對應。用戶端密鑰保存在「OIDC 用戶端密鑰」中。由系統維護。"
       },
       saml_config: {
         label: "SAML 設定",
-        help: "JSON：entryPoint、cert、identifierFormat、對應（由 better-auth 管理）"
+        help: "SAML 連線設定，JSON 格式：登入位址、憑證、名稱 ID 格式和屬性對應。由系統維護。"
       },
       allow_idp_initiated: {
         label: "允許 IdP 發起的登入",
@@ -3040,19 +3040,19 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "顯示名稱",
-        help: "IdP 傳送的 SCIM displayName"
+        help: "身分識別提供者傳送的群組名稱。"
       },
       display_name_key: {
         label: "顯示名稱鍵",
-        help: "由 @better-auth/scim 維護的派生 displayName 唯一鍵（已做大小寫摺疊）；請勿直接寫入。"
+        help: "不區分大小寫的群組名稱。系統用它確保群組名稱不重複，請勿修改。"
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP 指派的 externalId（當 IdP 傳送時）"
+        help: "身分識別提供者給這個群組的 ID，沒有傳送時為空。"
       },
       external_id_key: {
         label: "外部 ID 鍵",
-        help: "由 @better-auth/scim 維護的派生 externalId 唯一鍵；請勿直接寫入。"
+        help: "由外部 ID 產生。系統用它確保外部 ID 不重複，請勿修改。"
       },
       order_key: {
         label: "排序鍵",
@@ -3122,11 +3122,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "已刪除身分的 IdP 指派 externalId"
+        help: "身分識別提供者給這個已刪除身分的 ID。"
       },
       external_id_key: {
         label: "外部 ID 鍵",
-        help: "由 @better-auth/scim 維護的派生 externalId 唯一鍵；請勿直接寫入。"
+        help: "由外部 ID 產生。系統用它確保外部 ID 不重複，請勿修改。"
       },
       user_id: {
         label: "使用者",
@@ -3263,11 +3263,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "使用者名稱",
-        help: "IdP 傳送的 SCIM userName"
+        help: "身分識別提供者傳送的使用者名稱。"
       },
       user_name_key: {
         label: "使用者名稱鍵",
-        help: "由 @better-auth/scim 維護的派生 userName 唯一鍵（已做大小寫摺疊）；請勿直接寫入。"
+        help: "不區分大小寫的使用者名稱。系統用它確保使用者名稱不重複，請勿修改。"
       },
       primary_email: {
         label: "主電子郵件"
@@ -3302,11 +3302,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP 指派的 externalId（當 IdP 傳送時）"
+        help: "身分識別提供者給這個使用者的 ID，沒有傳送時為空。"
       },
       external_id_key: {
         label: "外部 ID 鍵",
-        help: "由 @better-auth/scim 維護的派生 externalId 唯一鍵；請勿直接寫入。"
+        help: "由外部 ID 產生。系統用它確保外部 ID 不重複，請勿修改。"
       },
       active: {
         label: "啟用",
@@ -3351,11 +3351,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "群組外部 ID",
-        help: "身分識別提供者傳送的群組 externalId。與顯示名稱擇一設定，不可同時設定。"
+        help: "身分識別提供者傳送的群組 ID。與「群組顯示名稱」擇一填寫，不要同時填寫。"
       },
       group_display_name: {
         label: "群組顯示名稱",
-        help: "群組的 displayName，精確比對。對應未指定外部 ID 時使用。"
+        help: "身分識別提供者傳送的群組名稱，必須完全一致。「群組外部 ID」為空時使用。"
       },
       permission_set: {
         label: "權限集",
@@ -3464,6 +3464,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "主題",
         help: "通知主題，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "標題",
+        help: "傳送這則通知時的標題；傳送時沒有標題的，顯示其主題。"
+      },
       payload: {
         label: "承載",
         help: "傳遞給各通道的範本輸入（title/body/url/actor/source/…）"
@@ -3545,7 +3549,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "附件",
     pluralLabel: "附件",
-    description: "sys_file 與任意其他記錄之間的多型關聯",
+    description: "把檔案關聯到它所附加的記錄。",
     fields: {
       id: {
         label: "附件 ID"
@@ -3647,7 +3651,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "錯誤",
-        help: "status=failed 時的傳輸錯誤資訊"
+        help: "郵件寄送失敗的原因：傳輸錯誤，或投遞前未通過的驗證。"
       },
       attempt_count: {
         label: "嘗試次數",
@@ -3655,7 +3659,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "寄送時間",
-        help: "當狀態切換為 `sent` 時設定"
+        help: "郵件的寄送時間。寄出之前為空。"
       },
       related_object: {
         label: "關聯物件",
@@ -3733,7 +3737,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "錯誤",
-        help: "status=failed 時的傳輸錯誤資訊"
+        help: "郵件寄送失敗的原因：傳輸錯誤，或投遞前未通過的驗證。"
       },
       attempt_count: {
         label: "嘗試次數",
@@ -3741,7 +3745,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "寄送時間",
-        help: "當狀態切換為 `sent` 時設定"
+        help: "郵件的寄送時間。寄出之前為空。"
       },
       related_object: {
         label: "關聯物件",
@@ -3995,6 +3999,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "任務失敗提醒"
+      },
       run_again: {
         label: "重新執行",
         confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
@@ -4506,7 +4513,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "使用者",
-        help: "當 scope=user 時對應所屬使用者；否則為 null。"
+        help: "「範圍」為「使用者」時，這項設定所屬的使用者；否則為空。"
       },
       value: {
         label: "值",
@@ -4599,7 +4606,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "金鑰",
     pluralLabel: "金鑰",
-    description: "由三個特權寫入方寫入的密文儲存（見 managedBy）；每個寫入方各自在自己的欄中儲存控制代碼。絕不儲存明文。",
+    description: "加密保存設定、業務記錄、資料來源和稽核日誌所用的機密值。使用方只保存一個參照，這裡絕不保存明文。",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4622,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "命名空間",
-        help: "依寫入方限定的標籤，並非普遍意義上的設定命名空間：`SettingsService` 寫入設定命名空間，引擎的 `secret` 欄位加密寫入物件名，資料來源繫結器寫入呼叫方提供的範圍（預設 `datasource`）。見 managedBy。"
+        help: "說明機密用在哪裡：設定的命名空間、加密欄位或稽核日誌封存所屬的物件；資料來源的機密則是寫入時給出的名稱，通常為「datasource」。與「鍵」一起用來尋找機密，但不能據此斷定是誰在使用它。"
       },
       key: {
         label: "鍵",
@@ -4631,7 +4638,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "版本",
-        help: "每次 rotateKey() 重新包裹該記錄時遞增。"
+        help: "機密每次重新加密時增加。"
       },
       ciphertext: {
         label: "密文",
@@ -4792,7 +4799,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "請求 ID",
-        help: "用於與稽核日誌和鏈路追蹤關聯。"
+        help: "作出此次變更的要求的 ID。沒有記錄時為空。"
       }
     },
     _views: {
@@ -4970,7 +4977,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "啟用（`active`）的金鑰用於驗證外掛簽章；已撤銷（`revoked`）的金鑰會被依名稱拒絕，且不會重新啟用。",
+        help: "「啟用」的金鑰用於驗證外掛簽章。「已撤銷」的金鑰會被依名稱拒絕，且不會重新啟用。",
         options: {
           active: "啟用",
           revoked: "已撤銷"
@@ -5079,7 +5086,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "種子鍵",
-        help: "種子列的自然鍵：其資料集的 externalId 欄位名稱，以及比對該列時所用的值，以 JSON 編碼（`[[\"name\",\"Acme\"]]`）。"
+        help: "用來識別一筆初始資料：比對時所用的欄位和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
+      },
+      record_id: {
+        label: "記錄 ID",
+        help: "種子資料建立的那筆記錄。如果同名的記錄原本就在，或者記錄是在開始保存此資訊之前寫入的，則為空。"
       },
       organization_id: {
         label: "組織",
@@ -5087,7 +5098,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "寫入時間",
-        help: "種子載入器首次在本組織中記錄該鍵的時間。"
+        help: "載入初始資料時，最近一次在本組織中建立該鍵的記錄的時間，或首次發現它已存在的時間。"
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "還沒有計量單位",
           message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準單位小數位數"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "知識來源",
-        help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+        help: "知識來源的名稱。別處要填知識來源時（例如檢索詞條），就填這個名稱。"
       },
       source_label: {
         label: "知識來源名稱",
@@ -5560,7 +5576,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "知識來源",
-        help: "詞條只適用的那一個知識來源，依呼叫方的稱呼：套件內知識來源為 NAMESPACE-NAME，否則為裸名稱。為空：部署中的所有知識來源。"
+        help: "詞條只適用的那一個知識來源，填「知識庫同步狀態」裡「知識來源」顯示的名稱。為空：部署中的所有知識來源。"
       },
       enabled: {
         label: "啟用",
@@ -5590,7 +5606,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "知識來源",
-            helpText: "套件內的知識來源為 NAMESPACE-NAME，否則為裸名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
+            helpText: "填「知識庫同步狀態」裡「知識來源」顯示的名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
           }
         },
         resultDialog: {

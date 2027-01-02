@@ -132,9 +132,10 @@ the default in-memory driver each server only sees itself, so **every server run
 every job**. Give the servers a shared driver
 ([Clustering](/docs/kernel/cluster)): then every server can take a run, and a
 stopped one is not missed. Only where that is not possible, set
-`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one. A server with the
-switch off leaves the jobs of the others active in Setup's list of background jobs,
-and notes there since when a scheduled flow's job was held off.
+`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one. A server that stops, or
+one with the switch off, leaves the jobs of the others active in Setup's list of
+background jobs. With the switch off it also notes there since when a scheduled
+flow's job was held off.
 
 ## Schedule forms
 
@@ -1046,7 +1047,7 @@ as the app's other code (an [action body](/docs/ui/actions), a
 system). The rules hold for every write of a `body` and of a `pull`, and for every write
 a `handler` makes with the `executionContext` it is handed (its `ql` is the raw
 engine, so [pass that context on each call](#what-the-handler-is-given)), whether the clock
-or a person started the run. Two kinds of write are refused with
+or a person started the run. These writes are refused with
 `403 PERMISSION_DENIED`:
 
 | The write | Do this instead |
@@ -1054,6 +1055,7 @@ or a person started the run. Two kinds of write are refused with
 | An insert, update, delete, transfer, restore or purge of `sys_user_position` or `sys_user_permission_set` | A job acts for no user, so have a person make the grant. For example, use a flow with `runAs: 'user'` that an action of `type: 'flow'` runs as the invoking user: the [delegated-administration](/docs/permissions/delegated-administration) check then judges that user and records them as `granted_by`. |
 | The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member` and its siblings; the refusal names each one). |
 | An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
+| From 19.2, an insert into an `append-only` object that [your app does not own](/docs/data-modeling/objects#who-adds-to-an-append-only-object) | Insert into a ledger your app declares, or call an action or a flow of the app that owns the object. |
 
 In a `body` or a `handler` a refused write throws, so unless the job catches it the
 run is recorded `failed`, with the reason, and the job's `retryPolicy` applies.
@@ -1256,8 +1258,9 @@ to its runs. Nothing has to be declared on the job.
   server's log. An administrator can mute the topic in their notification
   preferences.
 
-**Setup → Audit & Data → Failing Jobs** switches the message off, or changes the
-number of failures.
+**Failing Jobs**, a button on the list at **Setup → Audit & Data → Job Runs**,
+switches the message off, or changes the number of failures. On a phone it is in
+the list's **⋯** menu.
 
 Two cases it does not see. A server that is killed in the middle of a run leaves
 that run at `running`, so it does not count as a failure. And the in-memory

@@ -3,32 +3,38 @@
 /**
  * [#46538] What a line grid column's own `visibleWhen`
  * (`fieldGroups[].formColumns[].visibleWhen`) may read, as one decision.
+ * [#46579] And what its `readonlyWhen` and `requiredWhen` may read, as another
+ * ({@link gridColumnCellWhenIssue}), and both for a column written in a page.
  *
  * The grid asks the predicate once for the whole table and binds one root:
  * `parent`, the header record as the form holds it. No line stands behind the
  * question, so `record` is unbound there, and so is every other root. A
  * predicate the grid cannot evaluate counts as unknown and the column stays in
- * view, so a wrong one is silent: the column is simply always there. This is
- * where the author hears it instead.
+ * view, so a wrong one is silent. Beside a part the grid does evaluate (`&&`,
+ * `||`) it answers where that part decides, so the sentences speak of the read
+ * and not of the predicate. This is where the author hears it instead.
  *
- * The header is the object the field group sits on, so its fields are known
- * here and an unknown name is refused, as is a read through one of its
- * reference fields: the header holds the related record's bare id.
+ * The header is the object the field group sits on, or the one the page block
+ * binds, so its fields are known here and an unknown name is refused, as is a
+ * read through one of its reference fields: the header holds the related
+ * record's bare id.
+ *
+ * The cell rules are asked for each line and bind two roots, `record` (the
+ * line) and `parent`. Only the root is judged there, not the field behind it.
  */
 
 import {
   SCOPE_ROOTS,
   analyzeRelationshipTraversals,
-  collectCelRootIdentifiers,
-  firstUndeclaredReference,
   nearestName,
 } from '@objectstack/formula';
 import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { unboundFlowCelRoots } from './flow-cel-root-scope.js';
 
 /** The one root the grid binds for the predicate. */
 const HEADER_ROOT = 'parent';
 
-/** The object the field group sits on: the lines' header. */
+/** The lines' header: the object the field group sits on, or the one the page block binds. */
 export interface GridColumnHeader {
   name: string | undefined;
   /** Its field names, or `undefined` when the stack does not declare it. */
@@ -37,15 +43,29 @@ export interface GridColumnHeader {
   types?: Readonly<Record<string, string>>;
 }
 
-const CONSEQUENCE = 'The grid cannot evaluate the predicate, so the column would always show.';
+/**
+ * The names `source` reads that `bound` does not hold, the platform's scope
+ * roots apart from any other bare name. A name the condition binds itself (the
+ * element of an `exists`, a `cel.bind`) is its own and not a read. Both are
+ * empty for a source that does not parse: that is the syntax check's to report.
+ */
+function unboundReads(source: string, bound: readonly string[]): { scope: string[]; bare: string[] } {
+  const roots = unboundFlowCelRoots(source, { provable: true, bound: new Set(bound) }).map(({ root }) => root);
+  const isScope = (root: string): boolean => (SCOPE_ROOTS as readonly string[]).includes(root);
+  return { scope: roots.filter(isScope), bare: roots.filter((root) => !isScope(root)) };
+}
+
+/** Whether the condition gives its own variable the header's name, so `parent.x` need not be a header field. */
+const REBINDS_HEADER = /\(\s*parent\s*,/;
+
+/** What the grid does with such a read. Another part of the predicate may still hide the column. */
+const CONSEQUENCE = 'The grid cannot evaluate that read, so it never hides the column.';
 
 /** The refusal for `source`, or `null` when it reads what the grid can answer. */
 export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHeader): string | null {
-  const read = collectCelRootIdentifiers(source);
-  // A source that does not parse is the syntax check's to report.
-  if (!read.ok) return null;
+  const unbound = unboundReads(source, [HEADER_ROOT]);
 
-  const line = ['record', 'previous'].find((root) => read.roots.includes(root));
+  const line = ['record', 'previous'].find((root) => unbound.scope.includes(root));
   if (line) {
     return (
       `\`visibleWhen\` of a grid column reads \`${line}\`, but the question is asked once for the whole ` +
@@ -55,7 +75,7 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
     );
   }
 
-  const elsewhere = SCOPE_ROOTS.find((root) => root !== HEADER_ROOT && read.roots.includes(root));
+  const elsewhere = unbound.scope[0];
   if (elsewhere) {
     return (
       `\`visibleWhen\` of a grid column reads \`${elsewhere}\`, but it binds only ` +
@@ -64,7 +84,7 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
     );
   }
 
-  const bare = firstUndeclaredReference(source);
+  const bare = unbound.bare[0];
   if (bare) {
     return (
       `\`visibleWhen\` of a grid column reads the bare name \`${bare}\`, which is bound to nothing. ` +
@@ -72,6 +92,7 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
     );
   }
 
+  if (REBINDS_HEADER.test(source)) return null;
   const analysis = analyzeRelationshipTraversals(source, HEADER_ROOT);
   if (!analysis || !header.fields?.length) return null;
   const known = new Set(header.fields);
@@ -92,6 +113,42 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
       `the header holds only the related record's id. ${CONSEQUENCE} Keep the value in a field of ` +
       `'${header.name}' itself (\`lookupAutofill\` on \`${field}\`, with \`overwrite: true\`, fills it when a record is picked) ` +
       `and read that field.`
+    );
+  }
+  return null;
+}
+
+/** The roots the grid binds for a cell rule. */
+const CELL_ROOTS: readonly string[] = ['record', HEADER_ROOT];
+
+/** What the grid does with such a read. Another part of the rule may still decide the cell. */
+const CELL_CONSEQUENCE = {
+  readonlyWhen: 'The grid cannot evaluate that read, so it never locks the cell.',
+  requiredWhen: 'The grid cannot evaluate that read, so it never marks the cell as required.',
+} as const;
+
+export type GridColumnCellSlot = keyof typeof CELL_CONSEQUENCE;
+
+/** The two cell rules, in the order they are reported. */
+export const GRID_COLUMN_CELL_SLOTS = Object.keys(CELL_CONSEQUENCE) as readonly GridColumnCellSlot[];
+
+/**
+ * [#46579] The refusal for a column's `readonlyWhen` or `requiredWhen`, or
+ * `null` when every root it reads is one the grid binds for a cell.
+ */
+export function gridColumnCellWhenIssue(slot: GridColumnCellSlot, source: string): string | null {
+  const { scope, bare } = unboundReads(source, CELL_ROOTS);
+  const spelling = 'Write a field of the line as `record.<field>`, or one of the header as `parent.<field>`.';
+  if (scope[0]) {
+    return (
+      `\`${slot}\` of a grid column reads \`${scope[0]}\`, but a cell binds only \`record\`, the line, and ` +
+      `\`${HEADER_ROOT}\`, the header record. ${CELL_CONSEQUENCE[slot]} ${spelling}`
+    );
+  }
+  if (bare[0]) {
+    return (
+      `\`${slot}\` of a grid column reads the bare name \`${bare[0]}\`, which is bound to nothing. ` +
+      `${CELL_CONSEQUENCE[slot]} ${spelling}`
     );
   }
   return null;

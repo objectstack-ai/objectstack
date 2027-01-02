@@ -242,6 +242,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver.ts',
   'packages/drivers/driver-sqlite-wasm/src/sqlite-wasm-driver.ts',
   'packages/drivers/driver-turso/src/turso-driver.ts',
+  'packages/drivers/driver-sql/src/sql-driver-aggregate-having.ts',
   'packages/drivers/driver-sql/src/sql-driver-aggregation.ts',
   'packages/drivers/driver-sql/src/sql-driver-autonumber.ts',
   'packages/drivers/driver-sql/src/sql-driver-balanced-group.ts',

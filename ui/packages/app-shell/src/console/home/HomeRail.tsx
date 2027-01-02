@@ -73,8 +73,9 @@ export function WorkRow({
   label: string;
   meta?: string;
   /**
-   * A second fact about the row, such as the organization a request lives in
-   * when it is not the active one (objectstack#34302). It takes its own line
+   * A second fact about the row, such as who submitted a request
+   * (objectstack#47919) and the organization it lives in when that is not the
+   * active one (objectstack#34302). It takes its own line
    * under the label, and the row grows to hold it, so neither the label nor
    * the time is cut for it in a narrow column.
    */
@@ -481,7 +482,9 @@ export function HomeApprovalsColumn({
             tileClass="bg-primary/10 text-primary"
             label={approvalTitle(r)}
             meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
-            context={r.organizationName}
+            // Who asks, as the approvals inbox shows beside each request: two
+            // records may carry one title (objectstack#47919).
+            context={[r.submitterName, r.organizationName].filter(Boolean).join(' · ') || undefined}
             onClick={() => onOpenApproval(r)}
             testId="home-my-work-approval-row"
           />
@@ -679,8 +682,14 @@ export function HomeContinue({
   return (
     <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recent' })} testId="home-recent" action={paired ? null : undefined}>
       {items.length === 0 ? (
-        <p className="flex h-10 items-center rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground">
-          {t('home.continueEmpty', { defaultValue: 'Items you open will show up here.' })}
+        // Beside the feed it is the feed card's height, its line level with the feed's own empty line.
+        <p
+          className={cn(
+            'rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground',
+            paired ? 'flex-1 py-2' : 'flex h-10 items-center',
+          )}
+        >
+          {t('home.continueEmpty', { defaultValue: 'Records you open will show up here.' })}
         </p>
       ) : (
         <ul className={cn('overflow-hidden rounded-lg border border-border bg-card', paired && 'flex-1')}>

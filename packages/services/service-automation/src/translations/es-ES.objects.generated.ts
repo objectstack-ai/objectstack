@@ -96,7 +96,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "Referencia de la credencial",
-        help: "El nombre de la credencial que indica una instancia de conector (`auth.credentialRef`), tal como se escribió."
+        help: "El nombre de la credencial que indica una instancia de conector, tal como se escribió."
       },
       value: {
         label: "Valor",
@@ -347,15 +347,20 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "En qué terminó el inicio. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene filas propias para cada registro. Vacío significa que no hay ningún resultado anotado: la ejecución sigue en curso, se cortó, no se pudo guardar su resultado o la fila la escribió una versión anterior. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
+        help: "En qué terminó el inicio. «En espera»: la ejecución está en pausa y no se inicia otra hasta que termine. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo, enseguida o después de una pausa, y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene filas propias para cada registro. Vacío significa que no hay ningún resultado anotado: la ejecución sigue en curso, se cortó, no se pudo guardar su resultado o la fila la escribió una versión anterior. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
         options: {
+          waiting: "En espera",
           succeeded: "Completado",
           failed: "Falló"
         }
       },
       settled_at: {
         label: "Resultado anotado el",
-        help: "Cuándo se anotó el resultado, justo después de que el flujo iniciado respondiera. Vacío mientras «Resultado» esté vacío."
+        help: "Cuándo se anotó el resultado: en cuanto la ejecución iniciada aquí entró en pausa o terminó. Vacío mientras «Resultado» esté vacío."
+      },
+      paused_run_id: {
+        label: "Ejecución en pausa",
+        help: "La ejecución que está en espera. Si falla más tarde, queda aquí hasta que la siguiente ejecución del trabajo de este flujo haya informado del fallo. En los demás casos, vacío."
       },
       created_at: {
         label: "Creado el"
@@ -402,7 +407,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "Tipo de fuente",
-        help: "La fuente que declara el mapeo: «Conector» (`connectorSource`) o «Fuente de datos» (`datasourceSource`). Vacío si la sincronización se rechazó antes de leer el mapeo.",
+        help: "La fuente que declara el mapeo: «Conector» o «Fuente de datos». Vacío si la sincronización se rechazó antes de leer el mapeo.",
         options: {
           connector: "Conector",
           datasource: "Fuente de datos"
@@ -438,7 +443,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Estado",
-        help: "«Completada»: se escribieron todas las filas leídas y no queda pendiente ninguna fila rechazada antes. «Degradada»: la sincronización terminó, pero se rechazaron algunas filas al escribirlas (véase «Rechazadas») o hay filas rechazadas antes que siguen sin escribirse (véase «Número de filas aún sin escribir»), o la respuesta de un conector no tenía nada en el `paging.nextPath` del mapeo, así que la fuente puede tener más registros sin leer. «Falló»: la sincronización se rechazó o se detuvo (véase «Motivo del fallo»).",
+        help: "«Completada»: se escribieron todas las filas leídas y no queda pendiente ninguna fila rechazada antes. «Degradada»: la sincronización terminó, pero se rechazaron algunas filas al escribirlas (véase «Rechazadas») o hay filas rechazadas antes que siguen sin escribirse (véase «Número de filas aún sin escribir»), o la respuesta de un conector no tenía nada en el lugar que el mapeo indica para la página siguiente, así que la fuente puede tener más registros sin leer. «Falló»: la sincronización se rechazó o se detuvo (véase «Motivo del fallo»).",
         options: {
           running: "Ejecutando",
           completed: "Completada",
@@ -476,7 +481,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marcadas como eliminadas",
-        help: "Filas que esta sincronización marcó como eliminadas en la fuente: no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban el valor de `deletedField` de la fuente."
+        help: "Filas que esta sincronización marcó como eliminadas en la fuente: no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban la marca de eliminación de la fuente."
       },
       cleared_deleted_count: {
         label: "Marcas retiradas",
@@ -484,7 +489,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Tratamiento de eliminaciones",
-        help: "Qué hizo la sincronización con las filas eliminadas en la fuente. `judged`: una lectura de toda la fuente llegó hasta el final y marcó todas las filas que no leyó. `by deletedField`: una sincronización incremental marcó según el campo `deletedField` de la fuente. `ignored`: las eliminaciones se ignoran (`deletePolicy: 'ignore'`). `unjudged, …`: sin valorar, seguido del motivo por el que una sincronización completa no marcó las filas ausentes: `null watermark` (hay filas con el campo de posición vacío), `no paging declared` (no se declaró paginación), `next page marker not found` (la respuesta no tenía nada en `paging.nextPath`; puede que la ruta esté mal escrita) o `rows refused` (hay filas rechazadas); en los registros anteriores a que los conectores leyeran todas las páginas, también `pages not followed` (no se leyeron las páginas siguientes). `unjudged, deletedField not seen`: se declaró `deletedField`, pero ninguna fila leída lo traía, así que todas cuentan como no eliminadas (si en una sincronización completa se da además uno de los motivos anteriores, se anota ese motivo). Es normal si la fuente solo envía la marca en las filas eliminadas. Si no, puede que la fuente haya quitado el campo, sobre todo si «Marcas retiradas» no es 0. Vacío si la sincronización falló y en un conector cuyo objeto de destino no tiene columnas de procedencia, que no valora las eliminaciones."
+        help: "Qué hizo la sincronización con las filas eliminadas en la fuente. `judged`: una lectura de toda la fuente llegó hasta el final y marcó todas las filas que no leyó. `by deletedField`: una sincronización incremental marcó según la marca de eliminación de la fuente. `ignored`: las eliminaciones se ignoran. `unjudged, …`: sin valorar, seguido del motivo por el que una sincronización completa no marcó las filas ausentes: `null watermark` (hay filas con el campo de posición vacío), `no paging declared` (no se declaró paginación), `next page marker not found` (la respuesta no tenía nada en el lugar que el mapeo indica para la página siguiente; puede que la ruta esté mal escrita) o `rows refused` (hay filas rechazadas); en los registros anteriores a que los conectores leyeran todas las páginas, también `pages not followed` (no se leyeron las páginas siguientes). `unjudged, deletedField not seen`: el mapeo indica un campo para la marca de eliminación, pero ninguna fila leída lo traía, así que todas cuentan como no eliminadas (si en una sincronización completa se da además uno de los motivos anteriores, se anota ese motivo). Es normal si la fuente solo envía la marca en las filas eliminadas. Si no, puede que la fuente haya quitado el campo, sobre todo si «Marcas retiradas» no es 0. Vacío si la sincronización falló y en un conector cuyo objeto de destino no tiene columnas de procedencia, que no valora las eliminaciones."
       },
       skipped_null_watermark: {
         label: "Omitidas (campo de posición vacío)",
@@ -492,11 +497,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "Filas rechazadas",
-        help: "Las primeras 50 filas que rechazó esta sincronización, cada una con su clave en la fuente, el código del motivo y el campo; el total está en «Rechazadas». La clave es el valor `upsertKey` de la fila y puede ser un dato personal, por lo que solo la ven los administradores. Vacío si no se rechazó ninguna."
+        help: "Las primeras 50 filas que rechazó esta sincronización, cada una con su clave en la fuente, el código del motivo y el campo; el total está en «Rechazadas». La clave es el valor con el que el mapeo identifica las filas y puede ser un dato personal, por lo que solo la ven los administradores. Vacío si no se rechazó ninguna."
       },
       open_refused_rows: {
         label: "Filas aún sin escribir",
-        help: "Filas que rechazó esta sincronización o una anterior y que ninguna ha escrito desde entonces, 200 como máximo, cada una con su clave en la fuente, el código del motivo, el campo y la ejecución y la hora del último rechazo; `more: true` indica que había más. Solo se guardan en la ejecución que tiene la posición de lectura. Una fila sale de la lista cuando una sincronización la escribe o cuando una sincronización completa termina sin rechazarla. Las filas eliminadas en la fuente y las que no tienen clave solo salen de la segunda forma. Si una `connectorSource` no declara `paging`, una sincronización completa solo quita las filas que escribió. Una clave puede ser un dato personal, por lo que solo la ven los administradores."
+        help: "Filas que rechazó esta sincronización o una anterior y que ninguna ha escrito desde entonces, 200 como máximo, cada una con su clave en la fuente, el código del motivo, el campo y la ejecución y la hora del último rechazo; `more: true` indica que había más. Solo se guardan en la ejecución que tiene la posición de lectura. Una fila sale de la lista cuando una sincronización la escribe o cuando una sincronización completa termina sin rechazarla. Las filas eliminadas en la fuente y las que no tienen clave solo salen de la segunda forma. Si un conector no declara paginación, una sincronización completa solo quita las filas que escribió. Una clave puede ser un dato personal, por lo que solo la ven los administradores."
       },
       open_refused_count: {
         label: "Número de filas aún sin escribir",
@@ -504,15 +509,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Comprobación de campos de la fuente",
-        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el de `deletedField`. Vacío si la sincronización falló; si falta un campo, falla y lo indica «Motivo del fallo»."
+        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el que lleva la marca de eliminación. Vacío si la sincronización falló; si falta un campo, falla y lo indica «Motivo del fallo»."
       },
       watermark_field: {
         label: "Campo de posición",
-        help: "El campo del que la posición de lectura es un valor: `datasourceSource.watermark.field`, o el campo de destino en el que se copia el `watermark` de un conector."
+        help: "El campo del que la posición de lectura es un valor: el campo de la fuente de datos que el mapeo indica como posición, o el campo de destino en el que se copia la posición de un conector."
       },
       watermark_from: {
         label: "Leído desde",
-        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una, menos el tramo que el mapeo declara para volver a leer (`rereadSeconds` o `rereadAmount`), si lo hay. Si no hay ninguna, una fuente de datos empieza en `watermark.start` (siempre, con `full: true`) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
+        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una, menos el tramo que el mapeo declara para volver a leer, si lo hay. Si no hay ninguna, una fuente de datos empieza en el valor inicial que indica el mapeo (siempre, si pide leerlo todo cada vez) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
       },
       watermark_committed: {
         label: "Posición de lectura guardada",
@@ -528,7 +533,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "Motivo del estado degradado",
-        help: "Por qué la sincronización terminó en `degraded`: cuántas filas rechazó, cuántas filas rechazadas siguen sin escribirse o el `paging.nextPath` en el que la respuesta de la fuente no contenía nada. Vacío en cualquier otro estado y en las ejecuciones registradas antes de que existiera este campo."
+        help: "Por qué la sincronización terminó en `degraded`: cuántas filas rechazó, cuántas filas rechazadas siguen sin escribirse o el lugar de la página siguiente en el que la respuesta de la fuente no contenía nada. Vacío en cualquier otro estado y en las ejecuciones registradas antes de que existiera este campo."
       },
       failure_reason: {
         label: "Motivo del fallo",

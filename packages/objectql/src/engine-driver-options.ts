@@ -121,16 +121,6 @@ export interface DriverOptionsHost {
 }
 
 /**
- * [ADR-0105 D2] The context's organization access set
- * (`ExecutionContext.accessible_org_ids`), stringified — `undefined` when
- * absent or empty, which the verdict reads as "no membership" under `group`.
- */
-function accessibleOrganizationsOf(execCtx: ExecutionContext | undefined): string[] | undefined {
-  const set = (execCtx as { accessible_org_ids?: unknown } | undefined)?.accessible_org_ids;
-  return Array.isArray(set) && set.length > 0 ? set.map(String) : undefined;
-}
-
-/**
  * Does this shape member admit only absence? That is a `retiredKey()`
  * tombstone (`z.never()` under its `.optional()`): declared so the removal is
  * audible, never a key a driver is handed. Structural, as the spec's own
@@ -342,8 +332,7 @@ export function readScopeContextOf(execCtx: ExecutionContext | undefined): Execu
  * the bag's own array methods.
  *
  * On an insert's landing build the projection is the engine's facts about
- * the context it was handed (the active organization; under `group`, that
- * context's memberships). That build skips this question for a bound that
+ * the context it was handed (the active organization). That build skips this question for a bound that
  * opts in ({@link DriverTenantScopeCheck.judgesEveryExplicitKey}): a bound
  * that opts in is asked about every explicit landing key.
  */
@@ -379,7 +368,7 @@ function copyTenantIds(tenantIds: unknown): unknown {
  * # The tenant read scope is the wall's verdict (ADR-0131 D8)
  *
  * The driver's native tenant scope — `tenantId` (equality) and `tenantIds`
- * (the `group` union), which `applyTenantScope` compiles — is the Layer 0
+ * (a set), which `applyTenantScope` compiles — is the Layer 0
  * verdict projected onto `DriverOptions`, never a second derivation beside
  * it. One function decides ({@link computeTenantLayer0Verdict},
  * `@objectstack/core`), and the engine reads it from one of two places:
@@ -394,7 +383,7 @@ function copyTenantIds(tenantIds: unknown): unknown {
  *   admits;
  * - **otherwise, the same function over the engine's own facts** — the
  *   posture in force ({@link resolveEnginePosture}), the context's active
- *   organization and access set, the object's tenancy — with no admin
+ *   organization, the object's tenancy — with no admin
  *   exemption, since the engine holds no permission sets. That covers a
  *   system context, a by-id write, and a composition with no security layer
  *   mounted.
@@ -419,8 +408,7 @@ function copyTenantIds(tenantIds: unknown): unknown {
  * An insert (`scope.writeTarget`) keeps the active organization as
  * `tenantId` in EVERY posture — `injectTenantOnInsert` stamps the row with
  * it, the counter scopes by it, and an upsert's identity probe refuses a
- * merge into another organization's row by it — and the `group` membership
- * set beside it, unchanged.
+ * merge into another organization's row by it.
  *
  * # Withheld for two object postures
  *
@@ -551,7 +539,7 @@ export function buildDriverOptions(
   //
   // Every other build, and a bound that does not opt in, is unchanged: keys
   // that ask for nothing beyond the scope the engine projects for this very
-  // call (its active organization; under `group`, its memberships) are not
+  // call (its active organization) are not
   // judged, whoever set them — which is also what lets a later build of the
   // operation read back the keys the engine itself filled into the hooks'
   // view (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one
@@ -719,7 +707,6 @@ export function engineLayer0Verdict(
   return computeTenantLayer0Verdict({
     tenancyPosture: this.resolveEnginePosture(),
     organizationId: activeOrganization,
-    accessibleOrgIds: accessibleOrganizationsOf(execCtx),
     // [ADR-0093 D8.1, as amended] Read off the context exactly as Layer 0
     // reads it, so the engine and the wall compute one verdict. Agreement,
     // not enforcement: a `deny` projects a driver scope only where an active
@@ -771,18 +758,14 @@ export function wallExemptedOperation(
 
 /**
  * The write target of an insert or upsert: the active organization, in every
- * posture, with the `group` membership set beside it — the scope the
- * driver's insert readback and upsert identity probe narrow by (ADR-0105 D5:
- * the active organization is where a write lands).
+ * posture — the scope the driver's insert readback and upsert identity probe
+ * narrow by (ADR-0105 D5: the active organization is where a write lands).
  */
 export function driverWriteTarget(
   this: Pick<DriverOptionsHost, 'resolveEnginePosture'>,
   execCtx: ExecutionContext | undefined,
-): { tenantId: string; tenantIds?: string[] } | undefined {
-  if (execCtx?.tenantId === undefined) return undefined;
-  const tenantIds =
-    this.resolveEnginePosture() === 'group' ? accessibleOrganizationsOf(execCtx) : undefined;
-  return { tenantId: execCtx.tenantId as string, ...(tenantIds ? { tenantIds: [...tenantIds] } : {}) };
+): { tenantId: string } | undefined {
+  return execCtx?.tenantId === undefined ? undefined : { tenantId: execCtx.tenantId as string };
 }
 
 /**

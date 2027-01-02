@@ -60,6 +60,7 @@ import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.us
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
 import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
 import { FLOW_CALLED_INPUTS_USER_TEXT } from './validate-flow-called-inputs.user-text.js';
+import { APPROVAL_OUTCOME_NOTICE_USER_TEXT } from './validate-approval-outcome-notice.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { APPROVAL_CLOSED_STATES_USER_TEXT } from './validate-approval-closed-states.user-text.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -83,6 +84,7 @@ import { CONNECTOR_CREDENTIAL_NAMES_USER_TEXT } from './validate-connector-crede
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
+import { BALANCE_SPLITS_USER_TEXT } from './validate-balance-splits.user-text.js';
 import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
 import { EXPRESSIONS_USER_TEXT } from './validate-expressions.user-text.js';
@@ -201,6 +203,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_NODE_WRITES_USER_TEXT,
   FLOW_READ_SORTS_USER_TEXT,
   FLOW_CALLED_INPUTS_USER_TEXT,
+  APPROVAL_OUTCOME_NOTICE_USER_TEXT,
   READONLY_FLOW_WRITES_USER_TEXT,
   APPROVAL_CLOSED_STATES_USER_TEXT,
   DECIDER_WRITE_UNGRANTED_USER_TEXT,
@@ -228,6 +231,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   PREDICATE_PATH_REFS_USER_TEXT,
   // The dataset writes: the member-vocabulary advisory.
   DATASET_MEMBER_VOCABULARY_USER_TEXT,
+  // The writes of everything that draws a dataset: a balance no query answers.
+  BALANCE_SPLITS_USER_TEXT,
   // The app writes: the empty-menu advisory.
   APP_SHELL_REACH_USER_TEXT,
   // The flow writes: a variable name no text can read.

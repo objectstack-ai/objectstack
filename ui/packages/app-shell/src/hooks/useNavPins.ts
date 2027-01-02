@@ -30,6 +30,7 @@ import { useFavorites } from '../context/FavoritesProvider.js';
 import type { FavoriteItem } from '../context/FavoritesProvider.js';
 import { navPinOwner, type FavoriteOwnerApp } from '../layout/favoriteOwner.js';
 import { appAddressSegment } from '../utils/appRoute.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 
 const MAX_PINS = 20;
 
@@ -48,9 +49,10 @@ const MAX_PINS = 20;
  * `resolveHref` does when its templateContext is missing. An entry whose
  * `recordId` reads its own `dataSource` (`{data}`, objectstack#41604) has no
  * list to degrade to: `resolveHref` answers `#`, so its stored href is empty.
+ * So is that of an entry naming a value that does not exist (objectstack#47788).
  */
-function deriveHref(item: NavigationItem, basePath = ''): string {
-  const { href, external } = resolveHref(item, basePath);
+function deriveHref(item: NavigationItem, basePath: string, app: unknown): string {
+  const { href, external } = resolveHref(item, basePath, { contextSelectorIds: declaredSelectorIds(app) });
   if (external) return href;
   if (!href || href === '#') return '';
   return href;
@@ -135,7 +137,7 @@ export function useNavPins(scope?: NavPinScope) {
         // is a placeholder — every list renders the live nav tree's label —
         // so the machine-name text the renderer falls back to is enough here.
         label: resolveNavItemLabel(item),
-        href: deriveHref(item, basePath ?? ''),
+        href: deriveHref(item, basePath ?? '', at?.app),
         type: 'nav',
         navId: itemId,
         ...(segment === undefined ? {} : { app: segment }),

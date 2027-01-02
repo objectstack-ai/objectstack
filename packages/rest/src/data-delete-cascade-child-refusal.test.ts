@@ -207,10 +207,10 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
       error: '无法删除该记录：相关的活动成员记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
     },
     {
-      name: 'the workspace\'s language when the platform has no text in the caller\'s', set: MANAGER.name, locale: 'fr', workspaceLocale: 'zh-CN',
+      name: 'the workspace\'s language when the platform has no text in the caller\'s', set: MANAGER.name, locale: 'it', workspaceLocale: 'zh-CN',
       error: '无法删除该记录：相关的活动成员记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
     },
-    { name: 'English when the platform has no text in either', set: MANAGER.name, locale: 'fr', workspaceLocale: 'de', error: NAMED('Campaign Member') },
+    { name: 'English when the platform has no text in either', set: MANAGER.name, locale: 'it', workspaceLocale: 'nl', error: NAMED('Campaign Member') },
     { name: 'a grandchild two levels down is the one named', set: DEEP.name, error: NAMED('Badge Scan') },
     { name: 'a caller who may not read the child is told of no object', set: BLIND.name, error: EN.cascade_delete_denied_opaque },
     { name: 'CONTROL: refused on the record\'s own object, today\'s sentence', set: READER.name, error: EN.permission_denied },

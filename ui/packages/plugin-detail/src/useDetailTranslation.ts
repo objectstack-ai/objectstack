@@ -114,7 +114,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'detail.related': 'Related',
   'detail.relatedRecords': '{{count}} records',
   'detail.relatedRecordOne': '{{count}} record',
-  'detail.noRelatedRecords': 'No related records found',
+  'detail.noRelatedRecords': 'No records you can see',
   'detail.loading': 'Loading…',
   'detail.copyToClipboard': 'Copy to clipboard',
   'detail.copied': 'Copied!',

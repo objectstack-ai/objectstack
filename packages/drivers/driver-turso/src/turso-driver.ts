@@ -3704,7 +3704,8 @@ export class TursoDriver extends SqlDriver {
         object,
         query,
         await this.remoteReadExit(object, query, () =>
-          transport.aggregate(object, this.toRemoteQuery(object, query, options), table, scope),
+          transport.aggregate(object, this.toRemoteQuery(object, query, options), table, scope,
+            (field) => this.aggregandColumnClassOf(object, field)),
         ),
       );
     }

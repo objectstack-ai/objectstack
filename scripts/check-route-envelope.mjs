@@ -1190,6 +1190,7 @@ const DISPATCHER_DOMAINS = {
   // `operation: 'update'` action with. Its refusal is a value; it answers nothing.
   'mcp-action-edit-gate.ts': { handBuilt: 0 },
   'mcp-authoring.ts': { handBuilt: 0 },
+  'mcp-door-locale.ts': { handBuilt: 0 },
   'mcp-package-docs.ts': { handBuilt: 0 },
   // The "new similar" target rule both clone doors share (ADR-0146 D3/D6):
   // its one answer, `newSimilarTargetRefusalAnswer`, goes through `deps.error`.

@@ -363,6 +363,15 @@ function withNumberField(col: GridColumn, d: Record<string, unknown> | null | un
 }
 
 /**
+ * The child field's word for an empty amount (`nullLabel`), carried onto its
+ * column in memory (objectstack#46047) and read by `GridFieldWidget`'s
+ * read-only cells. Never an authored `formColumns` key.
+ */
+function withNullLabel(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+  return d && typeof d.nullLabel === 'string' && d.nullLabel !== '' ? ({ ...col, nullLabel: d.nullLabel } as GridColumn) : col;
+}
+
+/**
  * Find the field on the child object that points back to the parent — the
  * master_detail/lookup field whose `reference` is the parent object. Prefer
  * `master_detail` over `lookup` when both exist.
@@ -483,7 +492,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withNumberField(withUnitCode(withOptionRules(withLookupPicker(col, d, childSchema), d, childSchema), d, childSchema), d);
+  return withNullLabel(withNumberField(withUnitCode(withOptionRules(withLookupPicker(col, d, childSchema), d, childSchema), d, childSchema), d), d);
 }
 
 /**
@@ -582,7 +591,7 @@ export function hydrateColumns(
       // its lookup's or person's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withNumberField(withUnitCode(withOptionRules(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def, childSchema), def);
+      return withNullLabel(withNumberField(withUnitCode(withOptionRules(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def, childSchema), def), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -613,7 +622,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withNumberField(withUnitCode(withOptionRules(withLookupPicker(next, d, childSchema), d, childSchema), d, childSchema), d);
+    return withNullLabel(withNumberField(withUnitCode(withOptionRules(withLookupPicker(next, d, childSchema), d, childSchema), d, childSchema), d), d);
   });
 }
 

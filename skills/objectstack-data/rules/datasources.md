@@ -1,7 +1,7 @@
 # Datasources & Federation
 
 A **datasource** (`defineDatasource`, a `*.datasource.ts` file) is a
-connection to a data store. Objects route to one via their `datasource` field.
+connection to a data store.
 `default` is host-reserved (connected from `OS_DATABASE_URL`; declaring one
 named `default` is refused). Declare one under its own name only for a
 **separate** or **external** store. Share grants count only on
@@ -30,13 +30,15 @@ ObjectSchema.create({
     // remoteSchema: 'public', // pg/mysql schema
     columnMap: { cust_no: 'id', cust_region: 'region' }, // remoteColumn → localField
   },
-  fields: { id: { type: 'text' }, region: { type: 'text' } },
+  fields: { id: { type: 'text', required: true }, region: { type: 'text' } },
 });
 ```
 
 A record is opened, edited and linked by `id`: map a remote key of another
 name to it, declare the field `id`, not `cust_no`, and send the key as `id` on
-create, unless the database generates it.
+create, unless the database generates it. Where it does not and the key is no
+uuid, declare `id` with `required: true`: without it, a create that sends no key
+stores one the platform made up.
 
 - ❌ `field.columnName` exists on no object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
@@ -51,7 +53,7 @@ A declared datasource connects at boot when it is **external**
 (`schemaMode !== 'managed'`), an object's `datasource` names it, it sets
 `autoConnect: true`, or a `datasourceMapping` rule routes an object to it.
 
-⚠️ A `datasourceMapping` rule is **routing, not a hint**: a target that cannot
+⚠️ A `datasourceMapping` rule is **routing**: a target that cannot
 be connected fails the boot, and a query against a mapped object throws.
 
 A `default: true` rule makes its datasource the primary database. A database

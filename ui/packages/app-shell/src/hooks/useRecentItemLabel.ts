@@ -31,13 +31,17 @@
  *    unlabelled navigation entry that opens the same target (the served
  *    label, an inline locale map read in the active language, drawn as given;
  *    the `useObjectLabel` bundle lookup only when the read carries none);
- *  - a list view (objectui#12604): {@link useNavTargetLabel} again — the text
- *    the sidebar shows for an unlabelled navigation entry that opens the same
- *    view (a served view's label from its object's `listViews` as given, a
- *    view the client derived through the `viewLabel` bundle lookup). A view
- *    the cache does not hold — one a user
- *    saved for themself — is drawn as the list it opens: the object's, as an
- *    object entry is;
+ *  - a list view (objectui#12604): its page, then the view — "Sessions · All"
+ *    (objectstack#47927). "All" or "Recent" alone named no page. The page is
+ *    what an object entry is called, above; the view is
+ *    {@link useNavTargetLabel} again, the text the sidebar shows for an
+ *    unlabelled navigation entry that opens the same view (a served view's
+ *    label from its object's `listViews` as given, a view the client derived
+ *    through the `viewLabel` bundle lookup). The page's name stands alone for
+ *    its default view (the object's primary list, or a view marked
+ *    `isDefault`; a list that is only the first one declared is not marked,
+ *    and is named), for a view called what its page is called, and for a view
+ *    the cache does not hold: one a user saved for themself;
  *  - a page or a report (objectstack#39426): {@link useNavTargetLabel} — the
  *    text the sidebar shows for an unlabelled navigation entry that opens the
  *    same page or report (the served label as given, read by name; the
@@ -62,9 +66,11 @@
  */
 
 import { useMemo } from 'react';
+import { resolveViewId } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { RecentItem } from '../context/RecentItemsProvider.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
+import { defaultListViewId } from '../utils/viewIdentity.js';
 import {
   findByName,
   servedObjectPluralLabel,
@@ -84,6 +90,25 @@ function nonEmpty(text: string | undefined): string | undefined {
   return typeof text === 'string' && text.trim() !== '' ? text : undefined;
 }
 
+/** Between a page's name and its view's: the separator every trail of the console is joined with. */
+const PAGE_VIEW_SEPARATOR = ' · ';
+
+/** An object's cached definition, as far as its list and its views are named. */
+type ListedObject = LabelledRecord & { list?: unknown };
+
+/**
+ * Whether the view an entry names is its page's default: the object's primary
+ * list (`defaultListViewId`), or a view marked `isDefault` — what the object's
+ * page marks as the default of its switcher. ⛔ Not the first list of an object
+ * that marks none: that page opens it too, but nothing calls it the default.
+ */
+function isDefaultView(def: ListedObject | undefined, objectName: string, viewName: string): boolean {
+  const views = (def?.listViews && typeof def.listViews === 'object' ? def.listViews : {}) as Record<string, { isDefault?: unknown } | undefined>;
+  const primary = defaultListViewId(objectName, def?.list);
+  const id = resolveViewId(viewName, primary ? [primary, ...Object.keys(views)] : Object.keys(views), objectName);
+  return id !== undefined && (id === primary || views[id]?.isDefault === true);
+}
+
 export function useRecentItemLabel(
   sources: {
     /** The package list the surface loaded, which labels a `package` entry by its row's `name`. */
@@ -100,9 +125,10 @@ export function useRecentItemLabel(
 
   return useMemo<RecentItemLabelResolver>(
     () => (item: RecentItem) => {
-      /** What an object's list is titled — an `object` entry's label, and a view's fallback. */
-      const listTitle = (objectName: string): string => {
-        const def = findByName(readObjectsByName(metadata, [objectName]), objectName) as (LabelledRecord & { pluralLabel?: unknown }) | undefined;
+      const objectOf = (objectName: string, views = false): ListedObject | undefined =>
+        findByName(readObjectsByName(metadata, [objectName], { views }), objectName);
+      /** What an object's list is titled — an `object` entry's label, and the page a view is on. */
+      const listTitle = (objectName: string, def = objectOf(objectName)): string => {
         // A served object's labels are already translated (objectstack#30311):
         // drawn as given, as the list page the entry opens titles itself.
         return nonEmpty(servedObjectPluralLabel({ ...def, name: objectName }, language, objectPluralLabel)) ?? objectName;
@@ -110,8 +136,14 @@ export function useRecentItemLabel(
       switch (item.type) {
         case 'object':
           return listTitle(item.name);
-        case 'view':
-          return targetLabel({ kind: 'view', objectName: item.object, viewName: item.name }) ?? listTitle(item.object);
+        case 'view': {
+          // With its views, as `targetLabel` reads the same object: one read.
+          const def = objectOf(item.object, true);
+          const page = listTitle(item.object, def);
+          if (isDefaultView(def, item.object, item.name)) return page;
+          const view = targetLabel({ kind: 'view', objectName: item.object, viewName: item.name });
+          return view === undefined || view === page ? page : `${page}${PAGE_VIEW_SEPARATOR}${view}`;
+        }
         case 'dashboard':
           return targetLabel({ kind: 'dashboard', dashboardName: item.name }) ?? item.name;
         // objectstack#29235 — a page, report or dashboard row reads its item

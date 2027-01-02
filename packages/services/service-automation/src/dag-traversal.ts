@@ -87,6 +87,7 @@ import { FlowValueSlotSchema, VALUE_ENVELOPE_REFUSAL } from '@objectstack/spec/a
 // engine at module load in both ESM and CJS builds.
 import { ExpressionEngine } from '@objectstack/formula';
 import type { ExprValidationCode } from '@objectstack/formula';
+import { appendSteps } from './append-steps.js';
 import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
 import { drainLateBranches, isBranchSuspensionRefusal, runConcurrentBranches, runSequentialBranch } from './branch-suspension-refusal.js';
@@ -514,7 +515,7 @@ export async function executeNode(
             // counts only top-level visits — cannot see them either.
             const carriedSteps = readPartialSteps(execErr);
             if (carriedSteps?.length) {
-                steps.push(...carriedSteps);
+                appendSteps(steps, carriedSteps);
             }
 
             // #14955 — publish the failure BEFORE deciding whether it
@@ -631,7 +632,7 @@ export async function executeNode(
             // runaway guard, which counts only top-level visits, cannot see
             // them either.
             if (result.childSteps?.length) {
-                steps.push(...result.childSteps);
+                appendSteps(steps, result.childSteps);
             }
 
             // Write error output to variable context for downstream nodes.
@@ -691,7 +692,7 @@ export async function executeNode(
         // #1479: fold a structured-region container's body/branch/handler
         // steps into the run log, right after the container's own step.
         if (result.childSteps?.length) {
-            steps.push(...result.childSteps);
+            appendSteps(steps, result.childSteps);
         }
 
         if (before) settleStepOutput(node, variables);
@@ -1086,7 +1087,7 @@ export async function runRegion(
         // and pushed into the caller's sink rather than returned because
         // this path's contract is (still) to throw.
         tag();
-        partialSteps?.push(...regionSteps);
+        if (partialSteps) appendSteps(partialSteps, regionSteps);
         // [#18881] A refusal raised at an INNER region boundary is already
         // the named one, and it is re-thrown untouched. Re-wrapping it here
         // would rename the region: for `loop { try_catch { map } }` the

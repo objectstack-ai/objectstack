@@ -283,11 +283,15 @@ restriction".
   transport of `packages/drivers/driver-turso/src/turso-driver.ts#TursoDriver` inherit it.
 - **The Turso remote transport** (`packages/drivers/driver-turso/src/remote-transport.ts#RemoteTransport`, an
   independent compiler) implements the same compilation: it serves a production deployment class and is SQL.
-- **`driver-memory`** (`packages/drivers/driver-memory/src/memory-driver.ts`) implements it in process — read P under
+- **`driver-memory`** (`memory-driver.ts`) implements it in process — read P under
   the composed scope, then member-test — unbounded because no parameter ceiling exists in process; it refuses
-  multi-tenant boot (`packages/drivers/driver-memory/src/memory-tenancy-guard.ts`), so no tenant wall is owed.
-- **`driver-mongodb`** (`packages/drivers/driver-mongodb/src/mongodb-filter.ts#translateFilter`) **refuses loudly**
+  multi-tenant boot (`memory-tenancy-guard.ts`), so no tenant wall is owed.
+- **`driver-mongodb`** (`translateFilter` in `mongodb-filter.ts`) **refuses loudly**
   until a card measures the cost of a pipeline form (open item O3); an implementation later needs no amendment here.
+
+  > **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of
+  > `driver-memory` and MongoDB is history from 19.2 on, which ships without either driver (maintainer's decision of 2027-01-01).
+
 - **The refusal** is one envelope on every driver (ADR-0112): status 500, `INTERNAL_ERROR`, a message naming the
   driver, the leaf and the remedy, logged at `error` once per driver — a composition fault, not an author error, so
   ⛔ not `INVALID_FILTER`. A consumer does not catch it into its deny-all sentinel: the read fails and says why

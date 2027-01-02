@@ -49,6 +49,8 @@ export interface SourceProposal {
    * read. The key itself where it is a whole number.
    */
   steadyColumn: string | null;
+  /** The columns that only together tell one record from another, where the source is refused for it. */
+  jointKey?: readonly string[];
   /** The column that says a record was deleted at the source, as proposed or picked; read through {@link deletedColumnOf}. */
   deletedColumn: string | null;
 }
@@ -140,8 +142,11 @@ function fieldNames(columns: SourceColumn[]): string[] {
   });
 }
 
-/** What the wizard proposes for a table. A key of several columns is no key here: the person chooses one. */
-export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[]): SourceProposal {
+/**
+ * What the wizard proposes for a table. A key of several columns is no key here: the person chooses one of a database's
+ * columns, and a plugin driver's table (`refuseJointKey`) is refused for it.
+ */
+export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[], refuseJointKey = false): SourceProposal {
   const changes = columns.filter(canBeChange);
   const names = fieldNames(columns);
   const byName = (english: string[], han: string[], from: SourceColumn[]) => [
@@ -152,6 +157,7 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
   return {
     fields: columns.map((c, i) => ({ ...c, field: names[i], include: true })),
     keyColumn: key?.column ?? null,
+    ...(refuseJointKey && primaryKey.length > 1 ? { jointKey: primaryKey } : {}),
     // By name only: a sole date may say when a record was made, and a sync cut on it never copies a change.
     changeColumn: byName(CHANGE_NAMES, CHANGE_NAMES_HAN, changes),
     full: changes.length === 0,
@@ -160,19 +166,33 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
   };
 }
 
-/** What a reader sees on the platform's own visible columns of an object, in every language it has words for. */
-export const PLATFORM_LABELS: ReadonlySet<string> = new Set([
-  'Owner', '负责人', '所有者', 'Propietario',
-  '負責人', 'المالك', 'Propriétaire', 'Proprietário', 'Владелец', 'Eigentümer', '소유자',
-  'Created At', '创建时间', '作成日時', 'Creado el',
-  '建立時間', 'تاريخ الإنشاء', 'Créé le', 'Criado em', 'Создано', 'Erstellt am', '생성 시각',
-  'Created By', '创建人', '作成者', 'Creado por',
-  '建立者', 'المُنشئ', 'Créé par', 'Criado por', 'Кем создано', 'Erstellt von', '만든 사람',
-  'Last Modified At', '更新时间', '更新日時', 'Actualizado el',
-  '更新時間', 'تاريخ التحديث', 'Mis à jour le', 'Atualizado em', 'Обновлено', 'Aktualisiert am', '수정 시각',
-  'Last Modified By', '更新人', '更新者', 'Actualizado por',
-  'حدّثه', 'Mis à jour par', 'Atualizado por', 'Кем обновлено', 'Aktualisiert von', '수정한 사람',
-]);
+/**
+ * What a reader sees on the platform's own visible columns of an object, by column, in every language it has words for;
+ * the label its definition carries comes first.
+ */
+export const PLATFORM_COLUMN_LABELS: Readonly<Record<string, readonly string[]>> = {
+  owner_id: [
+    'Owner', '负责人', '所有者', 'Propietario',
+    '負責人', 'المالك', 'Propriétaire', 'Proprietário', 'Владелец', 'Eigentümer', '소유자',
+  ],
+  created_at: [
+    'Created At', '创建时间', '作成日時', 'Creado el',
+    '建立時間', 'تاريخ الإنشاء', 'Créé le', 'Criado em', 'Создано', 'Erstellt am', '생성 시각',
+  ],
+  created_by: [
+    'Created By', '创建人', '作成者', 'Creado por',
+    '建立者', 'المُنشئ', 'Créé par', 'Criado por', 'Кем создано', 'Erstellt von', '만든 사람',
+  ],
+  updated_at: [
+    'Last Modified At', '更新时间', '更新日時', 'Actualizado el',
+    '更新時間', 'تاريخ التحديث', 'Mis à jour le', 'Atualizado em', 'Обновлено', 'Aktualisiert am', '수정 시각',
+  ],
+  updated_by: [
+    'Last Modified By', '更新人', '更新者', 'Actualizado por',
+    'حدّثه', 'Mis à jour par', 'Atualizado por', 'Кем обновлено', 'Aktualisiert von', '수정한 사람',
+  ],
+};
+const PLATFORM_LABELS: ReadonlySet<string> = new Set(Object.values(PLATFORM_COLUMN_LABELS).flat());
 
 /**
  * The proposal under labels a reader can tell apart, as a publish requires: a
@@ -194,18 +214,38 @@ export function tellApart<P extends SourceProposal>(proposal: P, ofSource: (labe
 export type NameClash = 'platform' | 'column';
 
 /**
- * The columns whose name a publish refuses (`field-label-duplicate`), by column: `used` are those that become fields. A
- * name of the platform's is taken in every language, since the object is read in each.
+ * The columns whose name a publish refuses on one object (`field-label-duplicate`): `fields` by their name there, and
+ * `platform` the visible columns the platform adds to it. A name of the platform's is taken in every language, since the
+ * object is read in each. A field under a platform column's own name stands in its place, and is read in every language
+ * too where it also keeps that column's label.
  */
-export function nameClashes(used: readonly FieldChoice[]): Map<string, NameClash> {
+function clashesOn(fields: ReadonlyMap<string, FieldChoice>, platform: readonly string[]): Map<string, NameClash> {
   const count = new Map<string, number>();
-  for (const f of used) count.set(f.label.trim(), (count.get(f.label.trim()) ?? 0) + 1);
+  for (const f of fields.values()) count.set(f.label.trim(), (count.get(f.label.trim()) ?? 0) + 1);
+  const taken = platform.filter((column) => !fields.has(column) || fields.get(column)!.label.trim() === PLATFORM_COLUMN_LABELS[column][0]);
   const out = new Map<string, NameClash>();
-  for (const f of used) {
+  for (const [name, f] of fields) {
     const label = f.label.trim();
-    if (PLATFORM_LABELS.has(label)) out.set(f.column, 'platform');
+    if (taken.some((column) => column !== name && PLATFORM_COLUMN_LABELS[column].includes(label))) out.set(f.column, 'platform');
     else if (label && count.get(label)! > 1) out.set(f.column, 'column');
   }
+  return out;
+}
+
+/** The source object's `id` is the chosen key, so another column of that name takes its synced field's name. */
+const sourceFieldOf = (f: FieldChoice, keyColumn: string | null): string => (f.column === keyColumn ? 'id' : f.column === 'id' ? f.field : f.column);
+
+/**
+ * The columns whose name a publish refuses, by column. `used` are those that become fields of the synced object. A
+ * database's are on the source object as well, which has an owner (`source`), and its deletion flag is there even where
+ * it is not a field (`flag`).
+ */
+export function nameClashes(used: readonly FieldChoice[], source?: { keyColumn: string | null; flag?: FieldChoice }): Map<string, NameClash> {
+  const out = clashesOn(new Map(used.map((f) => [f.field, f])), ['created_at', 'created_by', 'updated_at', 'updated_by']);
+  if (!source) return out;
+  const held = source.flag && !used.includes(source.flag) ? [...used, source.flag] : used;
+  const there = clashesOn(new Map(held.map((f) => [sourceFieldOf(f, source.keyColumn), f])), Object.keys(PLATFORM_COLUMN_LABELS));
+  for (const [column, clash] of there) if (out.get(column) !== 'platform') out.set(column, clash);
   return out;
 }
 
@@ -223,8 +263,8 @@ export const deletedChoices = (p: SourceProposal): FieldChoice[] =>
 export const deletedColumnOf = (p: SourceProposal): string | null =>
   deletedChoices(p).find((c) => c.column === p.deletedColumn)?.column ?? null;
 
-/** Whether the table has what a sync needs: a possible key, and a possible column to cut the reads on. */
-export const canSync = (p: SourceProposal): boolean => p.fields.some(canBeKey) && p.fields.some(canBeSteady);
+/** Whether the table has what a sync needs: a possible key of one column, and a possible column to cut the reads on. */
+export const canSync = (p: SourceProposal): boolean => !p.jointKey && p.fields.some(canBeKey) && p.fields.some(canBeSteady);
 
 export type Cadence = 'quarter' | 'hour' | 'day';
 const CRON: Record<Cadence, string> = { quarter: '*/15 * * * *', hour: '0 * * * *', day: '0 2 * * *' };
@@ -304,8 +344,7 @@ export function syncItems(c: SyncChoices): SyncItem[] {
   const compared = (f: FieldChoice) => f.column === c.keyColumn || f.column === c.watermarkColumn;
   const used = c.fields.filter((f) => f.include || compared(f));
   const byColumn = new Map(c.fields.map((f) => [f.column, f]));
-  // The source object's `id` is the chosen key, so another column of that name takes its synced field's name.
-  const sourceField = (column: string) => (column === c.keyColumn ? 'id' : column === 'id' ? byColumn.get(column)!.field : column);
+  const sourceField = (column: string) => sourceFieldOf(byColumn.get(column)!, c.keyColumn);
   const { source, mapping } = syncNames(c.name);
   // A deletion flag lets a read of the changes see a delete; without one only a read of the whole table can.
   const marksByFlag = c.deleted === 'mark' && c.deletedColumn !== null;

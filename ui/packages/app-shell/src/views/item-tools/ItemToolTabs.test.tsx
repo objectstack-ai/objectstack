@@ -7,6 +7,8 @@
  * land on their tab), the strip, and the three tool panels it wraps.
  */
 import '@testing-library/jest-dom/vitest';
+// The panels' source loads it lazily; paid during collection, never in a clocked case.
+import '@objectstack/spec/kernel';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
@@ -192,6 +194,12 @@ describe('ItemToolTabPanel — the panels the sheets held, as tab bodies', () =>
     expect(screen.getByTestId('item-tab-view-versions')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('item-tab-view-audit'));
     await waitFor(() => expect(mockClient.audit).toHaveBeenCalled());
+  });
+
+  it('the audit log is read for the package the item is opened under (objectstack#44363)', async () => {
+    render(<Panel tab="history" packageId="crm" />);
+    fireEvent.click(screen.getByTestId('item-tab-view-audit'));
+    await waitFor(() => expect(mockClient.audit).toHaveBeenLastCalledWith('hook', 'h', { limit: 100, packageId: 'crm' }));
   });
 
   it('Source shows the host buffer read-only without onChange, and the layered view to the same caller', async () => {

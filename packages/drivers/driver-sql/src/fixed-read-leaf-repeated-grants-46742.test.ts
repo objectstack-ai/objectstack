@@ -11,8 +11,9 @@
  * strategies forced in turn. What is asserted is rows and numbers, ⛔ never a
  * duration or a plan.
  *
- * A statement that counts reads each id once; a list, and a record opened by its
- * id, read the grants as they stand (`forRecords`). So on MySQL the lists here
+ * A statement that counts reads each id once, unless the grants stand beside
+ * another arm of an `$or` (`besideAnotherArm`); a list, and a record opened by
+ * its id, read the grants as they stand (`forRecords`). So on MySQL the lists here
  * are the evidence that a list needs no more: every row, its order, and each
  * page's borders.
  *
@@ -73,6 +74,37 @@ const CASES: { name: string; where: () => unknown; expected: (r: Invoice) => boo
   { name: 'shared with me twice', where: () => direct(INVOICE), expected: (r) => DIRECT.invoices.has(r.id) },
   { name: 'shared with two units of mine', where: () => byUnit(INVOICE), expected: (r) => UNIT.invoices.has(r.id) },
   { name: 'shared with me or with a unit of mine', where: () => either(INVOICE), expected: (r) => DIRECT.invoices.has(r.id) || UNIT.invoices.has(r.id) },
+  // [#46765] The scope record sharing writes: a count reads the grants as they stand here too.
+  {
+    name: 'mine, or shared with me or with a unit of mine',
+    where: () => ({ $or: [{ region: 'r1' }, direct(INVOICE), byUnit(INVOICE)] }),
+    expected: (r) => r.region === 'r1' || DIRECT.invoices.has(r.id) || UNIT.invoices.has(r.id),
+  },
+  // Arms a server could fold away: the grants would stand alone, and could repeat a record.
+  ...([
+    ['in an empty list', { region: { $in: [] } }],
+    ['without an id, which no record is', { id: null }],
+    ['shared with me, asked a second time', direct(INVOICE)],
+  ] as const).map(([arm, other]) => ({
+    name: `${arm}, or shared with me twice`,
+    where: () => ({ $or: [other, direct(INVOICE)] }),
+    expected: (r: Invoice) => DIRECT.invoices.has(r.id),
+  })),
+  {
+    name: 'mine, or an account shared with me twice',
+    where: () => ({ $or: [{ region: 'r1' }, { account: { $in: readableAccounts(direct(ACCOUNT)) } }] }),
+    expected: (r) => r.region === 'r1' || DIRECT.accounts.has(r.account),
+  },
+  {
+    name: 'both, each mine or shared',
+    where: () => ({
+      $and: [
+        { $or: [{ region: 'r1' }, direct(INVOICE)] },
+        { account: { $in: readableAccounts({ $or: [{ name: 'Account 1' }, byUnit(ACCOUNT)] }) } },
+      ],
+    }),
+    expected: (r) => (r.region === 'r1' || DIRECT.invoices.has(r.id)) && (r.account === 'acc1' || UNIT.accounts.has(r.account)),
+  },
   {
     name: 'an account shared with me twice',
     where: () => ({ account: { $in: readableAccounts(direct(ACCOUNT)) } }),
@@ -255,6 +287,8 @@ function declareRepeatedGrants(cell: DialectCell): void {
         const where = seamed({ $and: [direct(INVOICE), { region: 'case' }] });
         expect((await driver.find(INVOICE, { where })).map((r: any) => r.id).sort()).toEqual(pair);
         expect(await driver.count(INVOICE, { where })).toBe(2);
+        const beside = seamed({ $and: [{ $or: [{ region: 'none' }, direct(INVOICE)] }, { region: 'case' }] });
+        expect(await driver.count(INVOICE, { where: beside })).toBe(2);
       });
     }
   });
