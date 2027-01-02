@@ -506,6 +506,28 @@ describe('ADR-0029 D9.7 — the delete is a SUBTRACTION, and #7012\'s guard is r
         expect(registry.getObject('myapp_note')).toBeUndefined();
     });
 
+    /**
+     * [#48176] The delete the orphan-overlay error names, over a stored row the
+     * boot loaded beside its package, once that package is gone.
+     */
+    it.each([undefined, LOOSE_SCRATCH_PKG])('an ORPHAN overlay is removed by the delete its error names (package %s)', async (packageId) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const { protocol, registry, rows } = await bootWithPackage(await persistOverlayRow('myapp_invoice', packageId));
+            registry.unregisterObjectsByPackage(APP_PKG);
+            registry.registerObject({ ...overlayBody('myapp_invoice'), _provenance: 'org' } as any, packageId ?? SENTINEL, undefined, 'overlay');
+            expect(kinds(registry, 'myapp_invoice')).toEqual(['overlay']);
+            expect(() => registry.assertSingleOwnerPerObject()).toThrow('DELETE /api/v1/meta/object/myapp_invoice');
+
+            const res = await protocol.deleteMetaItem({ type: 'object', name: 'myapp_invoice', ...(packageId ? { packageId } : {}) });
+            expect(res.success).toBe(true);
+            expect(storedRows(rows, 'myapp_invoice')).toEqual([]);
+            expect(() => registry.assertSingleOwnerPerObject()).not.toThrow();
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('a binding naming a package that is NOT installed is still retired', async () => {
         const seed = await persistOverlayRow('myapp_invoice', APP_PKG);
         const { protocol, registry } = makeSession({ seed });

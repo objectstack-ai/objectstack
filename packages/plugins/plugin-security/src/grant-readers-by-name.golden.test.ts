@@ -24,8 +24,8 @@
  * grant row; walled: the declared `OS_PLATFORM_OWNER_EMAIL` owner, no row), the
  * organization administrator (the owner membership, reconciled), a member (a
  * set granted through the data door, plus a grant of a DEACTIVATED set) and an
- * agent (a windowed agent grant, plus an EXPIRED one). Three postures:
- * `single`, `group` and `isolated`.
+ * agent (a windowed agent grant, plus an EXPIRED one). Two postures:
+ * `single` and `isolated`.
  *
  * The golden below was recorded on the tree BEFORE the readers moved to the
  * name (the PR record carries that run) and is unchanged after it. Pointing one
@@ -302,8 +302,8 @@ describe('[ADR-0131 D4] grant readers by name — every principal answers the re
 });
 
 /**
- * Recorded on the tree before the readers moved to the name; `group` and
- * `isolated` were recorded identical, so they share one literal. `single` and the two walled postures differ in exactly two places: the organization
+ * Recorded on the tree before the readers moved to the name.
+ * `single` and `isolated` differ in exactly two places: the organization
  * administrator's set (the walled `organization_admin` against the wall-less
  * `organization_admin_no_bypass`, ADR-0105 D4) and platform standing (a grant row
  * under `single`; the declared owner, which no grant row carries, under a wall).

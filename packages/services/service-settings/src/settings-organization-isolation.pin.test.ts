@@ -536,7 +536,7 @@ describe('the settings route answers a locked row the way the service does', () 
 });
 
 describe('a tenant-scope write that names no organization', () => {
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`is refused whole under the '${posture}' posture, and nothing is written — while the same write from an organization lands`, async () => {
       const svc = settings(posture);
 
@@ -577,7 +577,7 @@ describe('a tenant-scope write that names no organization', () => {
     expect(settingRows()).toHaveLength(0);
   });
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`under the '${posture}' posture, a reader that names no organization reads no tenant or user row — neither an organization's nor one written with none`, async () => {
       const svc = settings(posture);
       await svc.set(NS, 'motto', 'Alpha', inOrg(ORG_A));

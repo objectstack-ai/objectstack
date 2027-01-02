@@ -19,6 +19,9 @@
  * text reads no package and no kernel. A type that allows neither run-time creation nor an
  * overlay (`sharing_rule`, `field` and others) is refused on an environment
  * kernel (`403 NOT_CREATABLE`).
+ * [#48176] For such a type the text names the way out, the one the upgrade entry
+ * `sharing-rule-runtime-create-withdrawn` gives: the server takes the delete
+ * while `OS_METADATA_WRITABLE` names the type.
  *
  * For a row in no package a condition stands before the address. Where a package
  * ships an item of the name, the door can refuse (`403 NOT_OVERRIDABLE`). Where
@@ -26,9 +29,16 @@
  * instead of this one.
  */
 
+import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { OVERLAY_MEMBER_COLUMN } from './migrations/overlay-index.js';
 import { BUNDLE_MEMBER_SELECTOR } from './protocol-bundle-members.js';
 import { boundPackageOf } from './protocol-package-bindings.js';
+
+/** Whether the registry closes `type` to both an environment overlay and a run-time creation. */
+function takesNoRuntimeChange(type: string): boolean {
+    const entry = DEFAULT_METADATA_TYPE_REGISTRY.find((candidate) => candidate.type === type);
+    return entry !== undefined && !entry.allowEnvironmentOverlay && !entry.allowRuntimeCreate;
+}
 
 export function storedSpecInvalidRemedy(
     type: string,
@@ -47,7 +57,10 @@ export function storedSpecInvalidRemedy(
         + (type === 'object' ? ', and the records of the object are no longer served' : '')
         + (type === 'permission' || type === 'position' ? ', and changes who has access' : '')
         + '. The server can refuse this DELETE, and its answer says why: some types take no change on a running server.'
+        + (takesNoRuntimeChange(type)
+            ? ` A ${type} is such a type: where the answer is NOT_CREATABLE, start the server with OS_METADATA_WRITABLE=${type}, send the DELETE, and start it again without the setting.`
+            : '')
         + (bound
             ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.`
-            : ' Where a package ships or holds an item of this name, do not send it: it can be refused, or remove the item of the package and leave this one.');
+            : ' Where a package ships or holds an item of this name, do not send it: it can be refused, or remove the item of the package and leave this one. This one can stay stored: correct the item in that package (for a package that code provides, in its .custom package), and that item is served in its place.');
 }

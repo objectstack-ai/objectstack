@@ -785,9 +785,9 @@ describe('#8323 — declared unique indexes on the platform’s tenant-scoped ob
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('postureIndependence', () => {
-    it('materializes the same key parts under single / group / isolated', async () => {
+    it('materializes the same key parts under single / isolated', async () => {
       const shapes: Record<string, Record<string, string[]>> = {};
-      for (const posture of ['single', 'group', 'isolated'] as const) {
+      for (const posture of ['single', 'isolated'] as const) {
         process.env.OS_TENANCY_POSTURE = posture;
         if (posture === 'single') delete process.env.OS_MULTI_ORG_ENABLED;
         else process.env.OS_MULTI_ORG_ENABLED = 'true';
@@ -798,12 +798,11 @@ describe('#8323 — declared unique indexes on the platform’s tenant-scoped ob
         await d.disconnect();
         driver = undefined;
       }
-      // Positively asserted, not merely "all three agree" — three empty maps
+      // Positively asserted, not merely "both agree" — two empty maps
       // would satisfy sameness alone. The plain key part is ADR-0131 D1's.
       expect(shapes.single).toEqual({
         uniq_sys_user_preference_organization_id_user_id_key: ['organization_id', 'user_id', 'key'],
       });
-      expect(shapes.group).toEqual(shapes.single);
       expect(shapes.isolated).toEqual(shapes.single);
     });
   });

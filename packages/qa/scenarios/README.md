@@ -314,18 +314,19 @@ A real app, such as HotHR, has its own build, records, people and right answers.
 repository** as an **app card**, and the same `--cards` reads them. The top-level `app` key tells an app card from a
 scenario card; every name in it is the app's own, with no prefix added, and an unknown key is refused.
 
-**What is here: judging recorded answers.** **What is not here yet: getting them.** This runner does not yet start
-the app's build, call its setup, take a key for each person or ask the questions live. A run that would need any of it
-is refused (exit 2). Until then a recording is made by whoever can ask the app, in the shape below.
+The runner starts the app's built file, lets the app's own setup create the records and the people, asks each question
+as its person over the app's MCP door, and judges the answers. In the order an app team does it:
 
-`hothr/qa/questions/hothr_payroll.json`, one file per set of questions, named by its `id`:
+1. write the questions, 2. write the setup, 3. build the app, 4. run the round, 5. read the result.
+
+**1. The questions.** `hothr/qa/questions/hothr_payroll.json`, one file per set of questions, named by its `id`:
 
 ```json
 {
   "id": "hothr_payroll",
   "title": { "zh": "薪资问数", "en": "Payroll questions" },
   "asOf": "2026-03-31",
-  "app": { "namespace": "hothr" },
+  "app": { "namespace": "hothr", "setup": { "command": ["node", "setup.mjs"] } },
   "run": {
     "people": [
       { "id": "hr_director", "role": "the HR director, who sees every department" },
@@ -360,7 +361,7 @@ is refused (exit 2). Until then a recording is made by whoever can ask the app, 
 (The figures, dataset and people above are made up; HotHR puts in its own.)
 
 `asOf` is the fixed day the client is told (`Today is 2026-03-31.`); a question may name its own. It never moves to
-the day of the run, and neither do the figures. `app.setup` (`command`, `timeoutMinutes`) is accepted and not yet run.
+the day of the run, and neither do the figures.
 
 | `expect` key | What passes |
 |:---|:---|
@@ -378,7 +379,9 @@ one: `up 12` or a bare `12` for `-12` (a minus or a word for a fall passes), `do
 asks for the fall, `12%` for `12`, `7 to 9` or `not 7` for `7`, and a zero told as `none`.
 
 - A number with a unit is its amount alone: `81.5 万` is 815000, never 81.5. A date, a time, a record id, an ordinal
-  (`the 42nd`) and the number of a list item are no figures.
+  (`the 42nd`) and the number of a list item are no figures. Inside a sentence a list has to be plain to see:
+  `(1) Ada, (2) Ben`, `1. Ada; 2. Ben` or `Two people: 1. Ada, 2. Ben`. `Team: 1. Ada, 2. Ben` reads like
+  `Approved: 1. Pending, 2.`, so its numbers count as figures.
 - Not read, and so left to judge where the figure is missing: a comma as the decimal sign (`1.284,50`), `half`,
   `三天半`, `八成五`, `2 dozen`, formal numerals (`捌拾壹万`). Give a question that is always answered so `words` instead.
 - A figure is looked for anywhere in the reply: `12 minutes; 15 people` meets `12`. Name the likely wrong figure in
@@ -391,12 +394,61 @@ asks for the fall, `12%` for `12`, `7 to 9` or `not 7` for `7`, and a zero told 
 Every answer also fails when it is empty or when its turn called a tool that writes; a turn that called one of the app's
 own tools is left to judge. A turn that used a tool outside the app is not measured.
 
-```bash
-npx @objectstack/scenarios run --cards qa/questions --modes ask --driver recorded:/tmp/hothr.recording.json \
-  --out /tmp/hothr-round --details /tmp/hothr-private.json   # add --ask-repeats 3 and --template dist/objectstack.json as it applies
+**2. The setup** (`app.setup`) is a command of the app, run in the card's directory once the app is up on a fresh
+database, with the build's own sample rows loaded. It creates the records the right answers are counted from and one
+user for each person, gives each the permissions of their role, and makes each an API key **in that user's own
+session** (`POST /api/v1/keys`).
+It reads one JSON object on stdin:
+
+```json
+{
+  "baseUrl": "http://localhost:41234",
+  "admin": { "email": "…", "password": "…", "apiKey": "…" },
+  "today": "2026-03-31",
+  "people": ["hr_director", "sales_manager"],
+  "answerFile": "/tmp/app-setup-x/answer.json"
+}
 ```
 
-**The result.** Each answer is passed, failed, **left to judge** or not measured, and the table counts all four out of
+and writes the keys to `answerFile`, one for each of `people` and nothing else:
+
+```json
+{ "people": { "hr_director": { "apiKey": "osk_…" }, "sales_manager": { "apiKey": "osk_…" } } }
+```
+
+`today` is the card's `asOf`, or the day of the run where the card has none. The limit is 10 minutes, or
+`timeoutMinutes` (up to 60), and whatever the command started is stopped with it. Nothing is asked unless it exits 0,
+every key opens the MCP door, and every key belongs to a user of its own who is not the administrator. Otherwise the
+round exits 3, and its table and record name the reason.
+
+**3. The build.** `objectstack build` in the app writes `dist/objectstack.json`. Its namespace has to be the card's.
+
+**4. The round.** Log the model client in, then, from the app's repository:
+
+```bash
+npx @objectstack/scenarios run --cards qa/questions --modes ask --template dist/objectstack.json \
+  --create-version 19.1.0 --ask-model MODEL --ask-repeats 3 \
+  --out /tmp/hothr-round --record /tmp/hothr.recording.json --details /tmp/hothr-private.json
+```
+
+`--create-version` is the platform version the app runs on: the runner makes one blank project of it and starts the
+build there with `objectstack dev --fresh --artifact`, anew for each card. Start with one question (a card of its own):
+it shows a fault of the setup before a whole round is paid for.
+
+- The client is told the fixed day; **the server's clock is the real one**. A record the setup creates has today's
+  `created_at`, and a measure or a filter that means "this month" reads the real month. Give the records their business
+  dates yourself, and ask by dates.
+- **The sample rows in the build are loaded too**, before the setup runs. Count them in the right answers, delete
+  them in the setup, or build without them.
+- All questions of a card share one database. An answer that wrote to it fails, and the turns after it read what it left.
+- Code that the build refers to but does not hold (a plugin of the app's own `objectstack.config.ts`) is not there: the
+  blank project runs the built file alone.
+- The keys live in the runner's memory, in the answer file (mode 0600, deleted once read) and in the client's own
+  configuration file for the length of a turn. Each key, and the administrator's password, is replaced by
+  `[key of PERSON]` in all that is printed, recorded or written. **The setup's other secrets are not known to the
+  runner**: it must not print the passwords it makes up, because the output of a setup that fails is shown.
+
+**5. The result.** Each answer is passed, failed, **left to judge** or not measured, and the table counts all four out of
 every turn asked: `passed 14/20 · failed 2 · words to judge 3 · not measured 1`. Words are never a pass: a round with
 words to judge exits 4, like one with a failed answer. It exits 0 only when every answer passed, and 3 when nothing
 was measured.
@@ -404,9 +456,16 @@ was measured.
 **What may be published.** The table, the record and `summary` hold question ids, people's ids, verdicts and counts;
 never a reply, an expected figure or a tool answer. `--details FILE` writes each reply beside what was expected of it:
 it is private (mode 0600) and refused inside a git checkout. A recording holds every reply and tool answer, so keep it
-out of every repository too.
+out of every repository too: `--record` is refused inside a checkout here, and its file is saved after every turn.
 
-**The recording** is the file `--record` writes on the other cards. A turn's key is
+**Judge a recording again**, after a change to what a question expects, with no app, no setup and no model:
+
+```bash
+npx @objectstack/scenarios run --cards qa/questions --modes ask --driver recorded:/tmp/hothr.recording.json \
+  --ask-repeats 3 --out /tmp/hothr-again --details /tmp/hothr-private.json
+```
+
+A recording is the file `--record` writes on the other cards. A turn's key is
 `CARD/ask/run/QUESTION/PERSON`, then `/repeat-2` and up; `rawName` shows which server answered:
 
 ```json

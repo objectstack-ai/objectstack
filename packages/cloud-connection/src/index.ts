@@ -38,6 +38,9 @@ export { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugi
 export type { MarketplaceInstallLocalPluginConfig } from './marketplace-install-local-plugin.js';
 // [#48201] Keeps which packages are switched off in the shared database, for the host that composes it.
 export { SharedPackageStatePlugin } from './shared-package-state.js';
+// [#48202] What is installed, for a start that asks the shared database before its kernel stands.
+export { databaseIsShared, PackageRecords } from './package-records.js';
+export type { PackageRecordDriver } from './package-records.js';
 // [#47976] The bound the install door reads a package under, so a client can name it before it sends one.
 export { MAX_INSTALL_BODY_BYTES } from './request-json-body.js';
 // [#32176] The install-local doors' multi-replica refusal message, spelled once,
@@ -121,6 +124,10 @@ export type {
 } from './local-manifest-source.js';
 // [#44895] What a boot that only reads the deployment registered of the ledger, and what it could not.
 export type { InstalledPackageNotRead, InstalledPackagesReading } from './installed-packages-reading.js';
+// [#48202] What a start mounts because an installed app requires it: the read of the ledger, and what the start tells the door.
+export { installedAppsRequiring } from './marketplace-install-local-plugin.js';
+export { INSTALLED_APP_CAPABILITIES_SERVICE } from './marketplace-install-local-missing-capabilities.js';
+export type { InstalledAppCapabilitiesDeclaration } from './marketplace-install-local-missing-capabilities.js';
 export { CloudConnectionPlugin, createCloudConnectionPlugin } from './cloud-connection-plugin.js';
 export type { CloudConnectionPluginConfig } from './cloud-connection-plugin.js';
 export { RuntimeConfigPlugin } from './runtime-config-plugin.js';
@@ -178,3 +185,9 @@ export type { CloudBindingCredentialBeforeBoot, CloudBindingCredentialBeforeBoot
 export { SysCloudBindingCredential } from './sys-cloud-binding-credential.object.js';
 export { CloudConnectionSettingsPage, CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
 export { MARKETPLACE_BROWSE_UI_BUNDLE } from './marketplace-ui.js';
+
+// [#48217] What a host registers so an app's page can purge its sample data on a hosted environment.
+export { SAMPLE_DATA_CLEANUP_SERVICE } from './cloud-connection-sample-data.js';
+export type {
+    KeptSampleData, SampleDataCleanup, SampleDataCount, SampleDataPurge, SampleDataRequest,
+} from './cloud-connection-sample-data.js';

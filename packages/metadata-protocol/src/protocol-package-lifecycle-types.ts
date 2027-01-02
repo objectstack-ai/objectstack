@@ -291,7 +291,9 @@ export interface DeletePackageResponse {
     /**
      * [ADR-0153 D3] What the uninstall leaves for a person to know: one
      * `sync-records-left-shared` for each pull job of the package whose records
-     * another package's job still writes. Omitted, never `[]`, when there is none.
+     * another package's job still writes, and [#48252] one `object-storage-left`
+     * for each object table that could not be dropped, naming the datasource it
+     * is in. Omitted, never `[]`, when there is none.
      */
     advisories?: RuntimeAuthoringIssue[];
 }

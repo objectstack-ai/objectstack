@@ -44,7 +44,7 @@ interface Harness {
     revoke: ReturnType<typeof vi.fn>;
 }
 
-function boot(opts: { posture?: 'single' | 'group' | 'isolated'; service?: Record<string, unknown>; complete?: (req: any) => Promise<unknown> } = {}): Harness {
+function boot(opts: { posture?: 'single' | 'isolated'; service?: Record<string, unknown>; complete?: (req: any) => Promise<unknown> } = {}): Harness {
     const get = vi.fn(async () => STATE);
     const begin = vi.fn(async () => BEGUN);
     const complete = vi.fn(opts.complete ?? (async () => STATE));
@@ -181,7 +181,7 @@ describe('ADR-0143 D5 — connector connection door: who may reach it', () => {
     });
 
     it('a walled posture does not refuse the holder: a connection belongs to its organization', async () => {
-        for (const posture of ['group', 'isolated'] as const) {
+        for (const posture of ['isolated'] as const) {
             const h = boot({ posture });
             expect(statusOf((await connection(h, 'GET', ADMIN())).response)).toBe(200);
         }

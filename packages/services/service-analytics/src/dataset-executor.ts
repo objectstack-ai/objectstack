@@ -527,8 +527,10 @@ function compareValues(a: unknown, b: unknown): number {
  * `sortKeys` substitutes the COMPARED value per key (#3680): when it holds a map
  * for an order key, each cell compares by its mapped value — the display label a
  * label-bearing dimension will render as — falling back to the raw cell where
- * unmapped (an orphaned id or RLS-hidden record renders raw too, so sort and
- * display stay consistent). The rows themselves are never rewritten here.
+ * unmapped (an orphaned id renders raw too, so sort and display stay
+ * consistent). Two cells that render alike, two records of one name or two the
+ * caller may not read, order by their stored value once every key of `order`
+ * ties, so a page of them is reproducible. The rows themselves are never rewritten here.
  */
 export function applyOrdering(
   rows: Record<string, unknown>[],
@@ -552,6 +554,11 @@ export function applyOrdering(
         return aNull ? 1 : -1;
       }
       const c = compareValues(av, bv);
+      if (c !== 0) return dir === 'desc' ? -c : c;
+    }
+    for (const [key, dir] of keys) {
+      if (!sortKeys?.[key] || ra[key] == null || rb[key] == null) continue;
+      const c = compareValues(ra[key], rb[key]);
       if (c !== 0) return dir === 'desc' ? -c : c;
     }
     return 0;
@@ -774,8 +781,8 @@ export function lowerDatasetCompareDateRange(
 // [#17973] [#27172] [#27272] The calendar days a lowered window covers
 // (`inclusiveCalendarDayWindow`) and the bound pair a window filters one column
 // by (`dateRangeWindowBounds`) live in `@objectstack/core`, beside the
-// lowering: `driver-memory`'s cube face filters by the same rule and cannot
-// import this package. Re-exported so this package's faces keep one import.
+// lowering, for a driver that answers a cube itself and cannot import this
+// package. Re-exported so this package's faces keep one import.
 export { dateRangeWindowBounds };
 
 /**

@@ -29,7 +29,10 @@
 //   - the administrator still gets both rows (the negative control: a fix that
 //     skipped everything would turn this red);
 //   - the walled object stays refused at its own door (`GET /data/...` 403),
-//     so the search is not a way around it.
+//     so the search is not a way around it;
+//   - an object whose `updated_at` is hidden from the member, the column the
+//     sweep sorts by, is still searched, in an order that does not follow that
+//     column; an object where it is readable keeps the most recent change first.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -56,6 +59,14 @@ const SkipSearchWalled = ObjectSchema.create({
   fields: { name: Field.text({ label: 'Name', required: true, searchable: true }) },
 });
 
+const SkipSearchUndated = ObjectSchema.create({
+  name: 'skipsearch_undated',
+  sharingModel: 'public_read_write',
+  label: 'Skip Search Undated',
+  pluralLabel: 'Skip Search Undated',
+  fields: { name: Field.text({ label: 'Name', required: true, searchable: true }) },
+});
+
 const stackDef = defineStack({
   manifest: {
     id: 'com.dogfood.search-skip-unreadable',
@@ -63,17 +74,19 @@ const stackDef = defineStack({
     version: '0.0.0',
     type: 'app',
     name: 'Search Skip Unreadable Fixture',
-    description: 'Two searchable objects; the member may read one of them.',
+    description: 'Three searchable objects; the member may read two, one of them without its time of change.',
   },
-  objects: [SkipSearchOpen, SkipSearchWalled],
+  objects: [SkipSearchOpen, SkipSearchWalled, SkipSearchUndated],
 });
 
 const memberSet: PermissionSet = PermissionSetSchema.parse({
   name: 'skipsearch_member',
-  label: 'Skip Search Member — read on skipsearch_open only',
+  label: 'Skip Search Member — no read on skipsearch_walled',
   objects: {
     skipsearch_open: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
+    skipsearch_undated: { allowRead: true },
   },
+  fields: { 'skipsearch_undated.updated_at': { readable: false, editable: false } },
 });
 
 interface SearchBody {
@@ -168,5 +181,47 @@ describe('dogfood: global search skips the objects a member cannot read', () => 
     const unscoped = await search(adminToken, `q=${TERM}`);
     expect(unscoped.status).toBe(200);
     expect(unscoped.body.hits.filter((h) => h.object.startsWith('skipsearch_')).length).toBe(2);
+  });
+
+  it('an object whose updated_at the member may not read is searched without that sort', async () => {
+    const term = 'quillzephyr';
+    const create = async (object: string, suffix: string): Promise<string> => {
+      const res = await stack.apiAs(adminToken, 'POST', `/data/${object}`, { name: `${term} ${suffix}` });
+      expect(res.status).toBeLessThan(300);
+      return createdId(await res.json());
+    };
+    const touch = async (object: string, id: string): Promise<void> => {
+      // `updated_at` has millisecond precision: keep the two stamps apart.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const res = await stack.apiAs(adminToken, 'PATCH', `/data/${object}/${id}`, { name: `${term} touched` });
+      expect(res.status).toBeLessThan(300);
+    };
+    const openIds = [await create('skipsearch_open', 'a'), await create('skipsearch_open', 'b')];
+    const undatedIds = [await create('skipsearch_undated', 'a'), await create('skipsearch_undated', 'b')];
+    const scope = `q=${term}&objects=skipsearch_open,skipsearch_undated`;
+    const idsOf = (body: SearchBody, object: string) => body.hits.filter((h) => h.object === object).map((h) => h.id);
+
+    // Control: the member's own sort by the hidden column is refused.
+    const sorted = await stack.apiAs(memberToken, 'GET', '/data/skipsearch_undated?sort=-updated_at');
+    expect(sorted.status).toBe(403);
+
+    const undatedOrders: string[][] = [];
+    for (const n of [0, 1]) {
+      await touch('skipsearch_open', openIds[n]!);
+      await touch('skipsearch_undated', undatedIds[n]!);
+      const { status, text, body } = await search(memberToken, scope);
+      expect(status, text).toBe(200);
+      expect(idsOf(body, 'skipsearch_open')).toEqual([openIds[n], openIds[1 - n]]);
+      expect(text).not.toContain('field_predicate_denied');
+      undatedOrders.push(idsOf(body, 'skipsearch_undated'));
+      // Whoever may read the column keeps the recency order.
+      expect(idsOf((await search(adminToken, scope)).body, 'skipsearch_undated')).toEqual([undatedIds[n], undatedIds[1 - n]]);
+    }
+    expect([...undatedOrders[0]!].sort()).toEqual([...undatedIds].sort());
+    expect(undatedOrders[1]).toEqual(undatedOrders[0]);
+
+    // The time of change does not ride out on the hits either.
+    const member = await search(memberToken, `q=${term}&objects=skipsearch_undated`);
+    expect(member.text).not.toContain('updated_at');
   });
 });

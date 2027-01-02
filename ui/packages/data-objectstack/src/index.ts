@@ -9423,7 +9423,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   async cancelPendingApproval(
     objectName: string,
     recordId: string,
-  ): Promise<{ requestId: string; status: string }> {
+  ): Promise<{ requestId: string; status: string; incomplete?: boolean }> {
     await this.connect();
 
     // Use the approvals service REST endpoint directly. The generic
@@ -9475,7 +9475,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       );
     }
     const body: any = await response.json().catch(() => ({}));
-    return { requestId: pending.id, status: body?.data?.request?.status ?? 'recalled' };
+    // The approvals route answers its result bare; a host may wrap it in `data`.
+    const answer = body?.data ?? body;
+    return {
+      requestId: pending.id,
+      status: answer?.request?.status ?? 'recalled',
+      ...(answer?.outcome === 'continuation_failed' ? { incomplete: true } : {}),
+    };
   }
 
   /**

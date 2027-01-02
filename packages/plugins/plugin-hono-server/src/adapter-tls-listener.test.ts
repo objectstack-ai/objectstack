@@ -156,7 +156,10 @@ describe('HonoHttpServer — a TLS listener from caller-supplied material (#1680
     // TLS must not cost the graceful-drain contract (`adapter-drain.test.ts`
     // owns it for the http listener); the two share every line but the factory.
     const server = new HonoHttpServer(0, undefined, 5000, { cert, key });
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
     server.getRawApp().get('/slow', async (c) => {
+      markStarted();
       await new Promise((r) => setTimeout(r, 200));
       return c.text('drained-ok');
     });
@@ -164,7 +167,9 @@ describe('HonoHttpServer — a TLS listener from caller-supplied material (#1680
     const port = server.getPort();
 
     const inFlight = trustingGet(port, '/slow');
-    await new Promise((r) => setTimeout(r, 50));
+    // Not a fixed sleep: if this process stalls past one, `close()` runs before
+    // the server has accepted the connection, and the client gets ECONNRESET.
+    await started;
     const closing = server.close();
 
     const res = await inFlight;

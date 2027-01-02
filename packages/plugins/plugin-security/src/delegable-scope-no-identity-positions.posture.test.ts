@@ -64,8 +64,8 @@ const PERMISSIONS = [
 ];
 const POSITIONS = [{ name: CONTROL, label: 'Field rep', permissionSets: ['field_user'] }];
 
-type Posture = 'single' | 'group' | 'isolated';
-const POSTURES: Posture[] = ['single', 'group', 'isolated'];
+type Posture = 'single' | 'isolated';
+const POSTURES: Posture[] = ['single', 'isolated'];
 
 /**
  * [#29029] Organization A's users as `org_user_ids`, which the runtime fills
@@ -203,7 +203,7 @@ async function storedRows(h: Harness, position: string): Promise<any[]> {
   return Array.isArray(rows) ? rows : [];
 }
 
-describe('[ADR-0090 D12 / ADR-0105 D8 × ADR-0068 D2] every branch of the delegable-scope report offers only positions the write admits — three postures', () => {
+describe('[ADR-0090 D12 / ADR-0105 D8 × ADR-0068 D2] every branch of the delegable-scope report offers only positions the write admits — two postures', () => {
   for (const posture of POSTURES) {
     describe(`posture '${posture}'`, () => {
       for (const branch of Object.keys(BRANCHES) as Branch[]) {

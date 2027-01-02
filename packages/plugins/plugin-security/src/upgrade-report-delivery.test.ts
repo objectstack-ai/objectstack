@@ -10,7 +10,7 @@
  *
  * The engine is an in-memory double of the two reads the delivery makes
  * (`find` by equality, `getObject`). The access report's own wiring, on a real
- * engine under `isolated` and `group`, is pinned in
+ * engine under `isolated`, is pinned in
  * `access-upgrade-report.wiring.test.ts`.
  */
 

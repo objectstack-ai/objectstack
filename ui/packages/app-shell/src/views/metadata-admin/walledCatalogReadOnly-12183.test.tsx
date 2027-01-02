@@ -7,8 +7,8 @@
  *
  * ## What the server refuses, and what it publishes
  *
- * objectstack ADR-0131 D3, stage W (objectstack#22895): under `isolated` /
- * `group`, every door that writes a `position`, `permission` or `capability`
+ * objectstack ADR-0131 D3, stage W (objectstack#22895): under `isolated`,
+ * every door that writes a `position`, `permission` or `capability`
  * item asks `walledCatalogWriteVerdict` (`@objectstack/metadata-core`), which
  * admits `isSystem` and the `PLATFORM_ADMIN` posture rung and refuses everyone
  * else, whatever they hold. That covers the `/meta` save, reset, publish and
@@ -224,7 +224,7 @@ const createButton = () => screen.queryByRole('button', { name: new RegExp(t('en
 describe('walledCatalogReadOnly: the posture, the type and the operator rung (objectui#12183)', () => {
   it('is true only for a non-operator, on a catalog type, under a wall', () => {
     for (const type of ['position', 'permission', 'capability']) {
-      for (const wall of ['isolated', 'group'] as const) {
+      for (const wall of ['isolated'] as const) {
         expect(walledCatalogReadOnly({ type, posture: wall, isPlatformOperator: false })).toBe(true);
         expect(walledCatalogReadOnly({ type, posture: wall, isPlatformOperator: true })).toBe(false);
       }
@@ -246,7 +246,7 @@ function mountList(type: string, search = '?scope=environment') {
 }
 
 describe('the catalog list under a wall (objectui#12183)', () => {
-  for (const wall of ['isolated', 'group'] as const) {
+  for (const wall of ['isolated'] as const) {
     for (const entry of [PERMISSION_ENTRY, POSITION_ENTRY]) {
       it(`${wall}: a tenant holding manage_metadata gets no New, no live switch, and the server rule on ${entry.type}`, async () => {
         posture = wall;

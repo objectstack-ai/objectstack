@@ -39,7 +39,7 @@ const AGENTS: Row[] = [
     { name: 'build', instructions: 'Build.' },
 ];
 
-function boot(opts: { posture?: 'single' | 'group' | 'isolated'; agents?: Row[] | null; disabled?: Set<string> } = {}) {
+function boot(opts: { posture?: 'single' | 'isolated'; agents?: Row[] | null; disabled?: Set<string> } = {}) {
     const tables: Record<string, Row[]> = { [LEDGER]: [] };
     const writes: Row[] = [];
     const matches = (row: Row, where: Row | undefined): boolean =>
@@ -179,7 +179,7 @@ describe('the activation door — a customer agent', () => {
         expect(await agentSwitchedOff(h.engine, SEALED)).toBe(false);
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`\`${posture}\`: the switch is the platform operator's (ADR-0126 §5) — a tenant admin is refused 403`, async () => {
             const h = boot({ posture });
 

@@ -30,7 +30,7 @@ import { getLazyFieldWidget, useStandardUnitLabel, useUnitCatalog } from '@objec
 // Their TSDoc carries the rationale that used to be repeated in each copy.
 // See `paramNeedsDependentValues` below for why this surface ORs them;
 // ⛔ never copied into a local literal, and ⛔ never merged into one set.
-import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, bulkConfirmSumFields, csvBlob, declaresQuantityUnit, declaredNameField, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
+import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, bulkConfirmSumFields, csvBlob, declaresQuantityUnit, declaredNameField, dialogParamDefault, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
 import { useBulkExecutor, type BulkExecutorOptions, type BulkResult } from '../hooks/useBulkExecutor';
 import { hasMultiValueShape, type MultiValueFieldDef } from '../hooks/multiValueFields';
@@ -207,14 +207,24 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     if (def?.operation !== 'update') return false;
     return hasMultiValueShape(objectFields?.[p.name]);
   }, [def?.operation, objectFields]);
-  const initialParamValues = useMemo<Record<string, unknown>>(() => {
-    const v: Record<string, unknown> = {};
+  // The defaults of the params `held` has no value for, worked out now: a
+  // default of `today()` is the day this dialog opens (objectstack#48143).
+  const defaultsBeyond = (held: Record<string, unknown>): Record<string, unknown> => {
+    const v = { ...held };
     for (const p of declaredParams) {
-      if (p.default !== undefined) v[p.name] = p.default;
+      if (p.default === undefined || p.name in v) continue;
+      const value = dialogParamDefault(p.name, p.default, { type: p.type, timeZone: organizationTimezone, scope: predicateScope });
+      if (value !== undefined) v[p.name] = value;
     }
     return v;
+  };
+  const initialParamValues = useMemo<Record<string, unknown>>(
+    () => defaultsBeyond({}),
+    // `open`: each opening works them out again, or a page left open overnight
+    // would offer yesterday.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [def?.name]);
+    [open, def?.name],
+  );
 
   const [entered, setValues] = useState<Record<string, unknown>>(initialParamValues);
   // Of those, the ones asked for with what is entered now, and whether each is
@@ -275,6 +285,13 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     setRetrying(null);
     setStep('params');
   }, [open, def?.name, initialParamValues, declaredParams.length, reset]);
+
+  // The organization's zone served after the dialog opened fills the day it
+  // was waiting for, and touches nothing the person entered.
+  useEffect(() => {
+    if (open && organizationTimezone) setValues(defaultsBeyond);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, organizationTimezone]);
 
   // Resolve picker-param ids into display labels for the confirm step. The
   // widgets show labels while picking, but the committed value is just id(s);

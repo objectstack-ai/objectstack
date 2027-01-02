@@ -58,16 +58,16 @@ trimmed here):
 {
   "manifestId": "app.objectstack.hotcrm",
   "displayName": "HotCRM",
-  "tagline": "Leads, orders, projects, cash and expenses in one open-source business system.",
-  "businessFunctions": ["sales", "finance", "project"],
-  "license": "Apache-2.0",
+  "tagline": "Open-source sales CRM, from the first lead to the signed contract.",
+  "businessFunctions": ["sales"],
+  "license": "AGPL-3.0-only",
   "iconUrl": "https://raw.githubusercontent.com/objectstack-ai/hotcrm/main/assets/icon.svg",
   "homepageUrl": "https://www.hotcrm.com",
   "readmePath": "README.md",
   "translations": {
     "zh-CN": {
-      "description": "线索、订单、项目、回款、报销，一套开源的业务系统。……",
-      "tagline": "线索、订单、项目、回款、报销，一套开源的业务系统",
+      "description": "开源的销售 CRM，从第一条线索到签下合同。……",
+      "tagline": "开源的销售 CRM，从第一条线索到签下合同",
       "readme": "README.zh-CN.md"
     }
   }
@@ -264,6 +264,7 @@ The flags that shape a listing, on top of the overrides in the table above:
 | `--readme-file` | Reads the README from that path at publish time. Not together with `--readme` |
 | `--pre-release` | Marks the version a pre-release; a version like `1.3.0-beta.1` is marked one anyway |
 | `--submit` | Submits the new version for marketplace review. Needs `marketplace` visibility and a complete listing |
+| `--dry-run` | Prints what would be sent, in every language, with the artifact's checksum, and stops. Needs no key, so whoever approves the publish can read it first |
 | `--note` | Release notes for this version, in place of the file `releaseNotesPath` names |
 
 What review checks is the control plane's business. What you see is what the CLI
@@ -277,6 +278,10 @@ again. On success it prints the version's listing status:
 | `draft` | Not submitted. With `marketplace` visibility the CLI reminds you to pass `--submit` |
 | `pending_review` | Waiting for a platform admin to approve or reject it |
 | `approved` | Live in the public catalog |
+
+When you passed `--submit` or `--auto-approve` and the version was stored without
+that review or approval, the command says so and exits `1`, so a workflow does
+not stay green over a version nobody can find.
 
 A first beta is listed like any other approved version. While every version of
 your app is a pre-release, its page offers the newest one, says that it is a
@@ -325,10 +330,10 @@ the detail.
    under a sample order) or when an added record requires it, and so do the
    sample records it needs itself. A record under a sample's name that
    nothing shows to be a sample stays too. The confirm says how
-   many records go and how many stay, and the result says it again
-   ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment the purge also keeps the sample records that added ones
-   depend on; the confirm gives no numbers there, and the result does. Behind the actions are
+   many records go and how many stay, and the result says it again, with the
+   number of records that could not be deleted when there are any
+   ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)).
+   Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they
@@ -344,6 +349,20 @@ the detail.
    sentence that says its seed loads when the server starts; start the server
    on an empty database to load it again
    ([A Deleted Seed Row Stays Deleted](/docs/data-modeling/seed-data#a-deleted-seed-row-stays-deleted)).
+
+   On a **hosted environment** the same **⋯** menu on the app's page, in that
+   environment's own Console, offers **Purge sample data** only: sample data
+   that was deleted cannot be loaded again from there. It differs in one rule.
+   A sample record that somebody changed **stays** on a hosted environment,
+   and a server of your own deletes it. The confirm gives the numbers, with the
+   changed records on a line of their own. The menu is there while sample data
+   is left, for an owner or administrator of the workspace who also holds
+   `manage_metadata`. Where the environment separates its organizations, they
+   must be its platform operator too, with an organization selected, and the
+   purge works in that organization only. Everybody else sees no menu. An environment that
+   runs an older version shows none either. Behind it are
+   `GET /api/v1/cloud-connection/installed/:manifestId/sample-data` and
+   `POST …/purge-sample-data`.
 7. **Enable and disable.** **Setup → Installed Apps** lists the apps installed
    from the marketplace, one line per app: a module package that declares
    exactly one installed app in its `manifest.dependencies` is folded under

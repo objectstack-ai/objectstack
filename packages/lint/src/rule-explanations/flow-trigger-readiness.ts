@@ -325,7 +325,9 @@ export const FLOW_TRIGGER_UNKNOWN_OBJECT_EXPLANATION: RuleExplanation = {
       'of the packages its manifest declares in `dependencies`, and platform objects. An object outside it ' +
       'is one the package never declared it may reference, and nothing it installs puts the object in ' +
       'reach until its manifest declares the dependency, so there the finding is an error and the publish ' +
-      'is refused, the verdict the dataset and view doors give the same reference. Declare a dependency on ' +
+      'is refused, the verdict the dataset and view doors give the same reference. An object of the flow\'s own ' +
+      'package that is still a draft is refused too, and the message says so: publish the object before the ' +
+      'flow, or together with it. For any other object, declare a dependency on ' +
       'the package that defines the object, or trigger the flow on an object inside the closure. A `sys_` ' +
       'name is not judged there either, a draft save is not gated, and a stored flow is judged at its next ' +
       'publish.',
@@ -354,7 +356,9 @@ export const FLOW_INPUT_UNKNOWN_OBJECT_EXPLANATION: RuleExplanation = {
     'A write into a package is judged against that package\'s closure instead: its own objects, the objects ' +
       'of the packages its manifest declares in `dependencies`, and platform objects. An object outside it ' +
       'is one the package never declared it may reference, so there the finding is an error and the publish ' +
-      'is refused, the verdict `flow-trigger-unknown-object` gives a trigger object. Declare a dependency on ' +
+      'is refused, the verdict `flow-trigger-unknown-object` gives a trigger object. An object of the flow\'s own ' +
+      'package that is still a draft is refused too, and the message says so: publish the object before the ' +
+      'flow, or together with it. For any other object, declare a dependency on ' +
       'the package that defines the object, or name an object inside the closure. A `sys_` name is not ' +
       'judged there either.',
   ],

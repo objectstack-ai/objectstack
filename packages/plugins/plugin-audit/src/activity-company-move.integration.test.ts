@@ -25,6 +25,7 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 const ACTIVITY = 'sys_activity';
 const DEAL = 'acm_deal';
 const UNIT = 'sys_business_unit';
+const USER = 'sys_user';
 const COLUMN = 'owning_company_id';
 const PACKAGE = 'com.objectstack.audit.test.activity-company-move';
 const SYS = { isSystem: true } as const;
@@ -70,6 +71,12 @@ describe('[#44086] the history of a record that was moved to another company', (
       name: UNIT, label: 'Business Unit', nameField: 'name',
       fields: { name: text('Name'), kind: text('Kind'), parent_business_unit_id: { type: 'lookup', reference: UNIT, label: 'Parent' } },
     } as any, PACKAGE);
+    if (!engine.registry.getObject(USER)) {
+      engine.registry.registerObject({
+        name: USER, label: 'User', nameField: 'name', ownership: 'none',
+        fields: { name: text('Name'), primary_business_unit_id: { type: 'lookup', reference: UNIT, label: 'Primary Unit' } },
+      } as any, PACKAGE);
+    }
     engine.registry.registerObject({ name: DEAL, label: 'Deal', fields: { name: text('Name') } } as any, PACKAGE);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
@@ -119,5 +126,24 @@ describe('[#44086] the history of a record that was moved to another company', (
     const created = (await entries(SYS)).find((r) => r.type === 'created')!;
     expect(Object.keys(meta(created).new)).toContain('name');
     expect(Object.keys(meta(created).new)).not.toContain(COLUMN);
+  });
+
+  it('[#47830] a record without a company that gets its owner names both in one entry, one by one and many at once', async () => {
+    await engine.insert(USER, { id: 'u_li', name: 'Li', primary_business_unit_id: 'bu_south' }, { context: SYS });
+    const waiting = async (name: string) => String((await engine.insert(
+      DEAL, { name, organization_id: organizationId }, { context: SYS } as any) as Row).id);
+    const one = await waiting('One');
+    const many = [await waiting('Many 1'), await waiting('Many 2')];
+    await engine.update(DEAL, { id: one, owner_id: 'u_li' }, { context: person() } as any);
+    await engine.update(DEAL, { owner_id: 'u_li' }, { where: { id: { $in: many } }, multi: true, context: person() } as any);
+    for (const id of [one, ...many]) {
+      const updated = await engine.find(ACTIVITY, {
+        where: { object_name: DEAL, record_id: id, type: 'updated' }, context: SYS,
+      }) as Row[];
+      expect(updated).toHaveLength(1);
+      expect(meta(updated[0]!).old).toEqual({ owner_id: null, [COLUMN]: null });
+      expect(meta(updated[0]!).new).toEqual({ owner_id: 'u_li', [COLUMN]: 'bu_south' });
+      expect(JSON.stringify(updated[0])).not.toMatch(/South Co/);
+    }
   });
 });

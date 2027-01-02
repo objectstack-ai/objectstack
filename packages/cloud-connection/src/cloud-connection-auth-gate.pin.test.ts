@@ -9,8 +9,8 @@
  * ## The two plugins that resolve a session, and where each consults
  *
  *  - `CloudConnectionPlugin` reads the session in ONE place
- *    (`sessionFromAuthService`, under both resolution modes). Eight of its
- *    nine doors refuse on it; `/status` reads it only to decide what it
+ *    (`sessionFromAuthService`, under both resolution modes). Ten of its
+ *    eleven doors refuse on it; `/status` reads it only to decide what it
  *    serves (#24148) and refuses no one.
  *  - `MarketplaceInstallLocalPlugin` reads it in ONE place
  *    (`resolveInstallPrincipal`), and all eight doors answer a held session
@@ -173,6 +173,16 @@ const CC_SESSION_DOORS = [
 ] as const;
 
 /**
+ * [#48217] The two sample-data doors resolve a session as the eight above do,
+ * and never reach the control plane: the environment's own service answers.
+ */
+const CC_ENVIRONMENT_DOORS = [
+    { route: `GET ${CC}/installed/:manifestId/sample-data`, url: `${ORIGIN}${CC}/installed/com.acme.gated/sample-data`, body: {} },
+    { route: `POST ${CC}/installed/:manifestId/purge-sample-data`, url: `${ORIGIN}${CC}/installed/com.acme.gated/purge-sample-data`, body: {} },
+] as const;
+const CC_GATED_DOORS = [...CC_SESSION_DOORS, ...CC_ENVIRONMENT_DOORS];
+
+/**
  * `serviceKey` is the plugin's `controlPlaneApiKey`. The default, a key, is the
  * cloud-hosted (platform-managed) shape every case below has always run in;
  * `''` (no key, and `OS_CLOUD_API_KEY` not consulted) is the self-hosted shape,
@@ -228,12 +238,12 @@ async function mountCloudConnection(mode: 'single' | 'multi', serviceKey = 'svc-
 }
 
 describe('ADR-0069 at CloudConnectionPlugin', () => {
-    it('census: nine routes, none allow-listed; eight refuse a held session and /status refuses none', async () => {
+    it('census: eleven routes, none allow-listed; ten refuse a held session and /status refuses none', async () => {
         const { rawApp } = await mountCloudConnection('single');
         const keys = [...rawApp.routes.keys()];
-        expect(keys).toHaveLength(9);
+        expect(keys).toHaveLength(11);
         for (const key of keys) expect(isAuthGateAllowlisted(key.split(' ')[1]), key).toBe(false);
-        expect(keys.filter((k) => k !== `GET ${CC}/status`).sort()).toEqual(CC_SESSION_DOORS.map((d) => d.route).sort());
+        expect(keys.filter((k) => k !== `GET ${CC}/status`).sort()).toEqual(CC_GATED_DOORS.map((d) => d.route).sort());
         // [#24148] `/status` reads the session only to decide what it serves: a
         // held session is answered, with the shape served to a caller without
         // `manage_platform_settings` — never refused.
@@ -244,9 +254,9 @@ describe('ADR-0069 at CloudConnectionPlugin', () => {
 
     for (const mode of ['single', 'multi'] as const) {
         for (const { user, gate } of HELD) {
-            it(`HELD (${gate.code}, ${mode}-environment): all eight session doors answer 403 with the gate's code, and nothing reaches the control plane`, async () => {
+            it(`HELD (${gate.code}, ${mode}-environment): all ten session doors answer 403 with the gate's code, and nothing reaches the control plane`, async () => {
                 const { rawApp, fetchCalls, credentialPath } = await mountCloudConnection(mode);
-                for (const door of CC_SESSION_DOORS) {
+                for (const door of CC_GATED_DOORS) {
                     const res = await rawApp.routes.get(door.route)!(makeC(door.url, user, door.body));
                     expect(res.status, door.route).toBe(403);
                     expect(res.payload, door.route).toEqual({ success: false, error: { code: gate.code, message: gate.message } });
@@ -297,7 +307,7 @@ describe('ADR-0069 at CloudConnectionPlugin', () => {
 
     it('anonymous: every session door still answers 401 UNAUTHENTICATED', async () => {
         const { rawApp, fetchCalls } = await mountCloudConnection('single');
-        for (const door of CC_SESSION_DOORS) {
+        for (const door of CC_GATED_DOORS) {
             const res = await rawApp.routes.get(door.route)!(makeC(door.url, undefined, door.body));
             expect(res.status, door.route).toBe(401);
             expect(res.payload?.error?.code, door.route).toBe('UNAUTHENTICATED');

@@ -1274,8 +1274,9 @@ export interface LocalInstallSeeded {
  * the timeline's `sys_activity`, whose rows are not the package's records and
  * are not what the sample-data count and the clear count), what it wrote, and
  * why each skipped row was not written: already there and left as it is
- * (`existing`), removed by a person after an earlier load (`withdrawn`), or an
- * update whose record was not found (`noRowToUpdate`).
+ * (`existing`), removed by a person after an earlier load (`withdrawn`), held
+ * back because this app's sample data was removed (`heldBack`), or an update
+ * whose record was not found (`noRowToUpdate`).
  */
 export interface LocalInstallSeededObject {
   object: string;
@@ -1284,6 +1285,8 @@ export interface LocalInstallSeededObject {
   updated: number;
   existing: number;
   withdrawn: number;
+  /** objectstack#48121 — absent from a runtime that predates it, which counts these rows as `withdrawn`. */
+  heldBack?: number;
   noRowToUpdate: number;
   errors: number;
   /**
@@ -1407,6 +1410,12 @@ export interface OrgPackageSummary {
    */
   translations?: MarketplacePackageTranslations | null;
   latest_version?: string | null;
+  /**
+   * The newest pre-release of an app that has no release yet
+   * (objectstack#48431). Absent for an app with a release, and on a control
+   * plane that does not serve it yet.
+   */
+  latest_prerelease?: Pick<MarketplacePackageVersion, 'id' | 'version' | 'is_prerelease'> | null;
 }
 export interface OrgPackagesResult {
   connected: boolean;
@@ -1743,8 +1752,12 @@ export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** objectstack#48121 — why the `unclear` rows are: the audit log could not be read, or the server keeps none. */
+  auditLogUnread?: boolean;
   /** Absent when there is none, and from a runtime that does not tell. */
   unclear?: number;
+  /** Sample rows somebody changed: a hosted environment keeps them (objectstack#48217), a server of one's own does not. */
+  edited?: number;
 }
 
 export interface LocalSampleDataResult {
@@ -1759,9 +1772,10 @@ export interface LocalSampleDataResult {
   withSampleData: boolean;
 }
 
-async function postLocalSampleAction(manifestId: string, action: 'reseed' | 'purge'): Promise<LocalSampleDataResult> {
+/** The one sender of a sample-data action, for the door under `base`. A refusal throws, with its `code` and its `status`. */
+async function postSampleAction(base: string, manifestId: string, action: 'reseed' | 'purge'): Promise<LocalSampleDataResult> {
   const path = action === 'reseed' ? 'reseed-sample-data' : 'purge-sample-data';
-  const res = await serverFetch(`${API_BASE}/install-local/${encodeURIComponent(manifestId)}/${path}`, {
+  const res = await serverFetch(`${base}/${encodeURIComponent(manifestId)}/${path}`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Accept': 'application/json' },
@@ -1771,17 +1785,18 @@ async function postLocalSampleAction(manifestId: string, action: 'reseed' | 'pur
     const message = payload?.error?.message ?? res.statusText;
     const err = new Error(typeof message === 'string' ? message : `HTTP_${res.status}`);
     (err as any).code = payload?.error?.code ?? `HTTP_${res.status}`;
+    (err as any).status = res.status;
     throw err;
   }
   return (payload?.data ?? payload) as LocalSampleDataResult;
 }
 
 export function reseedLocalSampleData(manifestId: string): Promise<LocalSampleDataResult> {
-  return postLocalSampleAction(manifestId, 'reseed');
+  return postSampleAction(`${API_BASE}/install-local`, manifestId, 'reseed');
 }
 
 export function purgeLocalSampleData(manifestId: string): Promise<LocalSampleDataResult> {
-  return postLocalSampleAction(manifestId, 'purge');
+  return postSampleAction(`${API_BASE}/install-local`, manifestId, 'purge');
 }
 
 /**
@@ -1792,17 +1807,26 @@ export function purgeLocalSampleData(manifestId: string): Promise<LocalSampleDat
  * records the purge would report and leave in place. `kept` is the rows it
  * would leave because records people added depend on them; absent when none.
  */
-export interface LocalSampleDataCount {
+export interface LocalSampleDataCount extends SampleDataCount {
+  unidentified: number;
+}
+
+/** What a purge of one app's sample data would do now: what both doors' counts have in common. */
+export interface SampleDataCount {
   manifestId: string;
   count: number;
-  unidentified: number;
   kept?: KeptSampleRows;
 }
 
 /** {@link LocalSampleDataCount}, or `null` when the count could not be read (refused, failed, or no count in the answer). */
-export async function countLocalSampleData(manifestId: string): Promise<LocalSampleDataCount | null> {
+export function countLocalSampleData(manifestId: string): Promise<LocalSampleDataCount | null> {
+  return readSampleDataCount(`${API_BASE}/install-local`, manifestId);
+}
+
+/** The one reader of a sample-data count, for the door under `base`. */
+async function readSampleDataCount(base: string, manifestId: string): Promise<LocalSampleDataCount | null> {
   try {
-    const res = await serverFetch(`${API_BASE}/install-local/${encodeURIComponent(manifestId)}/sample-data`, {
+    const res = await serverFetch(`${base}/${encodeURIComponent(manifestId)}/sample-data`, {
       credentials: 'include',
       headers: { 'Accept': 'application/json' },
     });
@@ -1818,5 +1842,38 @@ export async function countLocalSampleData(manifestId: string): Promise<LocalSam
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * objectstack#48217 — the same two calls on a hosted environment, on the
+ * environment's own origin. They take the app's manifest id, or the base id of
+ * an unmanaged copy. An older environment answers the count `404`, or a page
+ * of HTML: `null`, and the page offers no purge.
+ */
+const HOSTED_SAMPLE_DATA = '/api/v1/cloud-connection/installed';
+
+/** {@link SampleDataCount} of a hosted environment's app, or `null` when it gave none. */
+export function countHostedSampleData(manifestId: string): Promise<SampleDataCount | null> {
+  return readSampleDataCount(HOSTED_SAMPLE_DATA, manifestId);
+}
+
+/**
+ * Why a hosted purge gave no numbers. `denied` and `notReady` deleted nothing;
+ * `unknown` is every other failure, where some rows may be gone.
+ */
+export type HostedPurgeRefusal = 'denied' | 'notReady' | 'unknown';
+
+/** Purge the sample data of a hosted environment's app. Sent once: a failure is never retried here. */
+export async function purgeHostedSampleData(
+  manifestId: string,
+): Promise<({ ok: true } & Pick<LocalSampleDataResult, 'deleted' | 'errors' | 'kept'>) | { ok: false; refused: HostedPurgeRefusal }> {
+  try {
+    const { deleted, errors, kept } = await postSampleAction(HOSTED_SAMPLE_DATA, manifestId, 'purge');
+    return typeof deleted === 'number' ? { ok: true, deleted, errors, kept } : { ok: false, refused: 'unknown' };
+  } catch (err: any) {
+    const denied = err?.status === 401 || err?.status === 403;
+    const notReady = err?.code === 'SERVICE_UNAVAILABLE' || err?.code === 'RESOURCE_NOT_FOUND';
+    return { ok: false, refused: denied ? 'denied' : notReady ? 'notReady' : 'unknown' };
   }
 }

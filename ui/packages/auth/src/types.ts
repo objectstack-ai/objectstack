@@ -410,7 +410,9 @@ export interface AuthPublicConfig {
      * most 40 characters) the host already resolved in the request language.
      * The console register page draws it as given, as one line of small text
      * under its description, for an ordinary sign-up only
-     * (not an invitation sign-up, not the deployment's first account). Absent
+     * (not an invitation sign-up, not the deployment's first account). With
+     * an `application` (`heading`, optional `tagline` and `iconUrl`) the page
+     * draws it and the lines in a panel beside the form instead. Absent
      * ⇒ the register page says nothing of the kind.
      */
     signUpOffer?: SignUpOfferText;

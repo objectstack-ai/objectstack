@@ -106,8 +106,8 @@ describe('[ADR-0131 D12 items 7–8] walledCatalogWriteVerdict — under a wall 
     /** Catalog and non-catalog types alike, plus the package doors' subject. */
     const TYPES = [...SECURITY_CATALOG_TYPES, 'object', 'view', 'flow', 'app', 'dashboard', 'translation', 'package', 'sys_metadata'];
 
-    it('refuses a non-operator write of every type under `isolated` and `group`', () => {
-        for (const tenancyPosture of ['isolated', 'group'] as const) {
+    it('refuses a non-operator write of every type under `isolated`', () => {
+        for (const tenancyPosture of ['isolated'] as const) {
             for (const type of TYPES) {
                 const v = walledCatalogWriteVerdict({ type, tenancyPosture, ...TENANT });
                 expect(v.allowed, `${type} under ${tenancyPosture}`).toBe(false);
@@ -117,7 +117,7 @@ describe('[ADR-0131 D12 items 7–8] walledCatalogWriteVerdict — under a wall 
 
     it('a MEMBER-rung holder is refused as a TENANT_ADMIN-rung one is: the rung decides, not what is held', () => {
         for (const type of ['object', 'permission']) {
-            expect(walledCatalogWriteVerdict({ type, tenancyPosture: 'group', callerPosture: 'MEMBER' }).allowed, type).toBe(false);
+            expect(walledCatalogWriteVerdict({ type, tenancyPosture: 'isolated', callerPosture: 'MEMBER' }).allowed, type).toBe(false);
         }
     });
 
@@ -132,11 +132,11 @@ describe('[ADR-0131 D12 items 7–8] walledCatalogWriteVerdict — under a wall 
             flow: "a 'flow' metadata item",
         };
         for (const [type, subject] of Object.entries(subjects)) {
-            const v = walledCatalogWriteVerdict({ type, tenancyPosture: 'group', ...TENANT });
+            const v = walledCatalogWriteVerdict({ type, tenancyPosture: 'isolated', ...TENANT });
             expect(v.allowed).toBe(false);
             const message = (v as { message: string }).message;
             expect(message.split(': ')[0], type).toBe(`Creating, changing or deleting ${subject} requires the platform operator`);
-            expect(message, type).toContain("'group' tenancy posture");
+            expect(message, type).toContain("'isolated' tenancy posture");
             expect(message, type).toContain('ADR-0131 D3, D12 items 7–8, D11');
             expect(message, type).toContain('`manage_metadata`');
             expect(message, type).toContain('an environment of its own');
@@ -158,7 +158,7 @@ describe('[ADR-0131 D12 items 7–8] walledCatalogWriteVerdict — under a wall 
         for (const type of TYPES) {
             expect(walledCatalogWriteVerdict({ type, tenancyPosture: 'isolated', callerPosture: PLATFORM_OPERATOR_POSTURE }), type)
                 .toEqual({ allowed: true });
-            expect(walledCatalogWriteVerdict({ type, tenancyPosture: 'group', isSystem: true }), type)
+            expect(walledCatalogWriteVerdict({ type, tenancyPosture: 'isolated', isSystem: true }), type)
                 .toEqual({ allowed: true });
         }
     });

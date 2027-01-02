@@ -10,8 +10,8 @@ MongoDB Standard Driver Protocol
 
 Describes the MongoDB connection settings and capabilities.
 
-Since 19.2 the platform no longer opens this driver. This definition only
-reads a configuration that is already stored, and protects its credentials.
+Since 19.2 the platform no longer opens this driver. This definition is kept
+so that a stored configuration still parses and its credentials stay withheld.
 
 ENFORCED as of #4410. This block used to claim it was "used by the Platform
 to validate `datasource.config` when `driver: 'mongo'`", which was false: the

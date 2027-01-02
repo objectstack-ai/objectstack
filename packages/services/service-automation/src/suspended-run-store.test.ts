@@ -959,7 +959,7 @@ describe('ObjectStoreSuspendedRunStore — organization attribution (cloud#1395)
         const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
 
         // A member of A and B, active in B, whose flow touches an A record —
-        // the `group`-posture shape where actor-first measurably misfiles.
+        // the shape where actor-first measurably misfiles.
         await store.save({
             ...baseRun(),
             context: {

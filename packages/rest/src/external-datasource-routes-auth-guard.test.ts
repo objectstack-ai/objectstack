@@ -624,7 +624,7 @@ describe('[#9901] the family requires a capability above authentication', () => 
 
 // ── [ADR-0131 D3 · D12 items 7–8 · D11] the import is a write to the environment's catalog ──
 //
-// Under a walled tenancy posture (`isolated`, `group`) every organization shares
+// Under a walled tenancy posture (`isolated`) every organization shares
 // the environment's metadata catalog, and every write to it is the platform
 // operator's: the one predicate is `walledCatalogWriteVerdict`
 // (`@objectstack/metadata-core`), which the `/meta` save door asks after its
@@ -688,7 +688,7 @@ function mountWithTenancy(opts: {
 }
 
 describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the import is the platform operator\'s, like every write to the environment\'s catalog', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: an organization administrator holding both federation capabilities is refused the import 403 PERMISSION_DENIED, before the service is looked up`, async () => {
       const { table, service, lookups } = mountWithTenancy({ tenancy: { posture }, posture: 'TENANT_ADMIN' });
 
@@ -705,18 +705,18 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the import i
   }
 
   it('the refusal is the walled verdict the metadata save door answers for an object, not a sentence of this family\'s own', async () => {
-    const { table } = mountWithTenancy({ tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN' });
+    const { table } = mountWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
 
     const { body } = await call(table, IMPORT_ROUTE, {});
 
-    const verdict = walledCatalogWriteVerdict({ type: 'object', tenancyPosture: 'group', callerPosture: 'TENANT_ADMIN' });
+    const verdict = walledCatalogWriteVerdict({ type: 'object', tenancyPosture: 'isolated', callerPosture: 'TENANT_ADMIN' });
     expect(verdict.allowed).toBe(false);
     expect(body?.error?.message).toBe(verdict.allowed ? undefined : verdict.message);
   });
 
   it('the capability gate still answers first: a caller lacking the write capability is told which capability, not the posture', async () => {
     const { table, service } = mountWithTenancy({
-      tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN', grants: [READ_CAPABILITY],
+      tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN', grants: [READ_CAPABILITY],
     });
 
     const { statusCode, body } = await call(table, IMPORT_ROUTE, {});
@@ -729,7 +729,7 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the import i
   });
 
   it('a read writes no catalog item: the same organization administrator still lists the remote tables under a wall', async () => {
-    const { table, service } = mountWithTenancy({ tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN' });
+    const { table, service } = mountWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
 
     const { statusCode, body } = await call(table, LIST_ROUTE, {});
 
@@ -739,7 +739,7 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the import i
   });
 
   it('control: the platform operator imports under a wall', async () => {
-    const { table, service } = mountWithTenancy({ tenancy: { posture: 'group' }, posture: 'PLATFORM_ADMIN' });
+    const { table, service } = mountWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'PLATFORM_ADMIN' });
 
     const { statusCode, body } = await call(table, IMPORT_ROUTE, {});
 
@@ -780,7 +780,7 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the import i
 const REFRESH_ROUTE = FAMILY.find((r) => r.call === 'refreshCatalog')!;
 
 describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the catalog refresh is the platform operator\'s, like every write to the environment\'s catalog', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: an organization administrator holding both federation capabilities is refused the refresh 403 PERMISSION_DENIED, before the service is looked up`, async () => {
       const { table, service, lookups } = mountWithTenancy({ tenancy: { posture }, posture: 'TENANT_ADMIN' });
 
@@ -797,18 +797,18 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the catalog 
   }
 
   it('the refusal is the walled verdict the metadata save door answers for an external catalog', async () => {
-    const { table } = mountWithTenancy({ tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN' });
+    const { table } = mountWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
 
     const { body } = await call(table, REFRESH_ROUTE, {});
 
-    const verdict = walledCatalogWriteVerdict({ type: 'external_catalog', tenancyPosture: 'group', callerPosture: 'TENANT_ADMIN' });
+    const verdict = walledCatalogWriteVerdict({ type: 'external_catalog', tenancyPosture: 'isolated', callerPosture: 'TENANT_ADMIN' });
     expect(verdict.allowed).toBe(false);
     expect(body?.error?.message).toBe(verdict.allowed ? undefined : verdict.message);
   });
 
   it('the capability gate still answers first: a caller lacking the write capability is told which capability, not the posture', async () => {
     const { table, service } = mountWithTenancy({
-      tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN', grants: [READ_CAPABILITY],
+      tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN', grants: [READ_CAPABILITY],
     });
 
     const { statusCode, body } = await call(table, REFRESH_ROUTE, {});
@@ -821,7 +821,7 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture the catalog 
   });
 
   it('control: the platform operator refreshes under a wall', async () => {
-    const { table, service } = mountWithTenancy({ tenancy: { posture: 'group' }, posture: 'PLATFORM_ADMIN' });
+    const { table, service } = mountWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'PLATFORM_ADMIN' });
 
     const { statusCode, body } = await call(table, REFRESH_ROUTE, {});
 

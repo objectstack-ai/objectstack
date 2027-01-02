@@ -1435,6 +1435,13 @@ for you.
   that step to a handler, for example one that sends the record back to its
   owner, and the engine routes the refusal there instead: the decision answers
   normally and the run finishes without an administrator.
+
+  **A recall is different.** It goes on down the `reject` branch, and when a step
+  there fails the recall stands and `POST …/recall` still answers **200**: the
+  request is withdrawn and the record is unlocked, but what the step should have
+  written is missing. The answer then carries `outcome: 'continuation_failed'`,
+  with the reason in `resumeError`, and the person who pressed **Recall** sees a
+  warning instead of the usual message. A `fault` edge helps here too.
 </Callout>
 
 </Steps>

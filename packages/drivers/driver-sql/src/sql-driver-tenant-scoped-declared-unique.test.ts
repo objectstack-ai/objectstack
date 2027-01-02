@@ -698,9 +698,9 @@ describe('#8554 — five tenant-scoped declared unique indexes become per-organi
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('postureIndependence', () => {
-    it('materializes the same key parts under single / group / isolated, on all five', async () => {
+    it('materializes the same key parts under single / isolated, on all five', async () => {
       for (const sub of SUBJECTS) {
-        for (const posture of ['single', 'group', 'isolated']) {
+        for (const posture of ['single', 'isolated']) {
           process.env.OS_TENANCY_POSTURE = posture;
           const d = makeDriver();
           await d.initObjects(app(sub, 'fixed') as any);

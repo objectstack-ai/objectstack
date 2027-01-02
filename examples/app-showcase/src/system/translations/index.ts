@@ -559,6 +559,7 @@ export const ShowcaseTranslationBundle = {
             bulkActions: {
               // `count` ticked tasks, and the total of their hours.
               showcase_recalc_selection: { confirmText: '重算所选 {{ count }} 个任务的工时，合计 {{ sum.estimate_hours }} 小时？' },
+              set_start_date: { label: '设置开始日期', params: { start_date: { label: '开始日期' } } },
             },
           },
         },

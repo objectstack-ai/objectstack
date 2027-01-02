@@ -244,6 +244,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "取り下げ",
         description: "このリクエストを取り下げますか？承認者は操作できなくなり、レコードのロックが解除されます。レコードの値は、リクエスト前の値に戻ることがあります。",
         successMessage: "「{{ result.request.record_title }}」を取り下げました",
+        outcomeMessages: {
+          continuation_failed: "「{{ result.request.record_title }}」を取り下げましたが、その後の処理の一部が実行されませんでした。レコードを確認し、以前の状態のままであれば管理者に連絡してください。"
+        },
         params: {
           comment: {
             label: "コメント"

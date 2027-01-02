@@ -557,6 +557,7 @@
     "api/SetAiAnswerFeedbackResponse",
     "api/SetPresenceRequest",
     "api/SetPresenceResponse",
+    "api/SignUpOfferApplication",
     "api/SignUpOfferText",
     "api/SimpleCursorPosition",
     "api/SimplePresenceState",

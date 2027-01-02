@@ -81,7 +81,7 @@ describe('refuseUndeclaredExternalObjectScope — the boot refusal', () => {
     ]);
   });
 
-  it.each(['isolated', 'group'] as const)('under `%s` the refusal names the objects and the three ways out', (posture) => {
+  it.each(['isolated'] as const)('under `%s` the refusal names the objects and the three ways out', (posture) => {
     let thrown: unknown;
     try {
       refuseUndeclaredExternalObjectScope(posture, objects);
@@ -216,15 +216,6 @@ describe('SecurityPlugin — the Layer 0 door, for an external object registered
     expect(logger.warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes("'ext_customer' states none"))).toHaveLength(1);
   });
 
-  it('under `group` the same object is denied', async () => {
-    const { plugin } = await bootWith([], { posture: 'group' });
-    const schema = undeclared();
-    (plugin as any).ql.getSchema = () => schema;
-    (plugin as any).metadata.get = async () => schema;
-    const filter = await (plugin as any).getReadFilter('ext_customer', { ...MEMBER_CTX, accessible_org_ids: ['org-1', 'org-2'] });
-    expect(filter).toBe(RLS_DENY_FILTER);
-  });
-
   it('`tenancy.tenantField` naming another column is denied the same way', async () => {
     const { plugin } = await bootWith([]);
     const schema = undeclared({ tenancy: { enabled: true, tenantField: 'remote_org' } });
@@ -294,12 +285,6 @@ describe('SecurityPlugin — the write wall, for an external object registered a
     expect(verdict?.admitted).toBe(false);
     expect(verdict?.message).toContain("'ext_customer' states none");
     expect(verdict?.message).not.toContain('active organization');
-  });
-
-  it('under `group` the same insert is refused', async () => {
-    const verdict = await insertVerdict(undeclared(), { ...MEMBER_CTX, accessible_org_ids: ['org-1', 'org-2'] }, 'group');
-    expect(verdict?.admitted).toBe(false);
-    expect(verdict?.message).toContain("'ext_customer' states none");
   });
 
   it('CONTROL: the declared shared object admits the same insert', async () => {

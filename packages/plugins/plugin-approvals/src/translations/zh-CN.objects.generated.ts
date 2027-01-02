@@ -244,6 +244,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "撤回",
         description: "撤回该请求？撤回后审批人将无法继续处理，记录随即解锁。记录的值可能会恢复到提交请求之前。",
         successMessage: "已撤回“{{ result.request.record_title }}”",
+        outcomeMessages: {
+          continuation_failed: "已撤回“{{ result.request.record_title }}”，但后续步骤没有全部执行。请查看这条记录，如果状态还是原来的，请告诉管理员。"
+        },
         params: {
           comment: {
             label: "备注"

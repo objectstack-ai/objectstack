@@ -169,8 +169,7 @@ function cascadeReachOf(set: CascadeDeleteSet, object: string, id: unknown): Map
  * `FILTER_OPERATORS`' `$contains` docblock (`@objectstack/spec`) declares for
  * a JSON-stored column: `driver-sql` (and `driver-sqlite-wasm` and the local
  * `driver-turso`, which extend it) compiles a per-dialect membership
- * construct, `driver-memory` a mingo `$elemMatch`, and `driver-mongodb` the
- * same `$elemMatch`. No public filter surface is widened: `$contains` is
+ * construct. No public filter surface is widened: `$contains` is
  * already declared, and this is the only construction site that changes.
  *
  * Membership answers EXACTLY on a well-formed slot, but a backend that does

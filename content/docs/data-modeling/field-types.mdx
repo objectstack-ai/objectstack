@@ -296,11 +296,18 @@ decimals than its currency has, declare `currencyConfig.maxDecimals: 'currency'`
 that more decimals are meant. See [Typed amounts](/docs/data-modeling/currency#typed-amounts).
 
 **In the Console:** a numeric input with the currency's symbol. The read-only display, the
-grid cell, the input's `step` and the rounding applied when the input loses focus all use the
+grid cell and the input's `step` all use the
 currency's CLDR fraction digits, so a JPY amount shows no decimals and a KWD amount shows three. With no
 currency resolved at all, an amount shows two decimals. A `record`-mode amount resolves only
-its own record's code, never the tenant default; while the record names no code, the input
-does not round what is typed. A field-level `currency` key is
+its own record's code, never the tenant default.
+
+An amount typed with more decimals than its currency has is refused wherever it is typed (a form, a
+list cell, a line table, a dialog), with the number of places it may have; it is never rounded.
+`currencyConfig.maxDecimals` changes the limit: with `'any'` there is none, and with `'currency'` it
+is the server's, so there is none either while no currency is known or for a code CLDR does not
+list. Studio's field editor sets it. An amount that stays as it is stored is not judged.
+
+A field-level `currency` key is
 refused: the currency is `currencyConfig`. The input is a native number box; see
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 

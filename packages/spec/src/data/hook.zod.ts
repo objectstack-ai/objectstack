@@ -1935,6 +1935,60 @@ export const HookContextSchema = lazySchema(() => z.object({
   ),
 
   /**
+   * Referential-Restore Marker
+   * `true` exactly when THIS write is the engine putting back a reference that
+   * a delete cleared: the by-id UPDATE a recycle-bin restore issues against a
+   * row whose `lookup`, `tree` or `user` field named the restored record when
+   * it was deleted (filling the slot, or on a `multiple: true` field adding the
+   * member again). Also `true` on the undo of that update, which empties the
+   * slot again when the restore fails later and no transaction takes the
+   * re-link back. Present in both phases (`beforeUpdate`, `afterUpdate`).
+   * Absent on every other dispatch; read it as
+   * `ctx.referentialFieldRestore === true`.
+   *
+   * The restore twin of {@link referentialFieldClear}: that key marks the
+   * clear, this one the write that takes the clear back. No write carries both.
+   *
+   * ## Why a declared key
+   *
+   * The re-link runs as the person who restores, so `ctx.user`, `ctx.session`
+   * and `ctx.input` are what a hand edit filling the same empty lookup carries.
+   * An app guard that freezes settled records yields to the clear by
+   * `referentialFieldClear`. With no key for the re-link it refused that one,
+   * and one refusal takes back the whole restore: a record deleted by mistake
+   * could not come back once a frozen record had named it.
+   *
+   * It is a key of its own, not a wider `referentialFieldClear`: a reader of
+   * that key relies on the slot being emptied.
+   *
+   * ## Trust model
+   *
+   * Server-derived: the engine sets it from its own record of the write it
+   * issued, never from the caller's context or options, so no request can
+   * supply it. A write a hook issues through `ctx.api` while the restore runs
+   * is a write of its own and does not carry it. It is a signal to app code,
+   * not an authorization input.
+   *
+   * It is not on the hooks of the restored record itself: no update runs
+   * there, and `beforeRestore` / `afterRestore` are its events.
+   *
+   * Being declared, it is carried across the QuickJS sandbox boundary by
+   * contract (`buildSandboxContext` / `installCtx` in `packages/runtime`).
+   * OPTIONAL for the same reason `referentialFieldClear` is. The engine writes
+   * `true` or omits it — it never writes `false`.
+   */
+  referentialFieldRestore: z.boolean().optional().describe(
+    "Engine-produced marker: true exactly when this write is a recycle-bin restore putting back a reference "
+    + 'that the delete cleared (the update filling — or, for multiple: true, adding the member back to — a '
+    + 'lookup, tree or user field of another record), or the undo of that write when the restore fails, in '
+    + 'both phases of that update. Absent on every other write, including a user filling the same field by hand; '
+    + 'read as `ctx.referentialFieldRestore === true`. The restore twin of referentialFieldClear: a guard that '
+    + 'yields to the clear should yield to this write too, or the deleted record cannot be restored. '
+    + 'Set by the engine on that one write only: a write a hook issues through ctx.api while the restore runs '
+    + 'does not carry it. Carried across the sandbox boundary by contract; server-derived and never client-supplied.',
+  ),
+
+  /**
    * Cascade-Delete Marker
    * `true` exactly when THIS delete is one the engine's cascade issued — the
    * child DELETE `cascadeDeleteRelations` performs for each row that

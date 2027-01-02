@@ -17,7 +17,7 @@
  * Such a row rerouted every organization's approvals for its delegator.
  *
  * The rule is the same in every posture (ADR-0131 D11), so each case runs
- * under `isolated` and `group`; `single` gets the Default Organization case,
+ * under `isolated`; `single` gets the Default Organization case,
  * where D9 stamps the delegation and the record alike.
  */
 
@@ -172,7 +172,7 @@ const WALLED_SEED = () => ({
   ],
 });
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`OOO delegation under the '${posture}' wall — a delegation applies only in its own organization`, () => {
     let r: ReturnType<typeof rig>;
     beforeEach(() => { r = rig(posture, WALLED_SEED()); });

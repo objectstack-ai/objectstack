@@ -63,6 +63,7 @@ import {
   type DatasourceEnvCredentialSource,
 } from './datasource-env-credential.js';
 import { urlCredentialKeys } from './datasource-credential-migration.js';
+import { retiredDatasourceDriverError, RetiredDatabaseDriverError } from './retired-database-driver.js';
 import { resolveDriverId } from '@objectstack/spec/data';
 
 /** Does this connection take a credential that its config does not bring itself? */
@@ -948,6 +949,14 @@ export class DatasourceConnectionService {
         opts.mappedObjects,
       );
     }
+    // A retired driver (MongoDB, the in-memory engine) whose stored credential
+    // cannot be read: blaming the secret would send the operator after the
+    // wrong fault. With a readable one the factory answers, and refuses these
+    // itself unless the host supplied a factory that builds them.
+    const retired = record.external?.credentialsRef ? retiredDatasourceDriverError(record) : undefined;
+    if (retired && !(await this.canReadCredential(record.external!.credentialsRef!))) {
+      return this.handleFailure(record, 'failed-degraded', retired.message, opts.context, opts.objects, opts.mappedObjects, retired);
+    }
 
     // Credential resolution (ADR-0062 D3) — FAIL-CLOSED, and done *before* the
     // build try-block so a fail-fast verdict propagates (rather than being
@@ -1516,6 +1525,15 @@ export class DatasourceConnectionService {
     this.awaitingLend.clear();
   }
 
+  /** Does the secret store answer this reference with a value? */
+  private async canReadCredential(credentialsRef: string): Promise<boolean> {
+    try {
+      return Boolean(await this.cfg.secrets?.resolve?.(credentialsRef));
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Apply the D5 connect-failure policy (also covers D3 credential failures).
    *
@@ -1627,7 +1645,9 @@ export class DatasourceConnectionService {
     if (!resolveAllowDriverConnectFailure()) {
       throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause, isDefault)}`);
     }
-    const until = recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.';
+    const until = recovery ?? (cause instanceof RetiredDatabaseDriverError
+      ? 'until it is pointed at a supported database AND the server is restarted.'
+      : 'until it is reachable AND the server is restarted: nothing re-runs the connect.');
     const consequence = isDefault
       ? defaultDegradedBootConsequence(cause, until)
       : `starting anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE ` +

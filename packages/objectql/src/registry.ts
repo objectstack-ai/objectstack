@@ -746,7 +746,7 @@ export function applySystemFields(
  *
  * No `name` on the entry: each driver derives its own (SQL's `buildIndexName` is
  * table-qualified, which a hardcoded name could not be without colliding across
- * tables on Postgres; Mongo's index names are per-collection). `unique` is left
+ * tables on Postgres). `unique` is left
  * at its default `false` — a plain lookup index, never a constraint.
  *
  * Idempotent, via {@link declaresTenantIndex}: it runs twice on every

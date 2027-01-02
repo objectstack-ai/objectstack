@@ -16,6 +16,8 @@
  * `permission_set_id` is a plain text column beside `permission_set`.
  */
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/cloud-connection';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
@@ -1095,7 +1097,7 @@ describe('ADR-0131 D10 --apply — idempotent, resumable, gated', () => {
       async () => {
         const c = catalog();
         const l = ledger();
-        const report = await apply(c, l, { posture: 'group' });
+        const report = await apply(c, l, { posture: 'isolated' });
         const promotion = report.steps.find((s) => s.step === 'template-promotion')!;
         expect(promotion.status).toBe('blocked');
         expect(promotion.summary).toMatchObject({ conflicts: 1, promoted: 0 });
@@ -2510,7 +2512,7 @@ describe('ADR-0131 D10 --apply — under a wall, the rewrite gate names the act 
   it('⭐ declared and editable: add the missing sets through the metadata door alone, as the door itself answers', async () => {
     db.exec(DECLARED);
     const lock = lockAnswering({ editable: true });
-    const report = await apply(await declaring({}), ledger(), { posture: 'group', lock });
+    const report = await apply(await declaring({}), ledger(), { posture: 'isolated', lock });
 
     const remedy = remedyOf(blockerOf(step(report, 'rewrite'), 'position zz_env '));
     expect(remedy).not.toContain(POINTER);

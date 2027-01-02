@@ -201,7 +201,7 @@ const open: SqlDriver[] = [];
  *                                    sweep reaches it (ADR-0131 D1), the
  *                                    deployment-wide one does — see the header.
  */
-async function boot(posture?: 'single' | 'isolated' | 'group', opts: BootOptions = {}): Promise<Booted> {
+async function boot(posture?: 'single' | 'isolated', opts: BootOptions = {}): Promise<Booted> {
   const driver = new SqlDriver({
     client: 'better-sqlite3',
     connection: { filename: ':memory:' },

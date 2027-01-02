@@ -90,8 +90,7 @@ const SEED_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 
 /**
  * The subject: a platform operator whose session has no active organization.
- * ONE context for every posture; it holds a membership, so under `group` it
- * is not the empty-set case either.
+ * ONE context for every posture; it holds a membership.
  */
 const OPERATOR_NO_ORG = {
   userId: 'usr_admin',
@@ -111,7 +110,7 @@ const MEMBER_NO_ORG = {
   accessible_org_ids: [OWN_ORG],
 };
 
-type Posture = 'isolated' | 'group';
+type Posture = 'isolated';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -222,7 +221,7 @@ const expectNoActiveOrganizationRefusal = (outcome: Outcome) => {
 const expectAdmitted = (outcome: Outcome) =>
   expect(outcome, 'expected the write to be admitted').toEqual({ ok: true });
 
-for (const posture of ['group', 'isolated'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0123 D2 · ADR-0131 D9] a platform operator's insert with no active organization — ${posture}, real stack`, () => {
     it("is refused with exactly the member's D2 answer on the same object, and stores nothing", async () => {
       const b = await boot(posture);

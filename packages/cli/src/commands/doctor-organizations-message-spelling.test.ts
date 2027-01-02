@@ -49,7 +49,7 @@
  *         declaration.
  *   (ii)  ROSTER — that declaration IS a key of the spec-owned
  *         `PLATFORM_PLUGIN_WIRED_RUNTIMES`.
- *   (iii) SHARED TABLE (#12492) — every posture bullet, `single` and `group`
+ *   (iii) SHARED TABLE (#12492) — every posture bullet, `single`
  *         included, renders the shared table's entry verbatim.
  *
  * ⭐ (ii) is the entire difference between a CHECKED duplicate and a third
@@ -58,9 +58,9 @@
  * green forever while `os doctor` names a package that no longer exists.
  * (ii) is what makes that rename loud. Neither leg is optional.
  *
- * (iii) covers the half neither of the other two can reach. `single` and
- * `group` carry no package literal, so no roster leg is possible for them and
- * nothing ever watched them — that is the defect #12492 filed. Leg (iii) does
+ * (iii) covers the half neither of the other two can reach. `single`
+ * carries no package literal, so no roster leg is possible for it and
+ * nothing ever watched it — that is the defect #12492 filed. Leg (iii) does
  * not check the PROSE (a reword moves the shared table and this expectation
  * together, and leg (i)'s hard-coded text is what reddens then); it checks that
  * doctor renders THE SHARED TABLE. Re-grow a module-local copy in `doctor.ts` —

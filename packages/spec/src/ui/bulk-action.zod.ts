@@ -364,7 +364,7 @@ export const BulkActionParamSchema = lazySchema(() => strictObject(
   help: z.string().optional().describe('Help text under the field. (An ActionParam spells this `helpText` — known divergence, module header.)'),
   type: FieldType.describe('Field widget to render, from the standard field-type vocabulary (text/number/select/lookup/date/…).'),
   required: z.boolean().optional().describe('Blocks the Confirm button until a value is present.'),
-  default: z.unknown().optional().describe('Value applied when the dialog opens. (An ActionParam spells this `defaultValue`.)'),
+  default: z.unknown().optional().describe("Value applied when the dialog opens: a literal, or for a date worked out then, in the organization's time zone, a CEL expression: `{ dialect: 'cel', source: 'today()' }` (also `daysFromNow(n)`, `daysAgo(n)`). No record is bound in it. (An ActionParam spells this `defaultValue`.)"),
   options: z.array(z.object({
     label: z.string().describe('Option label (plain string — not i18n-resolved on this path).'),
     value: z.union([z.string(), z.number(), z.boolean()]).describe('Stored value.'),

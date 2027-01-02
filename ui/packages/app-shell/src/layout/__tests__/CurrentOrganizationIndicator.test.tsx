@@ -3,7 +3,7 @@
 /**
  * CurrentOrganizationIndicator — objectui#5287.
  *
- * A user on a walled (isolated / group) deployment gets the active organization
+ * A user on a walled (isolated) deployment gets the active organization
  * name read-only, at one membership and at two or more alike (the switcher is
  * in the avatar menu, objectstack-ai/objectstack#34591, so this is the bar's
  * only organization name); every other configuration renders nothing. The two
@@ -100,14 +100,6 @@ describe('CurrentOrganizationIndicator — renders (walled posture, any membersh
     expect(screen.getByText('Titanwind EHR')).toBeInTheDocument();
   });
 
-  it('group posture: also walled, so the write-target organization is named', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'group' };
-    mount();
-
-    expect(await screen.findByTestId('current-organization-indicator')).toBeInTheDocument();
-    expect(screen.getByText('Titanwind EHR')).toBeInTheDocument();
-  });
-
   it('two or more memberships, isolated posture: names the ACTIVE organization, read-only', async () => {
     // The harness's active organization is the first membership: Globex here.
     organizations = [SECOND, SOLO];
@@ -120,17 +112,6 @@ describe('CurrentOrganizationIndicator — renders (walled posture, any membersh
     // Still a name, not a switcher, at two memberships.
     expect(indicator.querySelector('button, a, [role="button"], [role="menuitem"]')).toBeNull();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  });
-
-  it('two or more memberships, group posture: the write-target organization is named', async () => {
-    organizations = [SECOND, SOLO];
-    features = { multiOrgEnabled: true, tenancyPosture: 'group' };
-    mount();
-
-    expect(await screen.findByTestId('current-organization-indicator')).toHaveAttribute(
-      'title',
-      'Current organization: Globex',
-    );
   });
 
   it('is genuinely read-only — no control, no menu, no click target', async () => {

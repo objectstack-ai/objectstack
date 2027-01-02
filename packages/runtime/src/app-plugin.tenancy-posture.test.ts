@@ -45,7 +45,7 @@ interface Scenario {
    * it, or `undefined` for a lean embedding with no such service (AppPlugin
    * mounted without plugin-auth) — which is what exercises the fallback.
    */
-  effectivePosture?: 'single' | 'group' | 'isolated';
+  effectivePosture?: 'single' | 'isolated';
 }
 
 /**

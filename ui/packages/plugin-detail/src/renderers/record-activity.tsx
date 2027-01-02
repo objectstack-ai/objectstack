@@ -430,12 +430,14 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
   const hostTotal = React.useContext(RecordTimelineTotalContext);
   // objectstack#35723 — 「看审批」 on an approval entry, where the host can open the approvals.
   const viewApprovals = React.useContext(RecordViewApprovalsContext);
-  const wholeTotal = asStream && hostTotal !== null
+  // objectstack#48131 — no number while the host still reads the field changes.
+  const totalReading = asStream && hostTotal === 'reading';
+  const wholeTotal = asStream && typeof hostTotal === 'number'
     ? timelineTotalShown(hostTotal, hostItems ?? discussionItems ?? fetched, fieldChanges)
     : applied.total;
   const reportCount = asPeek ? timelinePanel?.onCount : asStream ? (countReporter ?? undefined) : undefined;
   const reportsWhole = asPeek || streamFilter === 'all';
-  const streamCount = !loading && !activityDenied && !commentsDenied && !activityFailed && !commentsFailed ? wholeTotal : null;
+  const streamCount = !loading && !totalReading && !activityDenied && !commentsDenied && !activityFailed && !commentsFailed ? wholeTotal : null;
   React.useEffect(() => {
     if (reportsWhole) reportCount?.(streamCount);
   }, [reportCount, reportsWhole, streamCount]);
@@ -524,7 +526,8 @@ function firstActivityNode(nodes: readonly unknown[]): Record<string, any> | und
  * {@link RecordActivityRenderer} would hold — the same sources, the same merge
  * with the field changes, the same `types` / `showCompleted` /
  * `unifiedTimeline` — reports it through `onCount` (`null` while the feed
- * loads, while a read is refused, or with no feed held by the host), and
+ * loads, while the host still reads the field changes, while a read is
+ * refused, or with no feed held by the host), and
  * draws nothing. It reads only what the host already holds: it never fetches.
  */
 export function RecordTimelineCountProbe({
@@ -560,7 +563,7 @@ export function RecordTimelineCountProbe({
   const showCompleted = read('showCompleted');
   const unifiedTimeline = read('unifiedTimeline');
   const count = React.useMemo(() => {
-    if (!node || !sourceItems || loading || denied) return null;
+    if (!node || !sourceItems || loading || denied || hostTotal === 'reading') return null;
     // objectstack#28737 — the host's count of the whole stream, where it has one.
     if (hostTotal !== null) return timelineTotalShown(hostTotal, sourceItems, fieldChanges);
     const stream = mergeTimelineStream(sourceItems, fieldChanges);

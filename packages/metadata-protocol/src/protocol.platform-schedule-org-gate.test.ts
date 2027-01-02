@@ -441,7 +441,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
         // ADR-0105 D1's canonical knob. `isolated` is the posture formerly
-        // spelled `multi`; `postureEnforcesWall` is true for it and for `group`.
+        // spelled `multi`; `postureEnforcesWall` is true for it.
         process.env.OS_TENANCY_POSTURE = 'isolated';
     });
     afterEach(() => {
@@ -490,17 +490,6 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
         const result = await save(protocol, scheduledSweep(), { packageId: TEST_PKG });
         expect(result.success).toBe(true);
         expect(flowRows(rows).length).toBe(1);
-    });
-
-    it('refuses under the `group` posture too, not only `isolated`', async () => {
-        // `postureEnforcesWall` is `false` for `single` ONLY. A group-shaped
-        // deployment carries the same `(organization_id, …)` index that does
-        // not constrain across NULL, so it is walled and the guardrail applies.
-        process.env.OS_TENANCY_POSTURE = 'group';
-        const { protocol } = makeProtocol();
-        const err = await save(protocol, scheduledSweep()).catch((e: any) => e);
-        expect(err.code).toBe('INVALID_METADATA');
-        expect(err.status).toBe(422);
     });
 
     it('[#6190] an ORG-SCOPED write of the same flow is now refused BEFORE this rule runs', async () => {

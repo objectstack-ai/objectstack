@@ -116,6 +116,7 @@ describe('the typed contexts name what the sandbox installs', () => {
       dispatch: { mode: 'per-row', index: 0, scope: {} },
       provenance: { flowRunId: 'run_1' },
       referentialFieldClear: true,
+      referentialFieldRestore: true,
       referentialCascadeDelete: true,
       notice: () => {},
       api: { executionContext },
@@ -128,7 +129,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     expectShared(members);
     const typed = membersOf<HookContext<'probe_article'>>()([
       'event', 'object', 'input', 'previous', 'result', 'user', 'session', 'dispatch', 'provenance',
-      'referentialFieldClear', 'referentialCascadeDelete', 'api', 'log', 'crypto', 'timezone', 'currency',
+      'referentialFieldClear', 'referentialFieldRestore', 'referentialCascadeDelete', 'api', 'log', 'crypto', 'timezone', 'currency',
       'title', 'text', 'notice', 'activity', 'workCalendar', 'notification',
     ]);
     // `ctx.email` is there and refuses: a hook body cannot send mail.

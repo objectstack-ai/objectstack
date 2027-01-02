@@ -19,9 +19,8 @@
 // half of what was ruled.
 //
 // ⚠️ What NULL costs is not only cross-tenant reach. Both walled Layer 0
-// predicates are exclusive — `computeTenantLayer0Filter` emits
-// `{ organization_id: <id> }` under `isolated` and `{ $in: [...] }` under
-// `group`, and neither matches NULL (pinned in plugin-security's
+// predicate is exclusive — `computeTenantLayer0Filter` emits
+// `{ organization_id: <id> }` under `isolated`, which does not match NULL (pinned in plugin-security's
 // `tenant-layer.test.ts`, "the wall excludes NULL rows"). So an unstamped
 // session row is invisible to its OWN tenant on a walled deployment, the same
 // silent-empty class `sys_api_key` was renamed to avoid.

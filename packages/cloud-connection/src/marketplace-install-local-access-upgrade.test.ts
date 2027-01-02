@@ -19,7 +19,7 @@
  *
  * - `single`: the administrator (a `manage_metadata` holder) is refused with
  *   the finding, and nothing is registered or written;
- * - walled (`isolated`, `group`): the platform operator is refused with the
+ * - walled (`isolated`): the platform operator is refused with the
  *   finding; a tenant administrator is refused by the D12 wall first (403) and
  *   is shown no finding — the check never runs for them;
  * - CONTROL: the same upgrade that keeps the name installs unchanged (200).
@@ -210,7 +210,7 @@ type Caller = 'administrator' | 'operator' | 'tenant-administrator';
  */
 async function mountWithV1(
     state: AccessState,
-    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[]; security?: Row } = {},
+    options: { posture?: 'single' | 'isolated'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[]; security?: Row } = {},
 ) {
     const installed = options.installed ?? vendorBody('1.0.0', V1);
     const { check } = accessCheck(state, installed);

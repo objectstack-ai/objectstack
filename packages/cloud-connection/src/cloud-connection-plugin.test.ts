@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 describe('CloudConnectionPlugin — mounting', () => {
-    it('mounts all 9 routes on kernel:ready', async () => {
+    it('mounts all 11 routes on kernel:ready', async () => {
         const rawApp = makeRawApp();
         const { ctx, fireKernelReady } = makeCtx({ rawApp });
         const plugin = new CloudConnectionPlugin({ controlPlaneUrl: 'http://cloud.test' });
@@ -128,9 +128,11 @@ describe('CloudConnectionPlugin — mounting', () => {
             'GET /api/v1/cloud-connection/installation',
             'GET /api/v1/cloud-connection/install-namespace',
             'GET /api/v1/cloud-connection/installed',
+            'GET /api/v1/cloud-connection/installed/:manifestId/sample-data',
+            'POST /api/v1/cloud-connection/installed/:manifestId/purge-sample-data',
             'GET /api/v1/cloud-connection/org-packages',
         ]));
-        expect(keys).toHaveLength(9);
+        expect(keys).toHaveLength(11);
     });
 
     it('warns and mounts nothing without an http-server', async () => {

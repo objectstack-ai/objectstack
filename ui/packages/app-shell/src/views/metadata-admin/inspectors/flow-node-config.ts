@@ -1370,7 +1370,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // too: the published descriptor declares `recipients` untyped (the contract
     // takes a string or a string array), so `mergeServerFlowFields` keeps this
     // editor for it rather than leaving the key to Advanced (JSON).
-    cfg('recipients', 'Recipients', 'recipients', { help: 'Who receives the notification: a field of the trigger record, a user, a team or an email address. At least one is required.' }),
+    cfg('recipients', 'Recipients', 'recipients', { help: 'Who receives the notification: a field of the trigger record, a user, a team, a position or an email address. At least one is required.' }),
+    // The sharing rule's option of the same name, in the same words.
+    cfg('withinRecordCompany', 'Only within the record\'s company', 'boolean', {
+      help: 'Works only when every recipient is a position. Notifies only the holders whose post is in the company of the record, in one of its departments or above it. The record is the one this notification links to, or the one that started the flow; the step fails when there is none. A record of no company notifies the holders at the top of the group. Changes nothing with fewer than two companies.',
+    }),
     // objectstack#36746 — the help rows speak the author's words: what the
     // recipient sees and what a setting changes, never a key alias or a
     // default spelled as a literal.

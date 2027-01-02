@@ -1028,10 +1028,16 @@ describe('QuickJSScriptRunner — a limit that runs out during the setup of the 
     now = { ahead: 0 };
     const clock = Date.now.bind(Date);
     vi.spyOn(Date, 'now').mockImplementation(() => clock() + now.ahead);
+    // The step used that time: it is the processor time the limit counts.
+    const cpu = process.threadCpuUsage.bind(process);
+    vi.spyOn(process, 'threadCpuUsage').mockImplementation((since) => {
+      const { user, system } = cpu();
+      return { user: user + now.ahead * 1000 - (since?.user ?? 0), system: system - (since?.system ?? 0) };
+    });
   });
   afterEach(() => vi.restoreAllMocks());
 
-  // The clock jumps over the limit as the step begins, and the step then runs long
+  // The clocks jump over the limit as the step begins, and the step then runs long
   // enough for the engine to ask whether it is to stop: every step in turn, so one
   // added later is covered, and no machine has to be slow.
   it.each(KINDS)("a %s ends with the limit's message, whichever step the limit stops", async (kind) => {

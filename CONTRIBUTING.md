@@ -442,7 +442,7 @@ start when you add a component.
 | [`examples/app-crm`](examples/app-crm) | A minimal CRM exercising the full metadata pipeline: objects → views → app → dashboard → hooks → flows → seed |
 | [`examples/app-showcase`](examples/app-showcase) | Kitchen sink — every metadata type, view type, chart type, and capability chain; what `pnpm dev` runs |
 | [`examples/app-multi-package`](examples/app-multi-package) | One release artifact carrying two packages that share a namespace |
-| [HotCRM](https://github.com/objectstack-ai/hotcrm) | Full-featured enterprise CRM reference app (separate repo) |
+| [HotCRM](https://github.com/objectstack-ai/hotcrm) | Sales CRM, from the first lead to the signed contract (separate repo) |
 
 </details>
 

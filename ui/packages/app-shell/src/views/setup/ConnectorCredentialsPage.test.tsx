@@ -40,11 +40,11 @@ const DOOR = '/api/v1/automation/connectors/credential-refs';
 const TYPED = 'dummy-typed-value-0001';
 
 /**
- * `connectorCredentialWalledMessage('group')` (runtime `domains/automation.ts`),
+ * `connectorCredentialWalledMessage('isolated')` (runtime `domains/automation.ts`),
  * transcribed exactly: the page renders what it was sent, unedited.
  */
 const POSTURE_REFUSAL =
-  "Connector credentials are environment-level, and this environment runs the 'group' tenancy posture, " +
+  "Connector credentials are environment-level, and this environment runs the 'isolated' tenancy posture, " +
   'where several organizations share it, so this door does not store or list them here. A declarative ' +
   "connector's credentialRef still resolves from a server environment variable of the same name.";
 

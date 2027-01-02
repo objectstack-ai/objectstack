@@ -11,7 +11,7 @@
  * merge `4806b18aea`) walls, through its own reader (`apiJson`, which reads the
  * envelope by `readEnvelopeFailureText` and appends the code):
  *
- * - **Delete app** sends `DELETE /api/v1/packages/:id`. Under `group` /
+ * - **Delete app** sends `DELETE /api/v1/packages/:id`. Under
  *   `isolated`, below the operator rung, `@objectstack/runtime`'s
  *   `refuseWalledCatalogPackageDelete` refuses a package with stored catalog
  *   rows, through the dispatcher's own error builder:
@@ -39,7 +39,7 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 
-type Posture = 'group' | 'isolated';
+type Posture = 'isolated';
 
 const PKG_ID = 'com.acme.crm';
 const PKG_NAME = 'Acme CRM';
@@ -116,7 +116,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each<Posture>(['group', 'isolated'])(
+describe.each<Posture>(['isolated'])(
   'Packages page — a walled catalog-package refusal shows its reason, under `%s` (objectui#7611)',
   (posture) => {
     it('Delete package: the `DELETE /api/v1/packages/:id` refusal is shown with its code', async () => {

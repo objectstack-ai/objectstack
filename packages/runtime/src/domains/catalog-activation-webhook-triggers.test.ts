@@ -44,7 +44,7 @@ interface Setup {
     packageId?: string | null;
     /** The webhook's `triggers`; `undefined` leaves the key out. */
     triggers?: string[];
-    posture?: 'single' | 'group';
+    posture?: 'single' | 'isolated';
 }
 
 async function boot({ packageId = MADE_HERE, triggers, posture = 'single' }: Setup = {}) {
@@ -176,7 +176,7 @@ describe('switching on a webhook that names no trigger', () => {
 describe('the refusal comes after both authority gates', () => {
     it('a caller they refuse is told 403, and nothing about the webhook', async () => {
         const noCapability = await flip(await boot(), BARE, true, MADE_HERE, ADMIN([]));
-        const underAWall = await flip(await boot({ posture: 'group' }), BARE, true);
+        const underAWall = await flip(await boot({ posture: 'isolated' }), BARE, true);
         for (const { status, error } of [noCapability, underAWall]) {
             expect([status, error.code]).toEqual([403, 'PERMISSION_DENIED']);
             expect(error.details?.issues).toBeUndefined();

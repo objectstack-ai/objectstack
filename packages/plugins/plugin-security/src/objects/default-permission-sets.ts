@@ -1838,9 +1838,11 @@ const baseDefaultPermissionSets: PermissionSet[] = [
   //     · NO `allowExport`.
   //     · NO `systemPermissions`, so every capability-gated object stays denied
   //       regardless of the delegator's capabilities.
-  //     · `private`-posture objects are NOT covered: a `'*'` wildcard without a
-  //       superuser bit does not reach them (`resolveObjectPermission`), so the
-  //       agent is denied outright — a loud refusal, never a narrowed count.
+  //     · `private`-posture SYSTEM objects (`sys_*`, or `isSystem: true`) are NOT
+  //       covered by the `'*'` wildcard, so the agent is denied outright — a
+  //       loud refusal, never a narrowed count. A private BUSINESS object is
+  //       covered: the ceiling takes nothing away there and the delegator's own
+  //       grant decides (ruling on #48407, `agent-ceiling-private-object.ts`).
   //
   //   `data:write` → `mcp_agent_data_write`
   //     · Everything above except the write bits, PLUS:

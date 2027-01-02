@@ -13,7 +13,7 @@
  *
  * What "names a user" means is the scope the gates consult:
  *
- * - behind a wall (`isolated` / `group`) with the record's organization known:
+ * - behind a wall (`isolated`) with the record's organization known:
  *   a member of THAT organization (`organizationMemberStanding`). A user of
  *   another organization is as inert as an id that does not exist, and is
  *   answered with the same sentence, so the door is no oracle for who exists

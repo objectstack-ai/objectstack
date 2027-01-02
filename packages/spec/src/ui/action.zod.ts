@@ -33,7 +33,7 @@ import { REFERENCE_VALUE_TYPES } from '../data/field-value-types';
 // `action-params.zod` only `data/` + `api/` + `shared/`, so none can close a
 // cycle back to `ui/`.
 import { MULTI_CAPABLE_TYPES, isMultiValueField } from '../data/field-value.zod';
-import { checkLiteralDefaultValue } from '../data/default-value-shape';
+import { checkLiteralDefaultValue, isExpressionEnvelopeDefault } from '../data/default-value-shape';
 import { isActionParamValuePresent } from './action-params.zod';
 // #17319 — the action's `execution` declaration is the bulk def's OWN enum,
 // imported rather than re-declared: the maintainer ruling (decision batch #121
@@ -501,18 +501,18 @@ export const ActionParamSchema = lazySchema(() => strictObject(
   helpText: actionParamHelpText().optional().meta({ title: 'Help Text' }).describe(`Hint shown under this input in the action's param dialog — ${ACTION_PARAM_HELP_TEXT_TEMPLATE_DESCRIBE}`),
   /**
    * Default value for the dialog input — prefilled into the control when the
-   * dialog opens, and SUBMITTED VERBATIM if the user does not touch the field
-   * (objectui `ActionParamDialog` seeds its state with `p.defaultValue` and
-   * resolves no tokens against it).
+   * dialog opens, and submitted as shown if the user does not touch the field.
    *
-   * Because it is submitted verbatim it must satisfy this param's own value
-   * contract — the shape checked below through the SAME `valueSchemaFor` the
-   * dispatcher runs at submit. This is a LITERAL, not an expression surface:
-   * unlike a FIELD's `defaultValue`, which the ObjectQL engine resolves for
-   * runtime tokens (`current_user`, CEL `today()`; ROADMAP §M9.9b), nothing on
-   * the action-param path interprets this value.
+   * A literal must satisfy this param's own value contract — the shape checked
+   * below through the SAME `valueSchemaFor` the dispatcher runs at submit.
+   *
+   * A `date` param also takes a CEL envelope, `{ dialect: 'cel', source:
+   * 'today()' }` (objectstack#48143). The dialog works it out when it opens, in
+   * the organization's time zone, over no record (`dialogParamDefault`,
+   * `@object-ui/core`); the day it gives is what is submitted. The server fills
+   * in no default: a caller that leaves the param out sends no value.
    */
-  defaultValue: z.unknown().optional().meta({ title: 'Default Value' }),
+  defaultValue: z.unknown().optional().meta({ title: 'Default Value' }).describe("Value the dialog opens with: a literal in the param's own value shape, or on a `date` param a CEL expression worked out when the dialog opens, in the organization's time zone: `{ dialect: 'cel', source: 'today()' }` (also `daysFromNow(n)`, `daysAgo(n)`). No record is bound in it. The person can change it; what is shown is what is submitted, and a call that leaves the param out gets no default."),
   /**
    * Widget config for inline params (field-backed params inherit these from
    * the referenced field at runtime; inline values override). The param
@@ -818,13 +818,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
   // unresolvable type).
   if (!p.type) return;
 
-  // The whole present value goes down the LITERAL branch — deliberately no
-  // `discriminateDefaultValueShape` here. An action param's default is a pure
-  // literal (the dialog seeds it verbatim; `serializeParamValues` resolves
-  // nothing), so a runtime-token or envelope SPELLING is judged as the literal
-  // it would be at submit — the parity pin at the bottom of
-  // `action-param-default-value.test.ts` is the contract. The stance is
-  // recorded in `default-value-shape.ts`'s module note (#7127).
+  // A date worked out when the dialog opens (#48143). Accepted by its shape, as
+  // a field's is: what it evaluates to is the dialog's to answer.
+  const isEnvelope = isExpressionEnvelopeDefault(p.defaultValue);
+  if (p.type === 'date' && isEnvelope && (p.defaultValue as { dialect?: unknown }).dialect === 'cel') return;
+
+  // Everything else goes down the LITERAL branch: a runtime token's spelling,
+  // or an envelope on another type, is judged as the literal it would be at
+  // submit. The parity pin in `action-param-default-value.test.ts` is the
+  // contract, and `default-value-shape.ts`'s module note records the stance.
   const def = { type: p.type, multiple: p.multiple, options: p.options };
   const verdict = checkLiteralDefaultValue(def, p.defaultValue);
   if (verdict.ok) return;
@@ -849,7 +851,9 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       + `satisfy this param's own value contract — ${detail}. The dialog would PREFILL this value `
       + 'and the submit would then be refused with that same message (ADR-0104 D2), for a field the '
       + 'user never touched — so the 400 names the param but not this default, which is the real '
-      + "cause. Write the default in the param's declared value shape, or drop `defaultValue`.",
+      + "cause. Write the default in the param's declared value shape, or drop `defaultValue`."
+      + (p.type === 'date' ? " For a day worked out when the dialog opens, write `{ dialect: 'cel', source: 'today()' }`." : '')
+      + (isEnvelope && p.type !== 'date' ? ' An expression default is worked out on a `date` param only.' : ''),
   });
 }).transform((p, ctx) => {
   // `requiresFeature` lowers into `visible`, who is offered the param. A param

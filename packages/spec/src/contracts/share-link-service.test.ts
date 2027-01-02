@@ -10,8 +10,8 @@
 // `ShareLinkExecutionContext` — the five-field shape the route assembled — may
 // keep serving the route's own 401 decision, but must never reach an
 // enforcement path. ADR-0095 D2 (posture resolved once, carried, never
-// re-derived at enforcement) and ADR-0105 D2 (`accessible_org_ids` IS the
-// `group`-posture Layer 0 wall, absent ⇒ deny) are the anchors; #5997 and
+// re-derived at enforcement) and ADR-0105 D2 (`accessible_org_ids` is
+// the caller's membership set) are the anchors; #5997 and
 // #6071 were the two prior assembly sites of the same family.
 //
 // ## What is pinned here, and what deliberately is NOT
@@ -140,7 +140,7 @@ describe('share-link contract — enforcement takes the full ExecutionContext', 
     );
 
     const received = seen[0]!;
-    // ADR-0105 D2: this set IS the `group`-posture Layer 0 wall. Its absence
+    // ADR-0105 D2: this set is the caller's membership set. Its absence
     // was the blanket 403 — so its arrival is the fact worth observing.
     expect(received.accessible_org_ids).toEqual(['org_plant_a', 'org_plant_b']);
     // ADR-0095 D2: resolved once upstream, carried — never re-derived here.

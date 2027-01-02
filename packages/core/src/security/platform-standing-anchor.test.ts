@@ -30,7 +30,7 @@ describe('[ADR-0131 D5] organizationAnchorsPlatformStanding — the one anchor r
     [false, undefined, DEFAULT_ORG, false],
     [false, undefined, null, false],
     [false, undefined, undefined, false],
-    // walled (`group` / `isolated`): no grant anchors, the Default
+    // walled (`isolated`): no grant anchors, the Default
     // Organization's own included.
     [true, DEFAULT_ORG, DEFAULT_ORG, false],
     [true, DEFAULT_ORG, 'org_acme', false],

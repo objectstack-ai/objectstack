@@ -67,7 +67,7 @@
  *
  * Prime Directive 5 (ruling record 6888468549): only a driver that compiles the
  * cut in its own statement serves it ({@link driverCompilesAggregateOrderCut}).
- * Every other driver — the in-memory driver, MongoDB, OData, the remote face of
+ * Every other driver — OData, the remote face of
  * the Turso driver — is not served, and neither is an aggregate the engine
  * would compute in memory (a date bucket the driver does not compile, a
  * reference zone it does not bucket, a measure filter it does not evaluate),

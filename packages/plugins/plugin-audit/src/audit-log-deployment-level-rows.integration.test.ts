@@ -49,7 +49,7 @@ const HARNESS_PACKAGE = 'com.objectstack.audit.test.deployment-level-rows';
 const CAP = 'view_all_audit_log';
 const SYS = { isSystem: true } as const;
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 type Row = Record<string, any>;
 
 /** The deployment-level rows, as their writers insert them: as the system, with no organization. */
@@ -86,7 +86,7 @@ function tenancyFor(posture: Posture): Plugin {
 const key = (r: Row) => `${r.action}:${r.object_name ?? 'NULL'}@${r.tenant_id ?? 'NULL'}`;
 const keys = (rows: Row[]) => rows.map(key).sort();
 
-describe.each(['single', 'group', 'isolated'] as const)('[#26750] deployment-level ledger rows under `%s`', (posture) => {
+describe.each(['single', 'isolated'] as const)('[#26750] deployment-level ledger rows under `%s`', (posture) => {
   /** The organization the readers and the note belong to: the Default Organization under `single`. */
   const ORG = posture === 'single' ? DEFAULT_ORGANIZATION_ID : 'org_a';
   const HOLDER = { userId: 'u_holder', tenantId: ORG, positions: ['org_member'], systemPermissions: [CAP], posture: 'MEMBER' as const };

@@ -50,6 +50,7 @@ import { useRecordQuery } from './useRecordQuery.js';
 import { useCandidateOrder } from './useCandidateOrder.js';
 import { isRecordReference, type LookupFilterEntry } from './lookupRecordReference.js';
 import { filterColumnsFromLimit, isInstantField, wholeDayCondition } from './pickerFilterColumns.js';
+import { lookupColumnSorts } from './lookupColumnSort.js';
 import { objectResolvesSearch } from './searchOffer.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { isImeKey } from './imeKey.js';
@@ -200,7 +201,10 @@ export interface RecordPickerGridSlotProps {
   sortField: string | null;
   /** Current sort direction */
   sortDirection: 'asc' | 'desc';
-  /** Called when a column header is clicked to sort */
+  /**
+   * Called when a column header is clicked to sort. Does nothing for a field
+   * the server does not sort by (objectstack#48429).
+   */
   onSort: (field: string) => void;
   /** Called when page changes */
   onPageChange: (page: number) => void;
@@ -896,7 +900,11 @@ export function RecordPickerDialog({
   const sortField = query.sort?.field ?? null;
   const sortDirection: 'asc' | 'desc' = query.sort?.direction ?? 'asc';
   const setCurrentPage = query.setPage;
-  const handleSort = query.toggleSort;
+  const sortOffered = (field: string) => lookupColumnSorts(objectSchema, fieldsMeta, field);
+  const handleSort = (field: string) => {
+    if (sortOffered(field)) query.toggleSort(field);
+  };
+  const refusedSort = query.refusedSort;
   const handleSearchChange = query.setSearch;
   // objectui#12966 — no type-ahead on an object whose search resolves to no
   // field: the server refuses that search with `400 INVALID_FIELD`. The table
@@ -1422,6 +1430,15 @@ export function RecordPickerDialog({
           </div>
         )}
 
+        {/* A refused sort leaves the records in the order they had (objectstack#48429). */}
+        {refusedSort && !error && (
+          <p className="text-sm text-muted-foreground" role="alert" data-testid="record-picker-sort-refused">
+            {t('lookup.sortRefused', {
+              field: readableColumns.find((col) => col.field === refusedSort)?.label ?? refusedSort,
+            })}
+          </p>
+        )}
+
         {createRow && (
           <button
             type="button"
@@ -1547,20 +1564,21 @@ export function RecordPickerDialog({
                           </TableHead>
                         )}
                         {readableColumns.map(col => {
+                          const sorts = sortOffered(col.field);
                           const w = columnWidths[col.field];
                           const styleWidth = w ? { width: `${w}px`, minWidth: `${w}px` } : col.width ? { width: col.width } : undefined;
                           return (
                             <TableHead
                               key={col.field}
                               style={styleWidth}
-                              className="cursor-pointer select-none relative group text-xs font-medium uppercase tracking-wider"
-                              onClick={() => handleSort(col.field)}
-                              aria-sort={sortField === col.field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                              className={cn('select-none relative group text-xs font-medium uppercase tracking-wider', sorts && 'cursor-pointer')}
+                              onClick={sorts ? () => handleSort(col.field) : undefined}
+                              aria-sort={!sorts ? undefined : sortField === col.field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
                             >
                               {/* `break-keep`: a Chinese or Japanese heading wraps between words, not inside one. */}
                               <span className="inline-flex items-center break-keep">
                                 {col.label}
-                                {renderSortIcon(col.field)}
+                                {sorts && renderSortIcon(col.field)}
                               </span>
                               {/* Column resize handle */}
                               <span

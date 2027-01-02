@@ -12,6 +12,11 @@
  * params: it is the page that is opened again, not the drawer that lay over it.
  * A list's filters are part of its address and are kept with it.
  *
+ * The app's documentation is no page of an area (objectstack#48607), also where
+ * an entry of the area opens it: the docs' own navigation stands in the place
+ * of the area's menu there, so an area that went back to them could not be
+ * left for its other entries.
+ *
  * A stored page is a hint. Whoever opens it checks first that the person still
  * sees an entry of the area that addresses it.
  *
@@ -21,6 +26,7 @@
 import { scopedKey } from '../context/UserStateAdapters.js';
 import { PREVIEW_QUERY_FLAG } from '../preview/PreviewModeContext.js';
 import { RESERVED_URL_PARAMS } from '../urlParams.js';
+import { isAppDocsPath } from './consoleRoutePaths.js';
 
 const STORAGE_KEY = 'os:console-area-pages';
 
@@ -51,7 +57,13 @@ function readAll(scope: AreaPageScope): AreaMemory {
   }
 }
 
-/** What is remembered of the app; empty when nothing is, or the storage cannot be read. */
+/** Whether `page`, relative to the app's address, is one of its documentation pages. */
+const isDocsPage = (page: string) => isAppDocsPath(`/apps/app${page.split('?')[0]}`);
+
+/**
+ * What is remembered of the app; empty when nothing is, or the storage cannot
+ * be read. A page of the docs in a record from before they were left out is none.
+ */
 export function readAreaMemory(scope: AreaPageScope, appKey: string): AppAreaMemory {
   const all = readAll(scope);
   const stored: unknown = Object.prototype.hasOwnProperty.call(all, appKey) ? all[appKey] : undefined;
@@ -60,7 +72,7 @@ export function readAreaMemory(scope: AreaPageScope, appKey: string): AppAreaMem
   return {
     ...(typeof last === 'string' ? { last } : {}),
     ...(isRecord(pages)
-      ? { pages: Object.fromEntries(Object.entries(pages).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) }
+      ? { pages: Object.fromEntries(Object.entries(pages).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !isDocsPage(entry[1]))) }
       : {}),
   };
 }

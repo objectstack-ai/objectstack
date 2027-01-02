@@ -1090,6 +1090,15 @@ export const SysApprovalRequest = ObjectSchema.create({
         ' || has(record.viewer) && has(record.viewer.can_recall_as_editor) && record.viewer.can_recall_as_editor == true',
       locations: ['record_section'],
       successMessage: 'Recalled "{{ result.request.record_title }}"',
+      // [#48354] The request is withdrawn, and the steps of the flow that follow
+      // a recall did not all run (`ApprovalRecallResult.outcome`): the record may
+      // still say that it waits for approval, and only the person who pressed
+      // knows to look.
+      outcomeMessages: {
+        continuation_failed:
+          'Recalled "{{ result.request.record_title }}", but the steps that follow did not all run. Check the record, and tell your administrator if it still shows the old status.',
+      },
+      outcomeSeverity: { continuation_failed: 'warning' },
       refreshAfter: true,
       // [#32993] Exposed to AI for the request's submitter. See the note above
       // the actions array. The tool description is its own text, never the

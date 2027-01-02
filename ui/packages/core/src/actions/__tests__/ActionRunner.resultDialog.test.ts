@@ -85,6 +85,44 @@ describe('ActionRunner - resultDialog', () => {
     expect(resultDialog).not.toHaveBeenCalled();
   });
 
+  // The three answers of a flow that did not complete (app-shell
+  // `judgeFlowLaunch`): each is a success, and none has a result to show.
+  it.each([
+    ['ended refused', { success: true, silent: true, handedOff: true, refusal: { message: 'Nothing to do.' } }],
+    ['paused at a screen', { success: true, silent: true, handedOff: true, paused: { runId: 'run-1' } }],
+    ['waits off screen', { success: true, silent: true, handedOff: true, reload: true }],
+  ])('opens no result dialog for a flow that %s, and opens it once the flow completes', async (_what, answer) => {
+    const action: ActionDef = {
+      type: 'flow',
+      target: 'make_timesheets',
+      resultDialog: { title: 'Made', fields: [{ path: 'output.made', format: 'text' }] },
+    };
+    const opened = vi.fn();
+    runner.onResultDialogOpen(action, opened);
+    runner.registerHandler('flow', async () => answer);
+    expect(await runner.execute(action)).toMatchObject(answer);
+    expect(resultDialog).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+
+    const data = { status: 'completed', output: { made: 'TS-0042' } };
+    runner.registerHandler('flow', async () => ({ success: true, data }));
+    await runner.execute(action);
+    expect(resultDialog).toHaveBeenCalledOnce();
+    expect(resultDialog.mock.calls[0][1]).toEqual(data);
+  });
+
+  it('says the action\'s own sentence for a flow that waits, which no result dialog replaces', async () => {
+    runner.registerHandler('flow', async () => ({ success: true, handedOff: true, reload: true }));
+    await runner.execute({
+      type: 'flow',
+      successMessage: 'Submitted for approval',
+      resultDialog: { title: 'Made' },
+    });
+    expect(resultDialog).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Submitted for approval', expect.objectContaining({ type: 'success' }));
+  });
+
   it('still succeeds when no resultDialog handler is registered', async () => {
     const noHandlerRunner = new ActionRunner({});
     noHandlerRunner.registerHandler('reveal', () => ({ success: true, data: { x: 1 } }));

@@ -35,7 +35,7 @@ export const OBJECT_OWNING_COMPANY_SCHEMA = strictObject({
   aliases: { inherit: 'inheritFrom', from: 'inheritFrom', sources: 'inheritFrom', source: 'inheritFrom' },
 }, {
   inheritFrom: z.array(z.string().min(1)).min(1).describe(
-    'The lookup fields of this object whose record gives a new record its company, in the order they are asked. '
+    'The lookup fields of this object whose record gives a record its company, in the order they are asked. '
     + 'The first one that is filled and whose record has a company answers.',
   ),
 });
@@ -95,8 +95,8 @@ export function refuseCompanyUniqueWithoutCompany(object: { name?: unknown }, ct
 
 /**
  * [ADR-0117] `owningCompany.inheritFrom` names, in order, the lookups of
- * THIS object whose record gives a new record its company. The engine reads it
- * at insert, so a name it cannot follow would parse and give nothing (ADR-0049:
+ * THIS object whose record gives a record its company. The engine reads it
+ * at insert, and again when an update gives an owner to a record that has no company, so a name it cannot follow would parse and give nothing (ADR-0049:
  * declared = enforced). Refused, one located issue each, judged against the
  * AUTHORED field map:
  *

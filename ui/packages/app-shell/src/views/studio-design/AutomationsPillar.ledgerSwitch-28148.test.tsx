@@ -263,7 +263,7 @@ describe('Automations — the ledger switch on a read-only package (ADR-0146 D4)
   });
 
   it('under a wall a tenant administrator gets a disabled switch with the console\'s sentence, and nothing is sent', async () => {
-    posture = 'group';
+    posture = 'isolated';
     operator = false;
     mount();
     const sw = await ledgerSwitch();
@@ -411,7 +411,7 @@ describe('Automations — the ledger switch keeps keyboard focus across a flip (
   });
 
   it('a walled switch stays disabled, out of the tab order, and described by its reason', async () => {
-    posture = 'group';
+    posture = 'isolated';
     operator = false;
     mount();
     const sw = await ledgerSwitch();

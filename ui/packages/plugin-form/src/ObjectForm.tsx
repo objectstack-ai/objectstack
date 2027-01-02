@@ -19,7 +19,7 @@ import { SchemaRenderer, useSafeFieldLabel } from '@object-ui/react';
 import { FormOwnerLine } from './formOwnerLine';
 import { pickLocalized, useObjectTranslation, useLocalization, withHomeAmountSource } from '@object-ui/i18n';
 import { useRecordInvalidation } from './recordInvalidation';
-import { useReportedDirtyChange } from './formDirtyReport';
+import { useReportedDirtyChange, useReportedSave } from './formDirtyReport';
 import { mapFieldTypeToFormType, buildValidationRules, formatFileSize, fieldHelpText, withFollowedParentObject, withFormObject, PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField, type FieldRulePredicate } from '@object-ui/core';
 import { useIsMobile, toast, ComputedDefaultsContext, FormSectionNavContext } from '@object-ui/components';
@@ -838,6 +838,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // The same verdict reaches a hosting master-detail form, when one provides a
   // reporter (`formDirtyReport.ts`): its close guard counts the header's input.
   const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const { underWay: saveUnderWay, landed: saveLanded } = useReportedSave();
   // objectstack#43805 — a create form that sits in a page clears after a save
   // and says what it created, until the next entry is started.
   const pageCreate = sitsInPage(schema, dataSource);
@@ -1426,6 +1427,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       // instead of being held behind input that is no longer unsaved. The next
       // keystroke reports dirty again through `onDirtyChange`.
       recordSaved();
+      saveLanded();
 
       // Call success callback if provided, else give default feedback. Skip the
       // default when a `submitHandler` owns persistence (e.g. MasterDetailForm
@@ -1571,13 +1573,16 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       
       throw err;
     }
-  }, [schema, dataSource, perms, objectSchema, saveWithOcc, mayBeSaved, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, t, pageCreate, recordCreated]);
+  }, [schema, dataSource, perms, objectSchema, saveWithOcc, mayBeSaved, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, saveLanded, loadStoredRecord, t, pageCreate, recordCreated]);
 
   // What the `form` node calls: on a page's create form, one write per entry
   // however often the button is pressed (`usePageCreate`).
   const submitEntry = useCallback(
-    (formData: any, e?: any) => (pageCreate ? once(() => handleSubmit(formData, e)) : handleSubmit(formData, e)),
-    [pageCreate, once, handleSubmit],
+    (formData: any, e?: any) => {
+      const save = () => saveUnderWay(() => handleSubmit(formData, e));
+      return pageCreate ? once(save) : save();
+    },
+    [pageCreate, once, handleSubmit, saveUnderWay],
   );
 
   // Handle form cancellation

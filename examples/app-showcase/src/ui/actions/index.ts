@@ -491,7 +491,8 @@ export const ActionParamGalleryAction = defineAction({
         { label: 'High', value: 'high' },
       ],
     },
-    { name: 'p_date', type: 'date', label: 'Effective date' },
+    // Opens on today, the organization's day (#48143).
+    { name: 'p_date', type: 'date', label: 'Effective date', defaultValue: { dialect: 'cel', source: 'today()' } },
     // #3405 — an INLINE record picker. `reference` names the object the picker
     // searches; without it the param would degrade to a "paste the record id
     // (UUID)" text box, which is what shipped before. Accounts are seeded with

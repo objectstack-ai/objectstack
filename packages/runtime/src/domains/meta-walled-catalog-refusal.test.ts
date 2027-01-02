@@ -3,7 +3,7 @@
 /**
  * [ADR-0131 D3 · D12 items 7–8] The dispatcher's `PUT /meta/:type/:name` asks
  * the walled refusal (`walledCatalogWriteVerdict`, `@objectstack/metadata-core`)
- * right after its capability gate: under `isolated` / `group` an item of ANY
+ * right after its capability gate: under `isolated` an item of ANY
  * type is saved only by the platform operator rung or the engine itself (ruling
  * A on #23231: the security catalog is no longer a special case).
  * `RestServer`'s four write doors ask the same predicate; the booted proof of
@@ -19,10 +19,12 @@
  * `migrateStoredMetadata`.
  */
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
-function boot(posture: 'single' | 'isolated' | 'group' | null) {
+function boot(posture: 'single' | 'isolated' | null) {
     const saveMetaItem = vi.fn(async ({ type, name }: any) => ({ success: true, type, name }));
     const getMetaItem = vi.fn(async () => null);
     const migrateStoredMetadata = vi.fn(async () => ({ apply: false, scanned: 0, canonical: 0, pending: 0, rewritten: 0, skipped: 0, failed: 0, rows: [] }));
@@ -54,7 +56,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
 };
 
 describe('[ADR-0131 D12 items 7–8] dispatcher PUT /meta — the walled refusal, for every type', () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`${posture}: a tenant's save of each type, catalog or not, is refused 403 PERMISSION_DENIED, and nothing is saved`, async () => {
             for (const [type, body] of Object.entries(BODIES)) {
                 const stack = boot(posture);
@@ -118,7 +120,7 @@ describe('[ADR-0131 D12 items 7–8] dispatcher PUT /meta — the walled refusal
 });
 
 describe('[ADR-0131 D12 items 7–8] dispatcher POST /meta/_migrate-stored — the walled refusal', () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`${posture}: a tenant's install-wide rewrite is refused 403 PERMISSION_DENIED naming the posture, preview and apply alike, and nothing is read`, async () => {
             for (const body of [{}, { apply: true }]) {
                 const stack = boot(posture);
