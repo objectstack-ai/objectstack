@@ -985,7 +985,11 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // takes its company from (`owningCompany` and its `inheritFrom` row) — a
     // label and a help text each, four leaves, all translated leaves authored
     // in every locale by that card. `advanced` reads 130 → 134.
-    expect(PANEL_LEAVES.length).toBe(154);
+    // 156 since #48183: the `controlledByParent` sub-block offers the
+    // `withinRecordCompany` toggle — a label and a help text, two leaves, all
+    // translated leaves authored in every locale by that card. `advanced`
+    // reads 134 → 136.
+    expect(PANEL_LEAVES.length).toBe(156);
     expect(PANEL_LEAVES.every((l) => l.prop === 'label' || l.prop === 'helpText')).toBe(true);
     expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(20);
     expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(134);
