@@ -4708,7 +4708,7 @@ const ObjectSchemaBase = strictObject(
   ),
 
   /**
-   * [ADR-0117] Which related records give a NEW record of this object its
+   * [ADR-0117] Which related records give a record of this object its
    * company, the value of the platform's `owning_company_id` column:
    * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
    * insert the listed lookups are asked in order, and the first one that is
@@ -4719,8 +4719,9 @@ const ObjectSchemaBase = strictObject(
    * takes the company of the record that set it off before that of its owner.
    * A company the write names itself always wins.
    *
-   * Read once, at insert: changing a listed lookup afterwards leaves the
-   * record's company as it is. The record scope `company`, a `sharingModel` that
+   * Read at insert, and again when an update gives an owner to a record that
+   * has no company ([#47830]). Changing a listed lookup leaves a record's
+   * company as it is. The record scope `company`, a `sharingModel` that
    * says "own company", a sharing rule with `sharedWith.withinRecordCompany`, and a
    * row rule or a sharing rule whose condition names the column decide access by
    * the company. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
@@ -4728,13 +4729,13 @@ const ObjectSchemaBase = strictObject(
    * through its own `owningCompany`.
    */
   owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
-    'Which related records give a new record its company (the platform column `owning_company_id`): '
+    'Which related records give a record its company (the platform column `owning_company_id`): '
     + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
     + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
-    + 'A company the write names wins. Read once, at create. The record scope company, a sharingModel that says own company, a sharing rule with withinRecordCompany, and a row rule or a sharing rule whose condition names the column decide access by the company.',
+    + 'A company the write names wins. Read at create, and again when an update gives an owner to a record that has no company. The record scope company, a sharingModel that says own company, a sharing rule with withinRecordCompany, and a row rule or a sharing rule whose condition names the column decide access by the company.',
   ),
 
   /**

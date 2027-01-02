@@ -447,6 +447,11 @@ Before you declare it:
   none (`ownership: 'none'` or `'org'`), and on one that is not `controlled_by_parent`.
   Quotes written before they named a company are read by their owner and at the top of the
   group only, until they get another owner, so fill in their company first.
+- **A detail does not get its company from a master that gets one later.** When a lead without a
+  company gets its first owner, the details it has by then and that name no company stay so. One
+  kept to its own company is then read by its owner and at the top of the group, and not by the
+  company that reads the lead. `os migrate owning-companies --apply` gives such details the
+  company of their master, or of the document they name in `inheritFrom`, else of their owner.
 
 Some places do not ask who reads the quote, and so do not ask its company either: the audit
 log, the right to act for an approver, the administration of sharing rules, flows that run as

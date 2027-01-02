@@ -24,6 +24,8 @@
 //   foc_quote  private, made from a lead (`owningCompany.inheritFrom`);
 //   foc_offer  a detail of `foc_client`, which everybody reads, kept to its own
 //              company (`withinRecordCompany`);
+//   foc_note   a detail of `foc_lead` that follows it;
+//   foc_price  the same, kept to its own company;
 //   foc_case   private; each new one asks for an approval of the managers and of
 //              the position `foc_signer`, which `mate` holds in East, `seller` in
 //              South, and nobody at the top of a group when the step opens.
@@ -32,6 +34,7 @@
 // in `@objectstack/objectql`.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { backfillOwningCompanies } from '@objectstack/objectql';
 import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
@@ -50,6 +53,8 @@ const QUOTE = 'foc_quote';
 const CASE = 'foc_case';
 const CLIENT = 'foc_client';
 const OFFER = 'foc_offer';
+const NOTE = 'foc_note';
+const PRICE = 'foc_price';
 const SIGNER = 'foc_signer';
 const OBJECTS = [LEAD, OPEN, RULED] as const;
 const MANAGER = 'foc_manager';
@@ -71,7 +76,11 @@ const offer = ObjectSchema.create({
     client: Field.masterDetail(CLIENT, { label: 'Client', required: true }),
   },
 });
-const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE, CASE, CLIENT, OFFER]) => PermissionSetSchema.parse({
+const detailOf = (name: string, sharing?: Row) => ObjectSchema.create({
+  name, label: name, sharingModel: 'controlled_by_parent', ...(sharing && { sharing: sharing as never }),
+  fields: { name: Field.text({ label: 'Name', required: true }), lead: Field.masterDetail(LEAD, { label: 'Lead', required: true }) },
+});
+const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE, CASE, CLIENT, OFFER, NOTE, PRICE]) => PermissionSetSchema.parse({
   name, label: name, objects: Object.fromEntries(objects.map((object) => [object, bits])),
 });
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
@@ -108,7 +117,8 @@ const approval = {
 const app = defineStack({
   manifest: { id: 'com.dogfood.first-owner-company', namespace: 'foc', version: '0.0.0', type: 'app', name: 'First owner company' },
   requires: ['automation', 'triggers'],
-  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote, objectOf(CASE, 'private'), objectOf(CLIENT, 'public_read_write'), offer],
+  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote, objectOf(CASE, 'private'), objectOf(CLIENT, 'public_read_write'), offer,
+    detailOf(NOTE), detailOf(PRICE, { controlledByParent: { withinRecordCompany: true } })],
   permissions: [managing],
   positions: [{ name: MANAGER, label: 'Manager', permissionSets: [managing.name] }, { name: 'foc_told', label: 'Told', permissionSets: [] }, { name: SIGNER, label: 'Signer', permissionSets: [] }],
   sharingRules: [{
@@ -347,5 +357,23 @@ describe('[#47830] the first owner of a record brings its company', () => {
     for (const person of ['clerk', 'seller', 'east']) expect([403, 404]).toContain(await approve(person, first.request));
     expect(await approve('mate', first.request)).toBe(200);
     expect(await approve('delta', second.request)).toBe(200);
+  }, 120_000);
+
+  // Last: the backfill fills what the cases above left without a company.
+  it('the details of a record that gets its first owner stay without a company until the backfill takes it from their master', async () => {
+    const lead = await waiting();
+    const note = await waiting(NOTE, { queue: null, lead });
+    const price = await waiting(PRICE, { queue: null, lead });
+    expect((await take('rep', lead)).status).toBe(200);
+    expect(await stored(lead)).toEqual(['rep', 'foc_east']);
+    expect([await stored(note, NOTE), await stored(price, PRICE)]).toEqual([[null, null], [null, null]]);
+    const readers = async () => ({ lead: await whoReads(LEAD, lead), note: await whoReads(NOTE, note), price: await whoReads(PRICE, price) });
+    const company = ['rep', 'east', 'apex'];
+    expect(await readers()).toEqual({ lead: company, note: company, price: ['apex'] });
+
+    const { failures } = await backfillOwningCompanies(ql, { info() {}, warn() {} }, { apply: true });
+    expect(failures).toEqual([]);
+    expect([await stored(note, NOTE), await stored(price, PRICE)]).toEqual([[null, 'foc_east'], [null, 'foc_east']]);
+    expect(await readers()).toEqual({ lead: company, note: company, price: company });
   }, 120_000);
 });
