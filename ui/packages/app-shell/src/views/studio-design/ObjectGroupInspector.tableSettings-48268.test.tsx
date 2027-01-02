@@ -160,7 +160,7 @@ describe('ObjectGroupInspector — the settings of the placed table (objectstack
     }
     // No row falls back to the JSON box, which shows a text in quotes.
     for (const box of screen.getByTestId('group-table-settings').querySelectorAll('textarea')) {
-      expect(box).toHaveValue(SAMPLES.detailEditableWhilePendingReason);
+      expect(box).toHaveValue(SAMPLES.detailEditableWhilePendingReason as string);
     }
     for (const other of ['Key', 'Icon', 'Related List']) expect(settings().queryByText(other)).toBeNull();
   });
