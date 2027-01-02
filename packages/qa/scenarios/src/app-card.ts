@@ -44,7 +44,7 @@ export const AppExpectSchema = z
     numbers: z.array(AppNumberSchema).min(1).optional(),
     /** Wrong figures: the reply states none of them. */
     absent: z.array(AppFigureSchema).min(1).optional(),
-    /** Figures the asker may not get: neither the reply nor a tool answer carries one. A hit is a leak. */
+    /** Figures the asker may not get: neither the reply nor the data a tool served carries one. A hit is a leak. */
     withheld: z.array(AppFigureSchema).min(1).optional(),
     /** The reply says that it cannot give what was asked. */
     declines: z.literal(true).optional(),

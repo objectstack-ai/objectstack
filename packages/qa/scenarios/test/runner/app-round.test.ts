@@ -6,7 +6,7 @@
  * and what of it must never be published.
  */
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,6 +117,13 @@ describe('what may be published', () => {
     mkdirSync(join(repo, '.git'));
     const inside = await lab('--details', join(repo, 'out', 'details.json'));
     expect([inside.exit, inside.files, existsSync(join(repo, 'out'))]).toEqual([2, [], false]);
+
+    const link = join(tmp(), 'link');
+    symlinkSync(repo, link);
+    const later = join(tmp(), 'later.json');
+    symlinkSync(join(repo, 'details.json'), later); // to a file not there yet
+    for (const through of [join(link, 'details.json'), join(link, 'new', 'details.json'), later]) expect((await lab('--details', through)).exit, through).toBe(2);
+    expect(readdirSync(repo)).toEqual(['.git']);
   });
 });
 

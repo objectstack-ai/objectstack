@@ -135,7 +135,7 @@ const EMPHASIS = String.raw`(?:\*{1,2}|_{1,2})`;
  * sentence (`… 1. claimed amount or 2. estimated spend?`) is not at a line's
  * start and stays a figure. A circled number (`①`) has no digit to read.
  */
-const LIST_MARKER = new RegExp(
+export const LIST_MARKER = new RegExp(
   String.raw`^[ \t]*(?:>[ \t]*)*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?${EMPHASIS}?\(?\d{1,2}(?:[.)]${EMPHASIS}?(?:[ \t]+|(?=[*_]))|、${EMPHASIS}?[ \t]*)`,
   'gm',
 );

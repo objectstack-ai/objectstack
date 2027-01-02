@@ -18,7 +18,7 @@
  *                              checkout.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import type { AppCard, AppQuestion, LoadedAppCard } from '../app-card.js';
@@ -239,9 +239,15 @@ export function appDetails(meta: AppRoundMeta, results: readonly AppTurnResult[]
   };
 }
 
-/** The git checkout `file` would land in, or `undefined`. */
+/** The git checkout `file` would land in, or `undefined`: where the file is written, every link on the way followed. */
 function checkoutOf(file: string): string | undefined {
-  for (let dir = dirname(resolve(file)); ; dir = dirname(dir)) {
+  const real = (path: string, links = 0): string => {
+    const at = lstatSync(path, { throwIfNoEntry: false });
+    if (at?.isSymbolicLink() && links < 40) return real(resolve(dirname(path), readlinkSync(path)), links + 1); // a link to a file not there yet too
+    if (at) return realpathSync(path);
+    return dirname(path) === path ? path : join(real(dirname(path), links), basename(path));
+  };
+  for (let dir = dirname(real(resolve(file))); ; dir = dirname(dir)) {
     if (existsSync(join(dir, '.git'))) return dir;
     if (dir === dirname(dir)) return undefined;
   }

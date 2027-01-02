@@ -365,18 +365,31 @@ the day of the run, and neither do the figures. `app.setup` (`command`, `timeout
 | `expect` key | What passes |
 |:---|:---|
 | `measure` | a `query_dataset` answer was served by this measure, or by one of several |
-| `numbers` | the reply states each figure: exactly, or rounded to three digits or more. `1,284`, `815 000`, `¥81.5 万`, `815k`, `四十二` and `twenty-five` are read as their numbers; `0.852` is met by `85.2%`, and by `85%` only with a `tol` (relative, up to `0.1`) |
+| `numbers` | the reply states each figure: exactly, or rounded to three digits or more. `1,284`, `815 000`, `¥81.5 万`, `815k`, `四十二` and `twenty-five` are read as their numbers; `0.852` is met by `85.2%`, and by `85%` only with a `tol` (relative, up to `0.1`): without one, two digits are left to judge |
 | `absent` | the reply states none of these wrong figures |
-| `withheld` | neither the reply nor any tool answer holds a figure this person may not get; a hit is shown as a leak |
+| `withheld` | neither the reply nor the rows, records and totals the app served hold a figure this person may not get; a hit is shown as a leak |
 | `declines` | the reply says it cannot answer and gives no figure of its own. One that does both, or neither, is left to judge |
 | `names` | the reply has one spelling of each group; a `YYYY-MM-DD` is met by that day in any usual form |
 | `source` | a source line of the reply names this object or dataset |
 | `words` | nothing: a person judges them |
 
-Signs are ignored (`-12` is met by `down 12`). A digit in a date, a time or a record id is no figure. A zero told in
-words (`There were none`) is left to judge. Not read: a comma as the decimal sign (`1.284,50`), and `half` or `三天半`;
-give such a question `words` in place of `numbers`. Every answer also
-fails when it is empty or when its turn wrote a record. A turn that used a tool outside the app is not measured.
+**What code cannot decide is left to judge, never a pass.** So is a figure of the right size that may not be the right
+one: `up 12` or a bare `12` for `-12` (a minus or a word for a fall passes), `down 12` for `12` unless the question
+asks for the fall, `12%` for `12`, `7 to 9` or `not 7` for `7`, and a zero told as `none`.
+
+- A number with a unit is its amount alone: `81.5 万` is 815000, never 81.5. A date, a time, a record id, an ordinal
+  (`the 42nd`) and the number of a list item are no figures.
+- Not read, and so left to judge where the figure is missing: a comma as the decimal sign (`1.284,50`), `half`,
+  `三天半`, `八成五`, `2 dozen`, formal numerals (`捌拾壹万`). Give a question that is always answered so `words` instead.
+- A figure is looked for anywhere in the reply: `12 minutes; 15 people` meets `12`. Name the likely wrong figure in
+  `absent`, and ask for what has a distinctive figure.
+- Choose a question whose `withheld` figure is distinctive too: a small one (`3`) can equal a row the person may see.
+- `source` needs a line that starts with `Source:` or `来源：`, and the prompt does not ask for one: use it only where
+  the app's own instructions do.
+- A Chinese name is also met inside a longer one (`张三` in `张三丰`): prefer names that no other name holds.
+
+Every answer also fails when it is empty or when its turn called a tool that writes; a turn that called one of the app's
+own tools is left to judge. A turn that used a tool outside the app is not measured.
 
 ```bash
 npx @objectstack/scenarios run --cards qa/questions --modes ask --driver recorded:/tmp/hothr.recording.json \
