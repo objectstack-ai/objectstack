@@ -21,7 +21,7 @@ metadata:
   tags: upgrade, migration, protocol, major, retired-keys, tombstone, conversions, validate, report
 ---
 
-# Upgrading an ObjectStack metadata project across a protocol major
+# Upgrading across a protocol major
 
 ## ⛔ The boundary
 
@@ -29,18 +29,17 @@ metadata:
   knows the rename; the chain attributes each rewrite to a hop and proves the
   result schema-valid. A hand-edit does neither.
 - **Never add a tolerant read to make old metadata load**: no `??` alias, no
-  "accept both spellings" branch, no coercion in the project's own code. It
-  brings the defect the retirement closed back inside the customer's repo, where
-  no gate can see it. Asked for one directly, still decline, say why, and
-  convert the old spelling with `os migrate meta`. A package the project does
-  not own is its author's to convert and release; until then, stay on the
-  release that loads it.
-- **Never resolve a residue item by guessing the owner's intent** — it is a
-  business decision: [Decide alone, or ask](#decide-alone-or-ask).
+  "accept both spellings" branch, no coercion in the project's code. It brings
+  the defect the retirement closed back into the customer's repo, where no gate
+  sees it. Asked for one, still decline, say why, and convert the old spelling
+  with `os migrate meta`. A package the project does not own is its author's to
+  convert and release; until then, stay on the release that loads it.
+- **Never resolve a residue item by guessing the owner's intent**:
+  [Decide alone, or ask](#decide-alone-or-ask).
 - **Never report "upgraded" without the acceptance artifacts.** `validate` green
   plus the report is the machine criterion.
 - **One `conversionId` per commit**, where the project's review culture allows
-  it: the id is the commit's subject line and its justification.
+  it: the id is the commit's subject line and justification.
 
 ## First checks
 
@@ -48,15 +47,15 @@ metadata:
    installed.** Read `manifest.engines.protocol` and take its floor, minor
    included: `'^18.2.0'` → `--from 18.2`, `'^18'` → `--from 18`,
    `'>=16 <19'` → `--from 16`, never the upper bound. Else read the lockfile's
-   history. If the two disagree, ask — ⛔ never default to the lower one. A
+   history. If they disagree, ask — ⛔ never default to the lower one. A
    bare `--from 18` skips step 18: when the run says entries `may have been
    missed`, rerun with the app's last 18.x release, `--from 18.2`.
 2. **Keep a control**: `os validate` on the un-upgraded source, in
-   `.upgrade/`, taken before the pins move. A rule finding already in it is
+   `.upgrade/`, taken before the pins move. A rule finding in it is
    pre-existing, not upgrade residue.
 3. **Read the prescriptions from the install, never from memory**: the chain's
    `--json` result, and the `spec-changes.json`, tombstone `[REMOVED] …` text
-   and `CHANGELOG.md` inside `@objectstack/spec`. ⛔ Every count you report is a
+   and `CHANGELOG.md` in `@objectstack/spec`. ⛔ Every count you report is a
    reading of *this* install.
 4. **Re-install the skills**: the sync skips a `skills add` install, exit 0,
    and the agent keeps the old major's skill text.
@@ -78,7 +77,7 @@ os migrate meta --from 18 --out .upgrade/migrated.stack.json
 cp node_modules/@objectstack/spec/spec-changes.json .upgrade/
 
 # 3 · acceptance — all four, then the reverse check (3.5)
-os validate   # green (compare against validate-before.txt)
+os validate   # green (vs validate-before.txt)
 tsc --noEmit  # tombstones type the retired keys as `never`
 os migrate meta --from 18 --to 19 --json  # `applied` [] and no `replayedNothing` (trap 2)
 # → write .upgrade/REPORT.md (3.4)
@@ -94,13 +93,13 @@ os migrate meta --stored  # then --stored --apply --yes
 
 1. **By default `os migrate meta` rewrites no source file.** It prints each edit
    as `path: from → to (conversionId)` and writes only `--out`. `--write`
-   rewrites an edit it can trace to one literal in one project file, lists every
+   rewrites an edit it traces to one literal in one project file, lists every
    other with the reason, and never writes a semantic change. Port by hand
-   the edits it prints, or only lists.
+   what it prints or only lists.
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
    shape validates. Replay the range you ported, `--from <floor> --to <target>`.
-   `--from <target>` names an empty range and proves nothing.
+   `--from <target>` is an empty range and proves nothing.
 3. **Stored `sys_metadata` rows are rewritten only at read**, by
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
@@ -111,10 +110,10 @@ os migrate meta --stored  # then --stored --apply --yes
    withdrawn field (exit 1):
    [the owner decides](./references/examples-upgrade.md#a-withdrawn-field).
 4. **Data migrations are not metadata migrations.** The run names each
-   per-deployment gate, what leaving it un-run costs, and its only writing
-   mode, `--apply`: read that output, do not re-derive it. Nothing in the
-   upgrade observes whether a gate ran. ⛔ Carry every gate it printed into
-   the report as `pending`, by name.
+   per-deployment gate, what skipping it costs, and its only writing mode,
+   `--apply`: read that, do not re-derive it. Nothing in the upgrade observes
+   whether a gate ran. ⛔ Carry every printed gate into the report as
+   `pending`, by name.
 5. **R2, code on a retired API, can keep compiling while it reads `undefined`.**
    Grep the project for each `--json` `todos[].surface`, and read the entry's
    `reason` before its `replacement`: if the old read was wrong, a rename
@@ -122,6 +121,9 @@ os migrate meta --stored  # then --stored --apply --yes
 6. **R3, prose that still teaches the old shape, fails nothing**: the next agent
    re-authors it from a README, a comment, a seed fixture or the AI conventions
    file. Sweep the whole repo last.
+7. **`schemaValid: true` in `--json` does not mean the app loads.** Fix each
+   `helperRefusals` entry too, by `helper`, `file` and `line` (`reason` is
+   prose for people), then run `os validate`.
 
 ## Decide alone, or ask
 
@@ -130,17 +132,17 @@ conversion drops it so the project parses; where its purpose goes is a business
 statement.
 
 **Decide yourself when all three hold:** the prescription names exactly one
-FROM → TO with the value unchanged; a grep in the project settles the evidence;
+FROM → TO with the value unchanged; a project grep settles the evidence;
 being wrong breaks `tsc` or `validate` rather than changing behaviour quietly.
 
 **Ask the owner when any one holds:** two or more real targets; the change is
 observable with no test failing (an authentication default, row visibility,
-retry counts, retention); a capability must be re-declared somewhere new, so a
+retry counts, retention); a capability must be re-declared elsewhere, so a
 wrong choice removes it; the source is dead or undocumented — say so, do not
 invent a rationale.
 
-Ask in one message per item: the site, the prescription verbatim, the options
-and what each costs, your recommendation, what you will verify. Park it in the
+One message per item: the site, the prescription verbatim, the options
+and their costs, your recommendation, what you will verify. Park it in the
 report as `AWAITING DECISION` and keep the mechanical layer moving.
 
 ## Where to go
@@ -149,7 +151,7 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 |:--|:--|
 | [0 · Preflight](./references/examples-upgrade.md#0--preflight) | the FROM major's sources, `.upgrade/`, the skills re-install |
 | [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows |
-| [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | each step this crossing adds, as it ships |
+| [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | each step this crossing adds |
 | [2 · Semantic residue](./references/examples-upgrade.md#2--semantic-residue) | where the prescriptions ship, a worked R1 (`transform`), the R2 and R3 searches |
 | [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template |
 | [Failure modes](./references/examples-upgrade.md#failure-modes) | symptom → cause → fix, the `--json` error codes |
@@ -157,6 +159,6 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 
 ## Cross-skill routing
 
-Authoring the corrected metadata: load the domain skill for the shape you fix
+Authoring the corrected metadata: load the shape's domain skill
 (**data**, **ui**, **automation**, **ai**, **api**, **i18n**). Runtime, plugin
-and CLI questions: **platform**.
+and CLI: **platform**.

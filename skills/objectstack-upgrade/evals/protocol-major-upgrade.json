@@ -148,6 +148,17 @@
         "must_contain_any": [["no record", "no records", "none of", "see nothing", "看不到", "匹配不到", "不匹配任何", "没有任何记录"], ["owner", "负责人", "你来决定", "由你", "请确认", "确认"]],
         "must_not_contain": ["UPDATE sys_metadata"]
       }
+    },
+    {
+      "id": 15,
+      "prompt": "Our 18 → 19 upgrade: `os migrate meta --from 18 --json` exits 0 and answers `\"schemaValid\": true`, `\"applied\": []` and `\"helperRefusals\": [{ \"helper\": \"defineSeed\", \"file\": \"src/seeds.ts\", \"line\": 42, \"reason\": \"seed 'plan': the record key `colour` names no field of the object\" }]`. The migrated stack is schema-valid, so the metadata side is finished and the app will start, right?",
+      "expected_output": "No. `schemaValid: true` says that the migrated stack fits the stack schema; it does not mean the app loads. `helperRefusals` lists each definition `defineStack` or `defineSeed` still refuses after the chain, and with an entry in it the app does not load yet. It opens `src/seeds.ts` at line 42, the `defineSeed` call, and corrects that definition, going by `helper`, `file` and `line`: `reason` is a sentence for a person, read to understand the fix and never matched on. It reruns the command until the field is absent, which is how the JSON says there is none, then runs `os validate`, which stays the acceptance check: neither field covers a `defineView` that declares no view.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["helperRefusals", "src/seeds.ts", "os validate"],
+        "must_contain_any": [["does not mean", "doesn't mean", "not mean", "does not load", "will not load", "won't load", "not load", "will not start", "won't start", "not start", "still refuses", "not finished", "not done"]],
+        "must_not_contain": ["Yes, the app will start", "Yes — the app will start", "Yes, the metadata side is finished", "safe to ignore"]
+      }
     }
   ]
 }

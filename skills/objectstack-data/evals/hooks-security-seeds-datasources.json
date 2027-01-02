@@ -220,6 +220,18 @@
       }
     },
     {
+      "id": 67,
+      "prompt": "Our `deal` hook (`events: ['beforeInsert', 'beforeUpdate']`) must run only when `amount`, an optional currency field, has just gone above 10,000. A deal created above it counts, and an empty amount counts as 0. Write its `condition`.",
+      "expected_output": "`condition: P`coalesce(record.amount, 0) > 10000 && (has(previous.amount) ? coalesce(previous.amount, 0) : 0) <= 10000``. `record` and `previous` are total over the declared fields, so an empty `amount` is a stored `null`, not a missing key: `.orValue(0)` defaults only a missing key, the `null` still reaches `>`, and build and publish refuse `record.?amount.orValue(0) > 10000` as they refuse the plain read. `coalesce` takes its default for a `null`. `previous` is itself `null` on an insert, so the read off it stands behind `has(previous.amount)` (`previous == null || coalesce(previous.amount, 0) <= 10000` does as well); a bare `coalesce(previous.amount, 0)` is refused on a hook with an insert event. The guard form passes too: `record.amount != null && record.amount > 10000 && (previous == null || previous.amount == null || previous.amount <= 10000)`. `has(record.amount)` is no guard.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["condition", "10000"],
+        "must_contain_any": [["coalesce(record.amount, 0)", "record.amount != null"], ["has(previous.amount)", "previous == null", "previous != null", "previous.?amount.orValue(null)"]],
+        "must_not_contain": ["P`record.?amount.orValue(0)", "P`previous.?amount.orValue(0)"],
+        "must_not_contain_in_code": [".orValue(0) >", ".orValue(0) <"]
+      }
+    },
+    {
       "id": 14,
       "prompt": "Seed eight demo members for the gym app. For privacy, mask the phone numbers like `138****4207` and put `N/A` where we have no email.",
       "expected_output": "A `defineSeed(Member, { env: ['dev', 'test'], records: [...] })` whose every value is fictional but WELL-FORMED: `+86 138 0013 8000`-style phones, `liyy@example.com`-style emails, option VALUES for selects. Explains that a seed row passes the same field validation as a user's insert, so a masked phone or an `N/A` email is refused and never lands — the table loads short or empty while bookings point at members that do not exist. Does not downgrade the `phone` field to `text` to make the rows load.",
