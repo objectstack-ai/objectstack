@@ -396,7 +396,7 @@
       "title": "Data-API query contract: every filter operator gives known answers; $-params, select, sort, expand honored; malformed input 400s with the exact code",
       "since": "v15",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -417,7 +417,7 @@
         "pagination window: GET /api/v1/data/showcase_account?$orderby=name&$top=3&$skip=2 and verify it equals rows 3–5 of the locally sorted baseline; also POST body limit/offset/top equivalents",
         "selection: ?$select=name,status (and body fields: ['name','status']) — response objects carry exactly the requested keys — no system identity key is added, not even `id` (the SQL driver selects query.fields verbatim); then the dotted related column fields: ['account.name'] on showcase_invoice, which is REFUSED by design — 400 INVALID_FIELD whose message prescribes `expand` (a dotted path reaches the driver as a column name, matches none, and would fall back to every field)",
         "sort: $orderby / orderBy asc and desc on annual_revenue — full ordering compared to the locally sorted baseline, not just first row",
-        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own whose contact is SET. The qa-contributor-bound-member recipe's own-row invoice is created with no contact (its step 5 body names none, and contact is optional, examples/app-showcase/src/data/objects/invoice.object.ts), so first, as admin, PATCH /api/v1/data/showcase_invoice/ID {contact: CID}, CID a seeded showcase_contact whose account is the invoice's account (GET /api/v1/data/showcase_contact?account=AID; the contact lookup dependsOn account; where that account has no contact, create one on it, or move the invoice's account and contact together), and read the contact back non-null as admin — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
+        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own whose contact is SET. The qa-contributor-bound-member recipe's own-row invoice is created with no contact (its step 5 body names none, and contact is optional, examples/app-showcase/src/data/objects/invoice.object.ts), so first, as admin, PATCH /api/v1/data/showcase_invoice/ID {contact: CID}, CID a seeded showcase_contact whose account is the invoice's account (GET /api/v1/data/showcase_contact?account=AID; the contact lookup dependsOn account; where that account has no contact, move the invoice's account and contact together, e.g. to Northwind and its Nora West; of the seeded accounts only Northwind, Contoso, Fabrikam and 华宁科技 have contacts, examples/app-showcase/src/data/seed/index.ts), and read the contact back non-null as admin — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
         "negative shapes: POST query where {status: {$nin: 'done'}} on showcase_task (scalar comparand for a collection operator — #5869) and the AST twin ['status','not_in','done'], plus the GET twin ?$filter=[\"status\",\"not_in\",\"done\"] (the two doors answer different codes — see the clause); GET with an unknown $-param (?$pageSize=5); GET with a bare unknown key (?not_a_field=x); sort on a nonexistent field; a where clause naming a nonexistent field",
         "boundary: where {status: {$in: []}} (must match NOTHING) and {status: {$nin: []}} (must match EVERYTHING) — both documented-legitimate, never 400 (filter-comparand-shape.ts)"
       ],
@@ -585,7 +585,8 @@
         { "revision": 9, "date": "2026-11-01", "change": "QA run #28545 (W3-C1R) finding: the #26644 contract (an empty projection or an unrecognised $count answers 400) had no acceptance or negative row, so its recheck rested on a dispatcher note. negative[1] adds it, spelled from source: protocol.ts projectionFieldsValue / countFlagValue (400 VALIDATION_ERROR naming the spelling) and the body schema's 400 VALIDATION_FAILED, with the probe set of data-empty-projection-count-door.test.ts. #28545 observed the #26644 fix holding. A negative is added; nothing is removed. Read from source at base 6b9c1ca991. Wave anchor #27377, wave-3 accuracy slice S9 (#28641); finding parked in anchor comment 6554042054", "ref": "#28545" },
         { "revision": 10, "date": "2026-11-15", "change": "acceptance[8].verify states the variant count. The clause said only \"every variant below\"; `variants` lists 22 operators and 8 params, 30 rows (QA runs #33784 and #33909, comments 6893243542 and 6895587997; ledger 6896511848 of #33761 rows 2 and 184, one edit). The clause is unchanged. Read at base bc6b7ffd", "ref": "#34016" },
         { "revision": 11, "date": "2026-12-19", "change": "steps[6] sets a contact on the contributor's own invoice before the expand, and acceptance[4].verify scores the clause only on a non-null contact: the qa-contributor-bound-member recipe's invoice carries none, which left the clause vacuous in QA dry-run #41864. Re-read against main at 4cbf301e (invoice.object.ts contact lookup, search.json recipe step 5). Parked on #41775 by comment 7828073400", "ref": "#41775" },
-        { "revision": 12, "date": "2026-12-22", "change": "steps[6]: the recipe's invoice belongs to an account that has no seeded contact, so the run gives it one. QA record #42740 and QA record #42725 read it. Not re-run", "ref": "#42853" }
+        { "revision": 12, "date": "2026-12-22", "change": "steps[6]: the recipe's invoice belongs to an account that has no seeded contact, so the run gives it one. QA record #42740 and QA record #42725 read it. Not re-run", "ref": "#42853" },
+        { "revision": 13, "date": "2027-01-02", "change": "steps[6]: names the seeded accounts that have contacts; the recipe's invoice belongs to one that has none (QA record #46602). Read in source; not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -859,7 +860,7 @@
       "title": "Every route family across all TWENTY route ledgers — REST, dispatcher, auth, personal views, storage/i18n/settings/datasource/messaging/print services, sharing, comments, comment reactions, calendar feeds, task notes, attachment removal, metadata HMR, trigger-api, cloud-connection, console static — is actually mounted on the live server — no route that exists only in unit tests",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -887,7 +888,7 @@
         {
           "clause": "every sampled ledger route answers something OTHER than a routing 404 on the live server — 2xx, or a structured 4xx/5xx from the handler (401/403/400/503 all prove the route is mounted); the #3361 lesson: unit-level dispatch proves nothing about the hono server",
           "oracle": "api",
-          "verify": "per-route status table; any ledgered route answering the same not-found shape as the 404 control is a FAIL (mounted-in-tests-only)",
+          "verify": "per-route status table; any ledgered route answering the same not-found shape as the 404 control is a FAIL (mounted-in-tests-only), except GET /runtime/assets/:filename on a boot with no assets directory: it is mounted only where OS_RUNTIME_ASSETS_DIR, or else `assets` under the working directory of `os`, exists (packages/cli/src/utils/console.ts#createRuntimeAssetsPlugin). Create the directory to sample that row",
           "evidence": "the status table + control trace"
         },
         {
@@ -1054,6 +1055,12 @@
           "date": "2026-12-22",
           "change": "title, fixtures.requires[1], steps[5], source[10] and the cloud-connection variant re-counted at 0a6e7948: the tree holds twenty *route-ledger.ts files, the three new ones packages/plugins/plugin-audit/src/comment-route-ledger.ts, packages/plugins/plugin-auth/src/calendar-feed-route-ledger.ts and packages/plugins/plugin-auth/src/task-note-route-ledger.ts, and the cloud-connection ledger 20 rows, not 16. QA record #42712 fired every row it enumerated. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-02",
+          "change": "acceptance[0].verify: GET /runtime/assets/:filename is not mounted where its directory is absent, so a 404 there is no finding. Named by the QA record #46569. Still twenty ledger files. Read in source; not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -1963,7 +1970,7 @@
       "title": "POST /actions/_activation/:object/:action — the activation door's ordered arms: authority before body and lookup, the exact 400 shapes, 404 undeclared, 409 ambiguity, 501/503 honesty, and the reserved segment surviving the real mount",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2021,7 +2028,7 @@
         {
           "clause": "the declaration arm distinguishes its three states: an undeclared action → 404 'has no declaration — there is nothing to switch off' (the ledger addresses DECLARED actions, ADR-0126 §4; a typo is not a server fault, #7535); a metadata plane that cannot answer → 503 (an outage is not a verdict); and NO refused probe of any arm writes a sys_metadata_activation row",
           "oracle": "api",
-          "verify": "step-5: 404 with the nothing-to-switch-off sentence; the ledger read shows zero rows written by any refusal (the only rows present are the happy path's). The metadata-plane 503 arm has neither a stock door nor a pin (knownGaps): score it not covered, and the clause partial on its account",
+          "verify": "step-5: 404 with the nothing-to-switch-off sentence; the ledger read shows zero rows written by any refusal (the only rows present are the happy path's). The metadata-plane 503 arm has no stock door; it is pinned, so score it from the pin: packages/runtime/src/domains/action-activation-posture-gate.test.ts, 'a metadata plane that cannot answer is 503, not the 404 a miss gets, and writes no row' (503 SERVICE_UNAVAILABLE, the loader's reason in the message, setActionActive never called). Run it and cite its output",
           "evidence": "the 404 trace + the ledger read"
         },
         {
@@ -2141,6 +2148,12 @@
           "date": "2026-12-23",
           "change": "acceptance[6] (clause, verify) says what the door answers since PR #43517: it refuses to switch off a name another owner's served action shares, on no object included, as well as one the metadata service holds on two objects, and it switches on any name whose stored row is off, which the old clause ('a name declared on 2+ objects answers 409') denied. Read from domains/actions.ts (refuseAmbiguousActionActivation, otherOwnersObjects, storedOffSwitch) at base 340ad9c0 and from the cases of action-switch-ambiguity-43414.integration.test.ts",
           "ref": "#43760"
+        },
+        {
+          "revision": 13,
+          "date": "2027-01-02",
+          "change": "acceptance[4].verify: the metadata-plane 503 arm has a unit pin and is scored from it; the text said it had none and scored the clause partial. Named by the QA record #46569. Read in source; not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -2149,7 +2162,7 @@
       "title": "Server-side aggregation contract: every AggregationFunction × DateGranularity gives known answers — ruled empty-set values, ISO-Monday week buckets, retired array_agg/string_agg refuse with prescriptions, and aggregate stays secured (engine-only, never raw driver)",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2202,7 +2215,7 @@
         {
           "clause": "retired functions refuse with their PRESCRIPTIONS and unknown functions with the enum listing: array_agg/string_agg answer 400 carrying their registered retirement prescriptions in fields[].hint, under the one-line refusal head as the message (query.zod.ts withRefusalHead, #32279 — no replacement exists; the message says to reshape, and its AGG_RETIRED_TAIL says `os migrate meta` no longer carries the protocol-16.x conversion and names the protocol upgrade guide, https://objectstack.ai/docs/protocol-upgrade), while an invented function gets zod's own enum error listing the six legal members — the two error classes must not blur (the enum error map returns the retirement text ONLY for the two spellings that used to be legal)",
           "oracle": "api",
-          "verify": "the three rejection bodies: two carry the retirement prescriptions in fields[].hint (the message is the one-line head), the third lists count/sum/avg/min/max/count_distinct; all are 400, never 500",
+          "verify": "the three rejection bodies: each answers the top-level error `Invalid query request` and its own text in fields[0] (packages/rest/src/crud-routes.ts); two carry the retirement prescriptions in fields[].hint (fields[0].message is the one-line head), the third lists count/sum/avg/min/max/count_distinct; all are 400, never 500",
           "evidence": "the three rejections"
         },
         {
@@ -2295,7 +2308,8 @@
         },
         { "revision": 7, "date": "2026-10-31", "change": "knownGaps[0], steps[4], steps[5], acceptance[2] and acceptance[3] corrected from QA run #27392 (18.3.0 sweep, wave 3, at c4c515ad; sweep anchor #27377). (1) The retirement message no longer names 'os migrate meta --from 16': both refusals end with AGG_RETIRED_TAIL, which names `os migrate meta` and the protocol upgrade guide URL, and steps[5] and acceptance[3] now say so. (2) A grouped query whose where matches nothing answers no groups, so the empty-where identities are read ungrouped and the per-group ones on the #10576 filter path; steps[4](a) and acceptance[2] said 'grouped and ungrouped'. (3) knownGaps[0] names the seeded rows that made the count and week legs discriminating. Re-read at base 488b3ed0: packages/spec/src/data/query.zod.ts AGG_RETIRED_TAIL, examples/app-showcase/src/data/seed/index.ts (14 accounts, all with annual_revenue). No clause's assertion was weakened", "ref": "#27392" },
         { "revision": 8, "date": "2026-11-10", "change": "steps[1] plants the discriminating rows; knownGaps[0] and acceptance[0].verify point at it. Checklist-accuracy finding of QA run #32135 (at ff04ad81; card #32168): the seed carries no null annual_revenue, so count('*') and count(annual_revenue) answered alike and the count leg could not discriminate — the plant lived only in knownGaps[0] as what QA run #27392 had done. The plant is the step's now, not a seed change: one row with no annual_revenue and three dated rows for the ISO-week and ISO-year legs, deleted after the run. Re-read at base 8523ef9a: examples/app-showcase/src/data/seed/index.ts (14 accounts, every one with an annual_revenue) and examples/app-showcase/src/data/objects/account.object.ts (name and status required, no validation rule names annual_revenue or signed_on). No clause's assertion was weakened", "ref": "#32168" },
-        { "revision": 9, "date": "2026-11-14", "change": "steps[5] and acceptance[3] (clause, verify) re-pointed (stale spec, card #33332; QA runs #33025 comment 6844741021 and #33081 comment 6850173588): since #32279 each retired-aggregate prescription carries a one-line head (withRefusalHead, packages/spec/src/data/query.zod.ts), and the data doors answer the head as the message and the prescription, AGG_RETIRED_TAIL included, as the fields[] entry's hint. The item read the prescription in the message. The enum-error half and the never-500 half are unchanged. Read from source at base fca5f89c", "ref": "#33332" }
+        { "revision": 9, "date": "2026-11-14", "change": "steps[5] and acceptance[3] (clause, verify) re-pointed (stale spec, card #33332; QA runs #33025 comment 6844741021 and #33081 comment 6850173588): since #32279 each retired-aggregate prescription carries a one-line head (withRefusalHead, packages/spec/src/data/query.zod.ts), and the data doors answer the head as the message and the prescription, AGG_RETIRED_TAIL included, as the fields[] entry's hint. The item read the prescription in the message. The enum-error half and the never-500 half are unchanged. Read from source at base fca5f89c", "ref": "#33332" },
+        { "revision": 10, "date": "2027-01-02", "change": "acceptance[3].verify: says where each text stands; the top-level error is the same for all three. Named by the QA record #46569. Read in source; not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -2711,7 +2725,7 @@
       "title": "RestServerConfig.batch is the bulk surface's construction contract: three switches and enableBatchEndpoint gate four per-object mounts (each ANDed with its protocol member), maxBatchSize is the one cap every bulk door measures, and both tombstones refuse at construction",
       "since": "v17",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2721,7 +2735,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a stock showcase boot for the default-config half (cap 200, all four per-object bulk doors mounted)",
+          "a stock showcase boot for the default-config half (cap 501, all four per-object bulk doors mounted)",
           "showcase_private_note or another baseline-writable object for the cap probe",
           "a scratch vitest harness in packages/rest for the variant half — packages/rest/src/rest-batch-size-cap.test.ts already constructs a RestServer with a non-default cap and reads getRoutes(); copy that shape"
         ],
@@ -2850,6 +2864,12 @@
           "date": "2026-10-27",
           "change": "acceptance[0], [4] and [5] are pinned at the layer their oracle names (the release-18.2.0 Tier 1 sweep #26468 scored a0 unpinned, a4 below the HTTP layer and a5 half-asserted). The new rest-config-contract-live.dogfood.test.ts fires the bulk doors and the 502-record cap probe on a booted showcase, and rest-config-contract-harness.test.ts reads both refusal texts off a real RestServer. automated.kind is dogfood; automated.ref and acceptance[5].verify name what they assert. Measured at base c8583f80. No clause changed",
           "ref": "#26572"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-02",
+          "change": "fixtures: the default cap is 501 (packages/spec/src/api/rest-server.zod.ts, maxBatchSize), as the steps already said. Read in source; not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -2858,7 +2878,7 @@
       "title": "RestServerConfig.metadata is the metadata surface's construction contract: prefix moves every metadata mount and their discovery advertisement, four endpoint switches each gate exactly the face its name states (#15542/#15854), maskObjectFields is the ADR-0106 D8 disclosure gate, and both tombstones refuse at construction",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2884,8 +2904,8 @@
         "as the restricted persona (a member bound to the showcase_client_liaison position) GET /api/v1/meta/object/showcase_project and diff the served fields against the admin's copy of the same document",
         "harness: construct with { metadata: { prefix: '/metadata' } } and confirm every metadata mount re-bases and the discovery body advertises the new prefix",
         "harness: construct with { metadata: { endpoints: { types: false } } } — GET {prefix} and GET {prefix}/types both disappear (one handler, two paths)",
-        "harness: construct with { metadata: { endpoints: { items: false } } } and enumerate what leaves: GET {prefix}/:type and NOTHING else — exactly the one mount its describe() names (#15542 moved the whole-store family off this switch; a run that still sees /diagnostics, /_drafts, POST /_migrate-stored, POST /_migrate-record-currency-codes or POST /_migrate-unit-codes leave with it is the old radius returning)",
-        "harness: construct with { metadata: { endpoints: { maintenance: false } } } and enumerate: GET {prefix}/diagnostics, GET {prefix}/_drafts and three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes (the record-currency code backfill, ADR-0144 ruling 6670707546 item B, behind this switch as _migrate-stored is) and POST {prefix}/_migrate-unit-codes (the unit code backfill) — five whole-store operations, the key #15542 created so that closing a listing read stops disarming a migration door",
+        "harness: construct with { metadata: { endpoints: { items: false } } } and enumerate what leaves: GET {prefix}/:type and NOTHING else — exactly the one mount its describe() names (#15542 moved the whole-store family off this switch; a run that still sees /diagnostics, /_drafts, /_loose-counts, POST /_migrate-stored, POST /_migrate-record-currency-codes or POST /_migrate-unit-codes leave with it is the old radius returning)",
+        "harness: construct with { metadata: { endpoints: { maintenance: false } } } and enumerate: GET {prefix}/diagnostics, GET {prefix}/_drafts, GET {prefix}/_loose-counts (per type, how many items belong to no package) and three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes (the record-currency code backfill, ADR-0144 ruling 6670707546 item B, behind this switch as _migrate-stored is) and POST {prefix}/_migrate-unit-codes (the unit code backfill) — six whole-store operations, the key #15542 created so that closing a listing read stops disarming a migration door",
         "harness: construct with { metadata: { endpoints: { item: false } } } and enumerate: the WHOLE per-item face — GET, PUT and DELETE {prefix}/:type/:name, /:type/:name/references, /:type/:name/layers, the history family (/history, /audit, /diff, /published, /publish, /rollback), {prefix}/book/:name/tree, the app metadata bundle GET {prefix}/app/:appId/bundle and the qualified by-name read GET {prefix}/:type/:ns/:name; fourteen mounts, writes included (#15854; the bundle since #27627, which registers it through the same per-item registrar because every bundle member is the item read's own answer; the qualified read since ADR-0150 D5, #31691, which rides the item read's own handler)",
         "harness: construct with { metadata: { enableCache: false } } and confirm the item read takes the uncached branch; then with enableCache true against an app-type, a dashboard-type, a draft read, a preview-drafts read, a package-scoped read, a member-addressed read (?member=, #22877) and an audience-gated type — each is a carve-out that bypasses the cached path even when the switch is on",
         "harness: construct with { metadata: { maskObjectFields: false } }; separately construct with the default and metaType != 'object'",
@@ -2905,7 +2925,7 @@
           "evidence": "route table + discovery body at the non-default prefix"
         },
         {
-          "clause": "each of the FOUR endpoint switches gates exactly the face its name states, and the run must ENUMERATE what each removes rather than trust the describe(): `types` takes two paths (one handler at {prefix} and {prefix}/types), `items` takes exactly one ({prefix}/:type), `maintenance` takes the five whole-store operations INCLUDING the three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes and POST {prefix}/_migrate-unit-codes, `item` takes the whole per-item face (fourteen mounts, PUT and DELETE, the history family, GET {prefix}/app/:appId/bundle and GET {prefix}/:type/:ns/:name included)",
+          "clause": "each of the FOUR endpoint switches gates exactly the face its name states, and the run must ENUMERATE what each removes rather than trust the describe(): `types` takes two paths (one handler at {prefix} and {prefix}/types), `items` takes exactly one ({prefix}/:type), `maintenance` takes the six whole-store operations, GET {prefix}/_loose-counts among them, INCLUDING the three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes and POST {prefix}/_migrate-unit-codes, `item` takes the whole per-item face (fourteen mounts, PUT and DELETE, the history family, GET {prefix}/app/:appId/bundle and GET {prefix}/:type/:ns/:name included)",
           "oracle": "test",
           "verify": "per-switch route-table diffs against the all-true baseline; the diff sets must be exactly the routes enumerated in the steps, in both directions — a switch that GROWS a route is as much a FAIL as one that loses one. ⛔ The run records the real radius whatever it finds: the describe() strings now claim to be exhaustive (#15542/#15854), so a diff that disagrees with them is a defect in the code or in the declaration, never a reason to relax this clause",
           "evidence": "the four route-table diffs"
@@ -2939,7 +2959,7 @@
         "switch:endpoints.types (2 mounts)",
         "switch:endpoints.items (1 mount)",
         "switch:endpoints.item (14 mounts)",
-        "switch:endpoints.maintenance (4 mounts)",
+        "switch:endpoints.maintenance (6 mounts)",
         "switch:enableCache (+6 carve-outs)",
         "switch:maskObjectFields",
         "tombstone:cacheTtl",
@@ -3028,6 +3048,12 @@
           "date": "2026-12-22",
           "change": "acceptance[2], steps[5] and steps[6]: the `maintenance` switch takes five whole-store operations, three write doors among them: POST {prefix}/_migrate-unit-codes joined the two others, behind the same switch, and the switch's own describe() names it (packages/spec/src/api/rest-server.zod.ts; packages/rest/src/rest-config-mount-table.pin.test.ts pins the table). QA record #42712 enumerated the five. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 12,
+          "date": "2027-01-02",
+          "change": "steps[5], steps[6], acceptance[2] and the variants: `maintenance` gates six mounts, GET {prefix}/_loose-counts the sixth (packages/spec/src/api/rest-server.zod.ts, its describe(), and packages/rest/src/rest-config-mount-table.pin.test.ts say six). The QA record #46569 read six. Read in source; not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -4331,7 +4357,7 @@
       "title": "The served OpenAPI document describes the live server: every built-in path it lists answers its documented method under the deployment's own API prefix, a declared api endpoint appears in it, and no documented operation answers the routing 404 or a 405",
       "since": "v18",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4346,7 +4372,7 @@
       },
       "steps": [
         "GET /api/v1/openapi.json as the admin; record the status and the paths keys",
-        "for each documented operation under the API prefix, call its method on the live server with path parameters filled from seeded rows (an object name, a record id); record each status",
+        "for each documented operation under the API prefix, call its method on the live server with path parameters filled from seeded rows (an object name, a record id; for {ns} the namespace of an installed package, since any other value is a routing 404 by design, meta-qualified-item-read); record each status",
         "for the data family, record which verb the document lists for a record update, and call PUT and PATCH on one record",
         "find the declared api endpoint's URL in the document and call it as documented",
         "call one path the document does not list, as the routing-404 control"
@@ -4395,6 +4421,12 @@
           "date": "2026-11-25",
           "change": "initial — maps the documented-API half of North Star core feature workflow 3 to an item; read from source at 49c8e0f0, no live run made",
           "ref": "#35212"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-02",
+          "change": "steps[1]: names what fills {ns}. Named by the QA record #46569; the rule is the one of meta-qualified-item-read. Not re-run.",
+          "ref": "#46637"
         }
       ]
     }
