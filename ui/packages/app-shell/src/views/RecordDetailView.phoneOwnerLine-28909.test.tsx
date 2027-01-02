@@ -43,6 +43,10 @@ import { render, cleanup, waitFor, fireEvent, within } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { RelatedCountStore } from '@object-ui/components';
+// The record page loads these two on demand; paid here, at collection, not
+// inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
