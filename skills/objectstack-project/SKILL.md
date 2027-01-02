@@ -15,7 +15,7 @@ metadata:
   author: objectstack-ai
   version: "19.1.0"
   domain: process
-  tags: project, process, testing, verify, release, changeset, upgrade, backfill, platform-gap
+  tags: release, upgrade, platform-gap
 ---
 
 # Running an ObjectStack metadata-app project
@@ -36,19 +36,18 @@ nothing of this business, have written the change?
   (§3).
 
 **2. Own use or product?** Ask the owner once whether the app is used by its
-own team or installed and upgraded by customers, and record it as one line in
-the project's `AGENTS.md`: `Project kind: own use` or `Project kind: product`.
+own team or installed and upgraded by customers, and record it in the project's
+`AGENTS.md`: `Project kind: own use` or `Project kind: product`.
 Steps marked ★ apply only to a product.
 
-Default to own use, and keep it light: a one-person app changing a label needs
-the edit, the four checks (§2) and a commit. ⛔ Do not ask it for a requirement
-record, a design note or a changeset.
+Default to own use: a one-person app changing a label needs the edit, the four
+checks (§2) and a commit. ⛔ Do not ask it for a requirement record, a design
+note or a changeset.
 
 **3. Does the platform ship it?** Before adding an object, a field or a flow,
 read [the platform catalog](./references/platform-catalog.md); use what it
-lists. Absent, and a second app would copy it: file a platform card at
-`objectstack-ai/objectstack`, and build the app's own meanwhile, marked
-`// PLATFORM-CANDIDATE: <link>`.
+lists. Absent, and a second app would copy it: file a platform card (§3), and
+build the app's own meanwhile, marked `// PLATFORM-CANDIDATE: <link>`.
 
 Building through MCP with no repository: only §0 and §3 apply.
 
@@ -74,11 +73,11 @@ Run all four before calling a change done, and in CI:
 pnpm validate && pnpm lint && pnpm typecheck && pnpm test
 ```
 
-Only errors fail `validate` and `lint`: a warning (label case, an unresolved
-navigation target) passes. `--strict` on either fails warnings; use it
-instead of re-checking them in a test.
+Only errors fail `validate` and `lint`. `--strict` on either fails warnings
+too (label case, an unresolved navigation target); use it instead of
+re-checking them in a test.
 
-What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
+The platform checks (in full: https://objectstack.ai/docs/deployment/cli):
 
 - `os validate`, the rules `os build` runs: the protocol schema, CEL
   expressions and their `record.<field>` paths, references between metadata,
@@ -90,12 +89,11 @@ What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
   round-trips, and with `--rls` a user who cannot read a record cannot write
   it. ⛔ Not in the scaffold's CI: run `npx os verify --rls` before a release.
 
-⛔ Do not hand-write one of those checks ("every view names real fields").
-Asked to write one, run the command that already checks it and show its output
-instead. A consistency check the platform does **not** make is a gap (§3):
-until the rule ships, the app may carry the test, marked
-`// PLATFORM-GAP: <link>`. When it lands, inject the same defect, confirm the
-platform command fails on it, then replace the test with
+⛔ Do not hand-write one of those checks. Asked to write one, run the command
+that checks it and show its output. A consistency check the platform does
+**not** make is a gap (§3): until the rule ships, the app may carry the test,
+marked `// PLATFORM-GAP: <link>`. When it lands, inject the same defect, confirm
+the platform command fails on it, then replace the test with
 `// RETIRED: <rule id>, checked by os <command>`.
 
 The app tests its own business facts, with `bootStack` from
@@ -103,8 +101,8 @@ The app tests its own business facts, with `bootStack` from
 (`stack.hooks.run`: one real write as a user), who approves what and what a
 flow or an action does (`stack.flows.run`, `stack.actions.run`), and who sees
 which records **as this business intends** (`stack.rows` with `as`: without
-it the read is the system's). Add vitest, a `test` script and
-`@objectstack/verify` if missing.
+it the read is the system's). Add vitest, a `test` script and that package if
+missing.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -136,7 +134,7 @@ await stack.stop();
   for the customer's administrator: what they can do now.
 - A breaking change (anything removed, renamed or changed in meaning) is
   `major` and states: FROM → TO, the minimum `@objectstack/*` version, and the
-  administrator's steps in order, a backfill (§5) first.
+  steps in order, a backfill (§5) first.
 - To release: `pnpm changeset version` writes `CHANGELOG.md` and bumps
   `package.json`. Set `manifest.version` in `objectstack.config.ts` to match
   by hand (that one ships), then `os build` and `os package publish`.
@@ -144,6 +142,9 @@ await stack.stop();
   `engines.protocol`, or one in `packages[]`, admits neither the current major
   nor the prior. Two behind, installs are disabled after notices: republish
   each major.
+- Release notes (`releaseNotesPath`, checked by `os validate`): parts
+  `administrators` (Console steps) and `developers` (commands). ⛔ Never write
+  `-->` inside a hidden block: [form](./references/release-notes.md).
 
 ## 5 · Bumping the platform, and customer data on upgrade
 
@@ -164,8 +165,8 @@ Data already installed:
   `--allow-destructive` for a drop): objectstack-data `rules/field-types.md`
   § Changing a field that has data.
 - Removing a field or object, or changing what its value means, puts the old
-  values out of reach once the new metadata is installed. Copy them first with
-  a backfill script in `scripts/`:
+  values out of reach once the new metadata is installed. Copy them with a
+  backfill script in `scripts/`:
   - run it on each deployment while still on the old release;
   - REST API only, no import from `src/`;
   - report by default, write only with `--apply`; touch only rows that need
@@ -180,7 +181,7 @@ Data already installed:
 - objectstack-ui: views, apps, dashboards, reports, actions, pages, package docs
 - objectstack-automation: flows, triggers, approvals, jobs, webhooks
 - objectstack-ai: agents, tools, knowledge, the MCP server
-- objectstack-formula: CEL formulas and predicates
+- objectstack-formula: CEL expressions
 - objectstack-i18n: translations
 - objectstack-api: REST endpoints, auth, realtime
 - objectstack-platform: project setup, plugins and their tests, the CLI, deployment
