@@ -233,6 +233,13 @@ describe('[#47876] the rows answered are the ones the statement replaced (`readA
     expect(noting.noted).toEqual([{ id: 'r0', shelf: 'y' }]);
   });
 
+  it('a stand-in of the driver is sent one write, which names no foreign key', async () => {
+    const s = titled(1, [], {}, { noting: { keys: ['shelf'], noted: [] }, standIn: true });
+    await s.run();
+    expect(s.statements).toHaveLength(1);
+    expect(JSON.stringify(s.statements[0]!.where)).not.toContain('shelf');
+  });
+
   it('no after hook asks (`null`): nothing is read', async () => {
     const s = titled(2, [], LOCKS, { matched: null });
     await s.run();

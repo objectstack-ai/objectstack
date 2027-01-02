@@ -98,6 +98,11 @@ export interface PredicateWrite {
    * the rows answered as written are the ones the statement replaced.
    */
   readAgain?: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<Row[]>;
+  /**
+   * `driver` stands in for the object's own one (`updateEach`): it holds the row
+   * and takes one write, so none is sent here that may find no row on purpose.
+   */
+  standIn?: boolean;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -235,10 +240,11 @@ async function writeInSlices(w: PredicateWrite, rows: Row[], driverOptions: Driv
  * count decides what was written.
  *
  * Where the caller needs foreign keys, this read takes them along in place of
- * the one `summary-moved-parent.ts` makes. It then covers every row the write
- * reaches, and the write keeps to the rows it found, as there. One row is
- * written only if it still holds those keys, as there too: where another save
- * moved it since, it is read and written once more.
+ * the one `summary-moved-parent.ts` makes, which still makes its own where this
+ * one finds no row. It covers every row the write reaches, and the write keeps
+ * to the rows it found, as there. One row is written only if it still holds
+ * those keys, as there too: where another save moved it since, it is read and
+ * written once more.
  */
 async function writeUnlocked(w: PredicateWrite, matched: Row[], target: QueryAST): Promise<PredicateWriteOutcome> {
   const { readAgain, noting, driverOptions } = w;
@@ -257,7 +263,7 @@ async function writeUnlocked(w: PredicateWrite, matched: Row[], target: QueryAST
   };
   let rows = await read();
   const reach = () => (notes ? reachOf(target, rows, w.schema, w.idLimit) : target);
-  if (notes && rows.length === 1) {
+  if (notes && rows.length === 1 && !w.standIn) {
     const links = Object.fromEntries(notes.keys.map((key) => [key, rows[0]![key] ?? null]));
     const result = await w.write(holdingLinks(reach(), links), driverOptions);
     if (result !== 0) return answer(rows, result);

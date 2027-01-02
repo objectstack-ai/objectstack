@@ -2934,7 +2934,7 @@ export class UpdateFacet {
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        noting: { keys: summaryKeys, noted: parentsAtWrite },
-                       readAgain: matchedRowsOf,
+                       readAgain: matchedRowsOf, standIn: driver !== this.facade['getDriver'](object),
                        write: (reach, reachOptions) => writeNotingParents({
                          driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,

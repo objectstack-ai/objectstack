@@ -455,6 +455,23 @@ describe('[#46847] a line another save moved, and this save does not know', () =
     expect(s.totals()).toEqual(s.right());
   });
 
+  it('updateEach on an external object: the hook of a later entry moved the line of an earlier one, which is written all the same', async () => {
+    const s = await scene();
+    const line = structuredClone(OBJECTS.find(({ name }) => name === 'line')!);
+    s.engine.registry.registerObject({ ...line, external: { remoteName: 'line', writable: true } } as any);
+    s.engine.registerHook('afterUpdate', async () => {}, { object: 'line' });
+    let moved = false;
+    s.engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (moved || ctx.input.id !== 'n') return;
+      moved = true;
+      await ctx.api.object('line').update({ id: 'm', shelf: 'y' });
+    }, { object: 'line' });
+    expect(await s.engine.updateEach('line', ['m', 'n'].map((id) => ({ where: { id }, data: { qty: 5 } })) as any)).toEqual({ changed: 2, unchanged: [] });
+    expect(moved).toBe(true);
+    expect(s.rowsOf('line').get('m')).toMatchObject({ shelf: 'y', qty: 5 });
+    // The total of `y` is not asked: the read before the write was made ahead of that hook, and nothing holds the line.
+  });
+
   it('a delete by a condition of more lines than one statement names', async () => {
     const s = await scene();
     for (let i = 0; i < 1_200; i++) s.rowsOf('line').set(`l_${i}`, { id: `l_${i}`, shelf: i % 2 ? 'y' : 'z', qty: 1, batch: 'many' });
