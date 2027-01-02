@@ -224,7 +224,7 @@ export function refuseUpgradeScriptUnfitForPackage(
           path: [...path, i, 'objects', j],
           message: `Upgrade script '${String(script.name)}' lists '${String(object)}', which this package neither declares `
             + 'nor extends. A script writes the objects of its own package only, and no platform object. Correct the name, '
-            + 'or put the script in the package that declares the object.',
+            + 'put the script in the package that declares the object, or keep an object an older script writes declared.',
         });
       });
       const at = releaseCore(script.version);
