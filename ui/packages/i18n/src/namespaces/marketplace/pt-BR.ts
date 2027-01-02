@@ -216,6 +216,12 @@ const pt = {
         unfitBadge: 'Não compatível com este sistema',
         details: 'Detalhes técnicos',
         platformVersion: 'Ela foi feita para a versão {{requiredRange}} da plataforma, e este sistema usa a {{protocolVersion}}. Peça ao editor do aplicativo uma versão compatível ou atualize este sistema, se houver uma versão mais recente.',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'Ele precisa do ObjectStack {{minimumVersion}} ou posterior, e este sistema usa a versão {{platformVersion}}. Atualize a plataforma primeiro e depois instale o aplicativo.',
+        platformRange: 'Este aplicativo é compatível com o ObjectStack {{requiredRange}}, e este sistema usa a versão {{platformVersion}}. Instale uma versão do aplicativo compatível com esta versão da plataforma.',
+        platformAskedBy: 'Pacotes que exigem isso: {{packages}}.',
+        platformRunningMinimum: 'Este aplicativo precisa do ObjectStack {{minimumVersion}} ou posterior, e este sistema usa a versão {{platformVersion}}. Ele continua em execução, mas algumas partes podem não funcionar corretamente. Atualize a plataforma.',
+        platformRunningRange: 'Este aplicativo é compatível com o ObjectStack {{requiredRange}}, e este sistema usa a versão {{platformVersion}}. Ele continua em execução, mas algumas partes podem não funcionar corretamente. Instale uma versão do aplicativo compatível com esta versão da plataforma.',
         unfit: 'O aplicativo usa configurações que este sistema não aceita. Peça ao editor do aplicativo uma versão atualizada e instale essa versão.',
         unfitOrInstalled: 'Esta versão ou a cópia já instalada aqui usa configurações que este sistema não aceita. Os detalhes técnicos informam qual delas. Se for esta versão, peça uma atualizada ao editor do aplicativo. Se for a cópia instalada, desinstale-a e instale novamente.',
         registerFailed: 'Este sistema não conseguiu carregar o aplicativo. Outro aplicativo pode já usar os mesmos nomes. Envie os detalhes técnicos ao editor do aplicativo.',

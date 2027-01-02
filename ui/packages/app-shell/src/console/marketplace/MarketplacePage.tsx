@@ -66,6 +66,7 @@ import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { splitPackageSuffix } from './middleTruncate.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
 import { InstallRefusalText, VersionUnfitBadge } from './InstallRefusalNote.js';
+import { rowNeedText } from './platformRelease.js';
 import { ServerTextDisclosure } from './ServerTextDisclosure.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
@@ -1039,6 +1040,7 @@ function MarketplacePageBody() {
             const primaryFunction = taxonomy.businessFunctions[0];
             const installEntry = installIndex.installed.get(pkg.manifest_id);
             const { updateTo, unfit } = offerOf(installEntry, pkg.latest_version);
+            const need = unfit ? rowNeedText(t, pkg.latest_version?.protocol_check) : null;
             const loc = localizePackage(pkg, language);
             return (
               <Card
@@ -1122,6 +1124,7 @@ function MarketplacePageBody() {
                       </span>
                     )}
                   </div>
+                  {need && <p className="text-xs leading-xs-prose text-warning-subtle-foreground" data-testid="marketplace-card-platform">{need}</p>}
                 </CardContent>
               </Card>
             );

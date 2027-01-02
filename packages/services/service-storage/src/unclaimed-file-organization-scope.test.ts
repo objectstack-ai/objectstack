@@ -49,7 +49,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { StorageServicePlugin } from './storage-service-plugin.js';
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 
 const BASE = '/api/v1/storage';
 const URL_DOOR = `${BASE}/files/:fileId/url`;
@@ -327,6 +327,10 @@ describe('[#25693] an unclaimed file is served only within its organization — 
     expectRefused(await ask(h, F_UNCLAIMED, { user: OUTSIDER, org: ORG_B }), 403, 'FILE_DOWNLOAD_DENIED', 'other organization');
   });
 
+  it("is refused to a member of the file's organization who acts in another of their organizations", async () => {
+    expectRefused(await ask(h, F_UNCLAIMED, { user: BOTH, org: ORG_B }), 403, 'FILE_DOWNLOAD_DENIED', 'member of both');
+  });
+
   it('is refused to a signed-in caller who acts in no organization', async () => {
     expectRefused(await ask(h, F_UNCLAIMED, { user: NO_ORGANIZATION }), 403, 'FILE_DOWNLOAD_DENIED', 'no organization');
   });
@@ -368,20 +372,6 @@ describe('[#25693] an unclaimed file is served only within its organization — 
   it('CONTROL: an attached file keeps its parent-derived verdict', async () => {
     expectRefused(await ask(h, F_ATTACHED, { user: OUTSIDER, org: ORG_B }), 403, 'ATTACHMENT_DOWNLOAD_DENIED', 'attached, other organization');
     expectServed(await ask(h, F_ATTACHED, { user: COLLEAGUE, org: ORG_A }), F_ATTACHED, 'attached, colleague');
-  });
-});
-
-describe('[#25693] the posture in force decides the reach — group posture', () => {
-  let h: Harness;
-  beforeAll(async () => { h = await boot('group'); });
-  afterAll(async () => { await teardown(h); });
-
-  it("is served to a member of the file's organization acting in another of their organizations", async () => {
-    expectServed(await ask(h, F_UNCLAIMED, { user: BOTH, org: ORG_B }), F_UNCLAIMED, 'member of both');
-  });
-
-  it('is refused to a caller who holds no membership in its organization', async () => {
-    expectRefused(await ask(h, F_UNCLAIMED, { user: OUTSIDER, org: ORG_B }), 403, 'FILE_DOWNLOAD_DENIED', 'other organization');
   });
 });
 

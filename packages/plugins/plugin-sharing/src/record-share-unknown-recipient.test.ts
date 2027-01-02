@@ -110,7 +110,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'single' | 'isolated' | 'group'): Promise<Booted> {
+async function boot(posture: 'single' | 'isolated'): Promise<Booted> {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
 
@@ -239,11 +239,10 @@ describe('[#33912] under a wall, a grant whose organization does not resolve jud
   // a real user of any organization through to that 500 — telling the caller
   // the id exists in some tenant. So the check stands aside in this arm.
   //
-  // The session shape is the one `record-share-organization-stamp.test.ts`
-  // uses to reach this arm: a `group` member of both organizations, active in
-  // the sibling one, whose record-organization read fails.
-  const GROUP_OWNER_ACTIVE_IN_B = {
-    userId: OWNER, tenantId: ORG_B, accessible_org_ids: [ORG_A, ORG_B], positions: [], permissions: [],
+  // The session reads the record (it is active in the record's organization);
+  // the read of the record's ORGANIZATION is what fails.
+  const OWNER_ACTIVE_IN_A = {
+    userId: OWNER, tenantId: ORG_A, positions: [], permissions: [],
   } as unknown as ExecutionContext;
 
   function failOrganizationRead(ql: ObjectQL): void {
@@ -262,12 +261,11 @@ describe('[#33912] under a wall, a grant whose organization does not resolve jud
   );
 
   it('an unknown id and a user of another organization get the same status, code and sentence, and nothing is written', async () => {
-    const { ql, driver, sharing, shares } = await boot('group');
-    await driver.create('sys_member', { id: 'm_owner_b', user_id: OWNER, organization_id: ORG_B, role: 'member' } as never);
+    const { ql, sharing, shares } = await boot('isolated');
     failOrganizationRead(ql);
-    const unknown = await answerOf(sharing.grant(share(UNKNOWN), GROUP_OWNER_ACTIVE_IN_B));
-    const foreign = await answerOf(sharing.grant(share(MEMBER_B), GROUP_OWNER_ACTIVE_IN_B));
-    const member = await answerOf(sharing.grant(share(MEMBER_A), GROUP_OWNER_ACTIVE_IN_B));
+    const unknown = await answerOf(sharing.grant(share(UNKNOWN), OWNER_ACTIVE_IN_A));
+    const foreign = await answerOf(sharing.grant(share(MEMBER_B), OWNER_ACTIVE_IN_A));
+    const member = await answerOf(sharing.grant(share(MEMBER_A), OWNER_ACTIVE_IN_A));
     expect(unknown, 'the unknown recipient was granted').not.toBeNull();
     expect(unknown).toMatchObject({ code: 'ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED', status: 500 });
     expect(foreign).toEqual(unknown);

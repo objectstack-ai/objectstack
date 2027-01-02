@@ -4436,9 +4436,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   },
   {
     // [#46538] One `formColumns[]` entry: whether the column is in the grid,
-    // and its `name` for the location.
+    // its `name` for the location, and [#46579] its two cell rules.
     receiver: 'gridColumn',
-    expected: ['name', 'visibleWhen'],
+    expected: ['name', 'readonlyWhen', 'requiredWhen', 'visibleWhen'],
     declaredBy: 'InlineGridColumnSchema',
     keys: () => shapeKeysOf(InlineGridColumnSchema),
   },
@@ -7573,8 +7573,11 @@ describe('an operator on an optional read names both ways out at every site (#46
     expect(nested.length).toBeGreaterThan(0);
     expect(nested[0]).toContain('`has(record.b) && has(record.b.c) && record.b.c != null ');
     expect(nested[0]).toContain('`record.?b.?c.orValue(<default>)`');
-    // CONTROL: both ways out are clean where they are prescribed.
-    for (const source of ['record.?a.orValue(0) > 1', 'has(record.a) && record.a != null && (record.a > 1)', 'record.?b.?c.orValue(0) > 1', 'has(record.b) && has(record.b.c) && record.b.c != null && (record.b.c > 1)']) {
+    // [#46878] The default leaves a stored null, so a site with the null guard refuses it.
+    const nullGuarded = ['a validation rule', 'a hook', 'a field `requiredWhen`'].includes(site);
+    expect(errorsOf(at('record.?a.orValue(0) > 1')).length).toBe(nullGuarded ? 1 : 0);
+    // CONTROL: the ways out are clean where they are prescribed.
+    for (const source of ['coalesce(record.a, 0) > 1', 'has(record.a) && record.a != null && (record.a > 1)', 'record.?b.?c.orValue(0) > 1', 'has(record.b) && has(record.b.c) && record.b.c != null && (record.b.c > 1)']) {
       expect(errorsOf(at(source)), source).toEqual([]);
     }
   });

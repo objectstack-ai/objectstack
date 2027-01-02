@@ -1,14 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Layer 0 — the organization wall — across all three tenancy postures
- * (ADR-0095 D1, widened by ADR-0105 D1/D2).
+ * Layer 0 — the organization wall — across the tenancy postures
+ * (ADR-0095 D1, ADR-0105 D1).
  *
  * The invariants under test are the ones the whole authorization kernel rests
  * on: the wall is computed independently of business RLS, composed FIRST, and
  * crossable only by a true `PLATFORM_ADMIN` on a posture-permitting object.
- * ADR-0105 widens only the PREDICATE (equality → set membership under `group`);
- * every composition rule must be unchanged, in every posture.
+ * Every composition rule holds in every posture.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -27,7 +26,6 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
 /** A plain tenant business object with a member caller — the common case. */
 const base = {
   organizationId: 'org-a',
-  accessibleOrgIds: ['org-a', 'org-b'],
   objectHasOrgIdField: true,
   tenancyDisabled: false,
   posturePermitsCrossTenant: false,
@@ -46,7 +44,6 @@ describe('computeTenantLayer0Filter — posture spectrum (ADR-0105 D1/D2)', () =
           ...base,
           tenancyPosture: 'single',
           organizationId: undefined,
-          accessibleOrgIds: [],
         }),
       ).toBeNull();
     });
@@ -66,59 +63,10 @@ describe('computeTenantLayer0Filter — posture spectrum (ADR-0105 D1/D2)', () =
     });
   });
 
-  describe('group (union / MOAC access)', () => {
-    it('scopes to the caller\'s whole membership set, not the active org', () => {
-      // The load-bearing difference: a group-HQ analyst reads every plant they
-      // belong to on one screen, with no context switching (Oracle MOAC, the
-      // pattern the ADR adopts over one-org-at-a-time responsibility switching).
-      expect(computeTenantLayer0Filter({ ...base, tenancyPosture: 'group' })).toEqual({
-        organization_id: { $in: ['org-a', 'org-b'] },
-      });
-    });
-
-    it('does not widen past membership even when an org is active elsewhere', () => {
-      expect(
-        computeTenantLayer0Filter({
-          ...base,
-          tenancyPosture: 'group',
-          organizationId: 'org-z',
-          accessibleOrgIds: ['org-a'],
-        }),
-      ).toEqual({ organization_id: { $in: ['org-a'] } });
-    });
-
-    it('fails closed on an EMPTY access set (no membership, no reach)', () => {
-      expect(
-        computeTenantLayer0Filter({ ...base, tenancyPosture: 'group', accessibleOrgIds: [] }),
-      ).toEqual(RLS_DENY_FILTER);
-    });
-
-    it('fails closed when the access set is ABSENT (context never resolved it)', () => {
-      // A transport that forgets to carry `accessible_org_ids` must deny, not
-      // fall back to the active org — silently degrading to equality would make
-      // the wall depend on which surface the request arrived through.
-      expect(
-        computeTenantLayer0Filter({ ...base, tenancyPosture: 'group', accessibleOrgIds: undefined }),
-      ).toEqual(RLS_DENY_FILTER);
-    });
-
-    it('copies the id set (a later mutation cannot reach the compiled filter)', () => {
-      const orgIds = ['org-a'];
-      const filter = computeTenantLayer0Filter({
-        ...base,
-        tenancyPosture: 'group',
-        accessibleOrgIds: orgIds,
-      });
-      orgIds.push('org-victim');
-      expect(filter).toEqual({ organization_id: { $in: ['org-a'] } });
-    });
-  });
-
   // W1/W2 (ADR-0095): the wall is not weakenable by business RLS, and the
-  // superuser bit alone never crosses it. ADR-0105 D4 extends the SAME rule to
-  // `group` — only a true PLATFORM_ADMIN on a posture-permitting object exits.
-  describe('cross-wall exemption holds identically in group and isolated', () => {
-    for (const tenancyPosture of ['group', 'isolated'] as const) {
+  // superuser bit alone never crosses it — only a true PLATFORM_ADMIN on a posture-permitting object exits.
+  describe('only a true platform admin crosses, on a posture-permitting object', () => {
+    for (const tenancyPosture of ['isolated'] as const) {
       it(`${tenancyPosture}: a platform admin crosses on a posture-permitting object`, () => {
         expect(
           computeTenantLayer0Filter({
@@ -177,8 +125,8 @@ describe('computeTenantLayer0Filter — posture spectrum (ADR-0105 D1/D2)', () =
 });
 
 describe('andComposeLayers — Layer 0 is always outermost', () => {
-  it('places the group union wall FIRST so a Layer 1 disjunction cannot widen it', () => {
-    const layer0 = computeTenantLayer0Filter({ ...base, tenancyPosture: 'group' })!;
+  it('places the wall FIRST so a Layer 1 disjunction cannot widen it', () => {
+    const layer0 = computeTenantLayer0Filter({ ...base, tenancyPosture: 'isolated' })!;
     const layer1 = { $or: [{ owner_id: 'u1' }, { public: true }] };
     expect(andComposeLayers(layer0, layer1)).toEqual({ $and: [layer0, layer1] });
   });
@@ -205,10 +153,9 @@ describe('andComposeLayers — Layer 0 is always outermost', () => {
  * `security-plugin.ts` answers `objectHasOrgIdField` by testing the registered
  * field set for the literal `organization_id`, and `computeTenantLayer0Filter`
  * exempts an object without it. Had the column been called `organization_id`,
- * `sys_api_key` would itself have become org-walled — and BOTH walled postures
- * exclude NULL. Every pre-existing org-less key row would then have vanished
- * from the console's "My Keys" list FOR ITS OWN OWNER, while under `group`
- * continuing to authenticate: a live credential its owner can neither see nor
+ * `sys_api_key` would itself have become org-walled — and a walled posture
+ * excludes NULL. Every pre-existing org-less key row would then have vanished
+ * from the console's "My Keys" list FOR ITS OWN OWNER: a live credential its owner can neither see nor
  * revoke. That is a NEW instance of the silent-empty class #8287 exists to
  * remove, so it is pinned here rather than left to a comment.
  */
@@ -251,7 +198,7 @@ describe('sys_api_key is not org-walled (#8287)', () => {
     expect((SysApiKey as any).tenancy).toEqual({ enabled: false });
   });
 
-  for (const tenancyPosture of ['single', 'group', 'isolated'] as const) {
+  for (const tenancyPosture of ['single', 'isolated'] as const) {
     it(`${tenancyPosture}: Layer 0 contributes nothing, so a key row stays visible to its owner`, () => {
       const filter = computeTenantLayer0Filter({
         ...base,
@@ -271,14 +218,12 @@ describe('sys_api_key is not org-walled (#8287)', () => {
 
   /**
    * The counterfactual, so this suite fails if the exemption is ever the thing
-   * that breaks rather than the name: under the walled postures an object that
+   * that breaks rather than the name: under the walled posture an object that
    * DOES carry `organization_id` is walled, and the wall excludes NULL rows.
    */
-  it('counterfactual: the same postures DO wall an object that carries organization_id', () => {
+  it('counterfactual: the walled posture DOES wall an object that carries organization_id', () => {
     expect(computeTenantLayer0Filter({ ...base, tenancyPosture: 'isolated', objectHasOrgIdField: true }))
       .toEqual({ organization_id: 'org-a' });
-    expect(computeTenantLayer0Filter({ ...base, tenancyPosture: 'group', objectHasOrgIdField: true }))
-      .toEqual({ organization_id: { $in: ['org-a', 'org-b'] } });
   });
 });
 
@@ -305,26 +250,15 @@ describe('computeTenantLayer0Verdict — what the wall decided, per exit (#15813
     expect(computeTenantLayer0Verdict({ ...base, tenancyPosture: 'isolated', organizationId: undefined })).toEqual({ kind: 'deny' });
   });
 
-  it('group → organizations (the membership set, DEDUPLICATED)', () => {
-    expect(
-      computeTenantLayer0Verdict({ ...base, tenancyPosture: 'group', accessibleOrgIds: ['org-a', 'org-b', 'org-a'] }),
-    ).toEqual({ kind: 'organizations', organizationIds: ['org-a', 'org-b'] });
-  });
-
-  it('group with an empty or absent membership set → deny', () => {
-    expect(computeTenantLayer0Verdict({ ...base, tenancyPosture: 'group', accessibleOrgIds: [] })).toEqual({ kind: 'deny' });
-    expect(computeTenantLayer0Verdict({ ...base, tenancyPosture: 'group', accessibleOrgIds: undefined })).toEqual({ kind: 'deny' });
-  });
-
-  it.each(['group', 'isolated'] as const)('%s: a tenancy-disabled object → none', (tenancyPosture) => {
+  it.each(['isolated'] as const)('%s: a tenancy-disabled object → none', (tenancyPosture) => {
     expect(computeTenantLayer0Verdict({ ...base, tenancyPosture, tenancyDisabled: true })).toEqual({ kind: 'none' });
   });
 
-  it.each(['group', 'isolated'] as const)('%s: an object with no organization_id → none', (tenancyPosture) => {
+  it.each(['isolated'] as const)('%s: an object with no organization_id → none', (tenancyPosture) => {
     expect(computeTenantLayer0Verdict({ ...base, tenancyPosture, objectHasOrgIdField: false })).toEqual({ kind: 'none' });
   });
 
-  it.each(['group', 'isolated'] as const)('%s: a platform admin on a posture-permitting object → none; on a public object the wall stands', (tenancyPosture) => {
+  it.each(['isolated'] as const)('%s: a platform admin on a posture-permitting object → none; on a public object the wall stands', (tenancyPosture) => {
     expect(
       computeTenantLayer0Verdict({ ...base, tenancyPosture, isPlatformAdmin: true, posturePermitsCrossTenant: true }),
     ).toEqual({ kind: 'none' });
@@ -338,9 +272,7 @@ describe('computeTenantLayer0Verdict — what the wall decided, per exit (#15813
       { ...base, tenancyPosture: 'single' as const },
       { ...base, tenancyPosture: 'isolated' as const },
       { ...base, tenancyPosture: 'isolated' as const, organizationId: undefined },
-      { ...base, tenancyPosture: 'group' as const },
-      { ...base, tenancyPosture: 'group' as const, accessibleOrgIds: [] },
-      { ...base, tenancyPosture: 'group' as const, tenancyDisabled: true },
+      { ...base, tenancyPosture: 'isolated' as const, tenancyDisabled: true },
       { ...base, tenancyPosture: 'isolated' as const, isPlatformAdmin: true, posturePermitsCrossTenant: true },
     ];
     for (const input of inputs) {
