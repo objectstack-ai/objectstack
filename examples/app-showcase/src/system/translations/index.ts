@@ -554,7 +554,13 @@ export const ShowcaseTranslationBundle = {
           map: { label: '工作地点地图' },
           chart: { label: '工时按状态分布' },
           legacy_row_actions: { label: '旧式行操作' },
-          bulk_actions: { label: '批量操作' },
+          bulk_actions: {
+            label: '批量操作',
+            bulkActions: {
+              // `count` ticked tasks, and the total of their hours.
+              showcase_recalc_selection: { confirmText: '重算所选 {{ count }} 个任务的工时，合计 {{ sum.estimate_hours }} 小时？' },
+            },
+          },
         },
         _actions: {
           // The two recalc surfaces of the same endpoint: one dispatch per

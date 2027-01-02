@@ -40,6 +40,7 @@ import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslatio
 import { tFormat, translateMetadataType, type SupportedLocale } from './metadata-admin/i18n.js';
 import { isRecord, isTextItemType, mapItemTexts, textKey, translationNodePath, withTextEdits, type TextPath } from './itemTextSlots.js';
 import {
+  isTranslationDrafted,
   planTranslationItems,
   storedTextAt,
   translationItemName,
@@ -47,6 +48,7 @@ import {
   writeTranslationItem,
   type TranslationItemClient,
   type TranslationItemTexts,
+  type TranslationItemWrite,
   type TranslationText,
 } from './metadata-admin/translationItemWrite.js';
 
@@ -58,17 +60,17 @@ const OWN_TEXTS: Readonly<Record<string, readonly string[]>> = {
   object: ['label', 'pluralLabel', 'description'],
   app: ['label', 'description'],
   action: ['label', 'description', 'confirmText', 'successMessage', 'disabledReason', 'submitText', 'cancelText'],
+  permission: ['label', 'description'],
+  position: ['label', 'description'],
 };
 
-/**
- * Where the item's texts stand in a translation item, or `null` for a type this
- * module does not edit. A view is one: its editor's document is not the stored one.
- */
+/** Where the item's texts stand in a translation item, or `null` for a type this module does not edit. */
 export function heldTextNode(type: string, name: string, doc: ItemDocument): TextPath | null {
-  if (type === 'view') return null;
   if (isTextItemType(type)) return translationNodePath(type, name, doc);
   if (type === 'object') return ['objects', name];
   if (type === 'app') return ['apps', name];
+  if (type === 'permission') return ['permissions', name];
+  if (type === 'position') return ['positions', name];
   if (type !== 'action') return null;
   return typeof doc.objectName === 'string' && doc.objectName ? ['objects', doc.objectName, '_actions', name] : ['globalActions', name];
 }
@@ -212,6 +214,13 @@ export function shownHeld({ doc, pending }: HeldBuffer, held: HeldTexts | null):
 const sameText = (a: unknown, b: unknown): boolean => (a ?? '') === (b ?? '');
 const asEdit = (value: string | null | undefined): string | null => (value?.trim() ? value : null);
 
+/** The view `doc` with its list's own copy of the label as `before` has it, where the name typed went to a translation alone: the view's editor writes both. */
+function keepingListLabel(doc: ItemDocument, before: ItemDocument, edited: ItemDocument): ItemDocument {
+  const { config } = doc;
+  if (!isRecord(config) || !isRecord(before.config) || doc.label === edited.label || config.label !== edited.label) return doc;
+  return withKey(doc, 'config', withKey(config, 'label', before.config.label));
+}
+
 /** `buffer` after an edit that made `edited` of {@link shownHeld}. */
 export function editHeld(buffer: HeldBuffer, edited: ItemDocument, held: HeldTexts | null): HeldBuffer {
   if (!held) return { ...buffer, doc: edited };
@@ -251,7 +260,7 @@ export function editHeld(buffer: HeldBuffer, edited: ItemDocument, held: HeldTex
     return held.source ? value : own;
   });
   for (const key of pending.keys()) if (!textsOf(held.type, doc).has(key)) pending.delete(key);
-  return { doc, pending };
+  return { doc: held.type === 'view' ? keepingListLabel(doc, buffer.doc, edited) : doc, pending };
 }
 
 /**
@@ -305,6 +314,29 @@ export function pendingMatches(saved: ItemDocument, pending: PendingTexts, held:
   return [...pending].every(([key, { text }]) => sameText(asEdit(texts.get(key) as string | undefined), text));
 }
 
+const textsToWrite = (held: HeldTexts, pending: PendingTexts): TranslationText[] =>
+  [...pending.values()].map(({ path, text }) => ({ path: [...held.node, ...path], text }));
+/** The item a text goes to where none holds it. */
+const ownItemOf = (held: HeldTexts) => ({ name: translationItemName(held.name, held.type, held.locale), locale: held.locale });
+
+/** Hand `write` each item that `pending` changes in the package `target`, with the change to make to it. */
+export async function eachHeldWrite(
+  client: Pick<TranslationItemClient, 'list'>,
+  target: string,
+  held: HeldTexts,
+  pending: PendingTexts,
+  write: (item: TranslationItemWrite) => Promise<void>,
+): Promise<void> {
+  if (pending.size === 0) return;
+  for (const item of await planTranslationItems(client, target, ownItemOf(held), textsToWrite(held, pending))) {
+    await write({
+      name: item.name,
+      locale: item.locale,
+      apply: (stored) => withTextEdits(stored, [], item.texts.map(({ path, text }) => [path, text] as const)),
+    });
+  }
+}
+
 /** Write `pending` in the package `target`, and publish it: each text in the item that holds it. */
 export async function writeHeldTexts(
   client: TranslationItemClient,
@@ -313,21 +345,27 @@ export async function writeHeldTexts(
   pending: PendingTexts,
   said: TranslationItemTexts,
 ): Promise<void> {
-  if (pending.size === 0) return;
-  const texts: TranslationText[] = [...pending.values()].map(({ path, text }) => ({ path: [...held.node, ...path], text }));
-  const own = { name: translationItemName(held.name, held.type, held.locale), locale: held.locale };
-  for (const item of await planTranslationItems(client, target, own, texts)) {
-    await writeTranslationItem(
-      {
-        name: item.name,
-        locale: item.locale,
-        apply: (stored) => withTextEdits(stored, [], item.texts.map(({ path, text }) => [path, text] as const)),
-      },
-      target,
-      said,
-      { client },
-    );
-  }
+  await eachHeldWrite(client, target, held, pending, (item) => writeTranslationItem(item, target, said, { client }));
+}
+
+/**
+ * For a rename of an item of the package `packageId`, which can be written,
+ * where no editor of it is open: `translate` writes the name as the stored
+ * translation of `language`, and `ownToo` says whether the item's own label
+ * changes with it. `null` where no translation covers the name.
+ */
+export async function renameOfHeld(
+  client: TranslationItemClient,
+  item: Parameters<typeof readHeldTexts>[1],
+  said: TranslationItemTexts,
+): Promise<{ readonly ownToo: boolean; readonly translate: (label: string) => Promise<void> } | null> {
+  const held = await readHeldTexts(client, item);
+  const path = ['label'];
+  if (!held || held.at(path) === undefined) return null;
+  return {
+    ownToo: held.source,
+    translate: (label) => writeHeldTexts(client, item.packageId, held, new Map([[textKey(path), { path, text: asEdit(label) }]]), said),
+  };
 }
 
 /**
@@ -355,7 +393,7 @@ interface HeldRead {
   readonly unread: unknown;
 }
 
-function useHeldRead(options: HeldTextsOptions): HeldRead {
+function useHeldRead(options: HeldTextsOptions): HeldRead & { readonly retry: () => void; readonly stored: StoredTexts | null } {
   const { client, type, name, packageId, doc, reads } = options;
   const { language } = useObjectTranslation();
   // An action's place follows the object its document names, which an edit can
@@ -364,6 +402,7 @@ function useHeldRead(options: HeldTextsOptions): HeldRead {
   const asked = !!packageId && !!language && node !== 'null';
   const of = JSON.stringify([type, name, packageId, language]);
   const [read, setRead] = React.useState<{ readonly of: string; readonly stored: StoredTexts | null; readonly unread: unknown } | null>(null);
+  const [retries, setRetries] = React.useState(0);
   React.useEffect(() => {
     if (!asked || !packageId) return;
     let live = true;
@@ -379,14 +418,18 @@ function useHeldRead(options: HeldTextsOptions): HeldRead {
     return () => {
       live = false;
     };
-  }, [client, packageId, language, asked, of, reads]);
+  }, [client, packageId, language, asked, of, reads, retries]);
+  const retry = React.useCallback(() => {
+    setRead(null);
+    setRetries((n) => n + 1);
+  }, []);
   const known = asked && read?.of === of ? read : null;
   const stored = known?.stored ?? null;
   const held = React.useMemo(
     () => (packageId ? heldTextsAt({ type, name, packageId }, JSON.parse(node) as TextPath, stored) : null),
     [type, name, packageId, node, stored],
   );
-  return { held, reading: asked && !known, unread: known?.unread ?? null };
+  return { held, reading: asked && !known, unread: known?.unread ?? null, retry, stored };
 }
 
 /** Whether a translation stands in for one of `doc`'s texts, those `which` picks when given. */
@@ -427,6 +470,8 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
    */
   readonly reading: boolean;
   readonly unread: unknown;
+  /** Read them again after a failed read. */
+  readonly retry: () => void;
   readonly pending: PendingTexts;
   /** The document to draw for `options.doc`. */
   readonly shown: ItemDocument;
@@ -435,9 +480,25 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
   readonly cancel: () => void;
   /** Write what is pending, as `saved`, the document the item was saved as, holds it; nothing for what was typed since. */
   readonly save: (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) => Promise<void>;
+  /** Whether the item's own save must wait: its new name goes with a translation that {@link save} would be refused for a pending draft. */
+  readonly blocked: (client: Parameters<typeof isTranslationDrafted>[0]) => Promise<boolean>;
+  /** {@link save} by another write. */
+  readonly saveBy: (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>, saved?: ItemDocument | null) => Promise<void>;
 } {
   const { type, name, packageId, doc } = options;
-  const { held, reading, unread } = useHeldRead(options);
+  const { held: read, reading, unread, retry, stored } = useHeldRead(options);
+  // What a save wrote stands in for what was read before it, until it is read again.
+  const [written, setWritten] = React.useState<{ over: StoredTexts | null; at: string; texts: PendingTexts } | null>(null);
+  const held = React.useMemo<HeldTexts | null>(() => {
+    if (!read || !written || written.over !== stored || written.at !== textKey(read.node)) return read;
+    return {
+      ...read,
+      at: (path) => {
+        const text = written.texts.get(textKey(path));
+        return text ? (text.text ?? undefined) : read.at(path);
+      },
+    };
+  }, [read, written, stored]);
   const { language } = useObjectTranslation();
   const of = JSON.stringify([type, name, packageId, language, options.generation]);
   const [buffer, setBuffer] = React.useState<{ of: string; pending: PendingTexts }>({ of, pending: NO_PENDING_TEXTS });
@@ -463,15 +524,31 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
     [held, keep],
   );
   const cancel = React.useCallback(() => keep(NO_PENDING_TEXTS), [keep]);
-  const save = React.useCallback(
-    async (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) => {
+  const saveBy = React.useCallback(
+    async (write: (held: HeldTexts, pending: PendingTexts) => Promise<void>, saved?: ItemDocument | null) => {
+      if (!held || latest.current.size === 0) return;
+      // A refused write keeps them as the item was saved too: that is what the next one sends.
+      if (saved) keep(textsAsSaved(saved, latest.current, held));
       const sent = latest.current;
-      if (!held || sent.size === 0) return;
-      await writeHeldTexts(client, held.packageId, held, saved ? textsAsSaved(saved, sent, held) : sent, said);
+      await write(held, sent);
+      const at = textKey(held.node);
+      setWritten((prev) => ({ over: stored, at, texts: new Map([...(prev?.over === stored && prev.at === at ? prev.texts : []), ...sent]) }));
       keep(new Map([...latest.current].filter(([key, text]) => sent.get(key) !== text)));
     },
-    [held, keep],
+    [held, stored, keep],
+  );
+  const save = React.useCallback(
+    (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) =>
+      saveBy((of, sent) => writeHeldTexts(client, of.packageId, of, sent, said), saved),
+    [saveBy],
+  );
+  const blocked = React.useCallback(
+    async (client: Parameters<typeof isTranslationDrafted>[0]) =>
+      !!held?.source &&
+      latest.current.size > 0 &&
+      isTranslationDrafted(client, held.packageId, ownItemOf(held), textsToWrite(held, latest.current)),
+    [held],
   );
   const shown = React.useMemo(() => shownHeld({ doc, pending }, held), [doc, pending, held]);
-  return { held, reading, unread, pending, shown, edit, cancel, save };
+  return { held, reading, unread, retry, pending, shown, edit, cancel, save, saveBy, blocked };
 }

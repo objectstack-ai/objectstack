@@ -8,6 +8,7 @@ import {
     ScheduleOrganizationSchema,
     describeMissingScheduleOrganization,
 } from '@objectstack/spec/automation';
+import { ORGANIZATION_TIME_ZONE } from '@objectstack/spec/system';
 import {
     readScheduledWorkPolicy,
     scheduledWorkDisabledReason,
@@ -121,7 +122,11 @@ export type ReplayGuardDecision =
  * replay, and when that replay does not start after all, it calls the answer's
  * `abandon()`.
  */
-export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
+export type ReplayGuard = (options: {
+    readonly force: boolean;
+    /** The schedule as armed, for a job that follows its organization's time zone. */
+    readonly schedule?: JobSchedule;
+}) => Promise<ReplayGuardDecision>;
 
 /**
  * The slice of `IJobService` this trigger needs: schedule a named job and
@@ -717,6 +722,16 @@ export function normalizeSchedule(raw: unknown): JobSchedule | null {
 }
 
 /**
+ * The schedule as it is handed to the job service: one that follows the
+ * organization's time zone also says whose, the organization the flow runs as.
+ */
+export function scheduleForOrganization(schedule: JobSchedule, organization: string | null): JobSchedule {
+    return schedule.timezone === ORGANIZATION_TIME_ZONE && organization !== null
+        ? { ...schedule, organization }
+        : schedule;
+}
+
+/**
  * ScheduleTrigger
  *
  * Bridges the automation engine's {@link FlowTrigger} extension point to the
@@ -917,12 +932,15 @@ export class ScheduleTrigger implements FlowTrigger {
         // left, never the one this bind is about to write.
         const priorArming = this.readPriorArming(jobService, jobName, binding.flowName);
 
-        const run: JobHandler = async ({ jobId }) => {
+        const run: JobHandler = async ({ jobId, schedule: armed = schedule }) => {
             // #14501 — once-per-(flow, tick-window) delivery. The key is
             // computed from the schedule descriptor, so it is the same value
             // on a re-tick inside the window, after a restart inside the
-            // window, and at an operator replay.
-            const window = computeTickWindow(schedule, this.now());
+            // window, and at an operator replay. One that follows the
+            // organization's time zone is read as the job service armed it: in
+            // another zone this fire would fall in an earlier window, which is
+            // claimed already, and the run would be dropped as delivered.
+            const window = computeTickWindow(armed, this.now());
             const { key, legacyKey } = window ? this.dispatchKeys(binding.flowName, window) : { key: null, legacyKey: null };
             if (key) {
                 // A guard-issued pass means this run IS the re-dispatch of a
@@ -982,7 +1000,7 @@ export class ScheduleTrigger implements FlowTrigger {
                     params: {
                         jobId,
                         flowName: binding.flowName,
-                        schedule,
+                        schedule: armed,
                     },
                     // [#19900] A tick has no caller, so no key above is a
                     // caller's answer — all three are this trigger's own seeds.
@@ -1020,7 +1038,7 @@ export class ScheduleTrigger implements FlowTrigger {
             } catch (err) {
                 failure = err;
             }
-            const note = await this.pausedRunFailures(binding.flowName, schedule);
+            const note = await this.pausedRunFailures(binding.flowName, jobRun.schedule ?? schedule);
             if (failure !== undefined) throw note ? new Error(`${(failure as Error)?.message ?? String(failure)}. ${note}`) : failure;
             if (!note) return answer;
             return { outcome: 'degraded', reason: answer?.reason ? `${answer.reason} ${note}` : note };
@@ -1046,7 +1064,7 @@ export class ScheduleTrigger implements FlowTrigger {
         void armJob(
             this.logger, 'schedule', binding.flowName, this.bootSeedSettled(),
             () => this.turns.get(binding.flowName) === turn,
-            () => jobService.schedule(jobName, schedule, handler),
+            () => jobService.schedule(jobName, scheduleForOrganization(schedule, organization), handler),
         )
             .then((armed) => {
                 if (!armed) return;
@@ -1243,8 +1261,8 @@ export class ScheduleTrigger implements FlowTrigger {
             }
             return;
         }
-        jobService.setReplayGuard(jobName, async ({ force }) => {
-            const window = computeTickWindow(schedule, this.now());
+        jobService.setReplayGuard(jobName, async ({ force, schedule: armed = schedule }) => {
+            const window = computeTickWindow(armed, this.now());
             if (!window) return { allow: true };
             const { key, legacyKey } = this.dispatchKeys(flowName, window);
             // [ADR-0150 D8 row R10] The transition read: the window's claim

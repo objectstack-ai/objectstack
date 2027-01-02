@@ -761,6 +761,35 @@ export function groupFigureLabel(figure: GroupFigure, { t, tenantCurrency, displ
   ).label;
 }
 
+/** Does `row` hold a number in `field`, as the figures read it? */
+export function holdsNumber(row: SummaryRow, field: string): boolean {
+  return numericValues([row], field).length > 0;
+}
+
+/**
+ * The total of one numeric field over `rows`, as the footer writes the same
+ * field's `sum` (objectstack#48142, a bulk confirm's `{{ sum.<field> }}`), or
+ * `undefined` when no row holds a number. `rows` must be in ONE unit: the
+ * caller splits a `record`-mode measure first (`recordMeasureUnitField`), and a
+ * `record`-mode amount's currency is read off the first of them.
+ */
+export function fieldTotal(
+  rows: readonly SummaryRow[],
+  field: string,
+  meta: SummaryFieldMetadata[string] | undefined,
+  { tenantCurrency, displayLocale }: Omit<SummaryReader, 't'>,
+): { value: number; text: string } | undefined {
+  const values = numericValues(rows as SummaryRow[], field);
+  if (values.length === 0) return undefined;
+  const digits = widestFractionDigits(values);
+  // Binary addition leaves digits no row had (0.1 + 0.2): cut to the widest row.
+  const value = Number(values.reduce((a, b) => a + b, 0).toFixed(digits));
+  const { text } = formatSummaryLabel(
+    'sum', value, (key) => key, summaryHintsOf(undefined, meta), tenantCurrency, displayLocale, digits, false, rows[0],
+  );
+  return { value, text };
+}
+
 /** A calculation's word and figure, joined as the footer joins them, for a figure with no column in hand. */
 export function plainFigureLabel(type: string, text: string, t: SummaryTranslate): string {
   return summaryLabelParts(type, text, t, false).label;

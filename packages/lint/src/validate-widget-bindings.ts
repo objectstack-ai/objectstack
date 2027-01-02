@@ -852,6 +852,21 @@ export interface DatasetResolutionRefusal {
 }
 
 /**
+ * [#48246] Why the reader of a WRITTEN item is refused a dataset the item
+ * newly binds, as the deployment's own resolution answers it. Stated by the
+ * runtime publish gate (`AuthoringRuleContext.datasetReadRefusals`), whose
+ * snapshot carries every live dataset and no `packages[]`.
+ */
+export interface DatasetReadRefusal extends DatasetResolutionRefusal {
+  /** The package the item is served under, which its readers resolve the name from. */
+  reader: string;
+  /** The holders whose own declared closure reaches {@link reader}: declaring one back is a cycle. */
+  dependents: readonly string[];
+  /** The customization package the written item is stored in, when it overrides an item of {@link reader}. */
+  overrideIn?: string;
+}
+
+/**
  * [#32929, ADR-0150 D3] Which datasets a stack's presentations resolve, and
  * which names the artifact declares that the judged package's readers are
  * refused.
@@ -863,7 +878,7 @@ export interface ArtifactDatasetResolution {
    * Name → why it is refused, for a name the artifact's packages declare that
    * does not resolve for the judged package. Empty outside the per-package pass.
    */
-  refused: Map<string, DatasetResolutionRefusal>;
+  refused: Map<string, DatasetResolutionRefusal & Partial<DatasetReadRefusal>>;
   /** The judged package (the per-package pass), or `undefined` for any other stack. */
   callerPackageId?: string;
   /** Does `holder`'s own declared closure reach the judged package, so declaring `holder` back is a cycle? */
@@ -918,8 +933,23 @@ export interface ArtifactDatasetResolution {
  * them, and the binding is reported, never refused. Two holders inside the
  * closure stay refused whatever is installed: an outside package can add a
  * holder, never remove one.
+ *
+ * [#48246] On a running system the host answers instead: `readRefusals` names
+ * the datasets the written item's reader is refused, and each is `refused`
+ * here though the snapshot carries it.
  */
-export function indexArtifactDatasetResolution(stack: AnyRec): ArtifactDatasetResolution {
+export function indexArtifactDatasetResolution(
+  stack: AnyRec,
+  readRefusals?: ReadonlyMap<string, DatasetReadRefusal>,
+): ArtifactDatasetResolution {
+  if (readRefusals !== undefined && readRefusals.size > 0) {
+    const live = indexArtifactDatasetResolution(stack);
+    for (const [name, refusal] of readRefusals) {
+      live.resolvable.delete(name);
+      live.refused.set(name, refusal);
+    }
+    return live;
+  }
   const resolvable = new Map<string, AnyRec>();
   const refused = new Map<string, DatasetResolutionRefusal>();
   for (const ds of recordsOf(stack.datasets)) {
@@ -1003,7 +1033,7 @@ export function datasetRefusalWording(
 ): { message: string; hint: string } {
   const refusal = resolution.refused.get(dsName);
   const holders = refusal?.holders ?? [];
-  const caller = resolution.callerPackageId ?? 'this package';
+  const caller = refusal?.reader ?? resolution.callerPackageId ?? 'this package';
   const named = holders.map((id) => `"${id}"`).join(', ');
   const moveIn = `move the dataset into "${caller}"`;
   if (refusal?.reason === 'ambiguous-in-closure') {
@@ -1017,7 +1047,16 @@ export function datasetRefusalWording(
   const message =
     `dataset "${dsName}" is held by ${holders.length === 1 ? 'package' : 'packages'} ${named}, outside the declared ` +
     `dependency closure of package "${caller}", so the installed ${reader}'s read of it is refused 409 (ADR-0150 D3).`;
-  const declarable = holders.filter((id) => !resolution.dependsOnCaller(id));
+  if (refusal?.overrideIn !== undefined) {
+    return {
+      message,
+      hint:
+        `This ${reader} overrides one of package "${caller}" and is read as that package's. Bind a dataset "${caller}" ` +
+        `can reach, or make a new ${reader} in "${refusal.overrideIn}" for "${dsName}".`,
+    };
+  }
+  const dependsOnCaller = (id: string): boolean => refusal?.dependents?.includes(id) ?? resolution.dependsOnCaller(id);
+  const declarable = holders.filter((id) => !dependsOnCaller(id));
   if (declarable.length === 0) {
     return {
       message,
@@ -1261,10 +1300,13 @@ function measureColumn(measure: AnyRec): string | undefined {
  * should fail validate/build; `warning` findings are advisory and must
  * never fail the build on their own.
  */
-export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
+export function validateWidgetBindings(
+  stack: AnyRec,
+  options: { datasetReadRefusals?: ReadonlyMap<string, DatasetReadRefusal> } = {},
+): WidgetBindingFinding[] {
   const findings: WidgetBindingFinding[] = [];
 
-  const resolution = indexArtifactDatasetResolution(stack);
+  const resolution = indexArtifactDatasetResolution(stack, options.datasetReadRefusals);
   const datasets = resolution.resolvable;
 
   // ── (0) dataset measures aggregate their field coherently ──
@@ -1473,8 +1515,9 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
         // only at `os validate` / `os build` / `os lint`.
         push({ severity: 'warning', rule: WIDGET_DATASET_UNKNOWN, ...datasetUnverifiedWording(resolution, dsName, 'dashboard') });
       } else if (dsName && refusal) {
-        // [#32929] Declared in the artifact, but the runtime refuses this
-        // package's read of it (ADR-0150 D3), so it is refused here.
+        // [#32929] Declared in the artifact, or [#48246] live in the
+        // deployment, but the runtime refuses this package's read of it
+        // (ADR-0150 D3), so it is refused here.
         push({ severity: 'error', rule: WIDGET_DATASET_UNKNOWN, ...datasetRefusalWording(resolution, dsName, 'dashboard') });
       } else if (dsName && !dataset) {
         push({

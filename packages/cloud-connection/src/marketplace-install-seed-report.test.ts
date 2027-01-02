@@ -42,7 +42,7 @@ vi.mock('@objectstack/spec/data', async (importOriginal) => ({
 
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
-import { tallySeedObjects, describeSeedTally, SEED_LOCALE_QUERY_PARAMS } from './marketplace-install-seed-report.js';
+import { neededRowsOf, tallySeedObjects, describeSeedTally, SEED_LOCALE_QUERY_PARAMS } from './marketplace-install-seed-report.js';
 
 type Handler = (c: any) => Promise<any>;
 const ROUTE = '/api/v1/marketplace/install-local';
@@ -151,6 +151,17 @@ describe('tallySeedObjects', () => {
             'outside the package: sys_activity=2; skipped (already there): crm_lead=1; '
             + 'skipped (removed after an earlier load): crm_lead=1; skipped (no row to update): crm_order=1',
         );
+    });
+
+    it('[#48059] keeps the rows that are no sample data apart, also on an object seeded both ways', () => {
+        const needed = { object: 'crm_lead', mode: 'ignore', inserted: 1, updated: 0, skipped: 1, errored: 0, landedIds: ['n1', 'n2'] };
+        const tallies = tallySeedObjects([...RESULTS, needed], undefined, (result) => result === needed);
+        expect(tallies.filter((t) => t.object === 'crm_lead')).toEqual([
+            expect.not.objectContaining({ sample: false }),
+            expect.objectContaining({ sample: false, inserted: 1, existing: 1 }),
+        ]);
+        expect(neededRowsOf(tallies)).toEqual({ inserted: 1, updated: 0, skipped: 1 });
+        expect(neededRowsOf(undefined)).toEqual({ inserted: 0, updated: 0, skipped: 0 });
     });
 
     it('answers nothing for a loader result with no per-dataset results', () => {

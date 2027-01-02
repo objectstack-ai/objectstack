@@ -144,12 +144,14 @@ accepts exactly these:
 
 ```typescript
 { type: 'cron', expression: '0 0 * * *', timezone: 'America/New_York' }
+{ type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
 { type: 'interval', intervalMs: 900000 }
 { type: 'once', at: '2026-09-01T02:00:00.000Z' }
 ```
 
 - **`cron`** — a standard cron expression. `timezone` is an IANA name and
-  defaults to `UTC`. You write the expression as a plain string; the build lowers
+  defaults to `UTC`, or `'organization'` for
+  [the organization's own time zone](#running-at-a-time-of-the-organizations-day). You write the expression as a plain string; the build lowers
   it into the platform's expression envelope, and the cron adapter hands the
   source string to the cron engine.
 - **`interval`** — `intervalMs` is a positive integer in **milliseconds**. A
@@ -165,6 +167,38 @@ accepts exactly these:
   the job.
 - **`once`** — `at` is an ISO 8601 datetime. A `once` job whose time has already
   passed when it is registered simply never fires.
+
+### Running at a time of the organization's day
+
+An app does not know where its customer is, so a job that should run at 9 in the
+morning, the customer's time, cannot name a zone. It says
+`timezone: 'organization'`:
+
+```typescript
+schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+```
+
+The expression is then read in the time zone of the one organization the job runs
+as: its **Localization** setting, the zone the job's body reads as `ctx.timezone`.
+Where no time zone is set, that is the deployment's default, or UTC. It stays
+one job with one run, never one run for each organization. Daylight saving time
+is followed, as with a named zone.
+
+A changed setting applies from the next run on, on every server, with no restart.
+The job's record shows the real zone. Runs can differ around the change itself: the
+clock jumps by the hours between the two zones, and every due time inside those
+hours can be missed, where the clock jumps ahead, or come again, where it goes
+back. For a daily job that is at most one run; an hourly one in a window of the
+day can lose or repeat several. Another change on the same day can do it again.
+Nothing is made up for or held back.
+
+With more than one organization, the job has to name
+[the organization it runs as](#the-organization-a-job-runs-as). Under the `isolated`
+tenancy posture one that names none is not scheduled at all. Under `single` it runs in
+the install's one organization's zone. In every other case no organization's zone is
+picked for it, and it runs in the deployment's default zone, or UTC. So does a job that names an organization with no time zone set, or one that does not exist.
+
+A scheduled flow takes the same value in its start node's `schedule`.
 
 Cron needs a cron-capable adapter. The default (`adapter: 'auto'`) selects the
 durable database-backed adapter when an ObjectQL engine is available and routes
@@ -928,9 +962,10 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
   is scheduled and its mapping is not there yet. `success: false` with an `error`
   means the job is stored and may not run as it is written. Saving, publishing and
-  deleting one job answer it, about that job only. Publishing a package's drafts
-  answers it on the job's entry in `published`, as an advisory: `job-not-scheduled`
-  or `job-schedule-notice`. Restoring an older version of a job, or reverting a
+  deleting one job answer it, about that job only; saving and publishing also answer
+  the `error` as the advisory `job-not-scheduled`, which Studio shows. Publishing a
+  package's drafts answers it on the job's entry in `published`, as an advisory only:
+  `job-not-scheduled` or `job-schedule-notice`. Restoring an older version of a job, or reverting a
   package's commit, does not say why a job is not scheduled: read the server log.
 - **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
   (`400`; beside a `pull`, `422`). Under the `isolated` posture, a job that
@@ -1042,6 +1077,32 @@ or keep it unloaded with `os plugin disable <id>`.
 
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
+
+## Telling the people who can act
+
+A job `body` tells people with [`ctx.notification.send`](/docs/automation/hook-bodies#telling-people--ctxnotificationsend) (capability `notification.send`). Address the position whose holders can act, not the people who hold it today:
+
+```ts
+{
+  name: 'remind_finance_approvers',
+  organization: 'org_acme',
+  schedule: { type: 'cron', expression: '0 9 * * 1-5' },
+  body: {
+    language: 'js',
+    capabilities: ['api.read', 'notification.send'],
+    source: `
+      const waiting = await ctx.api.object('payout').count({ where: { status: 'waiting' } });
+      if (waiting === 0) return;
+      await ctx.notification.send({
+        recipients: 'position:finance_approver',
+        title: waiting + ' payouts are waiting for approval',
+      });
+    `,
+  },
+}
+```
+
+The platform reads who holds the position in the job's `organization` at that moment, and leaves out an assignment that has ended, a banned user and a person who left. A user who can approve only through a permission set your company assigned to them directly is reached once they are put in the position.
 
 ## What a job may not write
 

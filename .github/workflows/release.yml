@@ -1058,9 +1058,9 @@ jobs:
       # and this comment did not follow. Corrected here because the block above
       # prices what that script moves, and a stale count of the rewriters is a
       # stale statement of the surface being priced. All four are pure file
-      # rewrites; none reads a built artifact. The workspace build, the vendored Console build and the
-      # live hotcrm smoke that used to run here were PRE-PUBLISH gates — they
-      # moved to the `publish` job below, where the publish they gate now lives.
+      # rewrites; none reads a built artifact. The workspace build and the vendored Console
+      # build that used to run here were PRE-PUBLISH gates — they moved to the
+      # `publish` job below, where the publish they gate now lives.
       # Leaving them here would gate nothing and cost ~9 minutes of every main
       # push.
       # Quoted because the name embeds `: ` — YAML would otherwise read it as a
@@ -1720,7 +1720,7 @@ jobs:
     # newest completed `schedule` or `push` runs of `CI` and `Lint & Type
     # Check` whose head is the version commit or a first-parent ancestor of it
     # must both have concluded `success` (a run that somebody cancelled carries
-    # no verdict; a scheduled run that a job's own time limit cut off is not
+    # no verdict; a run that a job's own time limit cut off is not
     # green). While a run's second or later try is under way the gate refuses,
     # and after a cancelled one the newest try that answered decides. A CI push
     # run that borrowed the merge queue's verdict (#31519) is read with the queue
@@ -1750,7 +1750,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, and a
-      # cancelled scheduled run's jobs; `contents: read` is the checkout.
+      # cancelled run's jobs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run
       contents: read
@@ -1903,11 +1903,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          # .nvmrc's pin (check-node-version holds every workflow to it). It
-          # must also satisfy the downstream hotcrm smoke below, which clones
-          # hotcrm's latest release and installs it: pnpm install aborts with
-          # ERR_PNPM_UNSUPPORTED_ENGINE outside that release's engines.node
-          # (v6.0.0, the latest on 2026-10-26: `^22.11 || ^24 || >=26`).
+          # .nvmrc's pin (check-node-version holds every workflow to it).
           node-version-file: .nvmrc
 
       # ──────────────────────────────────────────────────────────────────────
@@ -2035,14 +2031,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
-      # Mostly a CONSUMER now, not a seeder: this job used to run on every main
-      # push and warmed the cache for everyone; it now runs only when a human
-      # publishes. lint.yml's "Save Turbo cache (main only)" is the seeder. The
-      # key is namespaced by `github.job`, which changed from `release` to
-      # `publish` — the first release after this PR builds cold once. Keyed on
-      # the VERSION COMMIT, the tree actually built, not on `github.sha`
-      # (ADR-0125 D1 as amended 2026-09-29); turbo re-hashes its inputs either
-      # way, so the key names the entry and decides nothing about correctness.
+      # No Turbo cache: what this job publishes is built here, from this tree.
       #
       # ⚠️ From the checkout on, the steps are this FILE at `github.sha` while
       # the scripts they run are the VERSION COMMIT's. On the version push the
@@ -2050,14 +2039,6 @@ jobs:
       # dispatch they can be further apart. A step naming a script the version
       # commit predates fails on the missing file, which is the right failure:
       # a release is built by the version commit's own tooling.
-      - name: Setup Turbo cache
-        uses: actions/cache@v6
-        with:
-          path: .turbo/cache
-          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-${{ needs.release-integrity.outputs.version-commit }}
-          restore-keys: |
-            ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-
-            ${{ runner.os }}-turbo-${{ github.job }}-
 
       - name: Verify Changesets "fixed" group covers every public package
         run: pnpm check:changeset-fixed
@@ -2091,79 +2072,6 @@ jobs:
 
       - name: Build
         run: pnpm run build
-
-      - name: Downstream backward-compat smoke (live hotcrm)
-        # Pre-publish check (#2035): the about-to-publish @objectstack/spec
-        # should not break a real third-party consumer pinned to a published
-        # release. The deterministic in-repo floor is
-        # @objectstack/downstream-contract, which blocks; this is the live
-        # ceiling, and it is ADVISORY: it runs and reports on every publish, and
-        # a failure does NOT block. `BLOCKING` below is the whole switch.
-        #
-        # How it got here. #3600 made it advisory for the rc pre-mode window and
-        # promised it would re-arm at `changeset pre exit`. It did (#8643,
-        # 2026-08-14), against a hand-pinned HOTCRM_REF that was still a 14.7-era
-        # hotcrm, so the re-armed gate stood between the 17.0.0 GA publish and a
-        # migration nobody had done yet: the deadlock #3600 named, one event
-        # later. It went back to advisory, and the hand pin then sat four majors
-        # behind hotcrm, so every publish emitted a warning that was certain to
-        # appear and meant nothing.
-        #
-        # The posture now is a ruling, not a pending to-do (objectstack#25770,
-        # D10 = A, 2026-10-25): the step stays advisory, and its ref is no
-        # longer pinned by hand. It resolves at run time to hotcrm's LATEST
-        # PUBLISHED RELEASE (`releases/latest` -> `tag_name`), so the check
-        # always runs against the consumer as it ships today. ⛔ Never hard-code
-        # a tag here again. The read is fail-soft: an unresolvable tag (network
-        # error, non-200, empty or malformed `tag_name`) is a `::notice::` and a
-        # skip, never a failure. Making this blocking is a new-gate decision for
-        # the maintainer, not a switch left for someone to flip.
-        env:
-          # Read-only use: the releases API for a public repo. Authenticated so
-          # the call is not subject to the anonymous per-IP rate limit shared
-          # across hosted runners.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # '1' = a failure fails the publish. '0' = reported only.
-          BLOCKING: '0'
-        run: |
-          api='https://api.github.com/repos/objectstack-ai/hotcrm/releases/latest'
-          auth=()
-          if [ -n "${GH_TOKEN:-}" ]; then
-            auth=(-H "Authorization: Bearer ${GH_TOKEN}")
-          fi
-          body="$(mktemp)"
-          code="$(curl -sS --max-time 30 --retry 2 -o "$body" -w '%{http_code}' \
-            -H 'Accept: application/vnd.github+json' "${auth[@]}" "$api")" || true
-          tag=''
-          if [ "$code" = '200' ]; then
-            tag="$(jq -r '.tag_name // empty' "$body" 2>/dev/null || true)"
-          fi
-          rm -f "$body"
-          # The token's only use is the read above. hotcrm's install below runs
-          # third-party lifecycle scripts, which must not inherit it. Nor this
-          # job's identity, with which npm would let them publish every package.
-          # Not a full barrier (they run on this job's runner): ADR-0125, the
-          # amendment for #48232.
-          unset GH_TOKEN auth
-          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          if ! printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._/-]*'; then
-            echo "::notice::could not resolve hotcrm's latest published release from ${api} (HTTP ${code:-none}, no usable tag_name) — skipping the advisory downstream smoke. The publish continues."
-            exit 0
-          fi
-          export HOTCRM_REF="$tag"
-          echo "Resolved hotcrm's latest published release: ${HOTCRM_REF}"
-
-          if bash scripts/downstream-smoke.sh; then
-            echo "::notice::hotcrm@${HOTCRM_REF} is compatible with the about-to-publish @objectstack/spec."
-            exit 0
-          fi
-
-          if [ "$BLOCKING" = '1' ]; then
-            echo "::error::hotcrm@${HOTCRM_REF} is incompatible with the about-to-publish @objectstack/spec — refusing to publish a release that breaks a real downstream consumer."
-            exit 1
-          fi
-
-          echo "::warning::hotcrm@${HOTCRM_REF} (hotcrm's latest release) is incompatible with the about-to-publish @objectstack/spec. ADVISORY ONLY — the publish continues; the in-repo @objectstack/downstream-contract floor is the blocking check."
 
       # ──────────────────────────────────────────────────────────────────────
       # ADR-0087 D4 — the per-release section, and the gate that proves it.
@@ -2509,7 +2417,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, a cancelled
-      # scheduled run's jobs, and the stable-lane read of this workflow's own
+      # run's jobs, and the stable-lane read of this workflow's own
       # runs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run

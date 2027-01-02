@@ -23,14 +23,14 @@ import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'l
 import { useObjectTranslation, usePredicateScope } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
-import { getLazyFieldWidget } from '@object-ui/fields';
+import { getLazyFieldWidget, useStandardUnitLabel, useUnitCatalog } from '@object-ui/fields';
 // The two shared allow-tables of widgets that are fed the dialog's own
 // in-progress values as their record — one definition each for this dialog, the
 // single-record action dialog and the object form (objectui#4770 / objectui#4815).
 // Their TSDoc carries the rationale that used to be repeated in each copy.
 // See `paramNeedsDependentValues` below for why this surface ORs them;
 // ⛔ never copied into a local literal, and ⛔ never merged into one set.
-import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, csvBlob, declaredNameField, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
+import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, bulkConfirmSumFields, csvBlob, declaresQuantityUnit, declaredNameField, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
 import { useBulkExecutor, type BulkExecutorOptions, type BulkResult } from '../hooks/useBulkExecutor';
 import { hasMultiValueShape, type MultiValueFieldDef } from '../hooks/multiValueFields';
@@ -184,6 +184,12 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
   const displayLocale = useDisplayLocale();
   const { currency: tenantCurrency, organizationTimezone } = useLocalization();
+  // A total of quantities names its unit as the cells do (objectstack#48142),
+  // and the unit rows are read only when the sentence totals one.
+  const unitCatalog = useUnitCatalog(
+    bulkConfirmSumFields([def]).some((name) => declaresQuantityUnit(objectFields?.[name])), dataSource,
+  );
+  const standardUnitLabel = useStandardUnitLabel();
   // A param its `visible` hides is not asked for, does not hold back the run
   // and is not sent (objectstack#48007): `params` is what this dialog asks.
   const predicateScope = usePredicateScope();
@@ -526,7 +532,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           )}
           {step === 'confirm' && !(noEligibleRows && skipNotices) && (
             <DialogDescription>
-              {bulkConfirmText(def.confirmText, { count: rows.length, params: declaredParams, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
+              {bulkConfirmText(def.confirmText, { count: rows.length, params: declaredParams, values, lookupLabels, sums: { rows, objectFields, unitCatalog, standardUnitLabel } }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
             </DialogDescription>
           )}
         </DialogHeader>

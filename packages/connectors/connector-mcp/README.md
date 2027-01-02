@@ -6,4 +6,9 @@ The Model Context Protocol (MCP) connector: a generic adapter that turns the too
 import { ConnectorMcpPlugin } from '@objectstack/connector-mcp';
 ```
 
+| Option | Default | Meaning |
+|---|---|---|
+| `declarativeStdio` | `false` | Which stdio commands a `provider: 'mcp'` entry in metadata may launch: none, a list of commands, or `true` for any. |
+| `fetchImpl` | global `fetch` | The fetch every request of an http transport goes through. |
+
 Documentation: [Connectors](https://objectstack.ai/docs/automation/connectors)

@@ -4237,7 +4237,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read 或 notification.send。"
       },
       "body.memoryMb": {
         label: "記憶體上限（MB）",

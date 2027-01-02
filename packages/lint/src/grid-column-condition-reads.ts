@@ -20,7 +20,8 @@
  * record's bare id.
  *
  * The cell rules are asked for each line and bind two roots, `record` (the
- * line) and `parent`. Only the root is judged there, not the field behind it.
+ * line) and `parent`. [#47896] A name neither record has is refused there too:
+ * the read faults on every line, and the cell falls back in silence.
  */
 
 import {
@@ -30,6 +31,7 @@ import {
 } from '@objectstack/formula';
 import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 import { unboundFlowCelRoots } from './flow-cel-root-scope.js';
+import { recordsOf } from './object-graph.js';
 
 /** The one root the grid binds for the predicate. */
 const HEADER_ROOT = 'parent';
@@ -55,8 +57,24 @@ function unboundReads(source: string, bound: readonly string[]): { scope: string
   return { scope: roots.filter(isScope), bare: roots.filter((root) => !isScope(root)) };
 }
 
-/** Whether the condition gives its own variable the header's name, so `parent.x` need not be a header field. */
-const REBINDS_HEADER = /\(\s*parent\s*,/;
+/** Whether the condition gives its own variable the record's name, so `parent.x` or `record.x` need not be a field of it. */
+const REBINDS = { parent: /\(\s*parent\s*,/, record: /\(\s*record\s*,/ } as const;
+
+/**
+ * What `source` reads as `root.<field>`, and the first name among it the
+ * object does not have. `null` where that is not known: the source does not
+ * parse, it gives `root`'s name to its own variable, or the stack does not
+ * declare the object.
+ */
+function fieldReads(source: string, root: keyof typeof REBINDS, fields: readonly string[] | undefined) {
+  if (!fields?.length || REBINDS[root].test(source)) return null;
+  const analysis = analyzeRelationshipTraversals(source, root);
+  if (!analysis) return null;
+  const known = new Set(fields);
+  const unknown = [...analysis.bareFields, ...analysis.traversals.keys()].find((field) => !known.has(field));
+  const near = unknown === undefined ? undefined : nearestName(unknown, fields);
+  return { traversals: analysis.traversals, unknown, suggestion: near ? `: did you mean \`${near}\`?` : '.' };
+}
 
 /** What the grid does with such a read. Another part of the predicate may still hide the column. */
 const CONSEQUENCE = 'The grid cannot evaluate that read, so it never hides the column.';
@@ -92,22 +110,18 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
     );
   }
 
-  if (REBINDS_HEADER.test(source)) return null;
-  const analysis = analyzeRelationshipTraversals(source, HEADER_ROOT);
-  if (!analysis || !header.fields?.length) return null;
-  const known = new Set(header.fields);
-  const unknown = [...analysis.bareFields, ...analysis.traversals.keys()].find((field) => !known.has(field));
-  if (unknown !== undefined) {
-    const suggestion = nearestName(unknown, header.fields);
+  const reads = fieldReads(source, HEADER_ROOT, header.fields);
+  if (!reads) return null;
+  if (reads.unknown !== undefined) {
     return (
-      `\`visibleWhen\` of a grid column reads \`parent.${unknown}\`, but the header '${header.name}' has no field ` +
-      `\`${unknown}\`${suggestion ? `: did you mean \`${suggestion}\`?` : '.'} ${CONSEQUENCE}`
+      `\`visibleWhen\` of a grid column reads \`parent.${reads.unknown}\`, but the header '${header.name}' has no field ` +
+      `\`${reads.unknown}\`${reads.suggestion} ${CONSEQUENCE}`
     );
   }
-  for (const field of analysis.traversals.keys()) {
+  for (const field of reads.traversals.keys()) {
     const type: unknown = header.types?.[field];
     if (typeof type !== 'string' || !REFERENCE_VALUE_TYPES.has(type)) continue;
-    const leaf = [...(analysis.traversals.get(field) ?? [])].sort()[0];
+    const leaf = [...(reads.traversals.get(field) ?? [])].sort()[0];
     return (
       `\`visibleWhen\` of a grid column reads \`parent.${field}.${leaf}\`, but \`${field}\` is a ${type} field and ` +
       `the header holds only the related record's id. ${CONSEQUENCE} Keep the value in a field of ` +
@@ -132,11 +146,35 @@ export type GridColumnCellSlot = keyof typeof CELL_CONSEQUENCE;
 /** The two cell rules, in the order they are reported. */
 export const GRID_COLUMN_CELL_SLOTS = Object.keys(CELL_CONSEQUENCE) as readonly GridColumnCellSlot[];
 
+/** [#47896] The two records a cell rule reads. Without `fields`, only the root of a read is judged. */
+export interface GridCellRecords {
+  /** The object the lines are records of, with the columns of the grid that draws them. */
+  line: { name: string | undefined; fields?: readonly string[]; columns: unknown };
+  header: GridColumnHeader;
+}
+
+/**
+ * The computed columns of the grid, whose value it writes into a line under the
+ * column's own name, a field of the line or not. Only when the line is edited:
+ * a saved line that nobody has edited does not hold the value of a column that
+ * is no field. `readonlyWhen` is asked of saved lines alone, so there such a
+ * name is no read to build on; `requiredWhen` is asked of a new line too.
+ */
+function computedColumns(columns: unknown): string[] {
+  return recordsOf(columns).flatMap((c) =>
+    (c.computed === true && typeof c.expr === 'string' && typeof c.name === 'string' ? [c.name] : []));
+}
+
 /**
  * [#46579] The refusal for a column's `readonlyWhen` or `requiredWhen`, or
- * `null` when every root it reads is one the grid binds for a cell.
+ * `null` when every root it reads is one the grid binds for a cell and
+ * [#47896] every field it reads there is one the record has.
  */
-export function gridColumnCellWhenIssue(slot: GridColumnCellSlot, source: string): string | null {
+export function gridColumnCellWhenIssue(
+  slot: GridColumnCellSlot,
+  source: string,
+  { line, header }: GridCellRecords,
+): string | null {
   const { scope, bare } = unboundReads(source, CELL_ROOTS);
   const spelling = 'Write a field of the line as `record.<field>`, or one of the header as `parent.<field>`.';
   if (scope[0]) {
@@ -149,6 +187,26 @@ export function gridColumnCellWhenIssue(slot: GridColumnCellSlot, source: string
     return (
       `\`${slot}\` of a grid column reads the bare name \`${bare[0]}\`, which is bound to nothing. ` +
       `${CELL_CONSEQUENCE[slot]} ${spelling}`
+    );
+  }
+  const computed = computedColumns(line.columns);
+  const held = line.fields?.length && slot === 'requiredWhen' ? [...line.fields, ...computed] : line.fields;
+  for (const [root, holder, name, fields] of [
+    ['record', 'line', line.name, held],
+    [HEADER_ROOT, 'header', header.name, header.fields],
+  ] as const) {
+    const reads = fieldReads(source, root, fields);
+    if (reads?.unknown === undefined) continue;
+    if (root === 'record' && computed.includes(reads.unknown)) {
+      return (
+        `\`${slot}\` of a grid column reads \`record.${reads.unknown}\`, a computed column of the grid that is no field ` +
+        `of the line '${name}'. A saved line holds its value only once someone edits the line, so until then the rule ` +
+        `does not lock the cell. Read the fields its \`expr\` reads, or make it a field of '${name}'.`
+      );
+    }
+    return (
+      `\`${slot}\` of a grid column reads \`${root}.${reads.unknown}\`, but the ${holder} '${name}' has no field ` +
+      `\`${reads.unknown}\`${reads.suggestion} ${CELL_CONSEQUENCE[slot]}`
     );
   }
   return null;

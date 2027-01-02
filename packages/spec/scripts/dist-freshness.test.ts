@@ -182,6 +182,22 @@ describe('inspectDistFreshness — the dist precondition gen:api-surface never e
     expect(verdict.message).not.toContain('@objectstack/spec');
   });
 
+  it('names a nested package by its whole directory (#31112)', () => {
+    // `packages/drivers/*` and `packages/services/*` sit one directory down. The
+    // label used to take one path segment only and blamed the group directory,
+    // which has no src and no dist.
+    const pkgDir = path.join(sandbox, 'packages', 'drivers', 'driver-sql');
+    write('packages/drivers/driver-sql/package.json', JSON.stringify({ name: '@objectstack/driver-sql' }), NEW);
+    write('packages/drivers/driver-sql/dist/index.d.ts', 'export {};', OLD);
+    write('packages/drivers/driver-sql/src/index.ts', 'export const live = 1;', NEW);
+
+    const verdict = inspectDistFreshness(pkgDir, 'generate', GEN_RERUN);
+    expect(verdict.fresh).toBe(false);
+    if (verdict.fresh) return;
+    expect(verdict.message).toContain('OLDER than packages/drivers/driver-sql/src');
+    expect(verdict.message).not.toContain('packages/drivers/src');
+  });
+
   it('falls back to the raw pkgDir for the build-remedy name when package.json is unreadable', () => {
     // `packageName`'s OTHER branch (#11250): a `pkgDir` with no `package.json`
     // at all (or one that fails to parse) must not throw out of a diagnostic

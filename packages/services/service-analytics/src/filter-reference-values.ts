@@ -100,7 +100,7 @@ export interface ReferenceValueReaderHost {
   assertScopeRunnable(scope: Record<string, unknown> | undefined, target: string, context: ExecutionContext | undefined): void;
   aggregate(target: string, input: {
     groupBy: string[];
-    aggregations: Array<{ field: string; method: AggregationFunction; alias: string }>;
+    aggregations: Array<{ field: string; method: AggregationFunction; alias: string; filter?: Record<string, unknown> }>;
     filter: Record<string, unknown>;
     context?: ExecutionContext;
   }): Promise<Record<string, unknown>[]>;
@@ -120,9 +120,12 @@ export function createReferenceValueReader(host: ReferenceValueReaderHost): Refe
     const fields = object?.fields;
     const title = pickDisplayField(fields, object?.nameField);
     return readReferenceValues(values, {
-      rowsBy: (groupBy, condition) => host.aggregate(target, {
+      rowsBy: (groupBy, condition, mark) => host.aggregate(target, {
         groupBy,
-        aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
+        aggregations: [
+          { field: 'id', method: 'count', alias: '_c' },
+          ...(mark ? [{ field: 'id', method: 'count' as const, alias: '_m', filter: mark }] : []),
+        ],
         // `$and`, never a key merge, so the scope cannot be displaced.
         filter: scope ? { $and: [condition, scope] } : condition,
         context,

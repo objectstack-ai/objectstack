@@ -594,7 +594,7 @@ platform cannot tell whose code writes. 19.1 stored such a row and logged
 before you upgrade. The refusal says what the automation may not do; the server log
 names the owner. Instead:
 
-- send mail with `ctx.email.send`, and add a timeline entry with `ctx.activity.append`;
+- send mail with `ctx.email.send`, notify people with `ctx.notification.send`, and add a timeline entry with `ctx.activity.append`;
 - declare a ledger of your own for your app's records;
 - for another app's ledger, call an action or a flow of that app.
 

@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { collectPredicateFieldRefs, listViewPredicates, isProjectableField } from '../predicate-fields';
+import { bulkConfirmSumFields, collectPredicateFieldRefs, listViewPredicates, isProjectableField } from '../predicate-fields';
 
 describe('collectPredicateFieldRefs', () => {
   it('harvests `record.x` references', () => {
@@ -429,5 +429,27 @@ describe('isProjectableField', () => {
   it('accepts only the platform columns when the schema is unknown', () => {
     expect(isProjectableField('owner_id', null)).toBe(true);
     expect(isProjectableField('title', null)).toBe(false);
+  });
+});
+
+describe('bulkConfirmSumFields (objectstack#48142)', () => {
+  it('names each field a confirm sentence totals, once, in a string or an envelope', () => {
+    expect(bulkConfirmSumFields([
+      { confirmText: 'Pay {{ count }}: {{ sum.total }}, {{sum.tax | number:2}}, {{ sum.total }}?' },
+      { confirmText: { dialect: 'template', source: '{{ sum.hours }}' } },
+      { confirmText: '{{ summary }} {{ sum }} {{ sum.a.b }} sum.nothing' },
+      { name: 'no_sentence' }, null, 42,
+    ])).toEqual(['total', 'tax', 'hours']);
+    expect(bulkConfirmSumFields(undefined)).toEqual([]);
+  });
+
+  it('asks for none when a param is called `sum`', () => {
+    expect(bulkConfirmSumFields([{ confirmText: '{{ sum.total }}', params: [{ name: 'sum' }] }])).toEqual([]);
+  });
+
+  it('puts them among the fields the list reads, for a bulk def only', () => {
+    const def = { name: 'x', confirmText: '{{ sum.total }}' };
+    expect(collectPredicateFieldRefs(listViewPredicates({ bulkActionDefs: [def] }))).toEqual(['total']);
+    expect(collectPredicateFieldRefs(listViewPredicates({ rowActionDefs: [def], objectActions: [def] }))).toEqual([]);
   });
 });

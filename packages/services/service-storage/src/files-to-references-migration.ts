@@ -90,6 +90,8 @@ export interface FilesToReferencesOptions {
    * gate does not pass: the flag would vouch for it unexamined.
    */
   notExamined?: string | null;
+  /** The objects of an external datasource, which the run never looked at: they stop nothing, and the stored details name them. */
+  externalObjects?: readonly string[];
 }
 
 export interface FilesToReferencesResult {
@@ -180,6 +182,7 @@ export async function runFilesToReferencesMigration(
         },
         truncated: backfill.truncated || verify.truncated,
         ...(options.notExamined ? { not_examined: options.notExamined } : {}),
+        ...(options.externalObjects?.length ? { external_objects: options.externalObjects } : {}),
       },
     });
   }

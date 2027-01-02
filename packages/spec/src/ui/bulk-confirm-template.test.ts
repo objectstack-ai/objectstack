@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BULK_CONFIRM_COUNT_ROOT, BulkActionDefSchema, bulkConfirmTemplateRoots } from './bulk-action.zod';
+import { BULK_CONFIRM_COUNT_ROOT, BULK_CONFIRM_SUM_ROOT, BulkActionDefSchema, bulkConfirmTemplateRoots } from './bulk-action.zod';
 import { closedScopeTemplateRefusal } from '../automation/flow-text-slot-template';
 
 const def = (confirmText: unknown) => ({
@@ -87,18 +87,25 @@ describe('BulkActionDef.confirmText — a template slot (ADR-0032 Decisions 2–
 });
 
 describe('bulkConfirmTemplateRoots — the closed scope the spec declares', () => {
-  it('is `count`, then each param by name, in declaration order, bare', () => {
+  it('is `count`, then each param by name in declaration order, then `sum`, bare', () => {
     expect(BULK_CONFIRM_COUNT_ROOT).toBe('count');
-    expect(bulkConfirmTemplateRoots({ params: [{ name: 'tier' }, { name: 'owner_id' }] })).toEqual(['count', 'tier', 'owner_id']);
+    expect(bulkConfirmTemplateRoots({ params: [{ name: 'tier' }, { name: 'owner_id' }] })).toEqual(['count', 'tier', 'owner_id', 'sum']);
   });
 
-  it('is `count` alone on a def with no params', () => {
-    expect(bulkConfirmTemplateRoots({})).toEqual(['count']);
-    expect(bulkConfirmTemplateRoots({ params: 'nonsense' })).toEqual(['count']);
+  it('is `count` and `sum` on a def with no params', () => {
+    expect(bulkConfirmTemplateRoots({})).toEqual(['count', 'sum']);
+    expect(bulkConfirmTemplateRoots({ params: 'nonsense' })).toEqual(['count', 'sum']);
   });
 
   it('lets `count` win over a param of that name, and skips a nameless param', () => {
-    expect(bulkConfirmTemplateRoots({ params: [{ name: 'count' }, {}, null, { name: 'tier' }] })).toEqual(['count', 'tier']);
+    expect(bulkConfirmTemplateRoots({ params: [{ name: 'count' }, {}, null, { name: 'tier' }] })).toEqual(['count', 'tier', 'sum']);
+  });
+
+  it('[#48142] binds `{{ sum.<field> }}`, and leaves the root to a param named `sum`, once', () => {
+    expect(BULK_CONFIRM_SUM_ROOT).toBe('sum');
+    const scope = { slot: "A bulk action's `confirmText`", roots: bulkConfirmTemplateRoots(def('x')) };
+    expect(closedScopeTemplateRefusal('Mark {{ count }} invoices paid, {{ sum.total }} in total?', scope)).toBeUndefined();
+    expect(bulkConfirmTemplateRoots({ params: [{ name: 'sum' }, { name: 'tier' }] })).toEqual(['count', 'sum', 'tier']);
   });
 
   it('binds every hole the HotCRM sentences write, and nothing else', () => {

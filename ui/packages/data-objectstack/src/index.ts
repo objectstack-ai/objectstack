@@ -7574,6 +7574,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * The object as it is in force, its labels as their authors wrote them, or
+   * `null` when nothing is stored under the name: what {@link getObjectSchema}
+   * answers, before the translation into the reader's language. For reading
+   * only. A writer starts from {@link getAuthoredItem}, since this answer also
+   * holds the platform's own columns. A refused read throws.
+   */
+  async getAuthoredObjectSchema(objectName: string): Promise<Record<string, unknown> | null> {
+    const { effective } = await this.metadataClient().layered<Record<string, unknown>>('object', objectName);
+    return effective ?? null;
+  }
+
+  /**
    * List registered import `mapping` artifacts targeting a given object
    * (objectstack-ai/objectstack#2611). Reads the `mapping` metadata kind via the overlay API
    * and filters by `targetObject` client-side (the metadata index is

@@ -26,6 +26,7 @@ import { OBJECTQL_DRIVERS_READY_HOOK } from '@objectstack/objectql';
 import { readScheduledWorkSwitch, resolveTenancyPosture, type ScheduledWorkPolicySource } from '@objectstack/types';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { SeedLoaderService } from './seed-loader.js';
+import { isNeededSeed, neededSeeds } from '@objectstack/metadata-protocol';
 import { recordSeedOutcome } from './seed-summary.js';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { namedDatabaseRefusal, operatorNamedDatabaseNotice, readOperatorNamedDatabase, yieldDefaultRules } from './operator-named-database.js';
@@ -2216,17 +2217,25 @@ export class AppPlugin implements Plugin {
 
         // The host's `OS_SKIP_SEED_DATA` (`./seed-skip.ts`). `skipSeedData` is
         // asked first: a planning boot keeps its own, suppressed answer.
-        if (seedDatasets.length > 0 && !this.skipSeedData && hostSkipsSeedData()) {
+        // [#48059] The datasets that are no sample data (`sample: false`) load
+        // all the same: the app needs them.
+        const hostSkips = seedDatasets.length > 0 && !this.skipSeedData && hostSkipsSeedData();
+        const leavesOut = hostSkips && !seedDatasets.every(isNeededSeed);
+        if (leavesOut) {
+             const needsSome = seedDatasets.some(isNeededSeed);
+             recordSeedOutcome(ctx, {
+                 source: String(appId), inserted: 0, updated: 0, skipped: 0, rejected: 0,
+                 notLoadedBy: SKIP_SEED_DATA_ENV,
+                 ...(needsSome ? { onlySamplesNotLoaded: true } : {}),
+             });
+             ctx.logger.info(`[Seeder] ${SKIP_SEED_DATA_ENV} is set: the ${needsSome ? 'sample' : 'seed'} data of ${String(appId)} is not loaded`);
+        }
+        if (hostSkips && !seedDatasets.some(isNeededSeed)) {
              // Kept off the shared `seed-datasets` list, which every replay for
              // a new organization reads (this plugin's and the install door's):
              // a later organization must not bring the rows back. Settled, not
              // suppressed: no row is coming, so nothing may go on waiting.
              declareSeedSource(ctx).settle();
-             recordSeedOutcome(ctx, {
-                 source: String(appId), inserted: 0, updated: 0, skipped: 0, rejected: 0,
-                 notLoadedBy: SKIP_SEED_DATA_ENV,
-             });
-             ctx.logger.info(`[Seeder] ${SKIP_SEED_DATA_ENV} is set: the seed data of ${String(appId)} is not loaded`);
         } else if (seedDatasets.length > 0) {
              ctx.logger.info(`[AppPlugin] Found ${seedDatasets.length} seed datasets for ${appId}`);
 
@@ -2237,13 +2246,15 @@ export class AppPlugin implements Plugin {
              // body carries stays unstamped, as before.
              const bodyEnvelopes = flattenedCopyEnvelopes(this.bundle, 'data', seedDatasets);
              // Pass seed datasets through unchanged — object names are canonical
-             const normalizedDatasets = seedDatasets
+             const declaredDatasets = seedDatasets
                  .map((d: any, at: number) => (d?._packageId === undefined && bodyEnvelopes[at] ? { ...d, ...bodyEnvelopes[at] } : d))
                  .filter((d: any) => d.object && Array.isArray(d.records))
                  .map((d: any) => ({
                      ...d,
                      object: d.object,
                  }));
+             // What this start loads and offers a new organization.
+             const normalizedDatasets = hostSkips ? neededSeeds(declaredDatasets) : declaredDatasets;
 
              // No seed identity is provisioned. The platform never mints a
              // placeholder `usr_system`: seeds leave `owner_id` unset (or use
@@ -2434,7 +2445,7 @@ export class AppPlugin implements Plugin {
                       // host's `OS_SEED_LOCALE` outranks the app's default
                       // here (and in the hot-reload seeder) only.
                       const seedLocale = resolveBootSeedLocale(this.resolveSeedLocale());
-                      const localeCheck = checkBootSeedLocale(seedLocale, normalizedDatasets);
+                      const localeCheck = checkBootSeedLocale(seedLocale, declaredDatasets);
                       if (localeCheck.kind === 'refuse') {
                           // Nothing written, and said so: the banner's `Seeds:`
                           // row counts the refusal and the reason is logged.
@@ -2917,8 +2928,6 @@ export class AppPlugin implements Plugin {
         const hook = (ctx as any).hook;
         if (typeof hook !== 'function') return;
         if (process.env.NODE_ENV !== 'development') return;
-        // A new object's rows are this app's seed data too.
-        if (hostSkipsSeedData()) return;
         // Same judge as the inline seed above, for the same reason — see
         // `organizationWallActive`. Keying this on the demoted boolean installed
         // the hot-reload seeder on posture-only walled dev stacks, where every
@@ -2948,7 +2957,9 @@ export class AppPlugin implements Plugin {
                 const artifactSeeds = (Array.isArray(meta?.data) ? meta.data : []).filter(
                     (d: any) => d?.object && Array.isArray(d.records),
                 );
-                const seeds = artifactSeeds.filter((d: any) => fresh.includes(d.object));
+                // A new object's rows are this app's seed data too, so the
+                // host's `OS_SKIP_SEED_DATA` leaves its samples out as well.
+                const seeds = (hostSkipsSeedData() ? neededSeeds(artifactSeeds) : artifactSeeds).filter((d: any) => fresh.includes(d.object));
                 if (seeds.length === 0) return;
 
                 const metadata = ctx.getService('metadata') as IMetadataService | undefined;

@@ -1,6 +1,6 @@
 # ADR-0171: A package declares itself syncable; `os pull` and `os push` sync it with its files
 
-**Status**: Proposed (2026-12-27). `docs/adr/**` is Tier H: the maintainer's approval and merge adopt it.
+**Status**: Accepted — implemented (2027-01-02). Proposed 2026-12-27, and accepted by the maintainer's approval and merge of PR #45639 (`034679924`, 2026-12-28). Built: `os pull` in PR #46508 (`19c2b87fb`), `os push` in PR #46529 (`80cbdadb4`), `os sync` in PR #47833 (`fcc41da7d`), and a Save in Studio that puts both together in PR #48264 (`60458d950`). Evidence: `packages/cli/src/commands/sync.ts` + `packages/cli/src/sync/sync-command-47779.test.ts`, `packages/cli/src/sync/pull.ts` + `packages/cli/src/sync/pull-46467.test.ts`, `packages/cli/src/sync/push.ts` + `packages/cli/src/sync/push-46467.test.ts`. Stage 3 was built as `os sync`, not as an automatic sync, and the types that stage 4 names are all synced: the dated addenda say so. Where the text above an addendum and the addendum differ, the addendum is what the commands do.
 
 - **Card**: [#45442](https://github.com/objectstack-ai/objectstack/issues/45442), under topic [#45433](https://github.com/objectstack-ai/objectstack/issues/45433).
 - **Read against**: `main` at `9d6d4eab`; PR [#45549](https://github.com/objectstack-ai/objectstack/pull/45549) at `a3193039`.
@@ -105,7 +105,7 @@ The batch door takes no version pins: a change after step 4's read is lost, or p
 
 ## What this record amends
 
-Dated notes on these records are owed in a later PR.
+ADR-0131, ADR-0008 and ADR-0087 carry a dated note on this, each at its place (2027-01-02, card #48432).
 
 - **ADR-0131 D2**, 「代码推送过来的元数据就只能在代码中修改；studio 界面上配置的元数据，保存在库中，可以在界面上修改」, and huangyiirene on #45433 (2026-12-25), 「代码中定义的元数据，按设计应该不进数据库的，所以你现在是改设计了吗」: a syncable package comes from files, is stored in the database and is edited in Studio. It is never loaded as code, so no item has two sources. Both stand elsewhere.
 - **The ruling on #41119**, 「按收窄版 (b)」, under which TypeScript write-back "would need its own ADR": this is it. The CLI writes; Studio does not.
@@ -296,7 +296,7 @@ PR #47833, and PR #48095 (`ebbac0cc6`, card #48092).
 - A `409 DESTRUCTIVE_CHANGE` and a deleted object still wait for `--allow-data-loss TYPE/NAME`, except for an object that holds no record: its save then goes again with `?force=true`, or it is deleted, without the flag (`packages/cli/src/sync/push.ts#saveDraft`, `packages/cli/src/commands/push.ts#pushPackage`).
 - That counts only when it is certain (`packages/cli/src/sync/server.ts#SyncServer.hasNoRecords`). This key sees every record of the object, and there is none. And no entry of the environment's recycle bin holds a row of the object: a line deleted with its document lies in the document's entry.
 - What cannot be told counts as a record, and the flag is asked for: a server that keeps organizations apart, a bin that this key is not shown, an entry that cannot be read, more than 2,000 entries.
-- A push asks again right before it publishes and before it deletes an object (`packages/cli/src/sync/push.ts#sendPush`). With a record there by then, the push is refused, or the object stays and the push exits 1. A record that somebody adds between that last look and the write is still lost without a question: only the server could look and write in one step.
+- A push asks again right before it publishes and before it deletes an object (`packages/cli/src/sync/push.ts#sendPush`). With a record there by then, the push is refused, or the object stays and the push exits 1. A record that somebody adds between that last look and the write still gets no question: only the server could look and write in one step. Of a deleted object such a record stays in the table, where nothing shows it any more. Where a field was dropped, the record stays and its value of that field is no longer shown.
 
 ### D7: a push that was cut off, another database, no record
 
@@ -304,7 +304,7 @@ PR #47833, and PR #48095 (`ebbac0cc6`, card #48092).
 - PR #47775, card #47747. A record names the newest entry of the server's metadata history at its sync (`packages/cli/src/sync/server.ts#SyncServer.newestEntry`). A server without that entry has another database behind the address, or an older copy, and the record does not count there. That is told only where the key may read the history (`studio.access`): without it no entry is written down, and another database behind the same address passes for changes made on the server.
 - PR #48065 (`457cef1ac`). Where no record is, or git changed the files since the last sync, the commands work out the base (`packages/cli/src/sync/starting-point.ts#startingPoint`): the newest version that the commits of a file and the server's metadata history both hold. Where neither history tells, both sides count as changed. Where git took a file back behind a change made in Studio, `os sync` sends nothing and names the places.
 - So D7's "With no state" line keeps its first sentence. Its stop until `--replace` is now for two cases (`packages/cli/src/sync/state.ts#noCommonSync`). One: no record is on this machine, and the key may not read the history, which takes `studio.access` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts#SysMetadataHistoryObject`). Two: the record is of another database.
-- D7 says that a pull merges with `git merge-file`. Since PR #47296 (`e272ab270`), where git finds a conflict though no value was changed on both sides, a pull merges by value (`packages/metadata-core/src/merge-values.ts#mergeValues`, called in `packages/cli/src/sync/pull.ts#mergeFolders`). Git's marks are left where both sides changed one value, and where the merged values cannot be written back into the file.
+- D7 says that a pull merges with `git merge-file`. Since PR #47296 (`e272ab270`), where git finds a conflict though no value was changed on both sides, a pull merges by value (`packages/metadata-core/src/merge-values.ts#mergeValues`, called in `packages/cli/src/sync/pull.ts#mergeFolders`). Git's marks are left where both sides changed one value or the order of one list, where one side removed a part or changed its kind (its `type`, for one) and the other changed it, and where the merged values cannot be written back into the file.
 - Only what changed is read, where the key may read the list of stored versions: an item whose version the record holds is not read again (`packages/cli/src/sync/server.ts#SyncServer.items`). Where it may not, every item is read (`#SyncServer.versions`).
 - Three limits (PR #48065). The history does not say that a person chose an old value again, so an edit that sets a value the server had before, committed before the first sync on a machine, can be taken for that older version. The server keeps no history of the manifest: the oldest committed one stands for it. When git takes files back, only a change that a person made in Studio is asked about: what an `os push` had sent is taken back without a question.
 
@@ -317,7 +317,7 @@ PR #48264 (`60458d950`, card #48188).
 - A draft of an item that a push changes stops that push (D5 step 1, addendum of 2026-12-30). A person who goes on editing instead of answering leaves no such draft.
 - Where the two together contradict each other, the server refuses the Save as it refuses any such item.
 - It holds on every server, in production too, and between two people.
-- Not covered: an item whose draft was pending when it was opened, an installed app's customization, and Setup's own pages of permission sets and positions. Nor the menu in an app's design mode: the person's edits are replayed on the stored menu, entry by entry, and nobody is asked (`ui/packages/app-shell/src/layout/designModeMenuSave.ts`). Nor a name typed in another language than the item's own: it is kept as a translation, and the one saved last counts (`ui/packages/app-shell/src/views/ownItemTexts.ts#textsAsSaved`).
+- Not covered: an item whose draft was pending when it was opened, an installed app's customization, and Setup's own pages of permission sets and positions. Nor the menu in an app's design mode: the person's edits are replayed on the stored menu, entry by entry, and nobody is asked (`ui/packages/app-shell/src/layout/designModeMenuSave.ts`). Nor a name typed in another language than the item's own, where the package stores a translation of that name: it is kept as that translation, and the one saved last counts (`ui/packages/app-shell/src/views/ownItemTexts.ts#textsAsSaved`).
 
 ### Stage 3: an AI agent runs the command
 

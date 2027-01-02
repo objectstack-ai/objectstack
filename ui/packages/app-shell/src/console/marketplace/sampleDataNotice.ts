@@ -55,9 +55,9 @@ export function sampleRecordsLoaded(answer: { seeded?: LocalInstallSeeded }): nu
 /** A non-negative count, `0` for anything else. */
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
 
-/** The answer's per-object report, when it sent one. */
+/** The answer's per-object report of its sample rows, when it sent one: rows the app needs are none (objectstack#48059). */
 const objectsOf = (seeded: LocalInstallSeeded): LocalInstallSeededObject[] | null =>
-  Array.isArray(seeded.objects) ? seeded.objects.filter((o) => o && typeof o.object === 'string') : null;
+  Array.isArray(seeded.objects) ? seeded.objects.filter((o) => o && typeof o.object === 'string' && o.sample !== false) : null;
 
 /** The report's objects the package defines, when it sent one. */
 const packageObjectsOf = (seeded: LocalInstallSeeded): LocalInstallSeededObject[] | null =>

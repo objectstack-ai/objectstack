@@ -55,7 +55,7 @@
 //   1. PRESENCE, NOT TRUTHINESS -- `typeof opts?.limit === 'number'`, so
 //      `limit: 0` returns NOTHING rather than the whole table. `0` is falsy, so
 //      `opts.limit ? ... : rows` answers a request for nothing with everything.
-//      Measured precedent in-repo: `driver-memory`'s `query.limit !== undefined`.
+//      Measured precedent: the since deleted driver-memory's `query.limit !== undefined`.
 //      ENCODED by the `presence` probe: `limit: 0` must return zero rows.
 //
 //   2. BOUND AFTER THE FILTER, never before -- bounding first returns rows the

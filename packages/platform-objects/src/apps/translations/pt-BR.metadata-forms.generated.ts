@@ -4237,7 +4237,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "Recursos",
-        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read ou notification.send."
       },
       "body.memoryMb": {
         label: "Limite de memória (MB)",

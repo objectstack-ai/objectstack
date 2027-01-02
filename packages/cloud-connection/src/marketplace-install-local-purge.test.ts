@@ -307,6 +307,7 @@ describe('matchSeedRows — the identification, read-only', () => {
         expect(match).toEqual({
             rows: [{ object: 'acc', id: 'a1' }, { object: 'acc', id: 'a2' }, { object: 'con', id: 'c1' }],
             unclear: [],
+            needed: [], neededGone: [],
             absent: 0,
             unidentified: 0,
         });

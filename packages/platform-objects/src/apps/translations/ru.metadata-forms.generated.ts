@@ -4237,7 +4237,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Возможности",
-        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append или calendar.read."
+        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read или notification.send."
       },
       "body.memoryMb": {
         label: "Лимит памяти (МБ)",
