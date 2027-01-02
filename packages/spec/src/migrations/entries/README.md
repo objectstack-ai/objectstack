@@ -65,6 +65,30 @@ export const entry: SemanticMigration = {
 The copyright header and the type import are file scaffolding and are **not** carried
 into the registry; the run of `//` comments immediately above `export const entry` is.
 
+### Which major it is filed under
+
+The protocol major the tree implements (`PROTOCOL_MAJOR`), or a higher one. The prefix
+alone decides which upgrade step lists an entry, and `os migrate meta --from N` replays
+only the steps above N. `scripts/check-adr-0087-registration.mjs` refuses, on a pull
+request:
+
+- an entry it **adds** below `PROTOCOL_MAJOR`;
+- an entry it **renames down** to below `PROTOCOL_MAJOR`;
+- when it **raises** `PROTOCOL_MAJOR`, every older entry that no stable release below the
+  new major carries. Such an entry first ships in the new major, so the pull request that
+  moves the protocol renames it: `git mv 18.ID.ts 19.ID.ts`.
+
+One case may sit lower, a **backfill**: a note for a change that already shipped in a
+released lower major, filed late. Declare it per entry, in a changeset the pull request
+adds, with a reason of 40 characters or more that names the release in digits:
+
+```
+<!-- adr-0087-backfill: packages/spec/src/migrations/entries/semantic/18.ID.ts first shipped in @objectstack/spec 18.4.0, filed late because … -->
+```
+
+`node scripts/check-adr-0087-registration.mjs --list` prints the declarations that are
+still in `.changeset/`.
+
 ## Four rules that are not style
 
 - **Touch no other file for the entry, and never edit `registry.ts`.** It is output,

@@ -434,7 +434,7 @@
 // generator's `shardNameFor` makes the name a pure function of the id -- and an
 // entry is added when its key is absent from the merge base's listing of the same
 // directory. A move between majors (`18.x.ts` -> `19.x.ts`, `R100` or edited) keeps
-// its key and is not added. Only on a merge base from before the per-entry split
+// its key and is not added (a move DOWN has its own leg, below). Only on a merge base from before the per-entry split
 // (#22554), which has no entry files to list, must a `semantic/` entry also be in
 // `ledgerAdded` (an id carried over from the committed registry is not new). Never
 // on a split-era base: the template carries `id:` lines with no entry file, and
@@ -472,11 +472,35 @@
 // A separate marker rather than a disposition: a backfill is not a breaking change
 // and owes no `adr-0087:` marker, and a changeset carries exactly one of those.
 //
-// What it does NOT catch, deliberately: an entry that was filed while its prefix WAS
-// the protocol major and then stranded when the major moved. 34 `semantic/18.*`
-// entries added after `spec@18.6.0` and before the 18 -> 19 move are that shape;
-// each was at the major of its day. That is a check at the protocol move, not on an
-// added entry, and it is not this rule.
+// ## Two more ways an entry ends up below the major (#38467)
+//
+// The rule above judges an ADDED entry, by identity. Two diffs put an entry below the
+// major and add none:
+//
+//   * A RENAME DOWN. `19.x.ts` -> `18.x.ts` keeps its key. An entry the merge base
+//     holds under a higher major, standing below `PROTOCOL_MAJOR` at head, is refused
+//     like an added one (`loweredMigrationEntries`).
+//   * THE PROTOCOL MOVE. When the diff raises `PROTOCOL_MAJOR`, every entry filed at
+//     the old major and not yet released is left behind by it. 34 `semantic/18.*` notes
+//     and 4 `retired-keys/18.*` rows were: filed after `spec@18.6.0`, first shipped in
+//     a 19 prerelease, and skipped by `--from 18` until #38256 renamed them. So on such
+//     a diff, and on no other, every entry below the new major is read, and one whose
+//     key no stable `@objectstack/spec` release below the new major carries is refused
+//     (`strandedMigrationEntries`).
+//
+// "Released" is read off the release tags this checkout holds, never asked of a
+// network: the workflow checks out with `fetch-depth: 0`, which brings the tags. A
+// checkout with no such tag is a red that prints the fetch, never a pass (#4690). A
+// prerelease tag does not count, because a project on 18.6 never met a note that only
+// 18.7.0-rc.1 carried. A release of the new major or above does not count either: it
+// cannot precede the move, and leaving it out is what keeps a replay of an old move
+// answering as the move did. The key decides and not the prefix, so a late note that was
+// declared a backfill and then shipped in a later minor or major is not asked again.
+//
+// The escape is the same backfill line, per entry. What stays open: this gate runs on
+// pull request events, so a pull request last judged before a move and landed after it
+// is not judged against the new major. The entry it brings is unreleased, so the NEXT
+// move names it, unless a release of the line it landed on has carried it by then.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -582,7 +606,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
-  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 58,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 67,
+  'PM (#38467): a protocol move leaves no unreleased entry below the new major': 37,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -606,7 +631,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 61;
+const SELF_TEST_BATTERY_FLOOR = 62;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -2628,6 +2653,14 @@ const PROTOCOL_MAJOR_CHILD =
   '}\n';
 
 /**
+ * The majors already evaluated, by the module's whole text. The reader takes that text
+ * and nothing else, so equal text is the same answer at any rev and in any repository.
+ * Only an answer is kept: a refusal is evaluated again. The self-test asks for the same
+ * few texts in dozens of fixtures, and each answer costs a node process.
+ */
+const protocolMajorOfText = new Map();
+
+/**
  * The `PROTOCOL_MAJOR` a rev implements: `PROTOCOL_SOURCE` read at that rev and
  * EVALUATED by `loadProtocolMajor`, never re-parsed here. `problem` is set, and
  * `major` null, when the file is missing or the reader refuses -- a red in `scan()`.
@@ -2638,6 +2671,7 @@ export function protocolMajorAt(rev, cwd) {
   const fail = (why) => ({ major: null, problem: `cannot read PROTOCOL_MAJOR at ${rev}: ${why}` });
   const text = showOrNull(rev, PROTOCOL_SOURCE, cwd);
   if (text === null) return fail(`${PROTOCOL_SOURCE} does not exist there.`);
+  if (protocolMajorOfText.has(text)) return { major: protocolMajorOfText.get(text), problem: null };
   const dir = mkdtempSync(join(tmpdir(), 'adr0087-protocol-major-'));
   try {
     const file = join(dir, 'protocol-version.ts');
@@ -2652,6 +2686,7 @@ export function protocolMajorAt(rev, cwd) {
       const said = `${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim().split('\n')[0];
       return fail(`${PROTOCOL_SOURCE} did not evaluate to a major (${said || `exit ${r.status}, output "${out}"`}).`);
     }
+    protocolMajorOfText.set(text, Number(out));
     return { major: Number(out), problem: null };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -2675,27 +2710,112 @@ export function protocolMajorAt(rev, cwd) {
  * @returns {{ path: string, dir: string, key: string, major: number | null }[]}
  */
 export function addedMigrationEntries({ cwd, from, head, ledgerAdded }) {
-  const keyOf = (name) => name.replace(ENTRY_MAJOR_RE, '');
-  const listAt = (rev, dir) => {
-    let listed;
-    try { listed = pathsAt(rev, cwd, [dir]); } catch { return []; }
-    return listed.map((p) => p.slice(dir.length + 1)).filter((s) => s.endsWith('.ts') && !s.includes('/'));
-  };
   const registeredKeys = new Set(ledgerAdded.map((id) => `${id.replaceAll('/', '__').replaceAll(':', '__')}.ts`));
   const basePredatesSplit = showOrNull(from, MIGRATION_LEDGER_TEMPLATE, cwd) === null;
-  const added = [];
-  for (const dir of MIGRATION_LEDGER_ENTRY_DIRS) {
-    const baseKeys = new Set(listAt(from, dir).map(keyOf));
-    for (const name of listAt(head, dir)) {
-      const key = keyOf(name);
-      if (baseKeys.has(key)) continue;
-      if (basePredatesSplit && dir === MIGRATION_LEDGER_ENTRY_DIRS[0] && !registeredKeys.has(key)) continue;
-      const m = ENTRY_MAJOR_RE.exec(name);
-      added.push({ path: `${dir}/${name}`, dir, key, major: m ? Number(m[1]) : null });
-    }
-  }
-  return added;
+  const atBase = new Set(migrationEntriesAt(from, cwd).map(entryKeyOf));
+  return migrationEntriesAt(head, cwd).filter((e) => {
+    if (atBase.has(entryKeyOf(e))) return false;
+    return !(basePredatesSplit && e.dir === MIGRATION_LEDGER_ENTRY_DIRS[0] && !registeredKeys.has(e.key));
+  });
 }
+
+/** An entry's identity: its directory and its key, never its prefix. */
+const entryKeyOf = (e) => `${e.dir}/${e.key}`;
+
+/**
+ * Every migration entry file at a rev, in `MIGRATION_LEDGER_ENTRY_DIRS` order. A rev
+ * that cannot be listed has none.
+ *
+ * @returns {{ path: string, dir: string, key: string, major: number | null }[]}
+ */
+export function migrationEntriesAt(rev, cwd) {
+  return MIGRATION_LEDGER_ENTRY_DIRS.flatMap((dir) => {
+    let listed;
+    try { listed = pathsAt(rev, cwd, [dir]); } catch { return []; }
+    return listed
+      .map((p) => p.slice(dir.length + 1))
+      .filter((name) => name.endsWith('.ts') && !name.includes('/'))
+      .map((name) => {
+        const m = ENTRY_MAJOR_RE.exec(name);
+        return { path: `${dir}/${name}`, dir, key: name.replace(ENTRY_MAJOR_RE, ''), major: m ? Number(m[1]) : null };
+      });
+  });
+}
+
+/**
+ * The entries a diff RENAMES DOWN (#38467): at `head` under a major the merge base does
+ * not hold the key at, where it holds the key at a higher one. Read by key, like an
+ * added entry, so an edited move counts as much as an `R100` one.
+ *
+ * @returns {{ path: string, dir: string, key: string, major: number, fromMajor: number }[]}
+ */
+export function loweredMigrationEntries({ cwd, from, head }) {
+  const majorsAtBase = new Map();
+  for (const e of migrationEntriesAt(from, cwd)) {
+    if (e.major === null) continue;
+    majorsAtBase.set(entryKeyOf(e), [...(majorsAtBase.get(entryKeyOf(e)) ?? []), e.major]);
+  }
+  return migrationEntriesAt(head, cwd).flatMap((e) => {
+    const majors = majorsAtBase.get(entryKeyOf(e)) ?? [];
+    if (e.major === null || majors.includes(e.major)) return [];
+    const fromMajor = Math.max(...majors);
+    return fromMajor > e.major ? [{ ...e, fromMajor }] : [];
+  });
+}
+
+/** The release tags of `@objectstack/spec`; only a stable version is a release here (#38467). */
+const SPEC_RELEASE_TAG_PREFIX = 'refs/tags/@objectstack/spec@';
+const STABLE_VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+
+/** The stable `@objectstack/spec` releases below `major` this checkout holds a tag of, oldest first. */
+export function specReleasesBelow(major, cwd) {
+  const refs = git(['for-each-ref', '--format=%(refname)', `${SPEC_RELEASE_TAG_PREFIX}*`], cwd).split('\n');
+  return refs
+    .map((ref) => ({ ref, v: STABLE_VERSION_RE.exec(ref.slice(SPEC_RELEASE_TAG_PREFIX.length)) }))
+    .filter(({ v }) => v !== null && Number(v[1]) < major)
+    .map(({ ref, v }) => ({ ref, version: v[0], parts: v.slice(1).map(Number) }))
+    .sort((a, b) => a.parts[0] - b.parts[0] || a.parts[1] - b.parts[1] || a.parts[2] - b.parts[2]);
+}
+
+/**
+ * The entries a move to `major` strands (#38467): below `major` at `head`, under a key
+ * that no stable release below `major` carries under any prefix. `releases` is what was
+ * read; an empty one with entries to judge is the caller's red.
+ *
+ * @returns {{ below: object[], stranded: object[], releases: { ref: string, version: string }[] }}
+ */
+export function strandedMigrationEntries({ cwd, head, major }) {
+  const below = migrationEntriesAt(head, cwd).filter((e) => e.major !== null && e.major < major);
+  if (below.length === 0) return { below, stranded: [], releases: [] };
+  const releases = specReleasesBelow(major, cwd);
+  // Newest first: the last release carries nearly every key, so few tags are listed.
+  let stranded = below;
+  for (const { ref } of [...releases].reverse()) {
+    if (stranded.length === 0) break;
+    const released = new Set(migrationEntriesAt(ref, cwd).map(entryKeyOf));
+    stranded = stranded.filter((e) => !released.has(entryKeyOf(e)));
+  }
+  return { below, stranded, releases };
+}
+
+/** What a prefix below the protocol major costs, per entry directory: the refusal's reason. */
+const LOW_PREFIX_COST = {
+  [MIGRATION_LEDGER_ENTRY_DIRS[0]]:
+    '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
+    '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
+    '      major is never shown to a project upgrading from MAJOR, the readers it was written for.\n',
+  [MIGRATION_LEDGER_ENTRY_DIRS[1]]:
+    '      The filename prefix dates the retirement: `packages/spec/scripts/build-schemas.ts` reads the\n' +
+    '      major of this row as the one the key or def was retired in, and lets its tombstone be deleted\n' +
+    '      once it is one major old. Filed below the current major, that clock starts a major early, so\n' +
+    '      the tombstone -- and the prescription it shows an upgrading author -- can go a major too soon.\n',
+  [MIGRATION_LEDGER_ENTRY_DIRS[2]]:
+    '      The filename prefix records the major the def left the published schema set in. A retired def\n' +
+    '      has no tombstone and no aging clock (`build-schemas.ts` folds every major into one set), so\n' +
+    '      nothing is deleted early; filed below the current major, the row dates the retirement to a\n' +
+    '      major whose releases still published the def, and every later reader takes that date on trust.\n',
+};
+const lowPrefixCost = (e) => LOW_PREFIX_COST[e.dir].replace('MAJOR', String(e.major));
 
 /**
  * Every `<!-- adr-0087-backfill: <entry path> <why> -->` line in a changeset body.
@@ -7140,66 +7260,74 @@ function scanOnce({ cwd, base, head }) {
   }
 
   // ---- An entry this PR adds is filed at or above `PROTOCOL_MAJOR` (#38240) ----
-  // Judged on every diff, with or without a breaking changeset. The major is read
-  // only when the diff adds an entry, so every other run spawns nothing.
+  // Judged on every diff, with or without a breaking changeset, and so is an entry it
+  // renames down (#38467). The major is read only when the diff does either, or touches
+  // the module that declares it, so every other run spawns nothing.
   const addedEntries = addedMigrationEntries({ cwd, from, head, ledgerAdded });
+  const loweredEntries = loweredMigrationEntries({ cwd, from, head });
+  // A head with no module moves no major; an entry beside it still reds below.
+  const headProtocol = showOrNull(head, PROTOCOL_SOURCE, cwd);
+  const movable = headProtocol !== null && headProtocol !== showOrNull(from, PROTOCOL_SOURCE, cwd);
   const backfilled = [];
   let protocolMajor = null;
-  if (addedEntries.length > 0) {
+  if (addedEntries.length > 0 || loweredEntries.length > 0 || movable) {
     const pm = protocolMajorAt(head, cwd);
     if (pm.problem) {
       problems.push({
         file: PROTOCOL_SOURCE,
         message:
           `${pm.problem}\n` +
-          `      This diff adds ${addedEntries.length} migration entr${addedEntries.length === 1 ? 'y' : 'ies'}, and whether each is filed at or\n` +
-          '      above the protocol major cannot be judged without it. A major that cannot be read is a\n' +
-          '      failure, never a pass.',
-        annotation: `${pm.problem} -- the major of the migration entries this PR adds cannot be judged.`,
+          `      This diff adds ${addedEntries.length} migration entr${addedEntries.length === 1 ? 'y' : 'ies'}, renames ${loweredEntries.length} to a lower major and\n` +
+          `      ${movable ? 'changes' : 'leaves'} that module. Whether an entry is filed at or above the protocol major cannot be\n` +
+          '      judged without it. A major that cannot be read is a failure, never a pass.',
+        annotation: `${pm.problem} -- the major of this PR's migration entries cannot be judged.`,
       });
     } else {
       protocolMajor = pm.major;
     }
   }
+  /** Is this entry excused by a backfill line? Records it when it is; else says what the line lacks. */
+  const backfillOf = (e) => {
+    const declared = backfillDeclarations.find((d) => d.path === e.path);
+    const faults = declared ? backfillReasonFaults(declared.why, e.major) : [];
+    if (declared && faults.length === 0) {
+      backfilled.push({ ...e, why: declared.why, declaredIn: declared.file });
+      return { excused: true, fault: '' };
+    }
+    return {
+      excused: false,
+      fault: declared
+        ? `      A backfill line names ${e.path} in ${declared.file}, but its reason ${faults.join(' and ')}.\n`
+        : '',
+    };
+  };
+  const backfillAdvice = (e) =>
+    '      The one case that may sit lower is a BACKFILL: a note for a change that already shipped in a\n' +
+    `      released ${e.major}.x, filed late. Declare it in a changeset this PR adds, naming the exact\n` +
+    `      release (${e.major}.MINOR.PATCH, in digits) -- the line below is refused until you replace the placeholders:\n` +
+    `        <!-- adr-0087-backfill: ${e.path} ${backfillExampleReason(e.major)} -->`;
+
   if (protocolMajor !== null) {
-    for (const e of addedEntries) {
+    for (const e of [...addedEntries, ...loweredEntries]) {
       if (e.major === null || e.major >= protocolMajor) continue;
-      const declared = backfillDeclarations.find((d) => d.path === e.path);
-      const declarationFaults = declared ? backfillReasonFaults(declared.why, e.major) : [];
-      if (declared && declarationFaults.length === 0) {
-        backfilled.push({ ...e, why: declared.why, declaredIn: declared.file });
-        continue;
-      }
+      const { excused, fault } = backfillOf(e);
+      if (excused) continue;
+      const lowered = e.fromMajor !== undefined;
       const renamed = `${e.dir}/${protocolMajor}.${e.key}`;
       const isSemantic = e.dir === MIGRATION_LEDGER_ENTRY_DIRS[0];
       const isRetiredDef = e.dir === MIGRATION_LEDGER_ENTRY_DIRS[2];
       problems.push({
         file: e.path,
         message:
-          `adds a migration entry under protocol major ${e.major}, below the current PROTOCOL_MAJOR ${protocolMajor}\n` +
+          (lowered
+            ? `renames a migration entry down from protocol major ${e.fromMajor} to ${e.major}, below the current PROTOCOL_MAJOR ${protocolMajor}\n`
+            : `adds a migration entry under protocol major ${e.major}, below the current PROTOCOL_MAJOR ${protocolMajor}\n`) +
           `      (evaluated from ${PROTOCOL_SOURCE} at ${head}).\n` +
-          (isSemantic
-            ? '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
-              '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
-              `      major is never shown to a project upgrading from ${e.major}, the readers it was written for.\n`
-            : isRetiredDef
-              ? '      The filename prefix records the major the def left the published schema set in. A retired def\n' +
-                '      has no tombstone and no aging clock (`build-schemas.ts` folds every major into one set), so\n' +
-                '      nothing is deleted early; filed below the current major, the row dates the retirement to a\n' +
-                '      major whose releases still published the def, and every later reader takes that date on trust.\n'
-              : '      The filename prefix dates the retirement: `packages/spec/scripts/build-schemas.ts` reads the\n' +
-              '      major of this row as the one the key or def was retired in, and lets its tombstone be deleted\n' +
-              '      once it is one major old. Filed below the current major, that clock starts a major early, so\n' +
-              '      the tombstone -- and the prescription it shows an upgrading author -- can go a major too soon.\n') +
-          (declared
-            ? `      A backfill line names this entry in ${declared.file}, but its reason ${declarationFaults.join(' and ')}.\n`
-            : '') +
+          lowPrefixCost(e) +
+          fault +
           '      fix: file it under the current major --\n' +
           `        git mv ${e.path} ${renamed}\n` +
-          `      The one case that may sit lower is a BACKFILL: a note for a change that already shipped in a\n` +
-          `      released ${e.major}.x, filed late. Declare it in a changeset this PR adds, naming the exact\n` +
-          `      release (${e.major}.MINOR.PATCH, in digits) -- the line below is refused until you replace the placeholders:\n` +
-          `        <!-- adr-0087-backfill: ${e.path} ${backfillExampleReason(e.major)} -->`,
+          backfillAdvice(e),
         annotation:
           `${e.path} is filed under protocol major ${e.major}, below PROTOCOL_MAJOR ${protocolMajor}: ` +
           (isSemantic
@@ -7212,9 +7340,64 @@ function scanOnce({ cwd, base, head }) {
     }
   }
 
+  // ---- A protocol move leaves no unreleased entry below the new major (#38467) ----
+  // A base major that cannot be read does not excuse the diff: it is judged as a move.
+  let protocolMove = null;
+  if (protocolMajor !== null && movable) {
+    const baseMajor = protocolMajorAt(from, cwd).major;
+    if (baseMajor === null || baseMajor < protocolMajor) {
+      const { below, stranded, releases } = strandedMigrationEntries({ cwd, head, major: protocolMajor });
+      protocolMove = { from: baseMajor, to: protocolMajor, below: below.length, newest: releases.at(-1)?.version ?? null };
+      const move = `this diff moves PROTOCOL_MAJOR from ${baseMajor ?? 'a major that cannot be read'} to ${protocolMajor}`;
+      // Already judged above, one by one.
+      const judgedAbove = new Set([...addedEntries, ...loweredEntries].map((e) => e.path));
+      const left = stranded.filter((e) => !judgedAbove.has(e.path));
+      if (below.length > 0 && releases.length === 0) {
+        problems.push({
+          file: PROTOCOL_SOURCE,
+          message:
+            `${move}, and no release tag of @objectstack/spec below ${protocolMajor} is in this checkout.\n` +
+            `      ${below.length} migration entr${below.length === 1 ? 'y is' : 'ies are'} filed below ${protocolMajor}, and only those tags say which were released.\n` +
+            '      Fetch them, then run this again:\n' +
+            "        git fetch origin '+refs/tags/@objectstack/spec@*:refs/tags/@objectstack/spec@*'",
+          annotation: `${move}, and no release tag of @objectstack/spec is in this checkout to judge the older entries by.`,
+        });
+      } else if (left.length > 0) {
+        const refused = [];
+        let faults = '';
+        for (const e of left) {
+          const { excused, fault } = backfillOf(e);
+          if (excused) continue;
+          refused.push(e);
+          faults += fault;
+        }
+        const costs = MIGRATION_LEDGER_ENTRY_DIRS.flatMap((dir) => refused.find((e) => e.dir === dir) ?? []);
+        if (refused.length > 0) {
+          const count = `${refused.length} unreleased migration entr${refused.length === 1 ? 'y' : 'ies'}`;
+          problems.push({
+            file: PROTOCOL_SOURCE,
+            message:
+              `${move} and leaves ${count} below it.\n` +
+              `      No stable release below ${protocolMajor} carries them (the newest read here is ${releases.at(-1).version}), so they first ship in\n` +
+              `      ${protocolMajor} and belong to its upgrade step.\n` +
+              costs.map((e) => `      ${e.dir}:\n${lowPrefixCost(e)}`).join('') +
+              faults +
+              `      fix: file each under the new major. A conversion that belongs to an entry moves with it.\n` +
+              refused.map((e) => `        git mv ${e.path} ${e.dir}/${protocolMajor}.${e.key}\n`).join('') +
+              '      If the newest release above is not the newest one published, fetch the tags first:\n' +
+              "        git fetch origin '+refs/tags/@objectstack/spec@*:refs/tags/@objectstack/spec@*'\n" +
+              backfillAdvice(refused[0]),
+            annotation:
+              `${move} and leaves ${count} below it. Rename each to \`${protocolMajor}.\` or declare a backfill (this step's log lists them).`,
+          });
+        }
+      }
+    }
+  }
+
   return {
     problems, judged, skipped, base: from, ledgerAdded, needsExportReader,
-    addedEntries, protocolMajor, backfilled,
+    addedEntries, loweredEntries, protocolMajor, protocolMove, backfilled,
   };
 }
 
@@ -7258,9 +7441,11 @@ function report(problems) {
 function list(cwd, head) {
   const stock = changesetsAt(head, cwd);
   const rows = [];
+  const backfills = [];
   for (const path of stock) {
     const text = showOrNull(head, path, cwd);
     if (text === null) continue;
+    for (const d of readBackfillDeclarations(text)) backfills.push({ ...d, file: path });
     const parsed = parseChangeset(text);
     const decl = breakingDeclaration(parsed);
     if (!decl.breaking) continue;
@@ -7278,6 +7463,10 @@ function list(cwd, head) {
   const none = rows.filter((r) => r.disposition === '-- none --').length;
   console.log(`\n${rows.length} declared-breaking changeset(s) in stock; ${rows.length - none} carry a disposition, ${none} do not.`);
   console.log('Every one of the above is EXEMPT for any PR that does not touch it -- this gate judges diffs, not stock.');
+  // Printed once more after the merge that declared it (#38467): nothing else shows a
+  // backfill again until the release consumes its changeset.
+  for (const b of backfills) console.log(`\nbackfill ${b.path}\n    declared in ${b.file}\n    reason: ${b.why}`);
+  console.log(`\n${backfills.length} backfill declaration(s) in stock.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -11381,8 +11570,8 @@ function selfTest() {
     green('EM-G2 an added semantic/20.* under PROTOCOL_MAJOR 19 passes', em({ head: { [`${SEM}/20.ahead-note.ts`]: ENTRY('ahead-note') } }));
 
     // EM-G3: a RENAMED existing entry is not ADDED. Asserted as git sees it (R100)
-    // and as the rule sees it (not counted at all, rather than counted and passing):
-    // downward, so a rule that counted it would red.
+    // and as the rule sees it (not counted at all). A rename DOWN to below the major is
+    // refused all the same, by the leg that reads the base's prefix (#38467).
     const g3repo = emRepo({
       base: { [`${SEM}/19.moved-entry.ts`]: ENTRY('moved-entry') },
       head: { [`${SEM}/19.moved-entry.ts`]: null, [`${SEM}/18.moved-entry.ts`]: ENTRY('moved-entry') },
@@ -11393,7 +11582,27 @@ function selfTest() {
       `EM-G3 control: the fixture must be a pure rename as git reports it -- got ${JSON.stringify(g3status)}`,
     );
     const g3 = run(g3repo);
-    green('EM-G3 an R100 rename of an existing entry is not counted as added', g3);
+    red('EM-G3 an R100 rename down to below PROTOCOL_MAJOR is refused', g3, [
+      /renames a migration entry down from protocol major 19 to 18, below the current PROTOCOL_MAJOR 19/,
+      new RegExp(`git mv ${SEM}/18\\.moved-entry\\.ts ${SEM}/19\\.moved-entry\\.ts`), /os migrate meta --from N/,
+    ]);
+    assert(g3.problems.length === 1, `EM-G3: one entry, one refusal -- got ${g3.problems.length}`);
+    // ...a declared backfill excuses it, and a rename UP is the fix and passes.
+    green('EM-G9 a rename down with a backfill line passes', em({
+      base: { [`${SEM}/19.moved-entry.ts`]: ENTRY('moved-entry') },
+      head: {
+        [`${SEM}/19.moved-entry.ts`]: null,
+        [`${SEM}/18.moved-entry.ts`]: ENTRY('moved-entry'),
+        '.changeset/backfill.md': backfillCs(`<!-- adr-0087-backfill: ${SEM}/18.moved-entry.ts first shipped in @objectstack/spec 18.4.0, filed late -->`),
+      },
+    }));
+    green('EM-G10 a rename up to the major passes', em({
+      head: { [`${SEM}/18.stock-entry.ts`]: null, [`${SEM}/19.stock-entry.ts`]: ENTRY('stock-entry') },
+    }));
+    green('EM-G11 a rename down that stays at or above the major passes', em({
+      base: { [`${SEM}/21.far-ahead.ts`]: ENTRY('far-ahead') },
+      head: { [`${SEM}/21.far-ahead.ts`]: null, [`${SEM}/20.far-ahead.ts`]: ENTRY('far-ahead') },
+    }));
     assert(g3.addedEntries.length === 0, `EM-G3: a rename adds nothing -- got ${JSON.stringify(g3.addedEntries)}`);
 
     // EM-R2: the major cannot be read -> red, never a pass.
@@ -11550,7 +11759,9 @@ function selfTest() {
       base: { [`${KEYS}/19.ui__Thing__moved.ts`]: "export const entry = 'ui/Thing:moved';\n" },
       head: { [`${KEYS}/19.ui__Thing__moved.ts`]: null, [`${KEYS}/18.ui__Thing__moved.ts`]: "export const entry = 'ui/Thing:moved';\n" },
     });
-    green('EM-G6 a renamed retired-keys entry is not counted as added', g6);
+    red('EM-G6 a retired-keys entry renamed down is refused, with the tombstone reason', g6, [
+      /renames a migration entry down from protocol major 19 to 18/, /a major too soon/,
+    ]);
     assert(g6.addedEntries.length === 0, `EM-G6: a rename adds nothing -- got ${JSON.stringify(g6.addedEntries)}`);
 
     // EM-U1: the backfill marker is not an `adr-0087:` disposition.
@@ -11558,6 +11769,121 @@ function selfTest() {
       readDisposition('<!-- adr-0087-backfill: a/18.x.ts first shipped in 18.4.0, filed late -->').ok === false,
       'EM-U1: an adr-0087-backfill line must not read as an adr-0087 disposition',
     );
+  }
+
+  // ---- PM (#38467): a protocol move leaves no unreleased entry below it --------
+  //
+  // The merge base implements 18 and HEAD moves it to 19. A release is a tag on a
+  // commit whose tree holds what that release carried, as the publish lane leaves it.
+  battery('PM (#38467): a protocol move leaves no unreleased entry below the new major');
+  {
+    const [SEM, KEYS, DEFS] = MIGRATION_LEDGER_ENTRY_DIRS;
+    const PROTOCOL = (major) => readFileSync(join(REPO_ROOT, PROTOCOL_SOURCE), 'utf8')
+      .replace(/PROTOCOL_VERSION = '[^']*'/, `PROTOCOL_VERSION = '${major}.0.0'`);
+    const ENTRY = (id) => `export const entry = {\n  id: '${id}',\n  surface: 's',\n};\n`;
+    const RELEASED = `${SEM}/18.released-note.ts`;
+    const LATE = `${SEM}/18.after-last-release.ts`;
+    const LATE_KEY = `${KEYS}/18.ui__Thing__late.ts`;
+    const LATE_DEF = `${DEFS}/18.ui__LateDef.ts`;
+    /** `releases`: version -> the entry paths that release's tree holds. */
+    const pmRepo = ({ base = {}, head = {}, majors = [18, 19], releases = { '18.6.0': [RELEASED] } }) => {
+      const r = mk({
+        baseFiles: {
+          [MIGRATION_LEDGER_TEMPLATE]: 'export const X = {\n  semantic: [\n  ],\n};\n',
+          [RELEASED]: ENTRY('released-note'),
+          [PROTOCOL_SOURCE]: majors[0] === null ? 'export const NOTHING = 1;\n' : PROTOCOL(majors[0]),
+          ...base,
+        },
+        files: { [PROTOCOL_SOURCE]: `${PROTOCOL(majors[1])}// head\n`, ...head },
+      });
+      // One `fast-import` writes every release: a commit per version, its ref the tag itself.
+      const stream = Object.entries(releases).map(([version, paths]) =>
+        `commit refs/tags/@objectstack/spec@${version}\ncommitter t <t@t> 0 +0000\ndata 0\n` +
+        ['README.md', ...paths].map((p) => `M 644 inline ${p}\ndata 9\nreleased\n\n`).join('') + '\n').join('');
+      execFileSync('git', ['fast-import', '--quiet'], { cwd: r.dir, env: gitFreeEnv(), input: stream, stdio: ['pipe', 'pipe', 'pipe'] });
+      return r;
+    };
+    const pm = (o) => run(pmRepo(o));
+    const textOf = (res) => res.problems.map((p) => `${p.message}\n${p.annotation}`).join('\n');
+    const CSB = (line) => CS({ bumps: [['@objectstack/spec', 'patch']], body: `ledger backfill\n\n${line}\n` });
+    const allLate = { [LATE]: ENTRY('after-last-release'), [LATE_KEY]: "export const entry = 'ui/Thing:late';\n", [LATE_DEF]: "export const entry = 'ui/LateDef';\n" };
+
+    // PM-R1: THE #38256 SHAPE, in all three directories. Each is named with its
+    // `git mv`, each directory gives its own reason, and the released one is not named.
+    const r1 = pm({ base: allLate });
+    red('PM-R1 a move that leaves unreleased entries behind is refused', r1, [
+      /moves PROTOCOL_MAJOR from 18 to 19 and leaves 3 unreleased migration entries below it/,
+      /the newest read here is 18\.6\.0/,
+      new RegExp(`git mv ${LATE} ${SEM}/19\\.after-last-release\\.ts`),
+      new RegExp(`git mv ${LATE_KEY} ${KEYS}/19\\.ui__Thing__late\\.ts`),
+      new RegExp(`git mv ${LATE_DEF} ${DEFS}/19\\.ui__LateDef\\.ts`),
+      /upgrading from 18, the readers/, /a major too soon/, /no tombstone and no aging clock/,
+    ]);
+    assert(!textOf(r1).includes(RELEASED), `PM-R1: a released entry is not named -- got:\n${textOf(r1)}`);
+    assert(r1.addedEntries.length === 0, `PM-R1 control: the diff adds no entry, so #38240's rule sees nothing -- got ${JSON.stringify(r1.addedEntries)}`);
+
+    // PM-G1 / PM-G2: every entry released, or the move renames what was not.
+    const g1 = pm({});
+    green('PM-G1 a move with every below-major entry released passes', g1);
+    assert(
+      JSON.stringify(g1.protocolMove) === JSON.stringify({ from: 18, to: 19, below: 1, newest: '18.6.0' }),
+      `PM-G1: the move was judged, not skipped -- got ${JSON.stringify(g1.protocolMove)}`,
+    );
+    green('PM-G2 a move that renames the unreleased entry up passes', pm({
+      base: { [LATE]: ENTRY('after-last-release') },
+      head: { [LATE]: null, [`${SEM}/19.after-last-release.ts`]: ENTRY('after-last-release') },
+    }));
+
+    // PM-G3: the same stranded tree, with no move in the diff, is not this author's.
+    const g3 = pm({ base: allLate, majors: [19, 19] });
+    green('PM-G3 stock below the major is not charged to a diff that moves nothing', g3);
+    assert(g3.protocolMove === null, `PM-G3: no move is read -- got ${JSON.stringify(g3.protocolMove)}`);
+
+    // PM-R2 / PM-R3: no stable release to read is a red, never a pass.
+    red('PM-R2 a move in a checkout with no release tag is refused', pm({ releases: {} }), [
+      /no release tag of @objectstack\/spec below 19 is in this checkout/, /git fetch origin '\+refs\/tags\/@objectstack\/spec@\*/,
+    ]);
+    red('PM-R3 a prerelease does not release an entry', pm({
+      base: { [LATE]: ENTRY('after-last-release') },
+      releases: { '18.6.0': [RELEASED], '18.7.0-rc.1': [RELEASED, LATE] },
+    }), [new RegExp(`git mv ${LATE} `)]);
+    // PM-R4: nor does a release of the new major -- what a replay of an old move meets.
+    red('PM-R4 a release of the new major does not release an entry below it', pm({
+      base: { [LATE]: ENTRY('after-last-release') },
+      releases: { '18.6.0': [RELEASED], '19.0.0': [RELEASED, `${SEM}/19.after-last-release.ts`] },
+    }), [new RegExp(`git mv ${LATE} `), /the newest read here is 18\.6\.0/]);
+
+    // PM-G4: any stable release below the major counts, not only the newest.
+    green('PM-G4 an entry only an older release carries is released', pm({
+      base: { [LATE]: ENTRY('after-last-release') },
+      releases: { '18.5.0': [RELEASED, LATE], '18.10.0': [RELEASED] },
+    }));
+    // PM-G5: a 17 note declared a backfill on the 18 line shipped in an 18 release.
+    green('PM-G5 a past backfill, released under its low prefix by a later major, is not asked again', pm({
+      base: { [`${SEM}/17.late-17-note.ts`]: ENTRY('late-17-note') },
+      releases: { '17.7.0': [], '18.6.0': [RELEASED, `${SEM}/17.late-17-note.ts`] },
+    }));
+
+    // PM-G6 / PM-R5: the one escape is the backfill line, per entry.
+    const why = 'first shipped in @objectstack/spec 18.6.1, cut from a branch this checkout has no tag of';
+    const g6 = pm({ base: { [LATE]: ENTRY('after-last-release') }, head: { '.changeset/b.md': CSB(`<!-- adr-0087-backfill: ${LATE} ${why} -->`) } });
+    green('PM-G6 a stranded entry with a backfill line passes', g6);
+    assert(g6.backfilled.length === 1 && g6.backfilled[0].path === LATE, `PM-G6: the backfill is reported -- got ${JSON.stringify(g6.backfilled)}`);
+    const r5 = pm({ base: allLate, head: { '.changeset/b.md': CSB(`<!-- adr-0087-backfill: ${LATE} ${why} -->\n<!-- adr-0087-backfill: ${LATE_KEY} filed late -->`) } });
+    red('PM-R5 a backfill line excuses its own entry alone, and a short reason excuses none', r5, [
+      /leaves 2 unreleased migration entries below it/, new RegExp(`A backfill line names ${LATE_KEY} in \\.changeset/b\\.md, but its reason is 10 characters`),
+    ]);
+    assert(!textOf(r5).includes(`git mv ${LATE} `), `PM-R5: the excused entry is not named -- got:\n${textOf(r5)}`);
+
+    // PM-R6: a base major that cannot be read does not excuse the diff.
+    red('PM-R6 an unreadable major at the merge base is judged as a move', pm({
+      base: { [LATE]: ENTRY('after-last-release') }, majors: [null, 19],
+    }), [/from a major that cannot be read to 19/]);
+
+    // PM-R7: an entry ADDED below the major in the moving diff is refused once.
+    const r7 = pm({ head: { [LATE]: ENTRY('after-last-release') } });
+    red('PM-R7 an entry added below the major by the moving diff is refused', r7, [/adds a migration entry under protocol major 18/]);
+    assert(r7.problems.length === 1, `PM-R7: once, by the added-entry rule -- got ${r7.problems.length}`);
   }
 
   // ---- CR1-CR3 (#29987): the conversions ledger is split per entry ----------
@@ -12649,13 +12975,21 @@ if (isEntrypoint(import.meta.url)) {
     } else {
       console.log(
         `✓ check-adr-0087-registration: ${added} migration entr${added === 1 ? 'y' : 'ies'} added, each at or above PROTOCOL_MAJOR ` +
-        `${result.protocolMajor}${result.backfilled.length > 0 ? ` or a declared backfill (${result.backfilled.length})` : ''}.`,
+        `${result.protocolMajor}${result.backfilled.length > 0 ? ' or a declared backfill' : ''}.`,
       );
-      for (const b of result.backfilled) {
-        console.log(`    ${b.path}  [backfill under ${b.major}, declared in ${b.declaredIn}]`);
-        console.log(`        reason: ${b.why}`);
-        console.log(`::notice file=${b.path}::ADR-0087 backfill below PROTOCOL_MAJOR ${result.protocolMajor}: ${b.why}`);
-      }
+    }
+    // #38467: the protocol move, said only on the diff that makes one.
+    if (result.protocolMove) {
+      const { from, to, below, newest } = result.protocolMove;
+      console.log(
+        `✓ check-adr-0087-registration: PROTOCOL_MAJOR moves ${from ?? '(unread)'} -> ${to}; the ${below} entr${below === 1 ? 'y' : 'ies'} below ${to} ` +
+        `${below === 1 ? 'is' : 'are'} released${newest ? ` (releases read up to ${newest})` : ''} or a declared backfill.`,
+      );
+    }
+    for (const b of result.backfilled) {
+      console.log(`    ${b.path}  [backfill under ${b.major}, declared in ${b.declaredIn}]`);
+      console.log(`        reason: ${b.why}`);
+      console.log(`::notice file=${b.path}::ADR-0087 backfill below PROTOCOL_MAJOR ${result.protocolMajor}: ${b.why}`);
     }
   }
 }
