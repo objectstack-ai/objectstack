@@ -226,7 +226,7 @@ export const EXIT_INCOMPLETE = 4;
  * a repository that joins the roster is added here too. Few sessions can read all of them: a run reads on past one it
  * cannot read and names it. The list is spelled out, not imported: the relay loads this file for `ROSTER_MARKER`.
  */
-export const DEFAULT_REPOS = Object.freeze(['objectstack', 'objectos', 'hotcrm', 'mobile', 'hoterp', 'helpdesk', 'hotpsa', 'hothr'].map((name) => `objectstack-ai/${name}`));
+export const DEFAULT_REPOS = Object.freeze(['objectstack', 'objectos', 'hotcrm', 'mobile', 'hoterp', 'hotservice', 'hotpsa', 'hothr'].map((name) => `objectstack-ai/${name}`));
 /** The governed repositories that hold no seat post, each with the reason. */
 export const REPOS_WITHOUT_POSTS = Object.freeze({
   'objectstack-ai/cloud': 'its seats post in objectstack, by custom (`seat-post-protocol.md`)',

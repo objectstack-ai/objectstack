@@ -121,7 +121,7 @@
  * ruled, plus cloud because its own table already carries the row, so the
  * central audit and cloud's table agree. `hotcrm` joined the row on 2026-11-19
  * (card #35321, item 4): the audit mirror, so a merged hotcrm workflow change
- * produces a row in this sweep. `objectos`, `mobile`, `hoterp`, `helpdesk`, `hotpsa` and
+ * produces a row in this sweep. `objectos`, `mobile`, `hoterp`, `hotservice`, `hotpsa` and
  * `hothr` stay out.
  *
  * The same card scoped four rows to objectstack alone — the guard instruments
@@ -1302,7 +1302,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the words an operator reads about the window': 4,
   'classification + replay fixtures': 11,
   // 17 → 19 with hoterp's two pins (#44180): the row by slug, and an absent checkout answered as cloud's is.
-  // 19 → 20 with helpdesk's pin by slug (#47482), 20 → 21 with hotpsa's (#47580),
+  // 19 → 20 with hotservice's pin by slug (#47482), 20 → 21 with hotpsa's (#47580),
   // 21 → 22 with hothr's (#47688).
   'multi-repo scope (#9619)': 22,
   'remote reachability + mirror freshness (#13307)': 12,
@@ -1517,7 +1517,7 @@ export const HUMAN_MERGE_LINE_THRESHOLD = 3000;
  * reader of that default. The `workflows` row is scoped to the two public
  * repositories the ruling 「两仓加治理行」 names plus `cloud`, whose own table
  * already carries the same row, plus `hotcrm` since 2026-11-19 (the audit
- * mirror, card #35321): `objectos`, `mobile`, `hoterp`, `helpdesk`, `hotpsa` and `hothr` are NOT governed by
+ * mirror, card #35321): `objectos`, `mobile`, `hoterp`, `hotservice`, `hotpsa` and `hothr` are NOT governed by
  * it — no ruling names them, and a new gate defaults to no. Every reader of
  * this table therefore asks for ONE repository (`governedPathsIn(paths,
  * repo)`), and a call that names none is refused, never answered for "all".
@@ -1770,12 +1770,12 @@ export function applyGeneratedExceptions(verdict, provenanceByPath = new Map()) 
  * by the maintainer's 2026-11-02 choice "Register, seat on demand
  * (Recommended)", plus `hoterp`, the ERP application built in fleet mode,
  * registered by the maintainer's 2026-12-23 choice 「接入,立登记卡」 (card
- * #44180), plus `helpdesk`, the customer-support application, which the
+ * #44180), plus `hotservice`, the customer-support application, which the
  * maintainer asked on 2026-12-31 to be built the way hoterp is (card #47482),
  * plus `hotpsa`, the professional services app, asked for the same way on
  * 2027-01-01 (card #47580), plus `hothr`, the HR application, whose development
  * the maintainer handed to a seat of its own on 2027-01-01 (card #47688).
- * The workflows of `mobile`, `hoterp`, `helpdesk`, `hotpsa` and `hothr` stay outside the scoped
+ * The workflows of `mobile`, `hoterp`, `hotservice`, `hotpsa` and `hothr` stay outside the scoped
  * `workflows` row, which grows only by the maintainer's word. `id` doubles as
  * the sibling directory name beside this checkout — the layout every session
  * container uses — and `--repo-root <id>=<path>` overrides it for any other
@@ -1790,7 +1790,7 @@ export const GOVERNED_REPOS = Object.freeze([
   Object.freeze({ id: 'hotcrm', slug: 'objectstack-ai/hotcrm', what: 'the hotcrm exemplar app repo (#14867, ruled 2026-09-03)' }),
   Object.freeze({ id: 'mobile', slug: 'objectstack-ai/mobile', what: 'the mobile native shell repo that hosts the Console (on-demand repo lane, 2026-11-02)' }),
   Object.freeze({ id: 'hoterp', slug: 'objectstack-ai/hoterp', what: 'the hoterp ERP app repo (fleet mode, #44180, 2026-12-23)' }),
-  Object.freeze({ id: 'helpdesk', slug: 'objectstack-ai/helpdesk', what: 'the helpdesk customer-support app repo (fleet mode, #47482, 2026-12-31)' }),
+  Object.freeze({ id: 'hotservice', slug: 'objectstack-ai/hotservice', what: 'the hotservice customer-support app repo (fleet mode, #47482, 2026-12-31)' }),
   Object.freeze({ id: 'hotpsa', slug: 'objectstack-ai/hotpsa', what: 'the hotpsa professional services app repo (fleet mode, #47580, 2027-01-01)' }),
   Object.freeze({ id: 'hothr', slug: 'objectstack-ai/hothr', what: 'the hothr HR app repo (fleet mode, #47688, 2027-01-01)' }),
 ]);
@@ -8496,7 +8496,7 @@ async function selfTest() {
   assert('a-cloud-workflow-path-is-governed-Tier-H', governedPathsIn([wf], 'cloud').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'cloud') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'cloud' }).governed === true);
   assert('an-objectos-workflow-path-is-NOT-governed', governedPathsIn([wf], 'objectos').length === 0 && testVerdict([wf], { repo: 'objectos' }).governed === false && testVerdict([wf], { repo: 'objectos' }).clearPaths.join() === wf);
   assert('a-hotcrm-workflow-path-is-governed-Tier-H-the-audit-mirror-of-2026-11-19', governedPathsIn([wf], 'hotcrm').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'hotcrm') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'hotcrm' }).governed === true);
-  assert('control-the-row-still-leaves-objectos-mobile-hoterp-helpdesk-hotpsa-and-hothr-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile', 'hoterp', 'helpdesk', 'hotpsa', 'hothr'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
+  assert('control-the-row-still-leaves-objectos-mobile-hoterp-hotservice-hotpsa-and-hothr-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile', 'hoterp', 'hotservice', 'hotpsa', 'hothr'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
   assert('the-default-rows-still-govern-objectos-and-hotcrm-the-scope-narrows-one-row-not-the-register', ['objectos', 'hotcrm'].every((r) => governedPathsIn(['AGENTS.md', 'docs/adr/0001-x.md', '.claude/agents/os-dev.md'], r).map((s) => s.id).join() === 'adr,claude-tree,agents-md'));
   assert('the-near-misses-for-the-workflows-row-stay-out', ids(['.github/ISSUE_TEMPLATE/bug.md', '.github/workflows.bak/x.yml', '.github/workflowsx/y.yml', 'github/workflows/z.yml', '.github/CODEOWNERS', 'packages/x/.github/workflows/w.yml']).length === 0);
   assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 24 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
@@ -9633,7 +9633,7 @@ async function selfTest() {
 
   // ── multi-repo scope (#9619) ──────────────────────────────────────────────
   battery('multi-repo scope (#9619)');
-  assert('the-governed-repos-declared-in-order', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile,hoterp,helpdesk,hotpsa,hothr', GOVERNED_REPOS.map((r) => r.id).join(','));
+  assert('the-governed-repos-declared-in-order', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile,hoterp,hotservice,hotpsa,hothr', GOVERNED_REPOS.map((r) => r.id).join(','));
   // #14867: hotcrm pinned by SLUG as well as id. The defect this closes is not
   // a wrong row — it is NO row: an unconfigured repo prints nothing at all, so
   // a later removal would restore a silence indistinguishable from a clean
@@ -9646,9 +9646,9 @@ async function selfTest() {
   assert('hoterp-is-a-governed-repo-with-its-slug (#44180)',
     repoIdForSlug('objectstack-ai/hoterp') === 'hoterp',
     JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
-  // helpdesk, registered 2026-12-31: the same pin again.
-  assert('helpdesk-is-a-governed-repo-with-its-slug (#47482)',
-    repoIdForSlug('objectstack-ai/helpdesk') === 'helpdesk',
+  // hotservice, registered 2026-12-31: the same pin again.
+  assert('hotservice-is-a-governed-repo-with-its-slug (#47482)',
+    repoIdForSlug('objectstack-ai/hotservice') === 'hotservice',
     JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
   // hotpsa, registered 2027-01-01: the same pin again.
   assert('hotpsa-is-a-governed-repo-with-its-slug (#47580)',
