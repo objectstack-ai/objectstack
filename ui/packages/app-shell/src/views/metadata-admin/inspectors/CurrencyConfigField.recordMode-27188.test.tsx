@@ -157,6 +157,61 @@ describe('Studio currency section (ADR-0144 D2)', () => {
   });
 });
 
+// objectstack#48129: `maxDecimals` is about the amount, in every currency mode.
+describe('Studio: an amount with more decimals than its currency has', () => {
+  const LABEL = 'An amount with more decimals than its currency has';
+  const parses = (fields: unknown) => ObjectSchema.safeParse({ name: 'invoice', label: 'Invoice', fields }).success;
+
+  it('writes either answer, and takes the key off again; the object parses each time', async () => {
+    const { saved } = renderAmountLive({ amount: { type: 'currency', label: 'Amount' } });
+    expect(screen.getByRole('combobox', { name: LABEL })).toHaveTextContent('Not declared');
+    await pick(LABEL, 'Refuse it');
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'dynamic', maxDecimals: 'currency' });
+    expect(parses(saved())).toBe(true);
+    await pick(LABEL, 'Allow it, such as a unit price');
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'dynamic', maxDecimals: 'any' });
+    expect(parses(saved())).toBe(true);
+    await pick(LABEL, '— Not declared —');
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'dynamic' });
+  });
+
+  it('stays through every edit of the other keys', async () => {
+    const { saved } = renderAmountLive({
+      amount: { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'dynamic', maxDecimals: 'any' } },
+      currency_code: CODE,
+    });
+    await pick('Currency mode', 'Fixed — one currency for this field');
+    const code = screen.getByPlaceholderText('USD');
+    fireEvent.change(code, { target: { value: 'eur' } });
+    fireEvent.blur(code);
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'fixed', defaultCurrency: 'EUR', maxDecimals: 'any' });
+    await pick('Currency mode', 'Record — each record names its currency');
+    await pick(/Currency field/, 'currency_code');
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'record', currencyField: 'currency_code', maxDecimals: 'any' });
+    await userEvent.click(screen.getByTestId('currency-config-create-code-field'));
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'record', currencyField: 'currency_code_2', maxDecimals: 'any' });
+    expect(parses(saved())).toBe(true);
+    await pick('Currency mode', 'Dynamic — the organization currency');
+    expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'dynamic', maxDecimals: 'any' });
+  });
+
+  it('is not asked where the spec refuses the key, unless one is there to take off', () => {
+    for (const amount of [
+      { type: 'formula', returnType: 'currency', expression: 'record.a' },
+      { type: 'currency', expression: 'record.a' },
+    ]) {
+      renderAmount({ amount: { label: 'Amount', ...amount } });
+      expect(screen.getByRole('combobox', { name: 'Currency mode' })).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: LABEL })).toBeNull();
+      cleanup();
+    }
+    const stray = { type: 'currency', label: 'Amount', expression: 'record.a', currencyConfig: { currencyMode: 'dynamic', maxDecimals: 'any' } };
+    expect(parses({ amount: stray })).toBe(false);
+    renderAmount({ amount: stray });
+    expect(screen.getByRole('combobox', { name: LABEL })).toBeInTheDocument();
+  });
+});
+
 // ADR-0144 D5: the `homeAmount` pickers. The spec's object judge
 // (`refuseDishonestHomeAmount`) exports no predicate, so the spec itself is the
 // oracle: every pick the editor offers must parse, and every shape it leaves

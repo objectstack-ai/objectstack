@@ -961,6 +961,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Devise par défaut",
         helpText: "L’unique devise d’un champ en mode fixed, sous forme de code ISO 4217 à trois caractères (par ex. USD, EUR). Obligatoire en mode fixed ; rien ne la renseigne automatiquement. Non lue en mode dynamic ; refusée en mode record."
       },
+      "currencyConfig.maxDecimals": {
+        label: "Plus de décimales que la devise",
+        helpText: "Ce qu’il advient d’un montant qui a plus de décimales que sa devise (2 pour USD, 0 pour JPY, 3 pour KWD). Non déclaré : le serveur l’enregistre tel quel et la console en demande un plus court.",
+        options: {
+          currency: "Refuser — pour toute écriture",
+          any: "Autoriser — par ex. un prix unitaire"
+        }
+      },
       step: {
         label: "Pas",
         helpText: "Incrément du curseur (1 par défaut). Côté rendu uniquement : le chemin d’écriture ne rejette pas une valeur hors de la grille de pas."

@@ -961,6 +961,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "기본 통화",
         helpText: "fixed 모드 필드의 단일 통화로, 세 글자 ISO 4217 코드(예: USD, EUR)입니다. fixed 모드에서 필수이며 자동으로 채워지지 않습니다. dynamic 모드에서는 읽지 않고, record 모드에서는 거부됩니다."
       },
+      "currencyConfig.maxDecimals": {
+        label: "통화보다 많은 소수 자릿수",
+        helpText: "금액의 소수 자릿수가 통화의 자릿수(USD 2, JPY 0, KWD 3)보다 많을 때의 처리입니다. 선언하지 않으면 서버는 보낸 값을 그대로 저장하고, 콘솔은 자릿수를 줄이도록 요청합니다.",
+        options: {
+          currency: "거부 — 모든 쓰기",
+          any: "허용 — 예: 단가"
+        }
+      },
       step: {
         label: "단계",
         helpText: "슬라이더의 단계 증분(기본값 1)입니다. 렌더러 전용이며, 쓰기 경로는 단계 격자를 벗어난 값을 거부하지 않습니다."

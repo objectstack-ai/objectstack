@@ -961,6 +961,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "預設貨幣",
         helpText: "fixed 模式欄位的唯一貨幣，使用三個字元的 ISO 4217 程式碼（例如 USD、EUR）。fixed 模式下必填，不會自動填入。dynamic 模式下不讀取；record 模式下不允許設定。"
       },
+      "currencyConfig.maxDecimals": {
+        label: "超出幣種的小數位",
+        helpText: "當金額的小數位多於其幣種允許的位數時如何處理（USD 2 位，JPY 0 位，KWD 3 位）。未宣告時：伺服器按原樣儲存，主控台會要求改短。",
+        options: {
+          currency: "拒絕 — 對所有寫入",
+          any: "允許 — 例如單價"
+        }
+      },
       step: {
         label: "步進值",
         helpText: "滑桿的步進增量（預設 1）。僅呈現端使用：寫入路徑不會拒絕偏離步進網格的值。"

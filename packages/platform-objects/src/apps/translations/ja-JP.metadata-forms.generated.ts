@@ -961,6 +961,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "既定の通貨",
         helpText: "fixed モードのフィールドの通貨。3 文字の ISO 4217 コード（例：USD、EUR）で指定します。fixed モードでは必須で、自動では補われません。dynamic モードでは参照されず、record モードでは指定できません。"
       },
+      "currencyConfig.maxDecimals": {
+        label: "通貨より多い小数桁",
+        helpText: "金額の小数桁が通貨の桁数（USD は 2、JPY は 0、KWD は 3）より多い場合の扱い。宣言がない場合、サーバーは送られた値をそのまま保存し、コンソールは桁を減らすよう求めます。",
+        options: {
+          currency: "拒否 — すべての書き込み",
+          any: "許可 — 単価など"
+        }
+      },
       step: {
         label: "ステップ値",
         helpText: "スライダーのステップ増分（既定は 1）。レンダラー専用で、書き込み経路はステップから外れた値を拒否しません。"
