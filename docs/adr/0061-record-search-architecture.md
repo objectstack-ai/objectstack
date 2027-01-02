@@ -84,13 +84,15 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > (`packages/metadata-protocol/src/protocol-query-validation.ts#assertSearchFieldsAreSearchable`; item 3 of
   > [#43828](https://github.com/objectstack-ai/objectstack/issues/43828) refuses a related path in `searchableFields`,
   > and that stands). The type-based auto-default still takes no linked field
-  > (`packages/spec/src/data/search-fields.ts#SEARCH_AUTO_EXCLUDED_TYPES`): each one costs a join, so an author asks
+  > (`packages/spec/src/data/search-fields.ts#SEARCH_AUTO_EXCLUDED_TYPES` for `lookup` and `master_detail`; `user`
+  > and `tree` are in neither of the auto-default's positive lists): each one costs a join, so an author asks
   > for it. **Existing applications change at the upgrade, with no opt-in and no window:** a linked field already in a
   > set is matched by the related name and no longer by a substring of its stored id; a record is found by an id with
   > a filter. An entry that the declarations show can never be matched by name (D4 note, "Not served" (a)) is the
   > error `searchable-field-unsearchable`
   > (`packages/lint/src/validate-searchable-fields.ts#SEARCHABLE_FIELD_UNSEARCHABLE`) at `os validate` and at a save,
-  > wherever a set is declared. Where stored metadata still carries it, it contributes no clause; the set is not
+  > wherever a set is declared; the implementing change extends lint to a page block's `searchableFields` and to a
+  > field's own `searchable: true`, which the linked-field check does not judge today. Where stored metadata still carries it, it contributes no clause; the set is not
   > narrowed and the `$searchFields` door does not move, as for a column that can never hold text (#29394), so that a
   > client which echoes the declaration keeps its answer from the other columns. The warning
   > `searchable-field-by-record-id` (`packages/lint/src/validate-searchable-fields.ts#SEARCHABLE_FIELD_BY_RECORD_ID`)
@@ -122,13 +124,15 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   >
   > **Execution.** A search never reads a list of ids. The cap
   > (`packages/objectql/src/relation-filter-lowering.ts#RELATION_FILTER_ID_CAP`) would refuse a common word, a cut
-  > list would drop rows, and the read would run the related object's hooks for every search. The related half runs
+  > list would drop rows, and the read would fetch the related rows and run the related object's `afterFind` hooks
+  > for every search. The related half runs
   > inside the page, count or aggregate statement, joined or correlated on the related key, which is unique: no row is
   > multiplied and the three agree. Its scope is the one the caller's own read of the related object is planned with
   > (D5 note). The statement shape is the driver's, chosen per dialect by measurement. ADR-0139 D3's compile,
   > `field IN (SELECT …)`, is not that shape as it stands: under the `OR` with the object's own columns, PostgreSQL 16
-  > took over 5 s for one common letter, where a join on the related key took 27 to 208 ms (hand-written SQL,
-  > 2027-01-02; 50,000 records with two linked fields, one of them to 500,000 related records). A change to D3's
+  > took over 5 s for one common letter, where a join on the related key took 27 to 89 ms for that letter and 27 to
+  > 208 ms over the four searches of the bar below (hand-written SQL, 2027-01-02; 50,000 records with two linked
+  > fields, one of them to 500,000 related records). A change to D3's
   > compile, or a new driver declaration, owes ADR-0139 its own dated note first. **Bar:** on that data set, through
   > the engine, on PostgreSQL with default settings, each page statement and each count statement answers within 0.5 s
   > for a word nothing holds, a rare word, one common letter and three words. The implementing pull request reports
@@ -139,14 +143,17 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > a multi-valued linked field (until the membership semi-join of
   > [#33877](https://github.com/objectstack-ai/objectstack/issues/33877) exists); a related object whose name is not a
   > stored column of a title-eligible type (ADR-0079 D5, `packages/spec/src/data/display-name.ts#isTitleEligible`) or
-  > an `autonumber`, so not a virtual `formula`, a `select`, a linked field or the record key; a name that is
+  > an `autonumber`, so not a virtual `formula`, a `select` or a linked field; a name that is the record key, which
+  > is judged on its own, since `isTitleEligible` admits a stored text `id`; a name that is
   > `internal: true` or a credential (ADR-0100); either object external, or the two on different datasources. (b) By
   > what only the running system shows — the arm matches nothing, and the engine says so once per field and cause at
   > `warn`: a related object that is not registered; every case in which a nested-relation condition keeps the id read
   > (`packages/objectql/src/relation-semi-join.ts#relationSemiJoinServes`,
-  > `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`: a read rule of the related object that
-  > runs after its driver call, such as an `afterFind` hook or an object-scoped middleware, and a different tenancy
-  > class under a walled posture); a driver that does not compile the arm. There is no slower path (Prime Directive 5;
+  > `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`: an `afterFind` hook registered for the
+  > related object without a `condition`, whatever the hook does, or an object-scoped middleware, and a different
+  > tenancy class under a walled posture). Read auditing registers such a hook
+  > (`packages/plugins/plugin-audit/src/read-audit.ts`) and filters nothing: where reads of the related object are
+  > audited, nothing is found by its name. Also (b): a driver that does not compile the arm. There is no slower path (Prime Directive 5;
   > ruling record [6888468549](https://github.com/objectstack-ai/objectstack/issues/33619#issuecomment-6888468549)).
   > The search itself is not refused: the caller asked for no such clause, and a refusal would take the object's own
   > columns from every user. The mirror field of `content/docs/data-modeling/schema-design.mdx` stays the remedy for
@@ -182,7 +189,9 @@ Search runs through the **same query pipeline as `find()`** — RLS, field-level
 > 5. **No answer carries anything of the related record** that a read of the row would not carry: no excerpt of the
 >    related name and no mark of which field matched.
 > 6. **Where nothing restricts the caller's direct read** of the related object (no security service in the
->    deployment, or an in-process call without a context), the search finds by the name too.
+>    deployment, or the explicit system context where there is one), the search finds by the name too. A call
+>    without a context is not such a caller where a security service exists: the whole read is refused before any
+>    search runs (ADR-0096 D5).
 >
 > The linked field itself stays under the existing rules for a column of the object. The read list, for every door
 > (a list and its count, the candidates of a lookup, an aggregate, `searchAll`, an in-process `find`):
@@ -196,7 +205,9 @@ Search runs through the **same query pipeline as `find()`** — RLS, field-level
 > | refused the related record, field declares `referenceNameVisible` | sees the name on the row, does not find by it | none | `packages/rest/src/search-title-reference-name-visible.test.ts` for `searchAll`; owed for the other doors: proof 3 |
 > | may not query the linked field itself | unchanged (#25672): the field is withheld from the set | unchanged: the predicate guard judges a field the caller named (403) | `packages/objectql/src/engine-search-queryable-fields.test.ts` |
 > | anyone, with a dotted `$searchFields` | none | unchanged: 400 `INVALID_FIELD` | owed: proof 3 |
-> | no security service, or no context | the row is found by the name | none | owed: proof 3 |
+> | no security service in the deployment | the row is found by the name | none | owed: proof 3 |
+> | the explicit system context | the row is found by the name | none | owed: proof 3 |
+> | no context, with a security service | none | unchanged: 403 `PERMISSION_DENIED` for the whole read (ADR-0096 D5) | `packages/plugins/plugin-security/src/principal-less-strict-mode.test.ts` |
 
 ### D6 — Global search: fan-out now, unified `searchAll` is Tier 2
 Global search this phase = **client fan-out over the per-object Tier-1 resolver** (CommandPalette already fans out; it only needs per-object search to actually filter) — zero new server surface. The unified server `searchAll` with cross-object relevance is **Tier 2** (it needs a unified index to rank well). **Knowledge/vector stays a separate subsystem**; "blended" record+knowledge search is future and out of scope, but API-compatible.
