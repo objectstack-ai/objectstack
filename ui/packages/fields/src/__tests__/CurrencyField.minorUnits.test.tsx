@@ -235,3 +235,47 @@ describe('CurrencyField — the derived width is the widget\'s ONE width', () =>
     expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 });
+
+// objectstack#48129: the field says what more decimals than the currency's get.
+// The `currency` column is the server's own rule, no limit where it has none.
+describe('CurrencyField: `currencyConfig.maxDecimals` sets the decimals the box takes', () => {
+  const fixed = (code: string) => ({ currencyMode: 'fixed', defaultCurrency: code });
+  const TWO = 'Decimal places allowed in amount: 2';
+  const THREE = 'Decimal places allowed in amount: 3';
+  const WHOLE = 'amount must be a whole number';
+  it.each([
+    // currency config, typed, not declared, `currency`, `any`
+    ['USD', fixed('USD'), '0.0125', TWO, TWO, null],
+    ['JPY', fixed('JPY'), '10.5', WHOLE, WHOLE, null],
+    ['KWD', fixed('KWD'), '1.2345', THREE, THREE, null],
+    ['KWD, a third place', fixed('KWD'), '1.234', null, null, null],
+    ['BTC, which CLDR does not list', fixed('BTC'), '0.0125', TWO, null, null],
+    ['no currency known', { currencyMode: 'dynamic' }, '0.0125', TWO, null, null],
+    ['a record naming none', { currencyMode: 'record', currencyField: 'code' }, '0.0125', null, null, null],
+  ])('%s', (_name, config, text, undeclared, currency, any) => {
+    for (const [maxDecimals, message] of [[undefined, undeclared], ['currency', currency], ['any', any]] as const) {
+      const onChange = vi.fn();
+      function Host() {
+        const [value, setValue] = React.useState<any>(null);
+        const field = { name: 'amount', type: 'currency', currencyConfig: { ...config, maxDecimals } };
+        return <CurrencyField field={field as any} value={value} onChange={(v: any) => { onChange(v); setValue(v); }} />;
+      }
+      const { unmount, container } = render(<Host />);
+      const input = screen.getByRole('spinbutton');
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.blur(input);
+      const at = `maxDecimals: ${maxDecimals}`;
+      expect(onChange.mock.calls, at).toEqual([[Number(text)]]);
+      expect(input, at).toHaveValue(Number(text));
+      expect(input.getAttribute('aria-invalid'), at).toBe(message === null ? 'false' : 'true');
+      if (message === null) expect(container.textContent, at).not.toMatch(/Decimal places|whole number/);
+      else expect(container, at).toHaveTextContent(message);
+      // A form reads its limit here, and the browser its step.
+      if (maxDecimals === 'any') {
+        expect(input).not.toHaveAttribute('data-decimal-places');
+        expect(input).toHaveAttribute('step', 'any');
+      }
+      unmount();
+    }
+  });
+});

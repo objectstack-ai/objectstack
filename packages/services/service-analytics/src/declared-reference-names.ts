@@ -9,7 +9,8 @@
  * the field is read AS THE CALLER with `expand` on that field, and the engine's
  * `serveReferenceNames` (objectql, `engine-reference-name-visible.ts`) answers
  * `{ id, name, readRefused: true }` for a target the caller is refused. Only
- * those values name anything here. The global search reads them the same way
+ * those values name anything here. An id `$expand` leaves as it is, of a record
+ * that is gone, is answered as the id. The global search reads them the same way
  * (`readRefusedReferenceNames`, `@objectstack/metadata-protocol`).
  *
  * So the limits of the declaration come with the answer, unchanged: a name
@@ -65,7 +66,7 @@ export interface DeclaredReferenceNameHost {
 const CHUNK = 500;
 /** Point reads in flight at once, where no aggregate can pick the records. */
 const PARALLEL = 10;
-/** Point reads one answer makes at most. An id past it keeps being shown as the id. */
+/** Point reads one answer makes at most. An id past it is shown as one whose field declares nothing. */
 export const MAX_POINT_READS = 200;
 
 /**
@@ -83,7 +84,7 @@ export function createDeclaredReferenceNameReader(host: DeclaredReferenceNameHos
     const asked = comparable ? ids : ids.slice(0, MAX_POINT_READS);
     if (asked.length < ids.length) {
       host.logger?.warn?.(
-        `[Analytics] "${source}" declares an id no aggregate compares, so ${asked.length} of the ${ids.length} names "${source}.${field}" declares visible were read; the other records are shown by id.`,
+        `[Analytics] "${source}" declares an id no aggregate compares, so ${asked.length} of the ${ids.length} names "${source}.${field}" declares visible were read; the other records are shown as restricted.`,
       );
     }
     const scoped = (condition: Record<string, unknown>) => (scope ? { $and: [condition, scope] } : condition);
@@ -122,6 +123,7 @@ export function createDeclaredReferenceNameReader(host: DeclaredReferenceNameHos
         } as EngineQueryOptions);
         for (const row of rows) {
           const value = row[field] as { id?: unknown; name?: unknown; readRefused?: unknown } | null | undefined;
+          if (typeof value === 'string' || typeof value === 'number') names.set(String(value), String(value));
           if (value == null || typeof value !== 'object' || value.readRefused !== true) continue;
           if (value.id != null && typeof value.name === 'string' && value.name.trim() !== '') names.set(String(value.id), value.name);
         }
@@ -129,7 +131,7 @@ export function createDeclaredReferenceNameReader(host: DeclaredReferenceNameHos
     } catch (error) {
       if (!isReadRefusal(error)) {
         host.logger?.warn?.(
-          `[Analytics] the names "${source}.${field}" declares visible could not be read, so the records are shown by id: ${String((error as Error)?.message ?? error)}`,
+          `[Analytics] the names "${source}.${field}" declares visible could not be read, so the records are shown as restricted: ${String((error as Error)?.message ?? error)}`,
         );
       }
     }

@@ -135,6 +135,12 @@ export interface RegisterFormProps {
   /** Hide the icon disc above the form title. Defaults to false. */
   hideIcon?: boolean;
   /**
+   * Draw no header (icon, title, description) because the page draws its own
+   * beside or above the form, which then owns the page's `h1`. `intro` goes
+   * with the header. Defaults to false.
+   */
+  hideHeader?: boolean;
+  /**
    * The public Turnstile site key — pass `features.turnstileSiteKey` from the
    * server's auth config. Set, the form renders the challenge, keeps submit
    * disabled until it is solved, and sends its token with the sign-up.
@@ -245,6 +251,7 @@ export function RegisterForm({
   description = 'Enter your information to get started',
   icon,
   hideIcon = false,
+  hideHeader = false,
   linkComponent: LinkComp = DefaultLink,
   labels = {},
   errorMessages,
@@ -287,11 +294,11 @@ export function RegisterForm({
     emailPlaceholder: labels.emailPlaceholder ?? 'name@example.com',
     passwordLabel: labels.passwordLabel ?? 'Password',
     passwordPlaceholder: fillPasswordLengthRule(
-      labels.passwordPlaceholder ?? 'Create a password (min. {min} characters)',
+      labels.passwordPlaceholder ?? 'At least {min} characters',
       lengthRule,
     ),
     confirmPasswordLabel: labels.confirmPasswordLabel ?? 'Confirm Password',
-    confirmPasswordPlaceholder: labels.confirmPasswordPlaceholder ?? 'Confirm your password',
+    confirmPasswordPlaceholder: labels.confirmPasswordPlaceholder ?? 'Repeat it',
     passwordMismatchError: labels.passwordMismatchError ?? 'Passwords do not match',
     passwordTooShortError: fillPasswordLengthRule(
       labels.passwordTooShortError ?? 'Password must be at least {min} characters',
@@ -370,7 +377,7 @@ export function RegisterForm({
 
   return (
     <div className="mx-auto flex w-full flex-col justify-center space-y-7 sm:w-[400px]">
-      {intro ? (
+      {hideHeader ? null : intro ? (
         // The intro belongs to the header it follows: a closer gap than the
         // column's between the header and the form.
         <div className="space-y-5">

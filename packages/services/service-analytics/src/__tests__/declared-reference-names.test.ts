@@ -39,9 +39,9 @@ function host(idType?: string, overrides: Partial<DeclaredReferenceNameHost> = {
 }
 
 describe('createDeclaredReferenceNameReader', () => {
-  it('names only what the engine marks as refused, reading one record an id as the caller', async () => {
+  it('names only what the engine marks as refused, keeps the id it leaves as it is, reading one record an id as the caller', async () => {
     const { ask, aggregate, find } = host();
-    expect(await ask(['w1', 'w2', 'w3'])).toEqual(new Map([['w1', 'Zoe']]));
+    expect(await ask(['w1', 'w2', 'w3'])).toEqual(new Map([['w1', 'Zoe'], ['w3', 'w3']]));
     expect(aggregate.mock.calls).toEqual([['cost', {
       groupBy: ['worker'],
       aggregations: [{ field: 'id', method: 'min', alias: 'carrier' }],
@@ -59,7 +59,7 @@ describe('createDeclaredReferenceNameReader', () => {
 
   it('an object that declares its id as text, which no aggregate compares, is read a record an id', async () => {
     const { ask, aggregate, find } = host('text');
-    expect(await ask(['w1', 'w2', 'w3'])).toEqual(new Map([['w1', 'Zoe']]));
+    expect(await ask(['w1', 'w2', 'w3'])).toEqual(new Map([['w1', 'Zoe'], ['w3', 'w3']]));
     expect(aggregate).not.toHaveBeenCalled();
     expect(find).toHaveBeenCalledTimes(4);
     expect(find.mock.calls[0][1]).toEqual({ where: { $and: [{ worker: 'w1' }, SCOPE] }, fields: ['id'], limit: 1, context: CONTEXT });

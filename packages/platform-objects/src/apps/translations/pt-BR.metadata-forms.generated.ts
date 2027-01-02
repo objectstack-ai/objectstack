@@ -961,6 +961,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Moeda padrão",
         helpText: "A única moeda de um campo no modo fixed, como um código ISO 4217 de três caracteres (por exemplo USD, EUR). Obrigatória no modo fixed; nada a preenche. Não é lida no modo dynamic; recusada no modo record."
       },
+      "currencyConfig.maxDecimals": {
+        label: "Mais casas decimais que a moeda",
+        helpText: "O que acontece com um valor que tem mais casas decimais que a sua moeda (2 em USD, 0 em JPY, 3 em KWD). Não declarado: o servidor o grava como foi enviado e o console pede um mais curto. Recusado em uma fórmula e em um campo calculado.",
+        options: {
+          currency: "Recusar — em toda gravação",
+          any: "Permitir — por exemplo, um preço unitário"
+        }
+      },
       step: {
         label: "Incremento",
         helpText: "Incremento do controle deslizante (padrão 1). Apenas do renderizador: o caminho de gravação não recusa um valor fora da grade de incrementos."

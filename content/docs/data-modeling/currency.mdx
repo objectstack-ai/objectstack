@@ -101,6 +101,11 @@ field:
 | `'currency'` | is refused: `VALIDATION_FAILED` / 400, a `max_scale` error on the amount whose `constraint` holds the `scale` allowed, the `actual` count and the `currency` |
 | `'any'` | is meant, and is stored as sent, such as a unit price of 0.0125 USD |
 
+The Console follows the same key, and Studio's field editor sets it. Where it is not declared, the
+Console asks for a shorter amount while the server stores one sent another way. A list and a
+read-only form show an amount at its currency's decimals, also under `'any'`: 0.0125 USD reads
+$0.01 there, and the edit box holds 0.0125.
+
 With `'currency'`:
 
 - The currency is the field's own, as for [a computed amount](#computed-amounts), and its decimal

@@ -39,6 +39,10 @@
  * record that reverses or corrects another takes over the rate that one
  * stored. Its picker appears once the three pointers are set, and asks the
  * spec's own refusals which pairs to offer.
+ *
+ * In every mode, `maxDecimals` says what an amount with more decimals than its
+ * currency has gets (objectstack#48129). It is about the amount and not about
+ * where its currency comes from, so no edit of the other keys drops it.
  */
 
 import * as React from 'react';
@@ -74,7 +78,15 @@ export interface CurrencyConfigDraft {
   defaultCurrency?: string;
   currencyField?: string;
   homeAmount?: HomeAmountDraft;
+  /** Absent: not declared, which is a third answer and not a default of one of the two. */
+  maxDecimals?: MaxDecimals;
 }
+
+export type MaxDecimals = 'currency' | 'any';
+
+/** The `maxDecimals` of `config`, to carry into a config built anew; no key when it declares none. */
+const maxDecimalsOf = (config: CurrencyConfigDraft | undefined): Pick<CurrencyConfigDraft, 'maxDecimals'> =>
+  config?.maxDecimals ? { maxDecimals: config.maxDecimals } : {};
 
 /** The fields each required `homeAmount` pointer may name, from {@link homeAmountCandidates}. */
 export interface HomeAmountCandidates {
@@ -355,10 +367,11 @@ export function nextCurrencyCodeFieldName(entries: readonly FieldEntry[]): strin
  * the spec's own pairing rule holds by construction: `currencyField` exists
  * only under `record`, and `defaultCurrency` is carried only under `fixed`. A
  * key the author already wrote for the target mode is kept; none is invented.
+ * `maxDecimals` belongs to every mode, so it is always kept.
  */
 export function switchCurrencyMode(prev: CurrencyConfigDraft | undefined, mode: CurrencyMode): CurrencyConfigDraft {
   if (mode === 'fixed') {
-    return { currencyMode: 'fixed', ...(prev?.defaultCurrency ? { defaultCurrency: prev.defaultCurrency } : {}) };
+    return { currencyMode: 'fixed', ...(prev?.defaultCurrency ? { defaultCurrency: prev.defaultCurrency } : {}), ...maxDecimalsOf(prev) };
   }
   if (mode === 'record') {
     return {
@@ -366,9 +379,15 @@ export function switchCurrencyMode(prev: CurrencyConfigDraft | undefined, mode: 
       ...(prev?.currencyField ? { currencyField: prev.currencyField } : {}),
       // `homeAmount` is read only under `record`, so only a record config carries one over.
       ...(prev?.currencyMode === 'record' && prev.homeAmount ? { homeAmount: prev.homeAmount } : {}),
+      ...maxDecimalsOf(prev),
     };
   }
-  return { currencyMode: 'dynamic' };
+  return { currencyMode: 'dynamic', ...maxDecimalsOf(prev) };
+}
+
+/** The config "Create currency field" writes: `record`, pointing at the field it creates. */
+export function pointAtCurrencyCodeField(prev: CurrencyConfigDraft | undefined, codeField: string): CurrencyConfigDraft {
+  return { currencyMode: 'record', currencyField: codeField, ...maxDecimalsOf(prev) };
 }
 
 /**
@@ -386,6 +405,7 @@ export function CurrencyConfigField({
   homeCandidates,
   homeCandidatesFor,
   rateFromFor,
+  limitsDecimals,
   onCommit,
   onCreateCodeField,
   labelFor = (pointer) => pointer,
@@ -408,6 +428,11 @@ export function CurrencyConfigField({
   homeCandidatesFor?: (home: HomeAmountDraft | undefined) => HomeAmountCandidates;
   /** The `rateFrom` pairs for the `homeAmount` on screen; absent, the picker is not drawn. */
   rateFromFor?: (home: HomeAmountDraft | undefined) => string[];
+  /**
+   * The field takes a `maxDecimals`: the spec refuses the key where the server
+   * computes the amount (a `formula`, a field with an `expression`).
+   */
+  limitsDecimals?: boolean;
   /** Write the whole config. */
   onCommit: (next: CurrencyConfigDraft) => void;
   /** Append a record-currency code field and point this amount at it, in one write. */
@@ -459,7 +484,7 @@ export function CurrencyConfigField({
           // A three-letter code, written upper-case as ISO 4217 spells it.
           onCommit={(v) => {
             const code = v.trim().toUpperCase();
-            onCommit(code ? { currencyMode: 'fixed', defaultCurrency: code } : { currencyMode: 'fixed' });
+            onCommit({ currencyMode: 'fixed', ...(code ? { defaultCurrency: code } : {}), ...maxDecimalsOf(config) });
           }}
           placeholder="USD"
           disabled={disabled}
@@ -484,6 +509,7 @@ export function CurrencyConfigField({
                 currencyMode: 'record',
                 ...(v ? { currencyField: v } : {}),
                 ...(config?.homeAmount ? { homeAmount: config.homeAmount } : {}),
+                ...maxDecimalsOf(config),
               })
             }
             required
@@ -549,6 +575,26 @@ export function CurrencyConfigField({
               )}
             </div>
           )}
+        </>
+      )}
+      {/* One already written is shown where it is refused too, so it can be taken off. */}
+      {(limitsDecimals || config?.maxDecimals) && (
+        <>
+          <InspectorSelectField
+            label={tr('designer.field.currency.maxDecimals')}
+            value={config?.maxDecimals ?? ''}
+            options={[
+              { value: '', label: tr('designer.field.currency.maxDecimalsNone') },
+              { value: 'currency', label: tr('designer.field.currency.maxDecimalsCurrency') },
+              { value: 'any', label: tr('designer.field.currency.maxDecimalsAny') },
+            ]}
+            onCommit={(v) => {
+              const { maxDecimals: _maxDecimals, ...rest } = config ?? {};
+              onCommit({ ...rest, currencyMode: mode, ...(v ? { maxDecimals: v as MaxDecimals } : {}) });
+            }}
+            disabled={disabled}
+          />
+          <p className="text-xs text-muted-foreground">{tr('designer.field.currency.maxDecimalsHint')}</p>
         </>
       )}
     </div>

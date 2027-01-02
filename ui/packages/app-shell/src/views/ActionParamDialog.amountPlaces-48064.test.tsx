@@ -54,6 +54,13 @@ describe('an amount in an action dialog', () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ amount: 10.99 }));
   });
 
+  it('with more decimals is sent where its field declares them meant (objectstack#48129)', async () => {
+    const resolve = openDialog([{ ...AMOUNT, currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD', maxDecimals: 'any' } }]);
+    fireEvent.change(await screen.findByLabelText(/Amount/), { target: { value: '0.0125' } });
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ amount: 0.0125 }));
+  });
+
   it('that the dialog opened with is not the person\'s to correct', async () => {
     const resolve = openDialog([{ ...AMOUNT, defaultValue: 10.999 }]);
     await screen.findByLabelText(/Amount/);

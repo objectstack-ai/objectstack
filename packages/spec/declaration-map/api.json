@@ -1047,6 +1047,8 @@
     "SetPresenceRequestSchema": "api/SetPresenceRequest",
     "SetPresenceResponse": "api/SetPresenceResponse",
     "SetPresenceResponseSchema": "api/SetPresenceResponse",
+    "SignUpOfferApplication": "api/SignUpOfferApplication",
+    "SignUpOfferApplicationSchema": "api/SignUpOfferApplication",
     "SignUpOfferText": "api/SignUpOfferText",
     "SignUpOfferTextSchema": "api/SignUpOfferText",
     "SimpleCursorPosition": "api/SimpleCursorPosition",

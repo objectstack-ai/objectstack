@@ -1,0 +1,303 @@
+{
+  "manifest": {
+    "id": "com.example.lab",
+    "namespace": "lab",
+    "defaultDatasource": "default",
+    "version": "0.1.0",
+    "type": "app",
+    "scope": "project",
+    "name": "Lab",
+    "engines": {
+      "protocol": "^19"
+    }
+  },
+  "objects": [
+    {
+      "name": "lab_run",
+      "label": "Run",
+      "pluralLabel": "Runs",
+      "description": "One day of sample processing on one bench.",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "bench": {
+          "label": "Bench",
+          "type": "text",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "processed_on": {
+          "label": "Processed on",
+          "type": "date",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "samples": {
+          "label": "Samples",
+          "type": "number",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "rejected": {
+          "label": "Rejected",
+          "type": "boolean",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "defaultValue": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "consumables": {
+          "label": "Consumables cost",
+          "type": "number",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "sharingModel": "public_read_write"
+    },
+    {
+      "name": "lab_calibration",
+      "label": "Calibration",
+      "pluralLabel": "Calibrations",
+      "description": "Who calibrated which instrument, and when.",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Instrument",
+          "type": "text",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "calibrated_by": {
+          "label": "Calibrated by",
+          "type": "text",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "calibrated_on": {
+          "label": "Calibrated on",
+          "type": "date",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "sharingModel": "public_read"
+    },
+    {
+      "name": "lab_report",
+      "label": "Monthly report",
+      "pluralLabel": "Monthly reports",
+      "description": "What the laboratory reports for a month.",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Month",
+          "type": "text",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "pass_rate": {
+          "label": "Pass rate",
+          "type": "number",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "scale": 4,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "sharingModel": "public_read"
+    }
+  ],
+  "datasets": [
+    {
+      "name": "lab_throughput",
+      "label": "Throughput",
+      "description": "Samples processed and what they cost.",
+      "object": "lab_run",
+      "dimensions": [
+        {
+          "name": "bench",
+          "label": "Bench",
+          "field": "bench",
+          "type": "string"
+        },
+        {
+          "name": "processed_on",
+          "label": "Processed on",
+          "field": "processed_on",
+          "type": "date"
+        }
+      ],
+      "measures": [
+        {
+          "name": "samples_done",
+          "label": "Samples done",
+          "aggregate": "sum",
+          "field": "samples",
+          "filter": {
+            "rejected": false
+          },
+          "description": "Samples processed, the rejected ones left out."
+        },
+        {
+          "name": "consumables_cost",
+          "label": "Consumables cost",
+          "aggregate": "sum",
+          "field": "consumables",
+          "description": "What the consumables of the runs cost."
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "name": "lab_lead",
+      "label": "Lab lead",
+      "isDefault": false,
+      "objects": {
+        "lab_run": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        },
+        "lab_calibration": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "lab_report": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        }
+      }
+    },
+    {
+      "name": "lab_technician",
+      "label": "Lab technician",
+      "isDefault": false,
+      "objects": {
+        "lab_run": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "lab_calibration": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        }
+      },
+      "fields": {
+        "lab_run.consumables": {
+          "readable": false,
+          "editable": false
+        }
+      },
+      "rowLevelSecurity": [
+        {
+          "name": "own_bench",
+          "object": "lab_run",
+          "operation": "select",
+          "using": "bench == 'B'",
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "requires": [
+    "analytics"
+  ]
+}

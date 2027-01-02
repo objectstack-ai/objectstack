@@ -59,6 +59,7 @@ import {
 } from './loadFailure';
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
+import { useReportedDirtyChange, useReportedSave } from './formDirtyReport';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 
@@ -621,11 +622,14 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // only when both are clear; it never touches `currentStep`.
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create', { dataSource, setObjectSchema });
+  // Also told to the page the wizard sits in (`formDirtyReport.ts`).
+  const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const { underWay: saveUnderWay, landed: saveLanded } = useReportedSave();
   const stepDirtyRef = React.useRef(false);
   const unsavedStepValuesRef = React.useRef(false);
   const reportUnsavedInput = useCallback(() => {
-    onBusDirtyChange(stepDirtyRef.current || unsavedStepValuesRef.current);
-  }, [onBusDirtyChange]);
+    reportDirtyChange(stepDirtyRef.current || unsavedStepValuesRef.current);
+  }, [reportDirtyChange]);
   // objectstack#43891 — a create wizard that sits in a page starts over after a
   // save and says what it created, until the next entry is started.
   const pageCreate = sitsInPage(schema, dataSource);
@@ -1288,6 +1292,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         // unsaved input (its own write's echo included) is replayed now.
         unsavedStepValuesRef.current = false;
         recordSaved();
+        saveLanded();
 
         if (schema.onSuccess) {
           await schema.onSuccess(result);
@@ -1403,15 +1408,17 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(steps[stepPosition + 1]);
     }
-  }, [closedAffordance, formData, currentStep, steps, stepPosition, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, currentStep, steps, stepPosition, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, saveLanded, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.
   const submitStep = useCallback(
-    (stepData: Record<string, unknown>) => (
-      pageCreate && isLastStep ? once(() => handleStepSubmit(stepData)) : handleStepSubmit(stepData)
-    ),
-    [pageCreate, isLastStep, once, handleStepSubmit],
+    (stepData: Record<string, unknown>) => {
+      if (!isLastStep) return handleStepSubmit(stepData);
+      const save = () => saveUnderWay(() => handleStepSubmit(stepData));
+      return pageCreate ? once(save) : save();
+    },
+    [pageCreate, isLastStep, once, handleStepSubmit, saveUnderWay],
   );
 
   // Navigation
