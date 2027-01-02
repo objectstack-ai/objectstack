@@ -82,6 +82,20 @@ const deskTemplate = (name: string, subject: string): Row => ({
   name, label: 'Desk', locale: 'en-US', subject, bodyHtml: '<p>Desk</p>', active: true,
 });
 
+/**
+ * What the desk's own dashboard and report read. The desk does not declare the
+ * showcase, so it is refused the showcase's datasets (#48246).
+ */
+const DESK_DATASET: Row = {
+  name: 'tpldesk_users', label: 'Users', object: 'sys_user',
+  dimensions: [{ name: 'email', label: 'Email', field: 'email', type: 'string' }],
+  measures: [{ name: 'user_count', label: 'Users', aggregate: 'count' }],
+};
+const DESK_BINDING: Record<string, Row> = {
+  dashboard: { widgets: [{ id: 'users', type: 'metric', title: 'Users', dataset: DESK_DATASET.name, values: ['user_count'] }] },
+  report: { dataset: DESK_DATASET.name, rows: ['email'], values: ['user_count'] },
+};
+
 describe("a package's own item beside one the showcase ships under its name (#44110)", () => {
   let stack: VerifyStack;
   let protocol: any;
@@ -218,7 +232,8 @@ describe("a package's own item beside one the showcase ships under its name (#44
     const shipped = ((listed.data?.items ?? []) as Row[]).find((item) => item._packageId === SHOWCASE)!;
     expect(shipped, `the showcase ships no ${type}`).toBeDefined();
     const authored = Object.fromEntries(Object.entries(shipped).filter(([key]) => !key.startsWith('_')));
-    await publish(type, { ...authored, name: shipped.name, label: 'Desk' });
+    if (type !== 'email_template') await publish('dataset', DESK_DATASET);
+    await publish(type, { ...authored, ...DESK_BINDING[type], name: shipped.name, label: 'Desk' });
 
     const own = `Desk of ${DESK}`;
     const theirs = `${shipped.label} of ${SHOWCASE}`;

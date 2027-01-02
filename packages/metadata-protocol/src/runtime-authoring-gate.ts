@@ -1609,6 +1609,12 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     summaryReadRefusal?: Parameters<typeof runRuntimeAuthoringRules>[0]['summaryReadRefusal'];
     /**
+     * [#48246] The datasets the written item newly binds and its reader is
+     * refused, asked of the read's own resolution
+     * (`protocol-dataset-read-refusals.ts`). Absent, none is.
+     */
+    datasetReadRefusals?: Parameters<typeof runRuntimeAuthoringRules>[0]['datasetReadRefusals'];
+    /**
      * [#20611] The positions in `body` where the write path will restore a
      * credential the read path withheld — dotted, item-relative
      * (`nodes.1.config.secret`), as `redactedPathsCarriedForward` answers
@@ -1913,6 +1919,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),
         ...(args.summaryReadRefusal !== undefined ? { summaryReadRefusal: args.summaryReadRefusal } : {}),
+        ...(args.datasetReadRefusals !== undefined ? { datasetReadRefusals: args.datasetReadRefusals } : {}),
         ...(args.sduiManifest !== undefined ? { sduiManifest: args.sduiManifest } : {}),
         ...(judgeFilter !== undefined ? { judgeFilter } : {}),
         ...(args.restoredCredentialPaths !== undefined
