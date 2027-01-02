@@ -62,7 +62,7 @@ const WRITES_SHOWN: ReadonlySet<string> = new Set([
     'start', 'end', 'decision', 'assignment', 'loop', 'parallel', 'try_catch', 'map', 'subflow',
     'get_record', 'create_record', 'update_record', 'delete_record',
     'http', 'notify', 'save_notice', 'script',
-    'screen', 'wait', 'approval', 'approval_revise',
+    'screen', 'wait', 'approval', 'approval_revise', 'approval_reassign',
 ]);
 
 /** Whether the steps of `flow` write what their definition shows: a plugin may have replaced the executor of a type. */

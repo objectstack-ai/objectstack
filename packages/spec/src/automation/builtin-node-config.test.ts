@@ -701,6 +701,7 @@ describe('assignment value contract — a CEL envelope beside literals; the `{to
     // was here already, so `get_record` and `delete_record` join.
     expect(Object.keys(LEDGER_DECLARED_NODE_CONFIG_SCHEMAS)).toEqual([
       'assignment', 'create_record', 'update_record', 'map', 'screen', 'notify', 'http', 'get_record', 'delete_record',
+      'approval_reassign',
     ]);
     expect(Object.keys(SCHEMALESS_NODE_CONFIG_SCHEMAS).sort()).toEqual(['decision', 'script', 'subflow']);
     const projected = getSchemalessNodeConfigJsonSchemas().assignment as
