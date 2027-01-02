@@ -221,9 +221,10 @@ export interface IDatasourceAdminService {
   /**
    * The refusal {@link removeDatasource} would answer about the objects of a
    * stored datasource, or `undefined`. The metadata door asks it before its own
-   * delete of the same row. Optional: a service without it has nothing judged.
+   * delete of the same row. `leaving` is the packages being uninstalled: their
+   * own objects do not count. Optional: a service without it has nothing judged.
    */
-  removalRefusal?(name: string): Promise<(Error & { code: string; status: number }) | undefined>;
+  removalRefusal?(name: string, leaving?: readonly string[]): Promise<(Error & { code: string; status: number }) | undefined>;
 
   /**
    * Re-home ONE runtime datasource's stored cleartext credential into the
