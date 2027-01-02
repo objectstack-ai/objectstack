@@ -70,6 +70,13 @@ export interface UseRecordQueryOptions {
   expand?: string[];
   /** `$searchFields` — narrow the server searchable set (ADR-0061). */
   searchFields?: string[];
+  /**
+   * `$orderby` while the user has sorted by nothing (objectstack#48156). Rows
+   * on screen keep the order they were read in: one that arrives or changes
+   * after an answer is used from the next reset (the next opening), so no row
+   * moves under the pointer. Compared by value.
+   */
+  defaultSort?: ReadonlyArray<{ field: string; order: 'asc' | 'desc' }>;
   /** Debounce applied to {@link UseRecordQueryResult.setSearch}, in ms. Default 300. */
   debounceMs?: number;
 }
@@ -148,6 +155,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     filter,
     expand,
     searchFields,
+    defaultSort,
     debounceMs = 300,
   } = options;
 
@@ -185,6 +193,13 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     [searchFields],
   );
 
+  // The default order as JSON, `''` for none. `heldOrder` is the one the rows of
+  // `of` were answered in, which every further read of them keeps.
+  const [heldOrder, setHeldOrder] = useState<{ of: string; order: string } | null>(null);
+  const defaultOrder = heldOrder && heldOrder.of === objectName
+    ? heldOrder.order
+    : defaultSort?.length ? JSON.stringify(defaultSort) : '';
+
   const canQuery =
     !!enabled && !!dataSource && typeof dataSource.find === 'function' && !!objectName;
 
@@ -214,6 +229,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
         if (searchTerm && searchTerm.trim()) params.$search = searchTerm.trim();
         if (searchFields && searchFields.length > 0) params.$searchFields = searchFields;
         if (sortArg) params.$orderby = { [sortArg.field]: sortArg.direction };
+        else if (defaultOrder) params.$orderby = JSON.parse(defaultOrder);
         // No cast: `QueryParams.$filter` now declares both shapes it accepts
         // (#3909), so the AST-array form the picker's merge yields is describable
         // here. The local cast this replaces was deliberate debt — taken at this
@@ -231,6 +247,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
         setRecords(data);
         setTotal(result?.total ?? data.length);
         setAnsweredSearch(searchTerm);
+        setHeldOrder((held) => (held?.of === objectName ? held : { of: objectName, order: defaultOrder }));
       } catch (err) {
         if (!isCurrent()) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -243,7 +260,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     // filter/expand/searchFields are referenced via their signatures below so
     // this callback stays stable across referentially-new-but-equal props.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canQuery, dataSource, objectName, pageSize, paginate, filterSignature, expandSignature, searchFieldsSignature],
+    [canQuery, dataSource, objectName, pageSize, paginate, filterSignature, expandSignature, searchFieldsSignature, defaultOrder],
   );
 
   // Fetch on enable and whenever page/sort/filter/expand change. `search` is
@@ -272,6 +289,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     setAnsweredSearch('');
     setPageState(1);
     setSortState(null);
+    setHeldOrder(null);
   }, [clearDebounce]);
 
   // Reset query state when the hook can no longer query — separate from the
