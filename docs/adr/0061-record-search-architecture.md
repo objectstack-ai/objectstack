@@ -4,7 +4,7 @@
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: ADR-0045 (additive materialization & visibility gate — search must be visibility-aware), ADR-0049 (enforce-or-remove / no unenforced declaration), ADR-0054 (runtime proof per enforced surface), ADR-0060 (conformance ledger as a platform pattern)
 **Amended by**: [#29008](https://github.com/objectstack-ai/objectstack/issues/29008) (2026-11-02, ruling record [6573569376](https://github.com/objectstack-ai/objectstack/issues/29008#issuecomment-6573569376), letter A; landed by PR #29385, `29c70cac`) — D2's "Field-level `searchable` stays pruned" is reversed: `FieldSchema.searchable` is honoured on the auto-default branch, the "Default behaviour (normative)" field-resolution row's `auto` arm is read as widened by it, and D5 holds through the flag's hard exclusions; see the amendment note under D2.
-**Amended by**: [#48409](https://github.com/objectstack-ai/objectstack/issues/48409) (2027-01-02, by the maintainer's approval of the pull request that adds this entry; **declared, not implemented**) — D4's deferral of "searching the related display name" to Tier 2 is lifted for one step: a linked field in the search set is matched by the name of the record it points at, in Tier 1, in one statement, under the caller's own read of the related object. D2, D5, the normative table and Conformance are read accordingly; see the notes of that date under each.
+**Amended by**: [#48409](https://github.com/objectstack-ai/objectstack/issues/48409) (2027-01-02, by the maintainer's approval of the pull request that adds this entry; **declared, not implemented**) — D4's deferral of "searching the related display name" to Tier 2 is lifted for one step: a linked field in the search set is matched by the name of the record it points at, in Tier 1, in one statement, under the caller's own read of the related object. D2, D3's in-memory fallback (none for the related half), D5, the normative table and Conformance are read accordingly; see the notes of that date under each.
 **Consumers**: spec, objectql, driver-sql, driver-memory, driver-mongodb, rest, objectui (`fields`, `plugin-list`, `app-shell`), verify, dogfood
 **References**: `docs/audits/2026-06-record-search-liveness.md`; objectui #1860 / #1863 / framework #2125 / #2128 (lookup picker UX that exposed the gap)
 
@@ -92,11 +92,15 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > error `searchable-field-unsearchable`
   > (`packages/lint/src/validate-searchable-fields.ts#SEARCHABLE_FIELD_UNSEARCHABLE`) at `os validate` and at a save,
   > wherever a set is declared; the implementing change extends lint to a page block's `searchableFields` and to a
-  > field's own `searchable: true`, which the linked-field check does not judge today. Where stored metadata still carries it, it contributes no clause; the set is not
-  > narrowed and the `$searchFields` door does not move, as for a column that can never hold text (#29394), so that a
+  > field's own `searchable: true`, which the linked-field check does not judge today. Where stored metadata still
+  > carries it, it contributes no clause; the set is not narrowed and the `$searchFields` door does not move,
+  > as for a column that can never hold text (#29394), so that a
   > client which echoes the declaration keeps its answer from the other columns. The warning
   > `searchable-field-by-record-id` (`packages/lint/src/validate-searchable-fields.ts#SEARCHABLE_FIELD_BY_RECORD_ID`)
-  > is retired by the implementing change. What a linked field in a set means is judged once, in
+  > is retired by the implementing change, because its text becomes false. A warning stays where the stack's own
+  > metadata shows a cause of "Not served" (b): a declared `afterFind` hook with no `condition` on the related object,
+  > as `packages/lint/src/validate-after-find-relation-cap.ts` already reads it. What a linked
+  > field in a set means is judged once, in
   > `packages/spec/src/data/search-fields.ts`, and the engine, the door, `searchAll` and lint read that judgment.
 
 ### D3 — Two-tier executor behind one `$search` API
@@ -125,9 +129,9 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > **Execution.** A search never reads a list of ids. The cap
   > (`packages/objectql/src/relation-filter-lowering.ts#RELATION_FILTER_ID_CAP`) would refuse a common word, a cut
   > list would drop rows, and the read would fetch the related rows and run the related object's `afterFind` hooks
-  > for every search. The related half runs
-  > inside the page, count or aggregate statement, joined or correlated on the related key, which is unique: no row is
-  > multiplied and the three agree. Its scope is the one the caller's own read of the related object is planned with
+  > for every search. The related half runs inside the page, count or aggregate statement, joined or correlated on
+  > the related key, which is unique: no row is multiplied and the three agree. Its scope is
+  > the one the caller's own read of the related object is planned with
   > (D5 note). The statement shape is the driver's, chosen per dialect by measurement. ADR-0139 D3's compile,
   > `field IN (SELECT …)`, is not that shape as it stands: under the `OR` with the object's own columns, PostgreSQL 16
   > took over 5 s for one common letter, where a join on the related key took 27 to 89 ms for that letter and 27 to
@@ -149,14 +153,18 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > what only the running system shows — the arm matches nothing, and the engine says so once per field and cause at
   > `warn`: a related object that is not registered; every case in which a nested-relation condition keeps the id read
   > (`packages/objectql/src/relation-semi-join.ts#relationSemiJoinServes`,
-  > `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`: an `afterFind` hook registered for the
-  > related object without a `condition`, whatever the hook does, or an object-scoped middleware, and a different
-  > tenancy class under a walled posture). Read auditing registers such a hook
+  > `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`,
+  > `packages/objectql/src/relation-semi-join.ts#sameReadDriverOptions`: an `afterFind` hook registered for the
+  > related object without a `condition`, whatever the hook does, or with one that holds for this read; an
+  > object-scoped middleware; a different tenancy class under a walled posture; driver options of the outer read that
+  > differ from the planned read's, the one case that differs per caller). Read auditing registers such a hook
   > (`packages/plugins/plugin-audit/src/read-audit.ts`) and filters nothing: where reads of the related object are
-  > audited, nothing is found by its name. Also (b): a driver that does not compile the arm. There is no slower path (Prime Directive 5;
-  > ruling record [6888468549](https://github.com/objectstack-ai/objectstack/issues/33619#issuecomment-6888468549)).
-  > The search itself is not refused: the caller asked for no such clause, and a refusal would take the object's own
-  > columns from every user. The mirror field of `content/docs/data-modeling/schema-design.mdx` stays the remedy for
+  > audited, nothing is found by its name; it is set in code, so lint does not see it and the `warn` line is the only
+  > signal. Also (b): a driver that does not compile the arm. There is no slower path (Prime Directive 5; ruling
+  > record [6888468549](https://github.com/objectstack-ai/objectstack/issues/33619#issuecomment-6888468549)). The
+  > search itself is not refused, which departs from the loud refusal both texts ask of a driver that cannot run a
+  > shape: the caller asked for no such clause, and a refusal would take the object's own columns from every user.
+  > The mirror field of `content/docs/data-modeling/schema-design.mdx` stays the remedy for
   > (a), for (b), and for a search by a related field other than the name.
 - **Per-object relevance ranking is server-side (Tier 2)**; the client retains only the **cross-object merge sort** for global fan-out (unavoidable without a unified index).
 
@@ -242,18 +250,26 @@ All surfaces converge on `$search` (+ validated `$searchFields`); client-side fi
 > 1. the smallest case of #48409, found in a list and its count, in the candidates of a lookup, and in `searchAll`;
 > 2. two words met by two columns, one of them related (`Clara sound`);
 > 3. one case per row of the read list under D5, with the answer and the refusal of its row: where the related arm
->    is withheld, the same answer as for a name nobody has, and no 403;
+>    is withheld, the same answer as for a name nobody has, and no 403. The rows for no security service, the
+>    explicit system context and no context are proven in process, the others over HTTP; the test named for the
+>    `referenceNameVisible` row holds it only once its fixture lists the linked field;
 > 4. each "Not served" case of the D4 note: the authoring error, no clause at run time, and the `warn` line;
 > 5. more than 1,000 related records matching the word, answered without a refusal;
 > 6. a related name found by its pinyin;
 > 7. the readings against the bar of the D4 note.
 >
-> **First consumer:** objectstack-ai/helpdesk#46. **Plan:** one implementing change on #48409, claimed after this
-> approval: the judgment in `packages/spec`, the expansion and the driver statement, the `$searchFields` door, lint
-> and the authoring texts (`os explain`, `describe`, and the section of
-> `content/docs/data-modeling/schema-design.mdx` that calls the refusal deliberate), the ledger row and the proofs,
-> and a changeset that names the changed meaning and the new error as breaking. That change leaves `docs/adr/**`
-> untouched; a later dated note records the landing. The `skills/**` text follows on its own governed card.
+> **First consumer:** objectstack-ai/helpdesk#46. **Plan,** in this order after this approval:
+>
+> 1. a dated note on ADR-0139 for the statement shape (D3's compile, or a new driver declaration), as its own
+>    governed pull request. By the readings of the D4 note today's compile cannot meet the bar, so this step is
+>    certain, not a contingency;
+> 2. one implementing change on #48409: the judgment in `packages/spec`, the expansion and the driver statement, the
+>    `$searchFields` door, lint and the authoring texts (`os explain`, `describe`, and the section of
+>    `content/docs/data-modeling/schema-design.mdx` that calls the refusal deliberate), the ledger row and the
+>    proofs, and a changeset that names the changed meaning and the new error as breaking. It leaves `docs/adr/**`
+>    untouched;
+> 3. the `skills/**` text, on its own governed card;
+> 4. a dated note here that records the landing, with a pointer on ADR-0098 to the related companion.
 
 ## Phasing
 - **P1 — contract + liveness**: add `object.searchableFields`, formalize `$searchFields` in `QueryParams`/`FullTextSearchSchema`, collapse the duplicate metadata, add the conformance ledger entry.
