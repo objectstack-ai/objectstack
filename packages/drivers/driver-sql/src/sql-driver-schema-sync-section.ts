@@ -62,7 +62,16 @@ export class SchemaSyncSectionFacet {
     await this.initObjects([{ ...objectDef, name: object }]);
   }
 
-  /** The body of `SqlDriver#syncSchemasBatch`; the method's docblock there is its contract. */
+  /**
+   * The body of `SqlDriver#syncSchemasBatch`: `syncSchema` for each of `schemas`,
+   * in order, with the catalog read once for all of their tables (#48589).
+   *
+   * What each object's sync does is unchanged. The read ahead only answers "is
+   * there anything to do?": a table it finds something missing or different in
+   * is read again before anything is altered, refused or reported
+   * (`schema-reading.ts`). Stops at the first object that fails, and throws its
+   * error: the engine then syncs the objects one by one and names each failure.
+   */
   static async syncSchemasBatch(
     this: Pick<SchemaSyncSectionHost, 'assertSchemaMutable' | 'deferredDdl' | 'ensureDatabaseExists' | 'initObjects' | 'isMysql' | 'isPostgres' | 'knex'>,
     schemas: ReadonlyArray<{ object: string; schema: unknown }>,

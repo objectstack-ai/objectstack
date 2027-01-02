@@ -369,10 +369,8 @@ export class SqlDriver implements IDataDriver {
       // (see fillAutoNumberFields / getNextSequenceValue). The engine defers
       // autonumber generation to this driver — it is the single source of truth.
       autonumber: true,
-      // [#48589] On PostgreSQL and MySQL `syncSchemasBatch` reads the catalog
-      // for all tables together, where one object at a time costs several round
-      // trips each. SQLite answers its PRAGMAs in process, so the engine calls
-      // syncSchema() per object there. TursoDriver's batch is its own.
+      // [#48589] `syncSchemasBatch` saves catalog round trips; SQLite, answered
+      // in process, has none to save. TursoDriver's batch is its own.
       batchSchemaSync: this.isPostgres || this.isMysql,
       // [#18063] knex transactions are real here, so this stays false — spelled
       // rather than left absent for the same reason `batchSchemaSync` is: this
@@ -4210,16 +4208,7 @@ export class SqlDriver implements IDataDriver {
     return SchemaSyncSectionFacet.syncSchema.call(schemaSyncSectionHost.of(this), object, schema, _options);
   }
 
-  /**
-   * {@link syncSchema} for each of `schemas`, in order, with the catalog read
-   * once for all of their tables on PostgreSQL and MySQL (#48589).
-   *
-   * What each object's sync does is unchanged. The read ahead only answers "is
-   * there anything to do?": a table it finds something missing or different in
-   * is read again before anything is altered, refused or reported
-   * (`schema-reading.ts`). Stops at the first object that fails, and throws its
-   * error: the engine then syncs the objects one by one and names each failure.
-   */
+  /** {@link syncSchema} for each of `schemas`, in order, the catalog read once for all of them: see the body. */
   syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, _options?: DriverOptions): Promise<void> {
     return SchemaSyncSectionFacet.syncSchemasBatch.call(schemaSyncSectionHost.of(this), schemas);
   }
@@ -4653,23 +4642,13 @@ export class SqlDriver implements IDataDriver {
   // `computeAndRecordTenantField` both had it), so a caller spelling the key
   // correctly was rejected by the type while the driver read it regardless.
   //
-  // `indexes` is the same story, one key over, and it went undeclared here for
-  // longer: `registerManagedObjectMetadata` fills `managedObjectIndexes` from
-  // it, and that map is what `syncDeclaredIndexes` renders every declared
-  // UNIQUE from — so the whole index-sync path was driven by a key this
-  // signature said did not exist, reached through an `as any`. The sibling
-  // `detectManagedDrift` on this class had always declared it, so the two
-  // halves disagreed about the shape of the same input. Nothing tripped over
-  // it because TypeScript's excess-property check fires on a FRESH object
-  // literal and not on one bound to a variable first, and every caller here
-  // happened to bind first — a green that held for a reason unrelated to
-  // correctness. `src/sql-driver-16570-init-objects-indexes-param.test.ts`
-  // pins the fresh-literal form so it cannot silently go back.
+  // `indexes` is the same story, one key over: it drives the whole index-sync
+  // path (`managedObjectIndexes`, from which `syncDeclaredIndexes` renders every
+  // declared UNIQUE). Only a FRESH literal trips the excess-property check, so
+  // `src/sql-driver-16570-init-objects-indexes-param.test.ts` pins that form.
   //
-  // `lifecycle` was the third instance, and the one that made the card behind commit 7862fb711 file the
-  // CLASS rather than a fourth single-key card: the loop below reads
-  // `obj.lifecycle?.storage` to decide whether a table is time-sharded, while
-  // the sibling `rotateShards` on this same class had always declared the key.
+  // `lifecycle` was the third instance (commit 7862fb711): the loop below reads
+  // `obj.lifecycle?.storage` to decide whether a table is time-sharded.
   // Dropping it does not fail — it leaves the ADR-0057 rotation policy unarmed,
   // silently, exactly as dropping `indexes` leaves a declared UNIQUE unsynced.
   // `scripts/check-object-def-param-keys.mjs` now holds the whole class,
@@ -4678,8 +4657,7 @@ export class SqlDriver implements IDataDriver {
   // (`TursoDriver.initObjects` shadowed #4311's `tenancy` fix for five weeks).
   initObjects(
     objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>,
-    /** What {@link syncSchemasBatch} read ahead of these tables; each entry is used once. */
-    reading?: SchemaReading,
+    reading?: SchemaReading, // what `syncSchemasBatch` read ahead; each entry is used once
   ): Promise<void> {
     // [#29520 codemod] The body moved to `sql-driver-rotation.ts` (see `RotationHost`).
     return RotationFacet.initObjects.call(rotationHost.of(this), objects, reading);
@@ -5540,8 +5518,7 @@ export class SqlDriver implements IDataDriver {
     fields: Record<string, any>,
     declaredIndexes: any[] | undefined,
     physicalColumns: Set<string>,
-    tenantColumnNotNull = false,
-    indexes?: PhysicalIndex[],
+    tenantColumnNotNull = false, indexes?: PhysicalIndex[],
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readLogger = () => this.logger;
@@ -5719,9 +5696,6 @@ export class SqlDriver implements IDataDriver {
    * Boot-time per-table drift handling (P1 + P2): detect divergence, in dev
    * auto-reconcile the *safe* (loosening) subset when `autoMigrate==='safe'`,
    * then WARN once per remaining divergence with an actionable hint.
-   *
-   * `indexes` is what {@link syncSchemasBatch} read ahead (#48589): enough to
-   * say the table is as declared, and read again when it says anything else.
    */
   protected reconcileAndWarnDrift(
     tableName: string,
@@ -6313,11 +6287,7 @@ export class SqlDriver implements IDataDriver {
      * `os migrate apply` index op). On PostgreSQL the missing indexes of such a
      * table are built `CONCURRENTLY`, so writes are not blocked during the
      * build. Absent or false keeps the plain path, which an empty table the
-     * sync just created takes at no cost.
-     *
-     * #48589: `kept` is the table as {@link syncSchemasBatch} read it. Its
-     * `indexes` are taken for the index read while nothing is missing from
-     * them, and removed from it otherwise.
+     * sync just created takes at no cost. `kept`: see the body (#48589).
      */
     options?: { existingTable?: boolean; kept?: TableReading },
   ): Promise<void> {

@@ -365,7 +365,7 @@ function declareBatchCell(cell: DialectCell): void {
       it('an INVALID index is reported and built as one table at a time does it', async () => {
         await driver.initObjects([obj(1)]);
         const unique = obj(1, { ...FIELDS, stage: { ...FIELDS.stage, unique: true } }, []);
-        await knex(B(1)).insert([{ id: 'a', code: 'a', stage: 'x' }, { id: 'b', code: 'b', stage: 'x' }]);
+        await knex(B(1)).insert([{ id: 'a', code: 'A', stage: 'x' }, { id: 'b', code: 'B', stage: 'x' }]);
         const { name } = (driver as any).uniqueIndexesFromFields(B(1), unique.fields, null).find((i: { fields: string[] }) => i.fields.includes('stage'));
         await expect(knex.raw(`create unique index concurrently "${name}" on "${B(1)}" (stage)`)).rejects.toThrow();
         expect((await readTablesTogether(knex, 'postgres', [B(1)])).size).toBe(0);
