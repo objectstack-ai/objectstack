@@ -50,7 +50,7 @@
  * ## Where it holds nothing, and everything stays as it was
  *
  * - A driver that does not promise the hold (`IDataDriver.rowHoldFor`): MySQL,
- *   SQL Server, Oracle, memory, MongoDB, remote libSQL.
+ *   SQL Server, Oracle, remote libSQL.
  * - A rotated object, whose name is a view over its parts.
  * - A link to an object on another datasource, and a federated object: its
  *   remote role may hold no privilege to lock.

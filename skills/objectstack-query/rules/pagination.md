@@ -89,8 +89,8 @@ sorts by what it stores.
 
 ## Sorting with Pagination
 
-**⚠️ CRITICAL:** Always combine `orderBy` with pagination for stable results.
-❌ `{ object: 'user', limit: 20, offset: 0 }` has no `orderBy`: its results are
+**⚠️ CRITICAL:** Combine `orderBy` with pagination for stable results.
+❌ `{ object: 'sys_user', limit: 20, offset: 0 }` has no `orderBy`: its results are
 non-deterministic.
 
 ### Multi-field Sorting
@@ -141,8 +141,8 @@ keyset pagination (above) for deep pagination.
 
 ### ❌ Wrong: Forgetting limit (unbounded queries)
 
-`{ object: 'user', where: { status: 'active' } }` has no `limit` — it returns ALL
-records. Always set a `limit` for list queries.
+`{ object: 'sys_user', where: { email_verified: true } }` has no `limit` — it returns ALL
+records. Set a `limit` for list queries.
 
 ## DISTINCT Queries
 

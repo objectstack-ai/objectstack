@@ -170,6 +170,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+import { toast } from 'sonner';
 
 // The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -377,6 +378,8 @@ describe('Customize a read-only base’s flow into its pair (objectstack#28570)'
       { name: FLOW_NAME, opts: { packageId: PAIR, ifNoneMatch: '*', draftVersion: expect.any(String) } },
     ]));
     expect(srv.ensure).toEqual([201]);
+    // Told by the name this Save gave it (objectstack#48358).
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(tFormat('engine.studio.save.done', 'en', { items: 'Notify owner (ours)' }), { id: 'studio-save' }));
     const [saved] = srv.saves;
     expect(saved!.name).toBe(FLOW_NAME);
     expect(saved!.opts).toMatchObject({ mode: 'draft', packageId: PAIR, surface: 'studio', ifNoneMatch: '*' });

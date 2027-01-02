@@ -882,6 +882,37 @@ const studioApp = defineApp({
 });
 ```
 
+## Which apps a person is offered
+
+The app menu, the workbench, the command palette and the sign-in landing offer
+one list of apps, the one `GET /api/v1/me/apps` answers. An app is on it when:
+
+- the person holds every capability in the app's `requiredPermissions`;
+- no permission set they hold hides it, or another one shows it: the merged
+  value in
+  [`tabPermissions`](/docs/permissions/permission-metadata) is not `hidden`;
+- its menu leaves them at least one entry to open, in `navigation`, in an area,
+  or [contributed by another package](#contributing-navigation-to-another-app).
+
+An `object` entry counts only when the person may read the object, and a
+dashboard or a report only when they may read some of its data. An entry they
+lack the `requiredPermissions` of, or whose `requiresService` or
+`requiresObject` is not there, does not count. A link, a page or a component
+counts for everyone, and so does an entry that only `visible` hides. So an app
+with a link beside an object is offered to everyone, and an app that declares no
+menu to nobody but administrators.
+
+Whoever holds `setup.access` or `studio.access` is offered an app whatever its
+menu leaves them, so a newly installed app is in front of the administrator
+before anyone is granted its data. To keep an app from the people who have no
+use for it, grant its objects to those who do; the app itself needs no extra
+permission.
+
+An app that is not offered is not closed: a link to it still opens it, and what
+is in it answers by its own rights. The Console reads the list when it loads, so
+a person who was just granted an object sees the app after they refresh the
+page.
+
 ## Where a sign-in lands
 
 Which app the Console opens after sign-in, and whenever someone opens `/` or
@@ -913,10 +944,10 @@ Someone with none of these can open no app of their own and lands on the
 workbench. The no-apps page at `/home` is left for a server that ships no
 workbench, or an override whose `requiredPermissions` the person lacks.
 
-Steps 2 to 5 choose among the apps the person's permission sets show: an app
-that a held set marks `hidden` is not among them, and a hidden workbench comes back only as
-the last resort above. On
-a phone a landing on the workbench is its home; every other app opens on its
+Steps 2 to 5 choose among
+[the apps the person is offered](#which-apps-a-person-is-offered): an app that
+is `hidden` for them, or that leaves them nothing to open, is not among them,
+and a hidden workbench comes back only as the last resort above. On a phone a landing on the workbench is its home; every other app opens on its
 menu.
 
 ### The workbench

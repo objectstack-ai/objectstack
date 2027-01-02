@@ -15,7 +15,7 @@
  * every version a pre-release (`is_prerelease`) is left alone too.
  */
 
-import type { MarketplacePackageVersion } from './marketplaceApi.js';
+import type { MarketplacePackageVersion, OrgPackageSummary } from './marketplaceApi.js';
 import { compareVersionPrecedence } from './versionPrecedence.js';
 
 export function prereleaseOfferOf(
@@ -25,4 +25,18 @@ export function prereleaseOfferOf(
   if (latestRelease || !versions || versions.length === 0) return null;
   if (!versions.every((v) => v.is_prerelease === true)) return null;
   return versions.reduce((newest, v) => (compareVersionPrecedence(v.version, newest.version) === 1 ? v : newest));
+}
+
+/**
+ * The same for an organization's own app (objectstack#48431), whose row names
+ * that pre-release itself: it has no list of versions. `null` for a row that
+ * names none, or that names another version as its latest.
+ */
+export function orgPrereleaseOfferOf(
+  pkg: Pick<OrgPackageSummary, 'latest_version' | 'latest_prerelease'>,
+): { id: string; version: string } | null {
+  const offer = pkg.latest_prerelease;
+  if (!offer?.id || !offer.version || offer.is_prerelease !== true) return null;
+  if (pkg.latest_version && pkg.latest_version !== offer.version) return null;
+  return { id: offer.id, version: offer.version };
 }

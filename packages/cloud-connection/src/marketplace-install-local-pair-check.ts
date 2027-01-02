@@ -32,6 +32,7 @@
 import {
     clientFacingFailureText,
     judgeMetaItemSave,
+    plannedDatasetsOf,
     type LeftBehind,
     type MetaItemSavesUndo,
     type NotUndoneItem,
@@ -92,18 +93,18 @@ export const fileItemTerms = (type: string): { force?: true; carriesDefinitionOv
 /**
  * [#46730] The objects the file writes, stated beside each item in the check
  * and in the write alike: the items go in one at a time, so a field may point
- * at an object written after it, and two objects at each other. [#48246] And
- * the datasets it writes, for a chart written before its own.
+ * at an object written after it, and two objects at each other.
+ * [#48282] The datasets too, whole, for the charts of an item written before
+ * them: a list view, or an object's own.
  */
 export const plannedObjectsOf = (
     items: readonly PairInstallItem[],
-): { plannedObjectNames?: readonly string[]; plannedDatasetNames?: readonly string[] } => {
-    const namesOf = (wanted: string): string[] => items.filter(({ type }) => type === wanted).map(({ name }) => name);
-    const objects = namesOf('object');
-    const datasets = namesOf('dataset');
+): { plannedObjectNames?: readonly string[]; plannedDatasets?: readonly unknown[] } => {
+    const names = items.filter(({ type }) => type === 'object').map(({ name }) => name);
+    const datasets = plannedDatasetsOf(items);
     return {
-        ...(objects.length > 0 ? { plannedObjectNames: objects } : {}),
-        ...(datasets.length > 0 ? { plannedDatasetNames: datasets } : {}),
+        ...(names.length > 0 ? { plannedObjectNames: names } : {}),
+        ...(datasets.length > 0 ? { plannedDatasets: datasets } : {}),
     };
 };
 

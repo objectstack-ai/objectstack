@@ -74,8 +74,8 @@ export interface ComputedParent {
  * - `open`: under the row lock, in the transaction the write would run in;
  * - `own`: under the row lock, in a short transaction of its own;
  * - `plain`: the driver has no transactions, so nothing is ever pending;
- * - `undefined`: it cannot. A driver with transactions and no row lock (MongoDB,
- *   the memory driver, remote libSQL with its short units), and a federated
+ * - `undefined`: it cannot. A driver with transactions and no row lock
+ *   (remote libSQL with its short units), and a federated
  *   object, whose remote role may hold no privilege to lock.
  */
 interface Proof {

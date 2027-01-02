@@ -106,6 +106,12 @@ describe('the report filter fields (objectstack#36645)', () => {
     expect(fields.find((f) => f.value === 'amount')).not.toHaveProperty('currencyField');
     expect(reportFilterFields(null, (_f, d) => d, () => undefined)).toEqual([]);
   });
+
+  it("offer the country list for a country code field, in the reader's language (objectstack#48012)", () => {
+    const def = { fields: { country: { type: 'text', label: 'Country', valueDomain: 'iso_3166_alpha2' } } };
+    const [field] = reportFilterFields(def, (_f, fallback) => fallback, () => undefined, 'zh-Hans');
+    expect(field.options).toContainEqual({ value: 'FR', label: '法国' });
+  });
 });
 
 describe('「+ Filter」 under the report builder\'s data source (objectstack#36645)', () => {

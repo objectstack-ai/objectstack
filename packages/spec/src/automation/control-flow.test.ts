@@ -19,6 +19,7 @@ import {
   PARALLEL_NODE_TYPE,
   TRY_CATCH_NODE_TYPE,
 } from './control-flow.zod';
+import { FlowInnerRefusalSchema } from '../api/automation-api.zod';
 import { findClosestMatches } from '../shared/suggestions.zod';
 
 const node = (id: string, type = 'assignment') => ({ id, type, label: id });
@@ -537,6 +538,29 @@ describe('TryCatchErrorValueSchema', () => {
     expect(refused.success).toBe(false);
     expect(refused.error!.issues[0]!.path).toEqual(['code']);
     expect(refused.error!.issues[0]!.code).toBe('invalid_type');
+  });
+
+  it('preserves `userMessage` and `innerRefusal`, and both are optional', () => {
+    const refused = {
+      nodeId: 'guard', message: "Node 'w' failed: update_record(deal) failed: Name is reserved", userMessage: 'Name is reserved',
+      innerRefusal: { code: 'VALIDATION_FAILED' as const, message: 'Name is reserved' },
+    };
+    expect(TryCatchErrorValueSchema.parse(refused)).toEqual(refused);
+    expect(Object.keys(TryCatchErrorValueSchema.parse({ nodeId: 'guard', message: 'x' }))).toEqual(['nodeId', 'message']);
+  });
+
+  it('`innerRefusal` is the pair a failed run answers: every value FlowInnerRefusalSchema takes or refuses, this does too', () => {
+    const pairs: unknown[] = [
+      { code: 'UNIQUE_VIOLATION', message: 'taken' },
+      { code: 'NOT_A_LEDGER_CODE', message: 'x' },
+      { code: 'VALIDATION_FAILED' },
+      { message: 'x' },
+    ];
+    for (const innerRefusal of pairs) {
+      expect(TryCatchErrorValueSchema.safeParse({ nodeId: 'guard', message: 'x', innerRefusal }).success)
+        .toBe(FlowInnerRefusalSchema.safeParse(innerRefusal).success);
+    }
+    expect(Object.keys(TryCatchErrorValueSchema.shape.innerRefusal.unwrap().shape)).toEqual(Object.keys(FlowInnerRefusalSchema.shape));
   });
 
   it('the describe text documents `code` — on the value and on `errorVariable` — so the reference page renders it', () => {

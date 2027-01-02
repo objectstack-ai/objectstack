@@ -400,13 +400,18 @@ describe.each(BUNDLES)('$kind bundle: install-local keeps and honours the record
         expect(upgrade.payload.data.seeded).toMatchObject({ mode: 'inline', inserted: 0, skipped: 5, errors: 0 });
         expect([...names('lk_account'), ...names('lk_order')]).toEqual([]);
         expect(rt.logger.info.mock.calls.flat().join('\n')).toContain(`5 seed row(s) of '${id}' were not loaded`);
+        // [#48121] Held back, one that never landed included: none is called deleted after an earlier load.
+        const sum = (answer: any, key: string) => answer.payload.data.seeded.objects.reduce((n: number, o: any) => n + o[key], 0);
+        expect([sum(upgrade, 'heldBack'), sum(upgrade, 'withdrawn')]).toEqual([5, 0]);
+        expect(new LocalManifestSource(dir).read(id).entry).toMatchObject({ withSampleData: false, sampleDataPurged: true });
 
         const reseed = await rt.reseed(id);
         expect(reseed.payload.data).toMatchObject({ inserted: 5, errors: 0 });
         expect(purges()).toEqual([]);
         // A row deleted by hand is one row again, not a purge.
         removeRow('lk_account', 'Initech');
-        await rt.install(body('2.0.0'));
+        const again = await rt.install(body('2.0.0'));
+        expect([sum(again, 'heldBack'), sum(again, 'withdrawn')]).toEqual([0, 1]);
         expect(names('lk_account')).toEqual(['Acme', 'Globex']);
     });
 

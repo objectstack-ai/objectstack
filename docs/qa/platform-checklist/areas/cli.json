@@ -1450,7 +1450,7 @@
       "title": "os migrate duplicates: a read-only JSON inventory of identifiers minted across partitions — within-partition repeats excluded, nothing written, the live two-counter condition reported, and runnable BEFORE the #8686 repair destroys the evidence",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "cli",
       "personas": ["operator (local shell, pre-repair audit)"],
@@ -1462,7 +1462,7 @@
         ],
         "knownGaps": [
           "ORDERING IS LOAD-BEARING: do NOT boot the dev server again between seeding and scanning — a #8686-repairing boot backfills organization_id = NULL, which is exactly the evidence this report inventories (the command's own header calls the evidence perishable). The duplicates command itself boots read-only (deferSchemaDdl + readOnlyProbe) and is safe to run any number of times",
-          "the memory driver does NOT lack a raw-SQL seam — `InMemoryDriver.execute()` logs `Raw execution not supported in InMemory driver` and returns null, which is exactly the SHAPE the seam resolver tests for, so the no_sql_seam refusal was dead code for it (a clean `duplicates:[]` exit 0 instead, #10677). The refusal now keys on whether a seam returns a RESULT SET rather than on whether `execute` exists. ⛔ That branch can no longer be driven from a CLI boot: the in-memory engine was retired as a boot store, so a memory-driver scratch config (`--database-url memory://…`) now answers `{error: 'boot_failed'}` exit 1 with the retirement message before any seam exists. The no_sql_seam clause is satisfied by the seam-double pin instead — `packages/cli/src/commands/migrate/duplicates.null-seam.test.ts` runs the real command over a driver whose `execute` answers no result set — and its pass is the evidence. The mongodb branch is NOT covered by that evidence — the driver was not loaded — so treat it as unverified rather than assuming it behaves like the double"
+          "the no_sql_seam refusal keys on whether a seam returns a RESULT SET, not on whether `execute` exists: a driver may have an `execute` that answers null (#10677). ⛔ That branch cannot be driven from a CLI boot: no database the CLI opens lacks the seam, and the in-memory engine is refused, so `--database-url memory://…` answers `{error: 'boot_failed'}` exit 1 with the retirement message before any seam exists. The no_sql_seam clause is satisfied by the seam-double pin instead — `packages/cli/src/commands/migrate/duplicates.null-seam.test.ts` runs the real command over a driver whose `execute` answers no result set — and its pass is the evidence."
         ]
       },
       "steps": [
@@ -1591,6 +1591,12 @@
           "date": "2027-01-01",
           "change": "steps[3] and acceptance[0].clause re-pointed to the report the code writes: reportVersion is 3, which adds `installedPackages` and `incomplete` and changes no earlier field (duplicates.ts DuplicateIdentifierReport, read at base d36d2dbb). The clause said 2, so a correct run would have been scored FAIL. No clause weakened",
           "ref": "#45747"
+        },
+        {
+          "revision": 13,
+          "date": "2027-01-02",
+          "change": "knownGaps[1] no longer describes InMemoryDriver.execute() or an unverified mongodb branch: both drivers were deleted. The seam-double pin stays the evidence for no_sql_seam. No clause changes",
+          "ref": "#47615"
         }
       ]
     },

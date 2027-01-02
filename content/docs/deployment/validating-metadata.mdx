@@ -684,7 +684,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | | `os validate` | `os build` | `os lint` | runtime publish |
 |---|---|---|---|---|
 | Protocol schema (Zod) | ✓ | ✓ | — | ✓ |
-| CEL / predicate validation | ✓ | ✓ | ✓ | ✓ᶠᵃᶜʰᵒˣᵒᵛᵖ |
+| CEL / predicate validation — syntax, field names, and a root the position does not bind, such as `parent` or `previous` in a deadline's `settledWhen` | ✓ | ✓ | ✓ | ✓ᶠᵃᶜʰᵒˣᵒᵛᵖ |
 | Option labels in conditions — a condition that compares a choice field with an option's label, where the record holds the option's value: in a validation rule (`validation-condition-option-label`), a field rule (`field-rule-option-label`), a rule that draws the screen (`display-rule-option-label`) or a list's row formatting (`conditional-formatting-option-label`). A `form` write is judged too | ✓ | ✓ | ✓ | ✓ᵒᵒˣᵛᵖ |
 | List-view navigation modes | ✓ | ✓ | ✓ | — |
 | Zod-valid but functionally inert declarations — a `summary` with no operations, a managed object advertising an API method its affordances refuse | ✓ | ✓ | ✓ | ✓ᵒ |
@@ -751,6 +751,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Translated dataset member texts — a translation of a dimension's or measure's `description` over 500 characters, the limit of the description itself (`dataset-translation-description-too-long`), or a translated `label` that is another member's synonym in that dataset (`dataset-translation-label-is-synonym`) | ✓ | ✓ | ✓ | ✓ᵗ |
+| Advisory: a dataset synonym over a published translation — a synonym that is the translated label of another member of that dataset, in a translation the environment serves; readers of that language are shown another label in its place (`dataset-synonym-hides-translated-label`) | — | — | — | ✓ᵈᵗ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |
 | Public-form field groups — a form open to anonymous intake with a section that names a field group (`group`) in place of its `fields` (`public-form-section-group`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`) | ✓ | ✓ | ✓ | ✓ᵛ |

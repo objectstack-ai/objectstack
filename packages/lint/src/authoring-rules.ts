@@ -109,6 +109,7 @@ import { validateDatasetMeasureAggregates } from './validate-dataset-measure-agg
 import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
 import { validateDatasetMemberTranslations } from './validate-dataset-member-translations.js';
+import { validateDatasetSynonymTranslations } from './validate-dataset-synonym-translations.js';
 import { validateBalanceSplits } from './validate-balance-splits.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -465,6 +466,13 @@ export interface AuthoringRuleContext {
    * cannot list), the stack's own skills are judged and an unknown name is not.
    */
   agentSkills?: AgentSkillCatalog;
+  /**
+   * [#48415] Set by the runtime gate on a `dataset` write only: the i18n
+   * catalog readers are served, language tag to that language's texts, as the
+   * host read it. Read by `validateDatasetSynonymTranslations`. Absent (the
+   * CLI, or a host with no i18n service), that rule judges nothing.
+   */
+  servedTranslations?: Readonly<Record<string, unknown>>;
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
@@ -1453,8 +1461,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //
   // On the runtime door for `translation`, the one write that states such a
   // text. The label half reads the live `datasets`, which the snapshot carries.
-  // A dataset write that adds the synonym is not judged here: the gate hands a
-  // dataset write no translations.
+  // A dataset write that adds the synonym is the next rule's.
   {
     name: 'validateDatasetMemberTranslations',
     tier: 'gating',
@@ -1464,6 +1471,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['translation'],
     run: (stack) => validateDatasetMemberTranslations(stack),
+  },
+  // [#48415] The same clash made from the other side: the translation is
+  // published, and a dataset write adds the synonym. Advisory: the dataset is
+  // valid, and one label falls back in the languages named.
+  //
+  // On the runtime door for `dataset`, where the host hands the served catalog
+  // (`ctx.servedTranslations`). Like the vocabulary advisory it is said on
+  // every save while the clash stands. The commands hand none: there the rule
+  // above judges the stack's own bundles, and refuses.
+  {
+    name: 'validateDatasetSynonymTranslations',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-dataset-synonym-translations.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['dataset'],
+    run: (stack, ctx) => validateDatasetSynonymTranslations(stack, ctx.servedTranslations),
   },
   // [#46940] A report, widget or chart that groups a balance measure by its bare
   // date, by that date twice, or with a second balance by two dates: the dataset
@@ -4339,7 +4364,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //
   // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
   // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
-  // `data.object` binding, and an object's own `listViews`. No new door.
+  // `data.object` binding, and an object's own `listViews`; and the `sections[]`
+  // predicates of an `object-master-detail-form` block, which the same form
+  // draws. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

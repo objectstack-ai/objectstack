@@ -167,7 +167,7 @@ export const DRIVER_CONNECT_CODE = 'ERR_DRIVER_CONNECT' as const;
  *    incompatible configuration, missing capability). Throwing from `connect()`
  *    is the supported way for a driver to veto boot; before this error existed,
  *    such a veto was caught and downgraded to a query-time error, which is why
- *    driver-mongodb's tenancy guard had to be hoisted into its constructor
+ *    the MongoDB driver's tenancy guard had to be hoisted into its constructor
  *    (#3724 / #3734).
  *
  * The message is self-contained — it names every failed driver and its cause —

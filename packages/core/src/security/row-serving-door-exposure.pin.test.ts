@@ -116,6 +116,14 @@ const CALLERS: Record<string, Classification> = {
     decisionSite: 'packages/rest/src/rest-server.ts',
     pin: 'packages/rest/src/recycle-bin-routes.test.ts',
   },
+  // Which apps a person is offered, asked by `GET /me/apps`.
+  'packages/rest/src/app-offer.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the judge of which apps a person is offered (`offeredApps`): it asks the admission of the object a menu entry names '
+      + 'only to decide whether that entry leaves the person something to open; the answer is a list of apps they may already '
+      + 'enter, and no row and no field of the object is read or served',
+  },
   'packages/plugins/plugin-security/src/security-plugin.ts': {
     kind: 'not-a-door',
     reason:

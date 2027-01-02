@@ -326,6 +326,42 @@ describe('searchAll — a readable object is searched only on the fields the cal
     });
 });
 
+describe('searchAll — an object is sorted by `updated_at` only where the caller may query it', () => {
+    const stamped = (name: string): FixtureObject => ({
+        ...objectFixture(name),
+        fields: {
+            ...objectFixture(name).fields,
+            updated_at: { name: 'updated_at', label: 'Last Modified At', type: 'datetime' },
+        },
+    });
+    const RECENCY = [{ field: 'updated_at', order: 'desc' }];
+    const objects = [stamped('acct'), stamped('lead')];
+
+    it('a hidden `updated_at` drops the sort of that object alone, which is still searched', async () => {
+        const { protocol, findOptions } = harness({
+            readable: 'all', objects,
+            getQueryableFields: async (o) => (o === 'acct' ? ['id', 'name'] : ['id', 'name', 'updated_at']),
+        });
+
+        const result = await protocol.searchAll({ q: 'Acme', context: MEMBER });
+
+        expect(findOptions.map(([o, q]) => [o, q.orderBy])).toEqual([['acct', undefined], ['lead', RECENCY]]);
+        expect(result.hits.map((h) => [h.object, h.id])).toEqual([['acct', 'a1'], ['lead', 'l1']]);
+        expect(result.totalObjects).toBe(2);
+    });
+
+    it('no answer from the security service leaves the sort in place', async () => {
+        const { protocol, findOptions } = harness({
+            readable: 'all', objects,
+            getQueryableFields: async () => undefined,
+        });
+
+        await protocol.searchAll({ q: 'Acme', context: MEMBER });
+
+        expect(findOptions.map(([, q]) => q.orderBy)).toEqual([RECENCY, RECENCY]);
+    });
+});
+
 // [#44973] The excerpt used to come from the first searchable field holding ANY
 // one typed word, so a search by mobile number showed the phone beside the hit.
 describe('searchAll — the excerpt comes from the field that holds the most of the typed words', () => {

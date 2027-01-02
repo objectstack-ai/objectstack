@@ -74,6 +74,7 @@ const objectDef = {
         { value: 'closed', label: 'Closed' },
       ],
     },
+    country: { name: 'country', type: 'text', label: 'Country', valueDomain: 'iso_3166_alpha2' },
     account_id: { name: 'account_id', type: 'lookup', label: 'Account', reference: 'crm_account', displayField: 'full_name' },
   },
 };
@@ -191,6 +192,8 @@ const DEFINITION_READS = [
   'fieldDef.type',
   // The option list, and the coercion of a starting value.
   'fieldDef.options',
+  // The country list, for a text field that holds a country code.
+  'fieldDef.valueDomain',
   // The chip label when the author gives none.
   'fieldDef.label',
   // The lookup picker's target object.
@@ -297,6 +300,11 @@ const LATE: Record<Exclude<DefinitionRead, 'objectDef.fields'>, () => void | Pro
     const { arrive } = mountBar({ fields: [{ field: 'is_active' }], onFilterChange: vi.fn() }, wrapper);
     arrive();
     expect(screen.getByTestId('filter-badge-is_active').textContent).toContain('Is live');
+  },
+  'fieldDef.valueDomain': () => {
+    const { arrive } = mountBar({ fields: [{ field: 'country' }], onFilterChange: vi.fn(), initialSelections: { country: ['FR'] } });
+    arrive();
+    expect(ticked('country', 'France')).toBe(true);
   },
   'fieldDef.reference': () => lookupFollowsLateDefinition(),
   'fieldDef.displayField': () => lookupFollowsLateDefinition(),

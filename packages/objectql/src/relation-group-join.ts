@@ -70,7 +70,7 @@
  * ## Refused, on a driver that compiles no semi-join
  *
  * [#33876] A read whose driver lacks the `DriverCapabilities.readableIdsLeaf`
- * bit (MongoDB, OData) is REFUSED before anything else is judged or read
+ * bit (OData) is REFUSED before anything else is judged or read
  * ({@link relationGroupDriverRefusal}): the outcome is `refused`, carrying
  * an `INVALID_QUERY` / 400 the caller throws instead of serving its
  * FK-expand. The same bit decides a nested-relation `where` on that driver.
@@ -300,12 +300,11 @@ export function withoutJudgedRelationFields<T extends { groupBy?: unknown }>(
 /**
  * [#33876] The up-front refusal of a relation group request on a driver that
  * compiles no `ReadableIds` leaf (its `DriverCapabilities.readableIdsLeaf`
- * bit is absent: MongoDB, OData) — the analytics dimension through a lookup,
+ * bit is absent: OData) — the analytics dimension through a lookup,
  * decided by the same bit as a nested-relation `where`
  * (`relationSemiJoinDriverRefusal`): the scope note on #33876 (6917475155)
- * under Prime Directive 5 (memory and mongo refuse what they cannot run with
- * a stable code). `undefined` when the driver declares the bit: `driver-memory` does, and
- * keeps its in-process FK-expand through the ordinary decline. Nothing is
+ * under Prime Directive 5 (a driver refuses what it cannot run with a stable
+ * code). `undefined` when the driver declares the bit. Nothing is
  * read; the caller serves nothing and throws the error, `INVALID_QUERY` /
  * 400, naming the driver and the two-step route.
  */
@@ -328,8 +327,7 @@ export function relationGroupDriverRefusal(
     `aggregate('${object}'): grouping by ${what} of '${target}' through '${object}.${field}' cannot run on `
     + `this read's driver '${driverNameOf(driver)}', which compiles no semi-join of '${target}'. Group by `
     + `'${field}' itself, then read '${target}' for ${what} by those ids. The query was NOT run and nothing `
-    + 'was read. A driver that declares the readableIdsLeaf capability (the SQL drivers, the in-memory '
-    + 'driver) serves it.',
+    + 'was read. A driver that declares the readableIdsLeaf capability (the SQL drivers) serves it.',
   ) as Error & { code?: string; status?: number; httpStatus?: number; object?: string; param?: string };
   err.code = StandardErrorCode.enum.INVALID_QUERY;
   err.status = 400;
