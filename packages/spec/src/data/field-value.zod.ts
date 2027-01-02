@@ -201,7 +201,7 @@ export const AddressSchema = lazySchema(() => strictObject(
     state: z.string().optional().describe('State/Province'),
     postalCode: z.string().optional().describe('Postal/ZIP code'),
     country: z.string().optional().describe('Country name or code'),
-    countryCode: z.string().optional().describe('ISO country code (e.g., US, GB)'),
+    countryCode: z.string().optional().describe('ISO 3166-1 alpha-2 country code in capitals (e.g., US, GB). A record write refuses any other value.'),
     formatted: z.string().optional().describe('Formatted address string'),
   },
 ));

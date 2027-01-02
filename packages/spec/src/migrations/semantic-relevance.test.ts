@@ -120,6 +120,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:defaulted-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
+  '19:bracket-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:display-condition-never-evaluates-refused': ['apps', 'forms', 'pages'],
@@ -214,6 +215,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
+  '19:seed-address-country-code-refused': ['data'],
   '19:seed-color-and-vector-length-refused': ['data'],
   '19:seed-key-blank-record-refused': ['data'],
   '19:seed-key-repeated-record-refused': ['data'],
@@ -254,6 +256,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
+  '19:page-grid-tab-and-search-field-unknown-refused': ['pages'],
   '19:page-tab-condition-never-evaluates-refused': ['pages'],
   '19:public-form-section-group-refused': ['forms'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],

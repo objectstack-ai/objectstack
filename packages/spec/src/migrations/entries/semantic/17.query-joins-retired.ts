@@ -6,7 +6,7 @@ export const entry: SemanticMigration = {
   id: 'query-joins-retired',
   surface: 'data.query.joins',
   replacement:
-    "expand (`expand: { owner_id: { object: 'user', fields: ['name'] } }`), whose nested "
+    "expand (`expand: { owner_id: { object: 'sys_user', fields: ['name'] } }`), whose nested "
     + "query selects the related record's own columns — keeping the foreign key in your own "
     + "projection (`fields: ['title', 'owner_id']`), because the relation is carried by that "
     + 'column and projecting it away leaves expansion nothing to resolve. A dotted `fields` '

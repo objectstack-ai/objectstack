@@ -3,7 +3,9 @@
 #   docker build -t my-app .
 #   docker run -p 8080:8080 \
 #     -e OS_DATABASE_URL="postgres://user:pass@db-host:5432/myapp" \
+#     -e OS_BASE_URL="https://crm.example.com" \
 #     -e OS_AUTH_SECRET -e OS_SECRET_KEY \
+#     -v my-app-data:/srv/app/.objectstack \
 #     my-app
 #
 # Or run the full app + Postgres stack: see docker-compose.yml.
@@ -35,6 +37,11 @@ RUN npx os build              # → dist/objectstack.json
 # @objectstack/* packages to a released version first, then pin that one.
 FROM ghcr.io/objectstack-ai/objectstack:latest
 COPY --from=build --chown=node:node /app/dist/objectstack.json /srv/app/objectstack.json
+# Uploaded files are written under this directory. Creating it as the image's
+# user lets that user write to a new volume mounted on it, which would otherwise
+# belong to root. docker-compose.yml mounts one; do the same wherever else you
+# run this image, or the files go with the container.
+RUN mkdir -p /srv/app/.objectstack
 
 # OS_DATABASE_URL, OS_AUTH_SECRET, and OS_SECRET_KEY are injected at runtime —
 # never bake them into the image.

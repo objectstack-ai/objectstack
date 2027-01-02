@@ -176,6 +176,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo de importe",
         helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: ningún total. Solo se permite con Lista relacionada."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motivo para editar durante la aprobación",
+        helpText: "Una aprobación bloquea el registro y sus filas maestro-detalle, pero no las filas de una tabla vinculada por un campo de búsqueda. Si aquí es intencionado, escriba el motivo: la comprobación lo muestra entonces como nota en lugar de una advertencia. Este campo no bloquea nada. Quien pueda leer la definición del objeto puede leer este texto. Solo se permite con Lista relacionada."
+      },
       "fieldGroups.collapse": {
         label: "Contraer",
         helpText: "Si la sección se puede contraer. El formulario de entrada lo aplica tal como está definido. En la página de registro predeterminada el lector puede contraer cualquier grupo con título, así que allí solo fija el estado inicial: Collapsed empieza contraído y los demás, abiertos. Sin definir: none.",

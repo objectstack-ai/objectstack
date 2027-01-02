@@ -1,12 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * @object-ui/i18n — the `block-words` namespace: what six blocks that are
+ * @object-ui/i18n — the `block-words` namespace: what seven blocks that are
  * never on the console's first screen say (objectstack#44828).
  *
  * ## What this is
  *
- * Six groups as one PARTIAL pack per platform locale table tag —
+ * Seven groups as one PARTIAL pack per platform locale table tag —
  * `./<tag>.ts`, each the same shape as `../../locales/<tag>.ts` holding only
  * these groups (`./zh-Hant.ts` generated from `./zh-Hans.ts` by
  * `gen:zh-hant`):
@@ -26,11 +26,14 @@
  *     (`RecordReadBasisNote.tsx`): why a record page offers a pending approver
  *     the decision alone (objectstack#46763);
  *   - `navUnknownName`, read by `@object-ui/app-shell` (`navUnknownName.tsx`):
- *     why a menu entry is greyed (objectstack#47788).
+ *     why a menu entry is greyed (objectstack#47788);
+ *   - `delegationSaveQuestion`, read by `@object-ui/app-shell`
+ *     (`delegationSaveQuestion.tsx`): the question before an approval delegation
+ *     is saved with no end date (objectstack#48224).
  *
  * Each of those files is its package's frame: no word is drawn until
  * {@link useBlockWordsNamespace} has the page's language. One namespace and not
- * six, because each group is a few short lines: a chunk apiece would cost
+ * seven, because each group is a few short lines: a chunk apiece would cost
  * more than it saves.
  *
  * ## Why it is lazy
@@ -64,7 +67,7 @@ import {
 export const BLOCK_WORDS_NAMESPACE = 'block-words';
 
 /** The pack groups its catalogues hold. */
-export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm', 'attachmentVersions', 'recordReadBasis', 'navUnknownName']);
+export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm', 'attachmentVersions', 'recordReadBasis', 'navUnknownName', 'delegationSaveQuestion']);
 
 /**
  * A key every catalogue defines and no pack does: whether an instance can

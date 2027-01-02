@@ -638,7 +638,7 @@
       "title": "Empty results, NULL group buckets and single datapoints degrade honestly — designed empty states, consistent bucket labels, no one-bar collapse",
       "since": "v16",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -648,7 +648,8 @@
         "app": "showcase",
         "requires": [
           "the Delivery Operations dashboard's global status filter + dateRange (created_at, last_90_days default) as the empty-window lever",
-          "a column with NULL group values for the NULL-bucket check (e.g. accounts without signed_on — the seed leaves prospects unset by design)"
+          "a column with NULL group values for the NULL-bucket check (e.g. accounts without signed_on — the seed leaves prospects unset by design)",
+          "for acceptance[6], a boot over the PostgreSQL image a scaffolded project's docker-compose.yml starts, postgres:17, which ships no old zone names. A SQLite boot, or an image that has them (postgres:16-alpine), cannot show the fault: record acceptance[6] blocked(environment) there, with the driver pin beside it as evidence of its own layer"
         ]
       },
       "steps": [
@@ -658,7 +659,8 @@
         "verify via the network trace that the dataset queries carried the empty window's bounds and returned empty/zero results (the emptiness is server-truth, not a render glitch)",
         "reset the window; set the global status filter to a single status and then drill toward a single-datapoint shape (one bucket) on a trend chart; screenshot",
         "query a NULL-carrying group via the data API (accounts grouped on a column where prospects are NULL) and record the bucket label shape returned",
-        "check the trend charts against the month-bucket ground truth: the line_created widget must show one point per seeded month, never a single collapsed bucket"
+        "check the trend charts against the month-bucket ground truth: the line_created widget must show one point per seeded month, never a single collapsed bucket",
+        "on the postgres:17 boot, for each of Asia/Kolkata, Asia/Ho_Chi_Minh, Europe/Kyiv and America/Argentina/Buenos_Aires, and then for every other zone that the Default timezone list of Settings → Localization offers (packages/services/service-settings/src/manifests/localization.manifest.ts): PUT /api/settings/localization { timezone: ZONE } as the admin, then POST /api/v1/data/showcase_task/query with a count grouped by created_at at dateGranularity day, week and month. Record the status, the bucket keys and the counts; restore the zone afterwards"
       ],
       "acceptance": [
         {
@@ -696,6 +698,12 @@
           "oracle": "screenshot",
           "verify": "the one-bucket chart draws; the evidence entry carries the single-datapoint annotation per the trap vocabulary",
           "evidence": "annotated screenshot"
+        },
+        {
+          "clause": "every time zone the settings list offers groups records by day, week and month on the PostgreSQL image a scaffolded project's docker-compose.yml starts, postgres:17, and so do the zones whose name changed (Asia/Kolkata, Asia/Ho_Chi_Minh, Europe/Kyiv, America/Argentina/Buenos_Aires), typed in when the list does not offer them",
+          "oracle": "api",
+          "verify": "each query of the last step answers 200, its counts add up to the number of tasks with a created_at, and a record near midnight falls in the bucket of the zone's own day. A 500 DATABASE_ERROR, or 'time zone … not recognized' in the boot log, is the #46605 shape and a FAIL",
+          "evidence": "the table of zone, granularity, status and buckets"
         }
       ],
       "negative": [
@@ -704,7 +712,7 @@
       ],
       "automated": {
         "kind": "conformance",
-        "ref": "packages/qa/dogfood/test/date-bucket-parity-conformance.test.ts (acceptance[3]) + packages/qa/dogfood/test/empty-group-bucket-parity.test.ts (acceptance[4]: on driver-sql over better-sqlite3 and on driver-sqlite-wasm, a plain and a date-bucketed groupBy over NULL rows key the empty bucket as a real null, with the same keys, key types and totals on the pushed-down path and the in-memory path)"
+        "ref": "packages/qa/dogfood/test/date-bucket-parity-conformance.test.ts (acceptance[3]) + packages/drivers/driver-sql/src/sql-driver-46605-server-zone-names.test.ts (acceptance[6], the SQL driver's layer: the four renamed zones by day, week and month and every zone the runtime resolves by day, on a live PostgreSQL where OS_TEST_POSTGRES_URL is set, and a stand-in server without one) + packages/qa/dogfood/test/empty-group-bucket-parity.test.ts (acceptance[4]: on driver-sql over better-sqlite3 and on driver-sqlite-wasm, a plain and a date-bucketed groupBy over NULL rows key the empty bucket as a real null, with the same keys, key types and totals on the pushed-down path and the in-memory path)"
       },
       "traps": [
         "single-datapoint",
@@ -728,6 +736,12 @@
           "date": "2026-10-20",
           "change": "automated.ref adds empty-group-bucket-parity.test.ts for acceptance[4] — checklist-accuracy finding of QA run #24840 (18.0 sweep round 4, Tier 1 at 307ce4c4: a ref that misses its own pin), round 15 of wave anchor #24579. acceptance[4].verify names that suite and the ref did not. Read at base b1676441ba: it drives two real drivers and applyInMemoryAggregation over the same rows and asserts the same keys, key types and totals on both paths, which is acceptance[4]'s test oracle. No clause changed",
           "ref": "#24891"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-02",
+          "change": "steps[7], acceptance[6] and fixtures.requires[2] (all new), automated.ref: grouping by date in every offered time zone on PostgreSQL. Before #46605 a whole country's charts by date failed on postgres:17, and no clause asked. The other clauses keep their text and numbers. New clause not run",
+          "ref": "#46637"
         }
       ]
     },

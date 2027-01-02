@@ -1153,22 +1153,31 @@ export class ApprovalDisplay {
    * The body of `ApprovalService.localizeActionRows`, the service's public
    * face for the action-row render, which documents it: the reader-language
    * `step_label` and the platform's notes, in place, a read and never a write.
+   * A row that carries the record title (`display_title`) has the step in it
+   * named the same way: the formula ran on the stored label, before this.
+   * `request_id` is an id, or the request itself where the read expanded it, as
+   * the console's list and record page do.
    * The parent requests are read with the host's system context for their
    * label facts alone.
    */
   async localizeActionRows(rows: Array<Record<string, unknown>>, context: ExecutionContext): Promise<void> {
     const isSystemRow = (row: Record<string, unknown>): boolean => row.actor_id == null || row.actor_id === '';
+    const requestIdOf = (row: Record<string, unknown>): string => {
+      const ref = row.request_id;
+      const id = ref && typeof ref === 'object' ? (ref as { id?: unknown }).id : ref;
+      return typeof id === 'string' ? id : '';
+    };
     const wantsStep = (row: Record<string, unknown>): boolean =>
       'step_label' in row && typeof row.step_name === 'string' && row.step_name !== '';
     const wantsNote = (row: Record<string, unknown>): boolean =>
       isSystemRow(row) && (row.action === 'comment' || row.action === 'cancel') && typeof row.id === 'string';
     const targets = rows.filter((row) => row && typeof row === 'object'
-      && typeof row.request_id === 'string' && row.request_id !== '' && (wantsStep(row) || wantsNote(row)));
+      && requestIdOf(row) !== '' && (wantsStep(row) || wantsNote(row)));
     if (targets.length === 0) return;
     const labels = this.readerLabels(context);
     if (!labels) return;
 
-    const requestIds = [...new Set(targets.map((row) => String(row.request_id)))];
+    const requestIds = [...new Set(targets.map(requestIdOf))];
     const found = await this.engine.find('sys_approval_request', {
       where: { id: requestIds.length === 1 ? requestIds[0] : { $in: requestIds } },
       fields: ['id', 'process_name', 'node_config_json', 'cancel_reason', 'object_name', 'record_id'],
@@ -1199,12 +1208,20 @@ export class ApprovalDisplay {
     const positionLabel = (name: string): string | undefined => positionLabels.get(name);
 
     for (const row of targets) {
-      const request = requests.get(String(row.request_id));
+      const request = requests.get(requestIdOf(row));
       if (!request) continue;
       if (wantsStep(row)) {
         const flow = flowNameOfProcess(request.process_name);
         const stepLabel = flow ? labels.stepLabel(flow, String(row.step_name)) : undefined;
-        if (stepLabel) row.step_label = stepLabel;
+        if (stepLabel) {
+          // The title ends with the step the formula read: the stored label,
+          // else the step's machine name.
+          const titled = String(row.step_label || row.step_name);
+          if (typeof row.display_title === 'string' && row.display_title.endsWith(` · ${titled}`)) {
+            row.display_title = row.display_title.slice(0, -titled.length) + stepLabel;
+          }
+          row.step_label = stepLabel;
+        }
       }
       if (!wantsNote(row)) continue;
       let text: string | undefined;

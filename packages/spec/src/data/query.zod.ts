@@ -389,7 +389,7 @@ const FIELD_NODE_OBJECT_FORM_REMOVED =
   + 'treats the list as `string[]`, so the object form was dropped by the SQL and memory drivers, '
   + 'projected as a column literally named "[object Object]" by MongoDB, and refused as an unknown '
   + 'field by the REST ingress. Select related data with `expand` — '
-  + "`expand: { owner_id: { object: 'user', fields: ['name'] } }` — whose nested query names the "
+  + "`expand: { owner_id: { object: 'sys_user', fields: ['name'] } }` — whose nested query names the "
   + 'related columns you want. A dotted `fields` path is NOT the replacement: no driver ever '
   + 'resolved one and the ingress refuses it (`400 INVALID_FIELD`). Keep the foreign-key '
   + "column in your own projection (`fields: ['title', 'owner_id']`) — the relation is carried by "
@@ -430,7 +430,7 @@ const QUERY_JOINS_REMOVED = withRefusalHead(
   '`query.joins` was removed in @objectstack/spec 17 (ADR-0049) — no engine or driver '
   + 'ever read it: a query carrying `joins` behaved exactly as if the key were absent, while '
   + 'its name squatted on the reserved REST parameter set. Delete the key. Related records are '
-  + "read through `expand` — `expand: { owner_id: { object: 'user', fields: ['name'] } }` — which "
+  + "read through `expand` — `expand: { owner_id: { object: 'sys_user', fields: ['name'] } }` — which "
   + 'the engine resolves via batch $in queries, and whose nested query selects the related '
   + "record's own columns. Keep the foreign key in your own projection (`fields: ['title', "
   + "'owner_id']`): the relation is carried by that column, so projecting it away leaves "
@@ -534,7 +534,7 @@ export type FullTextSearchParsed = z.infer<typeof FullTextSearchSchema>;
  * Updates (18 — #4286, ADR-0049 enforce-or-remove):
  * - `joins` / `windowFunctions` / `cursor` / `distinct` REMOVED (tombstoned;
  *   each rejection carries its replacement)
- * - `having` ENFORCED engine-side after aggregation
+ * - `having` ENFORCED on the aggregated groups
  *
  * @example
  * // Simple query: SELECT name, email FROM account WHERE status = 'active'
@@ -627,8 +627,8 @@ const BaseQuerySchema = z.object({
   /** Group By Clause */
   groupBy: z.array(GroupByNodeSchema).optional().describe('GROUP BY targets (strings or `{field, dateGranularity?}` objects for date bucketing)'),
   
-  /** Having Clause — enforced engine-side after aggregation (#4286 step 3). */
-  having: FilterConditionSchema.optional().describe('HAVING — filter over the AGGREGATED rows (aggregation aliases + groupBy projections); applied engine-side after aggregation'),
+  /** Having Clause — enforced on the aggregated groups, before they are ordered and cut (#4286 step 3, #47176). */
+  having: FilterConditionSchema.optional().describe('HAVING — filter over the AGGREGATED rows (aggregation aliases + groupBy projections); applied before the groups are ordered and cut'),
 
   /** Window functions — REMOVED from the request surface (#4286); the capability's door is `SqlDriver.findWithWindowFunctions()`. */
   windowFunctions: retiredKey(QUERY_WINDOW_FUNCTIONS_REMOVED),
@@ -651,7 +651,7 @@ const BaseQuerySchema = z.object({
  *   object: 'task',
  *   fields: ['title', 'assignee'],
  *   expand: {
- *     assignee: { object: 'user', fields: ['name', 'email'] },
+ *     assignee: { object: 'sys_user', fields: ['name', 'email'] },
  *     project: {
  *       object: 'project',
  *       expand: { org: { object: 'org' } }   // nested expand

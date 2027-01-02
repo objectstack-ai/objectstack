@@ -49,7 +49,7 @@
 import { runAfterBoot, type PluginContext } from '@objectstack/core';
 import type { IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { auditCrossingManagerLinks, formatCrossingManagerAuditReport } from './crossing-manager-audit.js';
-import { noticeRecordDepthsApply, readPermissionSets, type NoticeEngine } from './first-boot-notice.js';
+import { isNewDatabase, noticeRecordDepthsApply, readPermissionSets, type NoticeEngine } from './first-boot-notice.js';
 import { installManagerChainOrgGuard, type GuardableEngine } from './manager-chain-org-gate.js';
 import { HierarchyScopeResolver, incompleteReadNotice, unreadDepthLegNotice } from './resolver.js';
 import { validatePrivateHierarchyTenantScoping } from './tenant-scope-gate.js';
@@ -144,18 +144,26 @@ export function installHierarchy(ctx: PluginContext, engine: GuardableEngine): I
     );
   }
 
-  ctx.hook('kernel:bootstrapped', async () => {
-    await settleResolver(ctx, own);
-    await runTenantScopeGate(ctx, engine);
-  });
-  // Reads a whole table, so it does not hold the boot.
-  runAfterBoot(ctx, 'sharing: manager links across organizations', () => runCrossingManagerAudit(ctx, engine));
-  runAfterBoot(ctx, 'sharing: the record depths that begin to apply', () => noticeRecordDepthsApply({
+  const notice = () => noticeRecordDepthsApply({
     engine: engine as unknown as NoticeEngine,
     metadata: serviceOrNull(ctx, 'metadata'),
     distributionResolver: resolverInUse() !== own,
     logger: ctx.logger,
-  }));
+  });
+  let noticeSettled = false;
+  ctx.hook('kernel:bootstrapped', async () => {
+    await settleResolver(ctx, own);
+    // Only this boot can tell that the database is new, and a shutdown drops the
+    // after-boot tasks that have not started. Before the gate, which can refuse the boot.
+    if (isNewDatabase(engine as unknown as NoticeEngine)) {
+      await notice();
+      noticeSettled = true;
+    }
+    await runTenantScopeGate(ctx, engine);
+  });
+  // Reads a whole table, so it does not hold the boot.
+  runAfterBoot(ctx, 'sharing: manager links across organizations', () => runCrossingManagerAudit(ctx, engine));
+  runAfterBoot(ctx, 'sharing: the record depths that begin to apply', () => (noticeSettled ? undefined : notice()));
 
   return { resolverInUse };
 }

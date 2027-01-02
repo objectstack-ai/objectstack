@@ -165,8 +165,10 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
 const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
   'workbench:greeting': ({ summary, customize, sidebarExpand, t }) =>
     customize || sidebarExpand ? (
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-2 [&>button]:mt-0.5">
+      // The buttons take a line of their own once the greeting has less than
+      // 14rem left beside them.
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-2 [&>button]:mt-0.5">
           {sidebarExpand}
           <HomeGreeting summary={summary} t={t} />
         </div>

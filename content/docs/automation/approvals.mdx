@@ -2044,6 +2044,10 @@ window. A row stored with either shape before this check existed stays inert:
 correct its dates or its delegate (an organization owner or administrator can
 also delete it).
 
+An empty `valid_until` lasts until somebody ends the delegation, so the console's
+form asks before it saves one, and says whose new approvals go to whom and from
+when. The data API does not ask.
+
 A delegation belongs to the organization it is created in, and reroutes only the
 approvals opened in that organization; a request's organization is its record's.
 To cover approvals in two organizations, create a delegation in each. A

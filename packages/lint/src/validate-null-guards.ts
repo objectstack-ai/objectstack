@@ -31,7 +31,8 @@
  * An **ordering** (`< <= > >=`) or **arithmetic** (`+ - * / %`, unary `-`)
  * operator applied to an operand that
  *
- *  1. resolves to a declared field of the object (`record.<f>` / `previous.<f>`),
+ *  1. resolves to a declared field of the object (`record.<f>` / `previous.<f>`,
+ *     or the same read with a literal name in brackets, `record['<f>']`, #47965),
  *  2. that field is nullable — no `required: true`, no `defaultValue`, no
  *     default option, not an autonumber, and
  *  3. is not dominated by an explicit `!= null` / `== null` / `isBlank()` test
@@ -478,9 +479,9 @@ function isNullLiteral(node: unknown): boolean {
 }
 
 /**
- * `record.<field>` (or `previous.<field>`) → the field name; a bare name the
- * resolver flattens → that name; anything else — an index, any other bare id —
- * → null. A nested path `record.account.region` is a lookup traversal whose
+ * `record.<field>` (or `previous.<field>`), written with `.` or with a literal
+ * name in brackets → the field name; a bare name the resolver flattens → that
+ * name; anything else — a computed name, an index, any other bare id — → null. A nested path `record.account.region` is a lookup traversal whose
  * nullability this object's field list cannot decide, so it resolves only for
  * a resolver that asks for hops ([#43493], {@link hopFieldOf}).
  *
@@ -496,21 +497,17 @@ function fieldOf(node: unknown, r: Resolver): ResolvedField | null {
     if (typeof name !== 'string' || !r.bare.has(name)) return null;
     return { operand: name, field: name, key: `record.${name}` };
   }
-  if (node.op !== '.' && node.op !== '.?') return null;
-  const args = node.args as unknown;
-  if (!Array.isArray(args) || args.length < 2) return null;
-  const [recv, seg] = args as [unknown, unknown];
-  if (typeof seg !== 'string') return null;
-  if (!isNode(recv) || recv.op !== 'id') return null;
-  const root = (recv as AnyNode).args;
+  const member = memberOf(node, true);
+  if (!member || !isNode(member.receiver) || member.receiver.op !== 'id') return null;
+  const root = (member.receiver as AnyNode).args;
   if (typeof root !== 'string' || !r.roots.includes(root)) return null;
-  const operand = `${root}.${seg}`;
-  return { operand, field: seg, key: operand };
+  const operand = `${root}.${member.name}`;
+  return { operand, field: member.name, key: operand };
 }
 
 /**
  * [#44585] The field a null test proves something about: {@link fieldOf},
- * without the optional read `record.?<field>`. Measured on the engine, with the
+ * without the optional read `record.?<field>` (or `record[?'<field>']`). Measured on the engine, with the
  * field holding null: `isBlank(record.?a)` is FALSE (the optional itself is not
  * blank), so `!isBlank(record.?a) && record.a > 1` reaches the operator with
  * null and faults; `record.?a != null` and `== null` fault themselves, on every
@@ -522,7 +519,7 @@ function guardedFieldOf(node: unknown, r: Resolver): ResolvedField | null {
 }
 
 function isOptionalRead(node: unknown): boolean {
-  return isNode(node) && node.op === '.?';
+  return isNode(node) && (node.op === '.?' || node.op === '[?]');
 }
 
 /** [#46878] `<optional read>.orValue(<default>)` → the read and the default; anything else → null. */

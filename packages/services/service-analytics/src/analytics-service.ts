@@ -2049,7 +2049,7 @@ export class AnalyticsService implements IAnalyticsService {
   private readonly metadataReadableWithheldFields?: AnalyticsServiceConfig['getMetadataReadableWithheldFields'];
   /** One-shot flag for the no-declaration-probe stand-down warning. */
   private warnedNoObjectDeclaration = false;
-  /** Names {@link reportDatasetCatalogDefect} already reported (once each). */
+  /** What {@link reportDatasetCatalogDefect} already reported: a name, or a name and its reason where a language was named. */
   private readonly reportedCatalogDefects = new Set<string>();
   /** [#3867] One-shot flag for the {@link assertInferableCube} stand-down warning. */
   private warnedNoObjectRegistry = false;
@@ -3904,11 +3904,25 @@ export class AnalyticsService implements IAnalyticsService {
    * queried by nobody, so it is no entry of a catalogue (ADR-0100). Public so the
    * dataset tools report a saved dataset that fails its parse through the
    * same line (`dataset-tools.ts`).
+   *
+   * `locale` is given when the dataset is valid as written and its translation
+   * for that language is what refuses it: the line then names the language and
+   * not every caller. It is logged once per name and reason, so a second
+   * language with a defect of its own is reported too.
    */
-  reportDatasetCatalogDefect(name: string, error: unknown): void {
-    if (this.reportedCatalogDefects.has(name)) return;
-    this.reportedCatalogDefects.add(name);
+  reportDatasetCatalogDefect(name: string, error: unknown, locale?: string): void {
     const reason = error instanceof Error ? error.message : String(error);
+    const key = locale === undefined ? name : JSON.stringify([name, reason]);
+    if (this.reportedCatalogDefects.has(key)) return;
+    this.reportedCatalogDefects.add(key);
+    if (locale !== undefined) {
+      this.logger.warn(
+        `[Analytics] dataset AI catalogue: "${name}" is left out of list_datasets for callers in ${locale} — its ` +
+          `translation for that language is refused, and a query of it there with it (${reason}). The dataset is valid ` +
+          'as written: fix the translation. Reported once per defect.',
+      );
+      return;
+    }
     this.logger.warn(
       `[Analytics] dataset AI catalogue: "${name}" is left out of list_datasets for every caller — a query of ` +
         `it is refused whoever asks (${reason}). Fix the dataset definition; until then no AI caller sees it. ` +

@@ -52,15 +52,15 @@ async function fieldSays(lang: keyof typeof LOCALE, source: string, role: Role =
 
 /** [what is typed, the role, the spellings the advice names] */
 const CASES: Array<[string, Role, string[]]> = [
-  ['record.?a > 1', 'predicate', ['has(record.a) && record.a != null && (…)', 'record.?a.orValue(<default>)']],
-  ['record.?a * 2', 'value', ['has(record.a) && record.a != null ? (…) : <default>', 'record.?a.orValue(<default>)']],
+  ['record.?a > 1', 'predicate', ['has(record.a) && record.a != null && (…)', 'coalesce(record.?a.orValue(null), <default>)']],
+  ['record.?a * 2', 'value', ['has(record.a) && record.a != null ? (…) : <default>', 'coalesce(record.?a.orValue(null), <default>)']],
   ['record.?a == null', 'predicate', ['(!has(record.a) || record.a == null)']],
-  ['record.?t[0] > 1', 'predicate', ['record.?t[0].orValue(<default>)']],
-  ["record.?a == '{x}'", 'predicate', ['has(record.a) && record.a != null && (…)', 'record.?a.orValue(<default>)']],
+  ['record.?t[0] > 1', 'predicate', ['coalesce(record.?t[0].orValue(null), <default>)']],
+  ["record.?a == '{x}'", 'predicate', ['has(record.a) && record.a != null && (…)', 'coalesce(record.?a.orValue(null), <default>)']],
   [
     'record.?a > record.?b',
     'predicate',
-    ['has(record.a) && record.a != null && (…)', 'record.?a.orValue(<default>)', 'has(record.b) && record.b != null && (…)', 'record.?b.orValue(<default>)'],
+    ['has(record.a) && record.a != null && (…)', 'coalesce(record.?a.orValue(null), <default>)', 'has(record.b) && record.b != null && (…)', 'coalesce(record.?b.orValue(null), <default>)'],
   ],
 ];
 

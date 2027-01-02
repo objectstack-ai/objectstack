@@ -658,7 +658,8 @@ function main(argv: readonly string[]): void {
     process.exit(1);
   }
   console.log('build-migration-registry --self-test: ok');
-  if (argv.includes('--self-test')) process.exit(0);
+  // No `process.exit(0)`: in Node 24 it can wait for ever (nodejs/node#64274).
+  if (argv.includes('--self-test')) return;
 
   const templatePath = join(pkgRoot, TEMPLATE_PATH);
   const registryPath = join(pkgRoot, REGISTRY_PATH);

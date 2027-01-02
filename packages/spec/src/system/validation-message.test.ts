@@ -117,6 +117,7 @@ describe('validation message catalog — completeness', () => {
       value_domain_iana_time_zone: ['{{value}}'],
       value_domain_iso_4217_currency: ['{{value}}'],
       value_domain_iso_3166_alpha2: ['{{value}}'],
+      address_country_code: ['countryCode', '{{value}}'],
       // `invalid_date`'s range sentences (#20846) name the kind's years in
       // every locale — from parameters, so the refusing door's range decides them.
       invalid_date_range: ['{{firstYear}}', '{{lastYear}}'],
