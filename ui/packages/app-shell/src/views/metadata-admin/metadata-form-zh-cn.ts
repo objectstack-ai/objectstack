@@ -204,6 +204,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'currencyConfig.currencyMode': { label: '货币模式' },
       'currencyConfig.currencyField': { label: '币种字段' },
       'currencyConfig.defaultCurrency': { label: '默认货币' },
+      'currencyConfig.maxDecimals': { label: '超出币种的小数位' },
       step: { label: '步进值' },
       maxSize: { label: '最大文件大小' },
       accept: { label: '允许的文件类型' },
