@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DataSource, QueryParams } from '@object-ui/types';
+import { errorCodeIs, type DataSource, type QueryParams } from '@object-ui/types';
 
 /**
  * useRecordQuery — the shared record-query kernel behind record pickers.
@@ -111,6 +111,13 @@ export interface UseRecordQueryResult {
    */
   answeredSearch: string;
   sort: RecordQuerySort | null;
+  /**
+   * The field of the last sort the server refused (`INVALID_SORT`), until the
+   * next sort, search or reset (objectstack#48429). Such a refusal is no
+   * `error`: the records stay, and the query goes back to the sort that
+   * answered them.
+   */
+  refusedSort: string | null;
   /** Jump to a page (1-indexed). No-op unless `paginate` is set. */
   setPage: (page: number) => void;
   /** Set the search term; debounced, and resets to page 1. */
@@ -167,6 +174,10 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
   const [search, setSearchState] = useState('');
   const [answeredSearch, setAnsweredSearch] = useState('');
   const [sort, setSortState] = useState<RecordQuerySort | null>(null);
+
+  const [refusedSort, setRefusedSort] = useState<string | null>(null);
+  // The sort `records` were answered in, which a refused one gives way to.
+  const answeredSortRef = useRef<RecordQuerySort | null>(null);
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // objectui#10712 (objectui#10713) — the number of the latest `runQuery` call
@@ -247,9 +258,16 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
         setRecords(data);
         setTotal(result?.total ?? data.length);
         setAnsweredSearch(searchTerm);
+        answeredSortRef.current = sortArg;
         setHeldOrder((held) => (held?.of === objectName ? held : { of: objectName, order: defaultOrder }));
       } catch (err) {
         if (!isCurrent()) return;
+        if (sortArg && errorCodeIs(err, 'INVALID_SORT')) {
+          // The fetch effect reads again, in the order the records had.
+          setRefusedSort(sortArg.field);
+          setSortState(answeredSortRef.current);
+          return;
+        }
         setError(err instanceof Error ? err.message : String(err));
         setRecords([]);
         setAnsweredSearch(searchTerm);
@@ -289,6 +307,8 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     setAnsweredSearch('');
     setPageState(1);
     setSortState(null);
+    setRefusedSort(null);
+    answeredSortRef.current = null;
     setHeldOrder(null);
   }, [clearDebounce]);
 
@@ -318,6 +338,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
   const setSearch = useCallback(
     (query: string) => {
       setSearchState(query);
+      setRefusedSort(null);
       setPageState(1);
       clearDebounce();
       debounceTimer.current = setTimeout(() => {
@@ -332,6 +353,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
   }, []);
 
   const toggleSort = useCallback((field: string) => {
+    setRefusedSort(null);
     setSortState(prev =>
       prev && prev.field === field
         ? { field, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
@@ -341,6 +363,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
   }, []);
 
   const setSort = useCallback((next: RecordQuerySort | null) => {
+    setRefusedSort(null);
     setSortState(next);
     setPageState(1);
   }, []);
@@ -361,6 +384,7 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
     search,
     answeredSearch,
     sort,
+    refusedSort,
     setPage,
     setSearch,
     toggleSort,

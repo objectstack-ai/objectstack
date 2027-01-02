@@ -56,6 +56,7 @@ const ja = {
     recordCount_one: '{{count}} 件のレコード',
     recordCount_other: '{{count}} 件のレコード',
     pageOf: '{{total}} ページ中 {{current}} ページ',
+    sortRefused: '{{field}} では並べ替えできないため、並び順は変わっていません。',
     filters: 'フィルター',
     clear: 'クリア',
     yes: 'はい',

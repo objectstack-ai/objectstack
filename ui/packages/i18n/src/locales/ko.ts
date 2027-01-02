@@ -56,6 +56,7 @@ const ko = {
     recordCount_one: '레코드 {{count}}개',
     recordCount_other: '레코드 {{count}}개',
     pageOf: '{{total}}페이지 중 {{current}}페이지',
+    sortRefused: '{{field}} 기준으로는 정렬할 수 없어 순서가 바뀌지 않았습니다.',
     filters: '필터',
     clear: '지우기',
     yes: '예',

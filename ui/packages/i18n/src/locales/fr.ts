@@ -57,6 +57,7 @@ const fr = {
     recordCount_many: "{{count}} d'enregistrements",
     recordCount_other: '{{count}} enregistrements',
     pageOf: 'Page {{current}} sur {{total}}',
+    sortRefused: 'Impossible de trier par {{field}} : l’ordre n’a pas changé.',
     filters: 'Filtres',
     clear: 'Effacer',
     yes: 'Oui',

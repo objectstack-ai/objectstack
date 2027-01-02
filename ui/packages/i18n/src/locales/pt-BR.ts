@@ -57,6 +57,7 @@ const pt = {
     recordCount_many: '{{count}} de registros',
     recordCount_other: '{{count}} registros',
     pageOf: 'Página {{current}} de {{total}}',
+    sortRefused: 'Não é possível ordenar por {{field}}, por isso a ordem não mudou.',
     filters: 'Filtros',
     clear: 'Limpar',
     yes: 'Sim',
