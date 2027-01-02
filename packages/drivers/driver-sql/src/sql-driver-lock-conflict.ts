@@ -14,8 +14,8 @@
  *
  * A deadlock ends the whole transaction, so the unit of work has to be run
  * again and not the statement. Only the caller holds that unit, and hooks that
- * ran inside it may have acted outside the database. (The one transaction the
- * driver owns whole, the issue of an autonumber, is run again there.)
+ * ran inside it may have acted outside the database. (The issue of an autonumber,
+ * which the driver runs by itself, is run again there.)
  *
  * ## What the text says, and what it leaves out
  *
@@ -55,6 +55,9 @@ const NOTHING_STORED =
  */
 export const TRANSACTION_LOST = 'TRANSACTION_LOST';
 
+/** [#48587] This driver's own code too: an autonumber counter that was not free within `SqlDriver.autonumberWaitMs`. */
+export const AUTONUMBER_WAIT = 'AUTONUMBER_WAIT';
+
 const SAYS: ReadonlyMap<unknown, string> = new Map([
   // PostgreSQL: deadlock_detected, lock_not_available, serialization_failure.
   ['40P01', DEADLOCK],
@@ -64,6 +67,7 @@ const SAYS: ReadonlyMap<unknown, string> = new Map([
   ['ER_LOCK_DEADLOCK', DEADLOCK],
   ['ER_LOCK_WAIT_TIMEOUT', LOCK_WAIT],
   [TRANSACTION_LOST, EARLIER_STEP],
+  [AUTONUMBER_WAIT, LOCK_WAIT],
 ]);
 
 /**
