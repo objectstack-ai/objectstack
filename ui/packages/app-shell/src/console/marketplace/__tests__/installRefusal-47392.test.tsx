@@ -114,6 +114,7 @@ const CASES: Array<[string, Error, string, 'version' | 'version-or-installed' | 
   ['MANIFEST_CONFLICT with several holders', thrown('MANIFEST_CONFLICT', 409, { heldElsewhere: [holder('com.acme.one', { alsoHeldBy: ['com.acme.two'] })] }), 'refused.held', null],
   ['RESOURCE_CONFLICT with a copy', thrown('RESOURCE_CONFLICT', 409, { namespace: 'psa', base: 'com.acme.psa-copy' }), 'refused.copyHeld', null],
   ['RESOURCE_CONFLICT with a name', thrown('RESOURCE_CONFLICT', 409, { datasource: 'main' }), 'refused.nameTaken', null],
+  ['PACKAGE_HAS_NO_RELEASE', thrown('PACKAGE_HAS_NO_RELEASE', 409), 'refused.noRelease', null],
   ['INSTALL_MODE_NOT_PERMITTED', thrown('INSTALL_MODE_NOT_PERMITTED', 422), 'refused.mode', null],
   ['UNMANAGED_INSTALL_WALLED_POSTURE', thrown('UNMANAGED_INSTALL_WALLED_POSTURE', 409), 'refused.copyShared', null],
   ['FORBIDDEN', thrown('FORBIDDEN', 403), 'refused.forbidden', null],

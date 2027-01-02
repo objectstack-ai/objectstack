@@ -88,7 +88,7 @@ import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hi
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, olderCustomizationShownAgain, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
-import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { packagesStoringRowBeside, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { storedSpecInvalidRemedy } from './protocol-stored-spec-invalid-remedy.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -799,7 +799,10 @@ export class ProtocolDiffDeleteLoadFacet {
                 // ({@link packagelessAddress}), read from the rows at the state
                 // it removes: the one package those rows are bound to, the
                 // package-unbound row when they are bound to none, and a
-                // refusal when they are bound to two or more. A draft discard
+                // refusal when they are bound to two or more. [#48176] One state
+                // differs from the save: {@link bareRemovalTakesEnvironmentRow}
+                // takes the unbound row where two enabled packages hold the
+                // name. A draft discard
                 // reads the draft rows, so it removes the draft that exists,
                 // wherever the draft save put it (#11087).
                 //
@@ -2143,7 +2146,7 @@ export class ProtocolDiffDeleteLoadFacet {
             // [ADR-0146 D3] Beside one enabled holder, a row names that holder's pair.
             const report = () => host.reportSealedOverlayRows(sealedOverlays
                 .filter((record) => !servedByItsPackage(record))
-                .map((record) => sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name))));
+                .map((record) => ({ ...sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name)), beside: packagesStoringRowBeside(records, record) })));
             if (options.holdSealedOverlayReport !== true) report();
             else if (sealedOverlays.length > 0) sealedOverlayReport = report;
         } catch (e: unknown) {

@@ -19,8 +19,7 @@
  * The gate shipped here (PR #6209) because the engine's lowering seam is the
  * one place every query passes through *on its way to a driver through the
  * engine*. That last clause was the hole: a caller that lowers a filter with
- * `parseFilterAST` and calls a driver directly — `InMemoryDriver.find()`, which
- * is what an embedder does and what this repo's own driver conformance suites
+ * `parseFilterAST` and calls a driver directly — what an embedder does and what this repo's own driver conformance suites
  * do — never reaches this seam. mingo's coercion of a non-array `$in`/`$nin`
  * operand hid it until mingo 7.2.3 removed the coercion; from 7.2.4 on the same
  * input escapes as a raw `TypeError` with no `code` and no `status`. So the
@@ -57,7 +56,7 @@ import { ENGINE_FIXED_READ_LEAF_BRANDS, collectFixedReadLeaves } from './fixed-r
  *
  * `Date` and other class instances are comparands even though `typeof` calls
  * them objects, and an array is a comparand at this position too (it is what a
- * list operator is FOR). Same classification `driver-memory`'s gate makes.
+ * list operator is FOR).
  */
 function isFilterNode(value: unknown): value is Record<string, unknown> {
   return (
@@ -79,8 +78,7 @@ function isFilterNode(value: unknown): value is Record<string, unknown> {
  * of five that no conformance table drove. It calls this now, so the two
  * objectql refusal sites cannot answer one mistake with two envelopes.
  *
- * The twin outside this package is `driver-memory`'s `unsupportedFilterError`
- * (`filter-refusal.ts`), which carries the cross-driver rationale.
+ * The twin outside this package is `driver-sql`'s `unsupportedFilterError`.
  */
 export function invalidFilterError(message: string, refusal?: Readonly<Record<string, unknown>>): Error {
   const err = new Error(message) as Error & { code?: string; status?: number; httpStatus?: number; refusal?: unknown };
@@ -481,8 +479,8 @@ export function assertFilterIsMaterializable(
   // and plain-scalar heads matched ZERO rows on all three drivers in the
   // #8371 measurement, so this refusal takes nothing from anyone — it renames
   // a silent wrong answer into a loud one. A head the classifier answers
-  // `null` for — structured/JSON (⛔ the ruling's deliberate carve-out, live
-  // on memory and mongodb), arrays, files, or a head not in this field map —
+  // `null` for — structured/JSON (⛔ the ruling's deliberate carve-out),
+  // arrays, files, or a head not in this field map —
   // passes through unchanged, the same fail-open direction the collector
   // documents.
   const judgedDotted = dotted.filter(

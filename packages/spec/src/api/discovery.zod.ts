@@ -69,7 +69,7 @@ export const ServiceInfoSchema = lazySchema(() => z.object({
   /** Route path (only present if enabled) */
   route: z.string().optional().describe('e.g. /api/v1/analytics'),
   /** Implementation provider name */
-  provider: z.string().optional().describe('e.g. "objectql", "plugin-redis", "driver-memory"'),
+  provider: z.string().optional().describe('e.g. "objectql", "plugin-redis", "driver-sql"'),
   /** Service version */
   version: z.string().optional().describe('Semantic version of the service implementation (e.g. "3.0.6")'),
   /** Human-readable reason if unavailable */

@@ -235,7 +235,7 @@ describe('the decision that ends an approval tells its submitter (approval.appro
     expect(told.map((e) => [e.topic, e.audience])).toEqual([['approval.approved', ['u_sub']]]);
     expect(told[0].payload).toEqual({
       title: 'Request approved',
-      body: 'Your Deal won was approved.',
+      body: 'Deal won was approved.',
       actionUrl: `/system/approvals?request=${encodeURIComponent(req.id)}`,
       // [#30509] The approval e-mail's link (relative: no public origin here).
       approvalUrl: `/system/approvals?request=${encodeURIComponent(req.id)}`,
@@ -254,7 +254,7 @@ describe('the decision that ends an approval tells its submitter (approval.appro
     expect(told.map((e) => [e.topic, e.audience])).toEqual([['approval.rejected', ['u_sub']]]);
     expect(told[0].payload).toEqual({
       title: 'Request rejected',
-      body: `Your Deal lost was rejected.\n\n${REJECT_NOTE}`,
+      body: `Deal lost was rejected.\n\n${REJECT_NOTE}`,
       actionUrl: `/system/approvals?request=${encodeURIComponent(req.id)}`,
       // [#30509] The approval e-mail's link (relative: no public origin here).
       approvalUrl: `/system/approvals?request=${encodeURIComponent(req.id)}`,

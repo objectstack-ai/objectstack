@@ -713,8 +713,8 @@ function isMultiValueField(def: FieldDef): boolean {
  * some of them follow.
  *
  * So this consumes the **shared vocabulary** instead, which is exactly what the
- * two blessed consumers of `FILTER_OPERATORS` already do (`driver-memory`'s
- * `SUPPORTED_FIELD_OPERATORS` and `service-analytics`' coverage test — the
+ * two blessed consumers of `FILTER_OPERATORS` already do (`driver-sql`'s and
+ * `service-analytics`' coverage tests — the
  * spec's own note calls deriving enforcement from it "the right design"). An
  * operator added to the protocol is refused here the same day it is declared,
  * with nothing to remember.
@@ -910,8 +910,7 @@ function isInReadonlyScope(name: string, def: FieldDef, scope: ReadonlyValueScop
  * unique constraint — its own `unique`, or membership in a declared
  * `indexes[]` entry whose `unique` asks for one (`isUniqueDeclared`, the
  * predicate the drivers build their constraints by) — is `null` from the door
- * on. Every driver's unique constraint is NULL-distinct (driver-sql's index,
- * the memory driver's key model), so a cleared value then holds no value to
+ * on. Every driver's unique constraint is NULL-distinct (driver-sql's index), so a cleared value then holds no value to
  * the index as well as to the reader; stored as `''` it was a value, and the
  * second record cleared was refused `409 UNIQUE_VIOLATION` although neither
  * held one. Its own edges, each deliberate:

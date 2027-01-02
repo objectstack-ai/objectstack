@@ -1466,9 +1466,9 @@ export interface ActionResult {
    * The success is a HAND-OFF, not a completion: the action opened a follow-up
    * surface that owns the rest — a `flow` run paused at a screen (the flow
    * runner finishes it) or one that ended refused (the refusal notice says
-   * why). The runner performs no post-success hop (`ActionSchema.onSuccess`)
-   * for it: the hop follows a result the action completed with, and a hand-off
-   * has none. `silent` is a different fact, about the toast alone — a run that
+   * why). The runner opens no result dialog (`ActionSchema.resultDialog`) and
+   * performs no post-success hop (`ActionSchema.onSuccess`) for it: both read
+   * a result the action completed with, and a hand-off has none. `silent` is a different fact, about the toast alone — a run that
    * completes with the flow's own success copy is `silent` and still hops.
    */
   handedOff?: boolean;

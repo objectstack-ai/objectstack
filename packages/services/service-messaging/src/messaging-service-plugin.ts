@@ -5,7 +5,13 @@ import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } 
 import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, readOrganizationTextLocale, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { OWNERSHIP_QUEUE_SERVICE, type IDataEngine, type IHttpServer } from '@objectstack/spec/contracts';
+import {
+    OWNERSHIP_QUEUE_SERVICE,
+    POSITION_COMPANY_HOLDERS_SERVICE,
+    type IDataEngine,
+    type IHttpServer,
+    type IPositionCompanyHoldersService,
+} from '@objectstack/spec/contracts';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
@@ -438,6 +444,14 @@ export class MessagingServicePlugin implements Plugin {
             getOwnershipQueues: () => {
                 try {
                     return ctx.getService<QueueMemberSource>(OWNERSHIP_QUEUE_SERVICE);
+                } catch {
+                    return undefined;
+                }
+            },
+            // Resolved on every use for the same reason, from the same plugin.
+            getPositionCompanyHolders: () => {
+                try {
+                    return ctx.getService<IPositionCompanyHoldersService>(POSITION_COMPANY_HOLDERS_SERVICE);
                 } catch {
                     return undefined;
                 }

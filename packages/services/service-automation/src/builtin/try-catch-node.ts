@@ -23,7 +23,9 @@ import { carriedRunStop } from '../continue-on-error.js';
  * message }`, plus `code` (commit c5a7448d5) when the failing node's own result set a
  * platform-classified one (e.g. `create_record`'s `DUPLICATE_RECORD`), so the
  * catch region can branch on `{$error.code}` instead of only ever seeing a
- * string, plus `iteration` and `item` (#14456) when the container is running
+ * string, plus `userMessage` and `innerRefusal` when the region's last attempt
+ * met a refusal, so it can show the refusal's sentence without the node and
+ * operation prefixes, plus `iteration` and `item` (#14456) when the container is running
  * inside a `loop` body, so a caught per-row failure names the ROW it lost and
  * not merely that one was lost. Both regions are self-contained single-entry/single-exit sub-graphs
  * validated at `registerFlow()`, executed in the **enclosing variable scope**
@@ -75,7 +77,7 @@ export function registerTryCatchNode(engine: AutomationEngine, ctx: PluginContex
             description: 'Handler region run when the try region fails',
             properties: { nodes: { type: 'array' }, edges: { type: 'array' } },
           },
-          errorVariable: { type: 'string', description: 'Variable holding the caught error in the catch region (default `$error`, read as `{{ $error.message }}`). It carries the id of this Try / Catch node (`nodeId`), the failure message, which normally names the step that failed (`message`), the platform error code when that step reported one (`code`), and, when the failure happened inside a loop, the zero-based pass number (`iteration`) and the item being processed (`item`)' },
+          errorVariable: { type: 'string', description: 'Variable holding the caught error in the catch region (default `$error`, read as `{{ $error.message }}`). It carries the id of this Try / Catch node (`nodeId`), the failure message, which normally names the step that failed (`message`), the platform error code when that step reported one (`code`), when the step was refused, the sentence marked for an end user (`userMessage`) and the refusal itself without the step prefixes (`innerRefusal`, its `code` and `message`), and, when the failure happened inside a loop, the zero-based pass number (`iteration`) and the item being processed (`item`)' },
           retry: {
             type: 'object',
             properties: {
@@ -276,10 +278,16 @@ export function registerTryCatchNode(engine: AutomationEngine, ctx: PluginContex
         // key would still regress a catch region's ability to branch on
         // `{$error.code}`; its absence means "no classified code", never
         // "nothing failed".
+        // `userMessage` / `innerRefusal` are the last attempt's, picked by name:
+        // `lastCarried` also holds the engine's own marks (a hook fault, a run
+        // stop), which are not for the author.
+        const { userMessage, innerRefusal } = lastCarried;
         const errorValue: TryCatchErrorValue = {
           nodeId: node.id,
           message: lastError,
           ...(lastErrorCode ? { code: lastErrorCode } : {}),
+          ...(userMessage !== undefined ? { userMessage } : {}),
+          ...(innerRefusal !== undefined ? { innerRefusal } : {}),
           ...(loopFrame ? { iteration: loopFrame.iteration, item: loopFrame.item } : {}),
         };
         variables.set(errorVariable, errorValue);

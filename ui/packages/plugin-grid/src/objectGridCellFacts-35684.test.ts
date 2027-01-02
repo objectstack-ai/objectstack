@@ -155,6 +155,19 @@ describe('the editor, Backspace and the commit rules a cell is given (objectstac
     expect(judged(perRecord, 1.234, { code: 'KWD' })).toBeNull();
     expect(judged(perRecord, 1.234, { code: 'USD' })).toBe('validation.decimalPlaces|field=Amount,places=2');
     expect(judged(perRecord, 1.234, { code: null }, 'USD')).toBeNull();
+    // `maxDecimals` (objectstack#48129): `any` has no limit, `currency` the server's.
+    const declaring = (maxDecimals: string, config: object) => ({ type: 'currency', label: 'Amount', currencyConfig: { ...config, maxDecimals } });
+    for (const [code, amount, said] of [
+      ['USD', 10.999, 'validation.decimalPlaces|field=Amount,places=2'],
+      ['JPY', 10.5, 'validation.wholeNumber|field=Amount'],
+      ['KWD', 1.2345, 'validation.decimalPlaces|field=Amount,places=3'],
+    ] as const) {
+      const config = { currencyMode: 'fixed', defaultCurrency: code };
+      expect(judged(declaring('any', config), amount), code).toBeNull();
+      expect(judged(declaring('currency', config), amount), code).toBe(said);
+    }
+    expect(judged(declaring('currency', { currencyMode: 'dynamic' }), 10.999)).toBeNull();
+    expect(judged(declaring('currency', { currencyMode: 'dynamic' }), 10.999, {}, 'USD')).toBe('validation.decimalPlaces|field=Amount,places=2');
     // Another number type keeps its own rules.
     expect(judged({ type: 'number', label: 'Amount' }, 10.999)).toBeNull();
   });

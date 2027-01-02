@@ -215,7 +215,7 @@ type FieldDef = {
  * [#46052] The columns a stored `expression` reads as `null` when the STORED
  * row it is computed over does not carry them: the field map
  * {@link materializeDeclaredFields} is handed for that row. A driver that
- * keeps only written keys (memory, mongodb) returns such a row; a SQL one
+ * keeps only written keys returns such a row; a SQL one
  * carries every column, so there it adds nothing.
  *
  * For a row as the driver returned it, which is what every update computes

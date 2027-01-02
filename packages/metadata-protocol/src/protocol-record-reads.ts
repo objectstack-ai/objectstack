@@ -1036,11 +1036,19 @@ export async function searchAll(
         // fallback for consumers without an answer (treat every field with a
         // `maskingRule` as not queryable), this sweep leaves that judgement to
         // the engine's predicate guard on `find`, which can only refuse.
+        //
+        // The recency sort below is the sweep's own choice too, and the same
+        // guard refuses a sort by a column the caller may not query, so one
+        // object with a hidden `updated_at` failed the whole search. That
+        // object is read without the sort: the driver then pages it by its
+        // key, an order that says nothing about when a record changed.
         let searchableFields = declaredSearchFields;
+        let sortByRecency = true;
         if (getQueryableFields) {
             const queryable = await getQueryableFields(obj.name);
             if (queryable !== undefined) {
                 const allowed = new Set(queryable);
+                sortByRecency = !hasField('updated_at') || allowed.has('updated_at');
                 searchableFields = declaredSearchFields.filter((f) => allowed.has(f));
                 if (searchableFields.length === 0) continue;
             }
@@ -1069,7 +1077,7 @@ export async function searchAll(
                 search: q,
                 ...(narrowed ? { searchFields: searchableFields } : {}),
                 limit: perObject,
-                orderBy: [{ field: 'updated_at', order: 'desc' }],
+                ...(sortByRecency ? { orderBy: [{ field: 'updated_at', order: 'desc' }] } : {}),
             };
             if (request.context !== undefined) opts.context = request.context;
 

@@ -34,7 +34,8 @@
  * the save's own reference checks through the seams a package publish hands
  * its batch through (the authoring gate's `pending`, the object and
  * datasource names, the seed's objects). ⛔ Only the earlier ones: an item
- * that names one written after it is refused by its save, and so here.
+ * that names one written after it is refused by its save, and so here, unless
+ * the request states it to both (`plannedObjectNames`, `plannedDatasets`).
  *
  * A check that has no such seam and reads only what is live now would refuse
  * an item for a state the earlier items change, so its refusal is not
@@ -260,8 +261,12 @@ function earlierOverrides(
     const asks = <K extends keyof ProtocolHost>(value: ProtocolHost[K]): PropertyDescriptor => ({ value });
     return {
         assertRuntimeAuthoringRules: asks<'assertRuntimeAuthoringRules'>((evt) => gate.assertRuntimeAuthoringRules({
-            // [#46730] The objects the request writes later, by name, stay stated beside the earlier items.
-            ...evt, pending: { ...pending, ...(evt.pending?.objectNames !== undefined ? { objectNames: evt.pending.objectNames } : {}) },
+            // [#46730, #48282] What the request states that it writes: each list is the whole step's, and stands in place of the earlier items'.
+            ...evt, pending: {
+                ...pending,
+                ...(evt.pending?.objectNames !== undefined ? { objectNames: evt.pending.objectNames } : {}),
+                ...(evt.pending?.datasets !== undefined ? { datasets: evt.pending.datasets } : {}),
+            },
         })),
         unknownDatasourceSaveRefusal: asks<'unknownDatasourceSaveRefusal'>((type, item, name, _pending, face) =>
             host.unknownDatasourceSaveRefusal(type, item, name, datasources, face)),

@@ -151,7 +151,7 @@ describe('[#32279] long data-door refusals answer a head and a hint — sqlite',
       name: 'distinct',
       body: { distinct: true },
       field: 'query.distinct', code: 'invalid_type', names: '`query.distinct`',
-      prescription: 'silently degraded', hintLength: 644,
+      prescription: 'silently degraded', hintLength: 637,
     },
     {
       name: 'where.title.$in: a scalar',

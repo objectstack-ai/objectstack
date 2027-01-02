@@ -103,6 +103,7 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   // (no such key in `en`) — which is that guard doing its job.
   'publicForm.poweredBy': 'Powered by ObjectStack — product attribution; ja keeps the English wordmark line.',
   'auth.shell.poweredBy': 'Powered by ObjectStack — the Community Console sign-in page attribution; ja keeps the English wordmark line, as publicForm.poweredBy does.',
+  'auth.shell.poweredByProduct': 'Powered by {{product}} — the register page footer attribution; zh and ja keep the English wordmark line, the wording the maintainer chose for the Chinese page too.',
   'console.studio.title': 'App Studio — the product name (ADR-0084); zh writes 应用搭建, the other packs keep the Latin one (objectui#11863).',
   'connectAgent.doubao.title': 'Doubao Work — the product name; zh writes the vendor\'s own Chinese name, the other packs keep the Latin one.',
   'connectAgent.qwenwork.title': 'QwenWork — the product name; zh writes the vendor\'s own Chinese name, the other packs keep the Latin one.',

@@ -1334,7 +1334,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    *    name (ADR-0062), and it is not a federation source, so its tables are not
    *    introspected: that costs a round trip per table of the platform database
    *    and answers nothing the connection question needs. No `tableCount`.
-   *  - a driver with no `introspectSchema` (memory, mongodb). Its connected
+   *  - a driver with no `introspectSchema` (a plugin's may have none). Its connected
    *    datasource was called failed. It now answers the same health probe, and
    *    the missing `tableCount` is the whole of what it cannot say.
    *

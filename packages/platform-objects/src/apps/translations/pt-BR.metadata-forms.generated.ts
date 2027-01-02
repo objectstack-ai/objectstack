@@ -564,11 +564,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "Origem da empresa",
-        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido uma única vez, na criação do registro."
+        helpText: "Quais registros relacionados dão a empresa a um registro, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido na criação do registro e de novo quando uma atualização dá um proprietário a um registro sem empresa."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de busca",
-        helpText: "Nomes dos campos de busca deste objeto, na ordem em que são consultados. O primeiro que está preenchido e cujo registro tem empresa a dá ao registro novo."
+        helpText: "Nomes dos campos de busca deste objeto, na ordem em que são consultados. O primeiro que está preenchido e cujo registro tem empresa a dá ao registro."
       },
       sharingModel: {
         label: "Modelo de compartilhamento",
@@ -960,6 +960,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "currencyConfig.defaultCurrency": {
         label: "Moeda padrão",
         helpText: "A única moeda de um campo no modo fixed, como um código ISO 4217 de três caracteres (por exemplo USD, EUR). Obrigatória no modo fixed; nada a preenche. Não é lida no modo dynamic; recusada no modo record."
+      },
+      "currencyConfig.maxDecimals": {
+        label: "Mais casas decimais que a moeda",
+        helpText: "O que acontece com um valor que tem mais casas decimais que a sua moeda (2 em USD, 0 em JPY, 3 em KWD). Não declarado: o servidor o grava como foi enviado e o console pede um mais curto. Recusado em uma fórmula e em um campo calculado.",
+        options: {
+          currency: "Recusar — em toda gravação",
+          any: "Permitir — por exemplo, um preço unitário"
+        }
       },
       step: {
         label: "Incremento",

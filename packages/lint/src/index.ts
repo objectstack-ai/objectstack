@@ -109,6 +109,13 @@ export {
 } from './validate-dataset-member-translations.js';
 export type { DatasetMemberTranslationFinding } from './validate-dataset-member-translations.js';
 
+// [#48415] A dataset synonym that hides another member's published translated label.
+export {
+  validateDatasetSynonymTranslations,
+  DATASET_SYNONYM_HIDES_TRANSLATED_LABEL,
+} from './validate-dataset-synonym-translations.js';
+export type { DatasetSynonymTranslationFinding } from './validate-dataset-synonym-translations.js';
+
 // [#46940] A report, widget or chart that groups a balance measure in a way its
 // query is refused for.
 export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';

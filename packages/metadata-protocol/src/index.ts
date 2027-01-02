@@ -414,6 +414,7 @@ export type { MetadataHostEngine } from './host-engine.js';
 export { isWritablePackage, READ_ONLY_PACKAGE_SCOPES } from './package-writability.js';
 export { refuseNamespaceObjectNameClashes } from './protocol-save-door-refusals.js';
 export { judgeMetaItemSave, type EarlierMetaItem, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
+export { plannedDatasetsOf } from './planned-datasets.js';
 export { undoableMetaItemSaves, type LeftBehind, type MetaItemSavesUndo, type NotUndoneItem, type NotUndoneReason, type UndoableMetaItemSaves, type UndoneItem } from './protocol-undo-saves.js';
 // [ADR-0150 D5, epic #31527 child G1] The qualified by-name path's reading:
 // the sub-resource literals that keep their route (`/meta/:type/:name/history`),

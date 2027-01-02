@@ -132,6 +132,13 @@ export const fieldForm = defineMetadataForm({
             // ADR-0144 D2 — the record-mode pointer, a sibling field or (as amended) a parent path.
             { field: 'currencyField', type: 'text', helpText: 'Record mode only, and required there: the field on this object holding each record\'s ISO 4217 code — a text field with valueDomain iso_4217_currency, conventionally currency_code. On a master-detail child it may instead name the parent\'s code field as <master_detail field>.<parent code field> (e.g. invoice.currency_code): the record then follows its parent\'s currency, and a change of the parent\'s code is refused while such a child exists.' },
             { field: 'defaultCurrency', type: 'text', helpText: 'The one currency of a fixed-mode field, as a three-character ISO 4217 code (e.g. USD, EUR). Required in fixed mode; nothing fills one in. Not read in dynamic mode; refused in record mode.' },
+            // #48129 — what a write with more decimals than the currency's gets. The
+            // spec refuses the key on a formula and on a field with an `expression`;
+            // a row in here is judged against `currencyConfig`, so it cannot hide for one.
+            { field: 'maxDecimals', label: 'More decimals than the currency', type: 'select', helpText: 'What happens to an amount with more decimals than its currency has (2 for USD, 0 for JPY, 3 for KWD). Not declared: the server stores it as sent, and the Console asks for a shorter one. Refused on a formula and on a computed field.', options: [
+              { label: 'Refuse — by every write', value: 'currency' },
+              { label: 'Allow — e.g. a unit price', value: 'any' },
+            ] },
           ],
         },
         // Every `visibleWhen` below is a MEANINGFULNESS gate, not a parse gate:

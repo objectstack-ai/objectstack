@@ -76,10 +76,10 @@
  * ## Who evaluates the leaf
  *
  * The composed leaf is ADR-0139's: `driver-sql` (every dialect, Turso and
- * the WASM SQLite face included) compiles it into a nested subquery;
- * `driver-memory` evaluates it in process. Each says so with the
+ * the WASM SQLite face included) compiles it into a nested subquery,
+ * and says so with the
  * `DriverCapabilities.readableIdsLeaf` bit ({@link driverCompilesReadableIdsLeaf}).
- * A driver without the bit (MongoDB, OData) is never handed one by this
+ * A driver without the bit (OData) is never handed one by this
  * lowering: the condition is refused before anything is planned or read
  * (`relation-filter-lowering.ts`#`relationSemiJoinDriverRefusal`), `INVALID_FILTER` / 400, rather
  * than reaching the driver and failing there as a composition fault.
@@ -222,7 +222,7 @@ export function readScopeDriverRefusal(object: string, target: string, driverNam
     `planReadScope('${object}'): a read scope over '${target}' cannot run on the driver of '${object}' `
     + `('${driverName}'), which compiles no semi-join of '${target}'. Read '${target}' yourself, then match `
     + `the column against its ids with { "$in": [ID, …] }. The scope was NOT applied and nothing was read. `
-    + 'A driver that declares the readableIdsLeaf capability (the SQL drivers, the in-memory driver) '
+    + 'A driver that declares the readableIdsLeaf capability (the SQL drivers) '
     + 'runs it as one statement.',
   );
 }

@@ -1633,8 +1633,8 @@ id → stored `docHash`), then walks the object's rows page by page:
   in-flight event sync of the same document. `purged` counts the deletions.
 - **Record ids are text.** The knowledge service treats a record id as text:
   the purge reads the record id back from the document id as text and
-  re-reads by that text. A caller-supplied numeric id on driver-mongodb or
-  driver-memory, which do not equate `'5'` with `5`, is not supported. Such a
+  re-reads by that text. A caller-supplied numeric id on a
+  driver that does not equate `'5'` with `5` is not supported. Such a
   row is not found by that re-read; if it was restored (or came back into
   `where`) after the walk read past it, its document is deleted. The row
   itself is untouched, and its document returns at the row's next event or the

@@ -273,3 +273,8 @@ export type { PlacementJob, PlacementSlot } from './extension-placement-order.js
 // the rules `os pull` and `os sync` merge the files and the environment by, and
 // Studio an edit and what went live since its editor was opened.
 export { ORDERED_MAPS, isOrderedMap, mergeValues, sameValue, valueText, type Side } from './merge-values.js';
+
+// Which apps a person is offered: the service slot `@objectstack/rest` fills
+// and `GET /me/apps` (`@objectstack/plugin-hono-server`) asks.
+export { APP_OFFER_SERVICE } from './app-offer.js';
+export type { AppOfferRequest, IAppOfferService } from './app-offer.js';

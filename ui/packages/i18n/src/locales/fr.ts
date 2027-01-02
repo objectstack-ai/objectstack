@@ -3796,9 +3796,9 @@ const fr = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Mot de passe",
-      passwordPlaceholder: "Créer un mot de passe (min. {min} caractères)",
+      passwordPlaceholder: "Au moins {min} caractères",
       confirmPasswordLabel: "Confirmer le mot de passe",
-      confirmPasswordPlaceholder: "Confirmez votre mot de passe",
+      confirmPasswordPlaceholder: "Répétez-le",
       passwordMismatchError: "Les mots de passe ne correspondent pas",
       passwordTooShortError: "Le mot de passe doit contenir au moins {min} caractères",
       nameRequiredError: 'Saisissez votre nom',
@@ -3973,6 +3973,7 @@ const fr = {
     shell: {
       tenantHostHint: "Vous vous connectez à ce système",
       poweredBy: "Propulsé par ObjectStack",
+      poweredByProduct: "Propulsé par {{product}}",
     },
     layout: {
       headline: "Créez des applications métier puissantes, plus vite.",
