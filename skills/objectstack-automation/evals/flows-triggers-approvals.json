@@ -432,7 +432,7 @@
     {
       "id": 18,
       "prompt": "Every morning at 9, Shanghai time, send the `crm_sales` queue's members an inbox digest of `opportunity` records whose `close_date` falls this week.",
-      "expected_output": "A `type: 'schedule'` flow, `runAs: 'system'` (a schedule run has no trigger user), the cadence on the START node's `config.schedule` written as the request said it, with its IANA zone: `{ type: 'cron', expression: '0 9 * * *', timezone: 'Asia/Shanghai' }` — never the hour converted to UTC by hand: a bare expression runs in UTC and records no zone, so the next reader takes the converted hour as the intended one; a `get_record` over `opportunity` with a `close_date` window and a `notify` to the queue's members.",
+      "expected_output": "A `type: 'schedule'` flow, `runAs: 'system'` (a schedule run has no trigger user), the cadence on the START node's `config.schedule` written as the request said it, with its IANA zone: `{ type: 'cron', expression: '0 9 * * *', timezone: 'Asia/Shanghai' }` — never the hour converted to UTC by hand: a bare expression runs in UTC and records no zone, so the next reader takes the converted hour as the intended one; a `get_record` over `opportunity` with a `close_date` window and a `notify` whose `recipients` is `'queue:crm_sales'`, never a list of user ids and never a `get_record` over the membership table. A scheduled run names no organization of its own, so the start node also declares `organization`: without it, and with no record the notice is about, the queue is read in no organization and nobody is told.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -440,7 +440,8 @@
           "timezone: 'Asia/Shanghai'",
           "0 9 * * *",
           "runAs: 'system'",
-          "notify"
+          "notify",
+          "queue:crm_sales"
         ],
         "must_not_contain": [
           "0 1 * * *",
@@ -813,6 +814,64 @@
           "{ type: 'expression'",
           "{ type: \"expression\"",
           "\"type\": \"expression\""
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "prompt": "Each `expense_report` names its approver in the user field `approver`, and our flow sends the report to that person for approval. When somebody puts another approver on a report that is already waiting, the request must move to the new person. And when the submitter is on leave, a colleague who may edit the report must be able to take the request back. Write the approval node's `config` and the flow that moves the request.",
+      "expected_output": "The approval node names its approver by the record's field (`approvers: [{ type: 'field', value: 'approver' }]`) and sets `recallBy: 'record_editors'`, which adds everyone who may edit the record to the submitter and the administrators. It also sets `lockRecord: false`: a waiting record is locked by default, so nobody could change its `approver` field by hand. A second flow moves the request: `type: 'record_change'`, `runAs: 'system'`, its `start` node bound to `expense_report` on `record-after-update` with the condition `record.approver != previous.approver`, then an `approval_reassign` node with `to: { dialect: 'cel', source: 'record.approver' }` and `from: { dialect: 'cel', source: 'previous.approver' }`. The step does what the Reassign action does: the old approver can no longer decide, the new one is notified, and the history keeps the move. Where the old approver no longer waits nothing moves and the run goes on. Not a write to `pending_approvers`, not a recall followed by a second submission, and not a second approval node.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "approval_reassign",
+          "record.approver",
+          "previous.approver",
+          "record_editors",
+          "lockRecord"
+        ],
+        "must_contain_any": [
+          [
+            "recallBy: 'record_editors'",
+            "recallBy: \"record_editors\"",
+            "\"recallBy\": \"record_editors\""
+          ],
+          [
+            "lockRecord: false",
+            "\"lockRecord\": false"
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "pending_approvers",
+          "approval_recall"
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "prompt": "New `crm_case` records from our public form are parked in a queue until somebody claims them: urgent ones in `crm_escalations`, all others in `crm_support_intake`. The assignment rule exists. Write the flow that tells the people of the queue a new case landed in, in their inbox.",
+      "expected_output": "A `record_change` (or `autolaunched`) flow bound on the `start` node `config`: `objectName: 'crm_case'`, `triggerType: 'record-after-create'`, `condition: 'isBlank(record.owner_id)'`, since a parked record has no owner. Then one `notify` node with `recipients: { dialect: 'cel', source: \"'queue_of:crm_case:' + record.id\" }`, an inline `title` and `channels: ['inbox']`: the selector reaches the members of the queue the record sits in, whichever of the two the rule chose. Two `notify` nodes behind a `decision`, each naming its queue as `queue:NAME`, reach the same people but repeat the rule's condition. Not `record.owner_id` (empty here), not `owner_of:crm_case:ID` (nobody owns it), and not a `get_record` over the queue's membership rows feeding a `loop`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "record-after-create",
+          "notify"
+        ],
+        "must_contain_any": [
+          [
+            "isBlank(record.owner_id)",
+            "record.owner_id == null"
+          ],
+          [
+            "queue_of:crm_case:",
+            "queue:crm_escalations"
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "sys_queue_member",
+          "owner_of:crm_case",
+          "source: 'record.owner_id'",
+          "\"source\": \"record.owner_id\""
         ]
       }
     }
