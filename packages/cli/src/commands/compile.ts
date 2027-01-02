@@ -72,6 +72,7 @@ import {
   formatDependencyRangeDiagnostic,
   type DependencyRangeDiagnostic,
 } from '../utils/dependency-range-check.js';
+import { requireUpgradeScriptPlatform } from '../utils/upgrade-script-platform.js';
 import {
   checkPlatformRanges,
   formatPlatformRangeDiagnostic,
@@ -1227,6 +1228,24 @@ export default class Compile extends Command {
         printBulletList(platformRangeWarnings.map(formatPlatformRangeDiagnostic), { noun: 'platform-range diagnostic' });
       }
 
+      // [#48137] A package with upgrade scripts needs a platform that runs
+      //     them. A range that admits none is refused; any other is
+      //     raised in the artifact below.
+      const scriptPlatform = requireUpgradeScriptPlatform(result.data as Record<string, unknown>);
+      if (scriptPlatform.refusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: scriptPlatform.refusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError('The stated platform range does not fit the upgrade scripts');
+        for (const r of scriptPlatform.refusals) console.log(chalk.red(`  ✗ [${r.code}] ${r.path}: ${r.message}`));
+        this.exit(1);
+      }
+      if (scriptPlatform.raised.length > 0 && !flags.json) {
+        for (const line of scriptPlatform.raised) printInfo(`Upgrade scripts need a newer platform, so the artifact states it: ${line}`);
+      }
+
       // 3c. [#3366] Installable-provider preflight. Every capability the app
       //     DECLARES in `requires: [...]` must have a provider resolvable in the
       //     active edition. A `requires` entry whose provider has NO installable
@@ -1476,7 +1495,7 @@ export default class Compile extends Command {
         makeDirectorySync(artifactDir);
       }
 
-      const finalBundle: Record<string, unknown> = { ...(result.data as Record<string, unknown>) };
+      const finalBundle: Record<string, unknown> = { ...scriptPlatform.stack };
       // `demoStaff` never reaches the artifact. Each entry is an account that
       // can SIGN IN with the development seed password, so the list is a
       // development fixture of the source tree: `os dev` hands it to

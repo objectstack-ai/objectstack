@@ -88,6 +88,7 @@ import { FlowSchema } from './automation/flow.zod';
 import { resolveFlowTriggerKind } from './automation/flow-trigger-kind';
 import { FlowFunctionEntrySchema, FlowFunctionEffectSchema, FlowFunctionLoweredDeclarationSchema } from './automation/flow-function.zod';
 import { isPullOnlyJob, JobSchema } from './system/job.zod';
+import { refuseUpgradeScriptAbovePackage, UpgradeScriptSchema } from './system/upgrade-script.zod';
 
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
@@ -1130,6 +1131,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    */
   flows: z.array(FlowSchema).optional().describe('Screen Flows'),
   jobs: z.array(JobSchema).optional().describe('Background / Scheduled Jobs (run by IJobService on cron/interval/once schedules)'),
+  upgradeScripts: z.array(UpgradeScriptSchema).optional().describe('Scripts that correct the rows of earlier versions: the platform runs each one after an upgrade, once per organization'),
   emailTemplates: z.array(EmailTemplateDefinitionSchema).optional().describe('Email Templates resolved by IEmailService.sendTemplate({ template, locale })'),
   docs: z.array(DocSchema).optional().describe('Package documentation — flat Markdown items compiled from src/docs/*.md (ADR-0046)'),
   books: z.array(BookSchema).optional().describe('Documentation navigation spines — ordered groups with derived membership (ADR-0046 §6)'),
@@ -1910,6 +1912,7 @@ export const COMPOSE_KEY_DISPOSITIONS = Object.freeze({
   // what forces this comment to move in lockstep with the schema.
   flows: 'concat',
   jobs: 'concat',
+  upgradeScripts: 'concat',
   emailTemplates: 'concat',
   docs: 'concat',
   books: 'concat',
@@ -2653,6 +2656,7 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
   .superRefine(applyPermissionExtensionPairGate)
+  .superRefine(refuseUpgradeScriptAbovePackage)
   .superRefine(refuseSyncablePackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
@@ -3717,6 +3721,14 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
       'the metadata describes the last of these entries while the driver connects with the first ' +
       "one's configuration.",
     remedy: RENAME_OR_MERGE,
+  },
+  upgradeScripts: {
+    identity: readEntryName,
+    subject: (name) => `Upgrade script '${name}'`,
+    consequence: () =>
+      'The platform records what has run under the name of the script, so once one of these has finished the others ' +
+      'would never run.',
+    remedy: () => 'Give each script a name of its own.',
   },
   forms: lastWinsByName('Form', 'forms'),
   pages: lastWinsByName('Page', 'pages'),

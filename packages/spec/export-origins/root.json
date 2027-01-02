@@ -178,6 +178,7 @@
     "defineStack": "src/stack.zod.ts#defineStack (function)",
     "defineTool": "src/ai/tool.zod.ts#defineTool (function)",
     "defineTranslationBundle": "src/system/translation.zod.ts#defineTranslationBundle (function)",
+    "defineUpgradeScript": "src/system/upgrade-script.zod.ts#defineUpgradeScript (function)",
     "defineView": "src/ui/view.zod.ts#defineView (function)",
     "defineViewItem": "src/ui/view.zod.ts#defineViewItem (function)",
     "defineWebhook": "src/automation/webhook.zod.ts#defineWebhook (function)",

@@ -58,7 +58,7 @@ export const PACKAGE_MANIFEST_SERVED_KEYS: readonly string[] = [
   'permissions', 'objects', 'datasources', 'dependencies', 'contributes', 'data', 'capabilities',
   'navigationContributions', 'engine', 'engines', 'runtime', 'packaging', 'main', 'integrity', 'functions',
   'datasourceMapping', 'translations', 'objectExtensions', 'picklists', 'picklistExtensions', 'apps', 'views',
-  'forms', 'pages', 'dashboards', 'reports', 'datasets', 'actions', 'flows', 'jobs', 'emailTemplates', 'docs',
+  'forms', 'pages', 'dashboards', 'reports', 'datasets', 'actions', 'flows', 'jobs', 'upgradeScripts', 'emailTemplates', 'docs',
   'books', 'positions', 'positionExtensions', 'permissionExtensions', 'sharingRules', 'queues',
   'assignmentRules', 'apis', 'webhooks', 'agents', 'tools', 'skills', 'aiContexts', 'knowledgeSources', 'hooks',
   'mappings', 'analyticsCubes', 'connectors', 'requires', 'tiers',

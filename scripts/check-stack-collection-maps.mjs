@@ -354,8 +354,15 @@ export function tupleFirstItems(body) {
  *   singular name, no artifact subdirectory, no `registerInMemory` kind, no map
  *   form, and an artifact ENVELOPE key besides — the same eight correct
  *   omissions as `devLogins`.
+ * - `upgradeScripts` (#48137) carries the CODE a package runs once after an
+ *   upgrade. Its one reader is the platform's upgrade step, off the package
+ *   body; an entry is never listed, overlaid or edited as a metadata item, so
+ *   it has no metadata type, no singular name, no artifact subdirectory and no
+ *   `registerInMemory` kind. It has no map form either: the order of the list
+ *   decides which of two scripts of one release runs first. The same eight
+ *   correct omissions.
  */
-const NON_COLLECTION_ARRAY_KEYS = new Set(['packages', 'devLogins', 'demoStaff']);
+const NON_COLLECTION_ARRAY_KEYS = new Set(['packages', 'devLogins', 'demoStaff', 'upgradeScripts']);
 
 /**
  * The stack-collection set: top-level `ObjectStackDefinitionSchema` keys whose

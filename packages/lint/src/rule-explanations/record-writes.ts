@@ -375,6 +375,41 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const UPGRADE_SCRIPT_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'upgrade-script-unknown-field',
+  covers: 'why a field stays declared while an upgrade script names it',
+  paragraphs: [
+    'An upgrade script corrects the rows an earlier version of the package wrote, and it runs on the version that ' +
+      'carries it. A field it reads or writes that this version does not declare is refused, so the run stops in every ' +
+      'organization of every customer, after the upgrade. That is why the finding is an error.',
+    'A field is not free to go one release after the script that emptied it. A customer on 7.2 may upgrade to 7.4 ' +
+      'directly, and then the script of 7.3 runs on 7.4. Keep the field declared for as long as the package carries a ' +
+      'script that names it, or remove both together once no customer is left on a version before the script.',
+    'The script is parsed, never run. Names written out in `where`, `fields`, `orderBy`, `groupBy`, `expand` and in the data of ' +
+      'a write are read, also through a variable bound once. A computed name, a condition on a related record and an ' +
+      'object of another package are not judged; such a name fails the first batch that reaches it.',
+  ],
+};
+
+export const UPGRADE_SCRIPT_UNLISTED_OBJECT_EXPLANATION: RuleExplanation = {
+  rule: 'upgrade-script-unlisted-object',
+  covers: 'why an upgrade script lists the objects it writes',
+  paragraphs: [
+    'The `objects` of an upgrade script are what an administrator sees before the upgrade, and the platform holds the ' +
+      'script to them: a write to any other object fails the batch. Reads are not limited and are not listed.',
+    'Only a write whose object name is written out is found here. A computed name is judged when the script runs.',
+  ],
+};
+
+export const UPGRADE_SCRIPT_SOURCE_UNPARSEABLE_EXPLANATION: RuleExplanation = {
+  rule: 'upgrade-script-source-unparseable',
+  covers: 'what an unparseable upgrade script means',
+  paragraphs: [
+    'The `body.source` of the script is not JavaScript, so no batch of it can run and its fields cannot be checked. ' +
+      'A body that `os build` writes from a function in `handler` always parses; this finding is about one written by hand.',
+  ],
+};
+
 export const BODY_UNRUNNABLE_READ_EXPLANATION: RuleExplanation = {
   rule: 'body-unrunnable-read',
   covers: 'which reads a script can run',

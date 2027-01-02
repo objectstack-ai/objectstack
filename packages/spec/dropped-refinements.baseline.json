@@ -264,6 +264,7 @@
         "manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "manifest.translations.element.valueType.flows.valueType.successMessage",
+        "manifest.upgradeScripts.element",
         "manifest.views.element.list",
         "manifest.views.element.list.bulkActionDefs.element",
         "manifest.views.element.list.emptyState.link.url",
@@ -477,6 +478,7 @@
         "data.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
+        "data.options[1].manifest.upgradeScripts.element",
         "data.options[1].manifest.views.element.list",
         "data.options[1].manifest.views.element.list.bulkActionDefs.element",
         "data.options[1].manifest.views.element.list.emptyState.link.url",
@@ -672,6 +674,7 @@
         "options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
+        "options[1].manifest.upgradeScripts.element",
         "options[1].manifest.views.element.list",
         "options[1].manifest.views.element.list.bulkActionDefs.element",
         "options[1].manifest.views.element.list.emptyState.link.url",
@@ -790,6 +793,7 @@
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
+        "data.packages.element.options[1].manifest.upgradeScripts.element",
         "data.packages.element.options[1].manifest.views.element.list",
         "data.packages.element.options[1].manifest.views.element.list.bulkActionDefs.element",
         "data.packages.element.options[1].manifest.views.element.list.emptyState.link.url",
@@ -2034,6 +2038,11 @@
     "system/TrustedProxyNetworks": {
       "sites": [
         "networks.element"
+      ]
+    },
+    "system/UpgradeScript": {
+      "sites": [
+        ""
       ]
     },
     "ui/Action": {
