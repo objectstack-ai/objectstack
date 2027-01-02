@@ -2692,8 +2692,8 @@ export const CEILINGS = new Map([
   // 2164 -> 2163 (#47172): § Ordering and paging groups, where `orderBy`, `offset` and
   // `limit` work on groups and when a `having` beside them is refused. PAID DOWN FIRST
   // inside the file: § DISTINCT Aggregation and two common mistakes, which restate the
-  // function table and § HAVING Clause, and four wordings. 8654 -> 8652 bytes.
-  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8652 / 4)
+  // function table and § HAVING Clause, and six wordings. 8654 -> 8651 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8651 / 4)
   ['skills/objectstack-query/rules/aggregation.md', 2163], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the

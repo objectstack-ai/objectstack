@@ -75,15 +75,14 @@ const query: QueryInput = {
 // Result rows: { region: 'us', closed_at: '2025-Q1', revenue: 42000 }, ...
 ```
 
-- Granularities: `day`, `week`, `month`, `quarter`, `year` (weeks are
-  ISO-8601, starting Monday).
+- Granularities: `day`, `week` (ISO-8601, from Monday), `month`, `quarter`, `year`.
 - Optional `alias` renames the projected column, never the buckets:
   `{ field: 'closed_at', dateGranularity: 'quarter', alias: 'quarter' }`
   puts the bucket under `quarter` instead of `closed_at`. Read the
   result under `alias ?? field`, and use that same name in `having` and `orderBy`.
 - The engine pushes bucketing down to the driver (`to_char` / `date_format` /
   `strftime`, never `date_trunc`) when the dialect supports
-  that granularity, and transparently falls back to in-memory bucketing
+  that granularity, and falls back to in-memory bucketing
   otherwise — results are correct either way, **including the column keys**.
 
 ## HAVING Clause
@@ -122,23 +121,23 @@ import type { QueryInput } from '@objectstack/spec/data';
 const query: QueryInput = {
   object: 'sale',
   groupBy: ['region'],
-  aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }],
-  having: { total: { $gt: 1000 } },
-  orderBy: [{ field: 'total', order: 'desc' }],
+  aggregations: [{ function: 'sum', field: 'amount', alias: 'gross' }],
+  having: { gross: { $gt: 1000 } },
+  orderBy: [{ field: 'gross', order: 'desc' }],
   limit: 10,
 };
 ```
 
 - An `orderBy` key names a column of the aggregated row; another name is
   `400 INVALID_SORT`. Without `orderBy`, pages follow the group keys, ascending.
-  `total` counts every group.
+  The response's `total` counts every group.
 - All three work beside a `having` that compares number columns of the row (a
   count, a sum, an average, the smallest or largest number) with numbers, or tests
   any column for a value (`null`, `$null`, `$exists`). The order, the page and
   `total` are of the groups it keeps.
 - Beside any other `having` (text, a date, another column), `orderBy` or `offset`
-  is `400 INVALID_QUERY`; a `limit` alone still answers. A condition on a grouped
-  field belongs in `where`.
+  is `400 INVALID_QUERY`; a `limit` alone cuts groups in no set order.
+  A condition on a grouped field belongs in `where`.
 - So it is when the database cannot order the groups: date buckets computed in
   memory, remote Turso, MySQL before 8.0, MariaDB before 10.2.
 
