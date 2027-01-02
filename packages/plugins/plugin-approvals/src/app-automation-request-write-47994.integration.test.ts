@@ -138,10 +138,10 @@ const met = async (write: Promise<unknown>): Promise<any> => {
 };
 type Api = { object(name: string): any };
 type Write = (api: Api) => Promise<unknown>;
-const inHook = (object: string, context: unknown, api: (ctx: any) => Api) => async (write: Write) => {
+const inHook = (object: string, context: any, api: (ctx: any) => Api) => async (write: Write) => {
   let refusal: any;
   onSignal = async (ctx) => { refusal = await met(write(api(ctx))); };
-  await ql.insert(object, { name: 'go', organization_id: ORG }, { context } as any);
+  await ql.insert(object, { name: 'go', organization_id: ORG }, { context });
   return refusal;
 };
 /** The ways an app's code writes as the system. */
