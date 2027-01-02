@@ -1180,6 +1180,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "作成時に表示",
         helpText: "レコード作成時にこのフィールドを入力させます。オフにすると、作成ダイアログ、全画面の作成、アクションから開く作成には表示されません。編集、レコードページ、リストには引き続き表示されます。必須フィールドは作成時に必ず入力するため、オフにできません。"
       },
+      clone: {
+        label: "レコードと一緒に複製",
+        helpText: "レコードの複製時に値を引き継ぎます。オフにすると、複製先は新規レコードと同じく既定値または空で始まります。"
+      },
       searchable: {
         label: "検索可能",
         helpText: "グローバル検索結果に含める"

@@ -25,7 +25,7 @@ export const FIELD_DECLARED_KEYS: readonly string[] = Object.freeze([
   'returnType', 'summaryOperations', 'language', 'step', 'currencyConfig', 'unitConfig',
   'dimensions', 'trackHistory', 'fieldHistory', 'group', 'visibleWhen', 'readonlyWhen',
   'uiReadonlyWhen', 'requiredWhen', 'dueLike', 'settledWhen', 'conditionalFormatting', 'widget',
-  'hidden', 'showOnCreate', 'internal', 'readonly', 'uiReadonly', 'requiredPermissions',
+  'hidden', 'showOnCreate', 'clone', 'internal', 'readonly', 'uiReadonly', 'requiredPermissions',
   'maskingRule', 'ackPlaintextMasking', 'system', 'sortable', 'inlineHelpText', 'placeholder',
   'autonumberFormat', 'externalId', 'renamedFrom', '_lock', '_lockReason', '_lockSource',
   '_provenance', '_packageId', '_packageVersion', '_lockDocsUrl',

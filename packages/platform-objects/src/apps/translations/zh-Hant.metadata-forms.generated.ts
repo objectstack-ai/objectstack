@@ -1180,6 +1180,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "新建時顯示",
         helpText: "新建記錄時是否填寫此欄位。關閉後，新建彈窗、整頁新建和動作開啟的新建都不顯示它；編輯、記錄頁和清單仍然顯示。必填欄位新建時總要填寫，不能關閉。"
       },
+      clone: {
+        label: "隨記錄複製",
+        helpText: "複製記錄時是否帶上此欄位的值。關閉後，複製出的記錄在此欄位取預設值或為空，與新建記錄一樣。"
+      },
       searchable: {
         label: "可搜尋",
         helpText: "納入全域搜尋結果"

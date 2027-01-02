@@ -967,6 +967,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.clone-field-left-out-48461.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.cluster-mutation-fanout.test.ts",
       "verb": "delete",
       "pinned": 1

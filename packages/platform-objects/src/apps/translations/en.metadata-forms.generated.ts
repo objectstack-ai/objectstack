@@ -1180,6 +1180,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Show On Create",
         helpText: "Ask for this field when a record is created. Off: the create dialog, the full-page create and an action-opened create leave it out; editing, the record page and lists still show it. A required field is always asked for, so it cannot be turned off."
       },
+      clone: {
+        label: "Copy with record",
+        helpText: "Take the value along when a record is duplicated. Off: the copy starts with the default value or empty, as a new record does."
+      },
       searchable: {
         label: "Searchable",
         helpText: "Include in global search results"

@@ -1180,6 +1180,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "생성 시 표시",
         helpText: "레코드를 생성할 때 이 필드를 입력받습니다. 끄면 생성 대화상자, 전체 페이지 생성, 액션으로 여는 생성에서 표시되지 않으며, 편집·레코드 페이지·목록에는 계속 표시됩니다. 필수 필드는 생성 시 항상 입력받으므로 끌 수 없습니다."
       },
+      clone: {
+        label: "레코드와 함께 복제",
+        helpText: "레코드를 복제할 때 값을 함께 가져갑니다. 끄면 복제본은 새 레코드처럼 기본값 또는 빈 값으로 시작합니다."
+      },
       searchable: {
         label: "검색 가능",
         helpText: "전역 검색 결과에 포함"

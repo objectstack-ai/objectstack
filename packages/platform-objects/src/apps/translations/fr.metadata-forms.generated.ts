@@ -1180,6 +1180,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Afficher à la création",
         helpText: "Demander ce champ à la création d’un enregistrement. Désactivé : la boîte de création, la création en pleine page et une création ouverte par une action l’omettent ; la modification, la page de l’enregistrement et les listes l’affichent toujours. Un champ obligatoire est toujours demandé et ne peut donc pas être désactivé."
       },
+      clone: {
+        label: "Copier avec l’enregistrement",
+        helpText: "Reprendre la valeur quand un enregistrement est dupliqué. Désactivé : la copie commence par la valeur par défaut ou vide, comme un nouvel enregistrement."
+      },
       searchable: {
         label: "Recherchable",
         helpText: "Inclure dans les résultats de la recherche globale"

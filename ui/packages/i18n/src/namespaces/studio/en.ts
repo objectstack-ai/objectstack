@@ -413,6 +413,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.fieldHistoryObjectOff':
     'This object turns field change values off for every field, so changes to this field name the field only, whatever is chosen here.',
   'designer.field.showOnCreate': 'Show on create',
+  'designer.field.clone': 'Copy with record',
   'designer.field.showOnCreateRequired': 'A required field is always asked for when a record is created, so Show on create stays on.',
   'designer.field.placeholder': 'Placeholder',
   // objectstack#28575 — a read-only base's own field: only the spec's display-property whitelist is editable.

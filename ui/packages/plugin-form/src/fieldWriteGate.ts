@@ -465,10 +465,12 @@ export function lineFieldAccess(
   const mayEdit = fieldWriteGate(perms, childObject, 'edit');
   const fields = childSchema?.fields as Record<string, unknown> | undefined;
   const lockedForAll = (fieldName: string) => fieldStaticallyReadOnlyByHand(fields?.[fieldName] as never);
-  if ((!mayCreate || !mayEdit) && !Object.keys(fields ?? {}).some(lockedForAll)) return undefined;
+  const leftOutOfCopy = (fieldName: string) => (fields?.[fieldName] as { clone?: unknown } | undefined)?.clone === false;
+  if ((!mayCreate || !mayEdit) && !Object.keys(fields ?? {}).some((name) => lockedForAll(name) || leftOutOfCopy(name))) return undefined;
   return {
     mayWrite: (fieldName, line) => !lockedForAll(fieldName) && ((line === 'new' ? mayCreate : mayEdit)?.(fieldName) ?? true),
     serverComputes: (fieldName) => isExpressionComputedField(fields?.[fieldName]),
     lockedForAll,
+    leftOutOfCopy,
   };
 }

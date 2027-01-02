@@ -1437,6 +1437,8 @@ function GridFieldBody({
       if (position) copy[position] = positionOfCopy(rows.map((r) => r[position]), rowIdx);
       const next = [...rows];
       const left = { ...removedChoicesNotCopied(copy, allColumns), ...cellsNotCopied(copy, fieldAccess, newRowValues) };
+      // The number that keeps the copy's place is its own, never the source's.
+      if (position && fieldAccess?.leftOutOfCopy?.(position)) delete left[position];
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
       next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? workedOut([...allColumns, ...(offGridColumns ?? [])], line, src) : line);

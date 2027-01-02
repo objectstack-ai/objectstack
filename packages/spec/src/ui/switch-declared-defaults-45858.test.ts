@@ -50,6 +50,7 @@ const SWITCHES: ReadonlyArray<{ schema: z.ZodType; path: string; without: Record
   { schema: InterfacePageConfigSchema, path: 'showRecordCount', without: {} },
   { schema: ReportExportOptionsSchema, path: 'includeHeaders', without: {} },
   { schema: FieldSchema, path: 'showOnCreate', without: { type: 'text' } },
+  { schema: FieldSchema, path: 'clone', without: { type: 'text' } },
   { schema: ObjectSchema, path: 'pinOverview', without: DEAL },
   { schema: ObjectSchema, path: 'userActions.exportCsv', without: { ...DEAL, userActions: {} } },
 ];

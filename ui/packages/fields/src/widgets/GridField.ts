@@ -137,6 +137,8 @@ export interface LineFieldAccess {
    * for it too; this says that the person's rights are not the reason.
    */
   lockedForAll?(fieldName: string): boolean;
+  /** Does a copy of a line start on the field as a new line does (`clone: false` on the field, objectstack#48461)? */
+  leftOutOfCopy?(fieldName: string): boolean;
 }
 
 /** Does `line` hold after the save what the grid works out or copies into the field? */
@@ -471,12 +473,13 @@ export function lineLockAtPick(
 /**
  * The cells a copy of `line` does not take from it, whether or not a column
  * draws them. The copy is a new line, so in a field the save leaves out of a
- * new line ({@link LineFieldAccess}) it holds what a new line holds there
- * (`startsOn`) (objectstack#44719, objectstack#45309).
+ * new line ({@link LineFieldAccess}), or whose author keeps it out of copies, it
+ * holds what a new line holds there (`startsOn`) (objectstack#44719,
+ * objectstack#45309, objectstack#48461).
  */
 export function cellsNotCopied(line: Row, access: LineFieldAccess | undefined, startsOn?: Row): Row {
   return Object.fromEntries(
-    Object.keys({ ...startsOn, ...line }).filter((name) => !lineGets(access, name, 'new')).map((name) => [name, startsOn?.[name] ?? null]),
+    Object.keys({ ...startsOn, ...line }).filter((name) => access?.leftOutOfCopy?.(name) || !lineGets(access, name, 'new')).map((name) => [name, startsOn?.[name] ?? null]),
   );
 }
 

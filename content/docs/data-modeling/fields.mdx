@@ -766,8 +766,28 @@ These properties are available on all field types:
 | `inlineHelpText` | `string` | — | Help text shown in UI |
 | `hidden` | `boolean` | `false` | Hide from default views |
 | `readonly` | `boolean` | `false` | Prevent editing — hidden from create/edit forms AND server-enforced on both write paths: a non-system write to the field is silently dropped on `UPDATE` and on `INSERT` — both in the engine, so a direct `engine.insert` caller (a flow's `create_record`, a hook body's `ctx.api`) is covered exactly like the data API's REST/MCP/import faces. A stripped field still falls back to its `defaultValue`; **seeding a `readonly` column at create requires a system context** (import/migration/programmatic seed). Platform (`sys_`/`managedBy`) objects are governed by their own write policy instead — the resolved-affordance write guard keyed off the object's [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby), not this field-level flag. |
+| `clone` | `boolean` | `true` | `false`: a copy of a record does not take the value. See [Values a copy does not take](#values-a-copy-does-not-take-clone) |
 | `sortable` | `boolean` | `true` | Allow sorting by this field |
 | `group` | `string` | — | Group name for organizing in forms (e.g. `'billing'`) |
+
+#### Values a copy does not take: `clone`
+
+A copy of a record holds the source's values. Some fields tell the story of one record alone: when this customer asked,
+which articles solved the question. Set `clone: false` on them, and a copy starts there as a new record does, with the
+field's `defaultValue` or empty:
+
+```typescript
+asked_at: Field.datetime({ label: 'Asked At', clone: false }),
+source: Field.select(['email', 'phone'], { label: 'Source', defaultValue: 'email', clone: false }),
+```
+
+- It binds every way to copy a record: [`POST /data/:object/:id/clone`](/docs/api/data-api), **Duplicate** on the
+  [record page](/docs/ui/create-vs-edit-form#duplicate-the-create-form-filled-from-a-record), and **Duplicate row** in a
+  line grid. The `overrides` of a clone call still set the field.
+- The value is not written, so it is not validated either: a rule that refuses an old date does not stop the copy.
+- On a `required` field without a default the value has to be given again. Duplicate asks for it; a clone call names it
+  in `overrides`, or is refused.
+- To switch copying off for a whole object, set `enable: { clone: false }` on the object.
 
 ### Search & Index
 

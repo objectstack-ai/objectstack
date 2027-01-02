@@ -1180,6 +1180,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Mostrar ao criar",
         helpText: "Pedir este campo ao criar um registro. Desligado: a caixa de criação, a criação em página inteira e uma criação aberta por uma ação o omitem; a edição, a página do registro e as listas continuam a mostrá-lo. Um campo obrigatório é sempre pedido, por isso não pode ser desligado."
       },
+      clone: {
+        label: "Copiar com o registro",
+        helpText: "Levar o valor quando um registro é duplicado. Desligado: a cópia começa com o valor padrão ou vazia, como um registro novo."
+      },
       searchable: {
         label: "Pesquisável",
         helpText: "Incluir nos resultados da busca global"

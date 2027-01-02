@@ -442,6 +442,9 @@ export const fieldForm = defineMetadataForm({
         // surface of the Console (the create dialog, the full-page create, an
         // action-opened create). The parse refuses it off on a required field.
         { field: 'showOnCreate', colSpan: 1, helpText: 'Ask for this field when a record is created. Off: the create dialog, the full-page create and an action-opened create leave it out; editing, the record page and lists still show it. A required field is always asked for, so it cannot be turned off.' },
+        // #48461 — whether a copy of a record takes the value; read by the
+        // clone endpoint, the record page's Duplicate and the line grid's.
+        { field: 'clone', label: 'Copy with record', colSpan: 1, helpText: 'Take the value along when a record is duplicated. Off: the copy starts with the default value or empty, as a new record does.' },
         { field: 'searchable', colSpan: 1, helpText: 'Include in global search results' },
         { field: 'sortable', colSpan: 1, helpText: 'Allow sorting lists by this field' },
         // #19332 G1b — the three field-level predicates. Same keys, same node, as

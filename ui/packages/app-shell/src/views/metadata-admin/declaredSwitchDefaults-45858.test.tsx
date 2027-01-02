@@ -26,6 +26,7 @@ import { InterfacePageConfigSchema, KanbanConfigSchema, ListViewSchema, viewForm
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import { isObjectExportOffered } from '@object-ui/core';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { RECORD_PAGE_PIN_MIN_WIDTH, recordPagePinsDetails } from '@object-ui/plugin-detail';
@@ -33,6 +34,7 @@ import { ObjectKanban } from '@object-ui/plugin-kanban';
 import { ListView } from '@object-ui/plugin-list';
 import '@object-ui/plugin-grid';
 import { isFieldAskedOnFlow } from '../../utils/recordFormNavigation';
+import { buildRecordDuplicate } from '../../utils/recordDuplicate';
 import { SchemaForm, type FormFieldSpec } from './SchemaForm';
 
 beforeEach(() => window.sessionStorage.clear());
@@ -199,6 +201,10 @@ const READERS: ReadonlyArray<[string, () => unknown, (value: boolean | undefined
     async (v) => { await list(at('compactToolbar', v)); return screen.queryByTestId('toolbar-display-trigger') !== null; }],
   ['showOnCreate', () => declared(FieldSchema, 'showOnCreate'),
     async (v) => isFieldAskedOnFlow(at('showOnCreate', v), 'create')],
+  ['field clone', () => declared(FieldSchema, 'clone'),
+    async (v) => 'note' in buildRecordDuplicate({
+      object: { name: 'o', fields: { note: { type: 'text', ...at('clone', v) } } }, source: { id: 's', note: 'x' }, perms: null,
+    }).values],
   ['object pinOverview', () => declared(ObjectSchema, 'pinOverview'),
     pinsOverview],
   ['object userActions.exportCsv', () => OBJECT_FORM.served.properties.userActions.properties.exportCsv.default,

@@ -1073,6 +1073,9 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // A boolean facet: whether a create surface asks for this field (#36425);
     // it names no field.
     showOnCreate: keep,
+    // A boolean facet: whether a copy of a record takes the value (#48461); it
+    // names no field.
+    clone: keep,
     // A boolean facet: the console's hand lock (#36806); it names no field.
     uiReadonly: keep,
     requiredPermissions: keep, maskingRule: keep, ackPlaintextMasking: keep, system: keep,
