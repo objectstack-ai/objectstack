@@ -3,11 +3,10 @@
 // Paid at collection, never inside a case (`check:test-source-alias`).
 import '@objectstack/driver-sqlite-wasm';
 import { describe, it, expect, vi } from 'vitest';
-// The factory reaches the SQL drivers through a lazy `await import()`; their first
+// The factory reaches the SQL driver through a lazy `await import()`; its first
 // load is paid here, at collection, never inside a clocked case
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
-import '@objectstack/driver-sqlite-wasm';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import type { IDatasourceAdminService, IDatasourceDriverFactory } from '../contracts/index.js';
 import type { DatasourceAdminService } from '../datasource-admin-service.js';
