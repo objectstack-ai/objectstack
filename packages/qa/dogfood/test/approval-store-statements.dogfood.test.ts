@@ -43,7 +43,9 @@ import { bootShowcase } from './showcase-boot.js';
 // [#47837] Its two updates by id, the request's and the document's, send three
 // more each: the record is read again under its lock, in a transaction of its own,
 // so `previous` is the row the update replaced in the audit trail and for a flow.
-const MOST_STATEMENTS = { submit: 68, recall: 71 } as const;
+// [#47876] So does the one update by a condition of a recall, which gives the
+// document back the values the request had changed.
+const MOST_STATEMENTS = { submit: 68, recall: 74 } as const;
 
 const SYSTEM = { context: { isSystem: true } } as const;
 const REPORT = 'showcase_expense_report';

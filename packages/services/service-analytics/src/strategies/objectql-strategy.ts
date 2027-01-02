@@ -230,12 +230,11 @@ type BucketEchoRefusalCause = { zone: string } | { dialect: AnalyticsSqlDialect 
  *   as `2025-12-31T16:00:00.000Z` where the face answers `2026-01`, and at
  *   `America/New_York` it grouped 20 and 8 where the face groups 27 and 1.
  * - [#21647] **No driver expression for the bucket, on every driver.** The
- *   hook answers nothing: a driver that runs no SQL (`driver-memory`, whose
- *   bucket the engine computes in memory; `driver-mongodb`, which buckets in
- *   its own aggregation pipeline), a SQL driver with no expression for the
+ *   hook answers nothing: a driver that runs no SQL (`driver-odata`, whose
+ *   bucket the engine computes in memory), a SQL driver with no expression for the
  *   granularity (the engine buckets it in memory), or a host that wires no
  *   hook. The echo used to print `date_trunc` there and call it
- *   representative. Measured on `driver-memory` at UTC, the face answered
+ *   representative. Measured at UTC on a driver that runs no SQL, the face answered
  *   `2026-01` and `2026-W02` from rows the driver only fetched, while both
  *   faces printed `date_trunc('month', closed_at)`, a statement nothing ran.
  *   [#21595] SQLite, which has no `date_trunc` at all, was the first case of
@@ -266,8 +265,8 @@ function bucketEchoRefused(dimension: string, granularity: string, cause: Bucket
           `this dry run renders the expression the driver groups the bucket by, where the driver has one.`
         : (cause.dialect === 'unknown'
             ? `: the driver behind this datasource names no SQL dialect and renders no expression for it. A ` +
-              `driver that runs no SQL, such as the in-memory or MongoDB driver, buckets it without one: the ` +
-              `engine in memory, MongoDB in its own aggregation pipeline. A host that wires no dateBucketSql hook ` +
+              `driver that runs no SQL, such as the OData driver, has none: the engine buckets it in memory. A host ` +
+              `that wires no dateBucketSql hook ` +
               `cannot ask its driver at all.`
             : `: no SQL expression for it is known on this "${cause.dialect}" datasource. Either its driver ` +
               `renders none for this granularity, and the engine buckets it in memory, or this host wires no ` +
@@ -571,7 +570,8 @@ function crossObjectGroupKeys(
  *
  * Translates an analytics query into an ObjectQL `engine.aggregate()` call.
  * This path works with any driver that supports the ObjectQL aggregate AST
- * (Postgres, Mongo, SQLite, etc.) without requiring raw SQL access.
+ * (PostgreSQL, MySQL, SQLite) or leaves it to the engine (OData), without
+ * requiring raw SQL access.
  */
 export class ObjectQLStrategy implements AnalyticsStrategy {
   readonly name = 'ObjectQLStrategy';
@@ -816,7 +816,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * `undefined` — and the caller reads every group and cuts in memory
    * ({@link orderAndWindow}) — when there is nothing to cut (no `limit`), an
    * order key names no column of the row, the host wires no seam, or the
-   * engine declines: a driver that compiles no cut (memory, MongoDB, OData),
+   * engine declines: a driver that compiles no cut (OData),
    * a date bucket or zone the driver does not compile, a measure filter it
    * does not evaluate. The request is declinable, so no refusal reaches the
    * caller. A label-ordered key (a select or lookup dimension ordered by its
@@ -1091,10 +1091,9 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // the driver rather than restated here: every `driver-sql` dialect answers
     // `null` exactly where its `supports.queryDateGranularity` is false (both
     // read `dateGranularityCapabilities`), which is where the engine buckets in
-    // memory. A driver that runs no SQL has no hook to answer: `driver-memory`
-    // advertises no granularity, so the engine buckets in memory, and
-    // `driver-mongodb` buckets in its own pipeline, which no SQL stands for
-    // either. The engine's predicate itself is not reachable from here.
+    // memory. A driver that runs no SQL (`driver-odata`) has no hook to answer
+    // and advertises no granularity, so the engine buckets in memory. The
+    // engine's predicate itself is not reachable from here.
     //
     // Two cells print the driver's expression while the engine buckets in
     // memory, because the hook answers there and the expression, run on that
@@ -2042,11 +2041,11 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * keyed per row, so the buckets and their measures are the FK-expand's.
    *
    * Throws the engine's refusal (`INVALID_QUERY` / 400) when the read's
-   * driver compiles no semi-join (MongoDB, OData, [#33876]): the dimension is
+   * driver compiles no semi-join (OData, [#33876]): the dimension is
    * served on no path there.
    *
    * `null` — serve by the FK-expand — when the host wired no such hook or the
-   * engine declined (a driver that compiles no join: memory, Turso;
+   * engine declined (a driver that compiles no join: Turso;
    * a read it cannot prove is one statement), and when anything on the way
    * refused with a 4xx: the FK-expand re-derives that refusal, so its order
    * and its envelope stay today's.
@@ -2130,7 +2129,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       if (isClientRefusal(error)) return null;
       throw error;
     }
-    // [#33876] The read's driver compiles no semi-join (MongoDB, OData): the
+    // [#33876] The read's driver compiles no semi-join (OData): the
     // engine refused the dimension before reading anything, and no path
     // serves it — thrown here, never answered by the FK-expand.
     if (!answer.joined && answer.refusal !== undefined) throw answer.refusal;
@@ -2690,8 +2689,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * `null` = no constraint, which is the boolean TRUE — the AND identity but the
    * OR ABSORBER, so a `null` branch makes the whole disjunction unconstrained
    * instead of collapsing it to its surviving branches (#5325). FALSE is handed
-   * to the engine as `{$not: {}}`, the spelling `driver-sql`, `formula` and
-   * `driver-memory`'s query path all already pin as the zero-row filter (#5134) —
+   * to the engine as `{$not: {}}`, the spelling `driver-sql` and `formula`
+   * already pin as the zero-row filter (#5134) —
    * this strategy invents no second one.
    */
   private filterNodeToCondition(
@@ -2899,9 +2898,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    *
    * [#16322] A bare string is a member of the CLOSED date-range preset
    * vocabulary (#16041) and is lowered to a real window by
-   * `@objectstack/core`'s `resolveAnalyticsDateRangeString` — the same call
-   * `driver-memory`'s cube face makes, so this is not a second interpretation
-   * but the only one. Anything else is REFUSED with the ADR-0112
+   * `@objectstack/core`'s `resolveAnalyticsDateRangeString`, the
+   * one interpretation every face of this package shares. Anything else is REFUSED with the ADR-0112
    * `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED` envelope.
    *
    * ⛔ It used to degenerate to the single point `[s, s]` — MEASURED on the
@@ -2930,7 +2928,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     for (const td of query.timeDimensions ?? []) {
       if (!td.dateRange) continue;
       // [#16322] The STRING arm is the CLOSED preset vocabulary, resolved by
-      // the one shared lowering `driver-memory`'s cube face also calls — so a
+      // the one shared lowering `NativeSQLStrategy` also calls — so a
       // dashboard's `last_30_days` opens on the same instant on every backend,
       // and a string outside the vocabulary is REFUSED here rather than
       // degenerating to a point window bound with the literal name.
@@ -3066,10 +3064,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       //      `FilterCondition` consumer and fails closed on `$regex`, so one
       //      filter tree no longer travelled between two consumers of the same
       //      contract sitting in the same directory.
-      //   3. On a backend that reads `$regex` as a real regex — driver-memory's
-      //      `memory-matcher.ts` did, deliberately, for plugin-auth's adapter,
-      //      until #4706 retired `$regex` (commit `8fec76a2b` has since retired
-      //      the matcher too) — an unescaped comparand changes what the author
+      //   3. On a backend that reads `$regex` as a real regex (one did
+      //      until #4706 retired `$regex`), an unescaped comparand changes what the author
       //      asked for: `a.b` also matched `axb`, and `50% (+)` did not compile at all, so
       //      the `catch { return false }` answered zero rows in silence.
       //      `driver-sql` meanwhile compiles `$regex` to a substring LIKE, so

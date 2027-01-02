@@ -248,8 +248,8 @@ describe('[#5038] each dispatch carries THAT row\'s previous / record', () => {
  * 3. The performance guardrail
  * ──────────────────────────────────────────────────────────────────────────── */
 
-describe('[#5038] the matched row set is read ONCE', () => {
-  it('one `find` serves every per-row evaluation, however many rows matched', async () => {
+describe('[#5038] the matched row set is read once, and once more for the after-hooks of an update', () => {
+  it('two `find`s serve every per-row evaluation, however many rows matched', async () => {
     const { engine, driver } = await boot([hook('per_row', 'afterUpdate', () => {}, TRANSITION)]);
     await seedTasks(engine, [
       { title: 'a', status: 'todo' }, { title: 'b', status: 'todo' },
@@ -259,9 +259,11 @@ describe('[#5038] the matched row set is read ONCE', () => {
     driver.findCalls.length = 0;
     await engine.update('task', { status: 'done' }, { multi: true, where: { status: 'todo' } } as any);
 
-    // Four rows, four hook dispatches, ONE query. Re-reading per row would make
-    // a bulk write cost N round trips — the guardrail the issue set.
-    expect(driver.findCalls).toHaveLength(1);
+    // Four rows, four hook dispatches, TWO queries: the hooks' read, and the one
+    // before the statement that hands after-hooks the rows it replaced ([#47876],
+    // ADR-0058 Amendment II.6). Re-reading per row would make a bulk write cost N
+    // round trips — the guardrail the issue set.
+    expect(driver.findCalls).toHaveLength(2);
   });
 
   it('does NOT read the row set when the object has no after-hooks', async () => {
@@ -276,7 +278,7 @@ describe('[#5038] the matched row set is read ONCE', () => {
     expect(driver.findCalls).toHaveLength(0);
   });
 
-  it('reads it once for an object-filtered hook that DOES match', async () => {
+  it('reads it for an object-filtered hook that DOES match', async () => {
     const seen: string[] = [];
     const { engine, driver } = await boot([hook('here', 'afterUpdate', () => { seen.push('x'); }, undefined, 'task')]);
     await seedTasks(engine, [{ title: 'a', status: 'todo' }]);
@@ -284,7 +286,7 @@ describe('[#5038] the matched row set is read ONCE', () => {
     driver.findCalls.length = 0;
     await engine.update('task', { status: 'done' }, { multi: true, where: { status: 'todo' } } as any);
 
-    expect(driver.findCalls).toHaveLength(1);
+    expect(driver.findCalls).toHaveLength(2);
     expect(seen).toEqual(['x']);
   });
 });
@@ -929,8 +931,8 @@ describe('[#5574 / D6] one ceiling, BOTH phases, checked before the first dispat
   });
 });
 
-describe('[#5574 / D7] the matched row set is read ONCE, and serves everything', () => {
-  it('one `find` for a write whose object has BOTH a before- and an after-hook', async () => {
+describe('[#5574 / D7] the matched row set is read once for the hooks, and never per row', () => {
+  it('two `find`s for an update whose object has BOTH a before- and an after-hook', async () => {
     const { engine, driver } = await boot([
       hook('pre', 'beforeUpdate', () => {}),
       hook('post', 'afterUpdate', () => {}),
@@ -943,9 +945,9 @@ describe('[#5574 / D7] the matched row set is read ONCE, and serves everything',
     driver.findCalls.length = 0;
     await engine.update('task', { status: 'done' }, { multi: true, where: { status: 'todo' } });
 
-    // Four rows, eight dispatches, ONE query. The ruling forbids a second fetch
-    // in as many words.
-    expect(driver.findCalls).toHaveLength(1);
+    // Four rows, eight dispatches, TWO queries. The second is the one that
+    // ADR-0058 Amendment II.6 admits ([#47876]): `previous` of the after-hooks.
+    expect(driver.findCalls).toHaveLength(2);
   });
 
   it('one `find` for a bulk DELETE with both phases hooked', async () => {

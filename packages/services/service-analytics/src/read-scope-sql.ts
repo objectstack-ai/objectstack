@@ -129,7 +129,7 @@ import {
  * ## `$not` and the negative-polarity operators are NULL-safe (#5146, #5298)
  *
  * SQL is three-valued and a `WHERE` keeps only TRUE, so a bare `NOT (col = ?)`
- * or `col <> ?` drops every row whose `col` is NULL — while `driver-memory`,
+ * or `col <> ?` drops every row whose `col` is NULL — while
  * `formula` and `driver-sql` return those rows. One read scope, two visible
  * sets, chosen by which backend answered. #5146 ruled the JS answer canonical
  * for `$not`, and #5298 for `$ne` / `$nin` / `$notContains` — and an RLS rule
@@ -261,29 +261,7 @@ import {
  * request would name the wrong author. `@objectstack/formula` reads the same
  * value as a THIRD semantics ("the key is absent from the record") and is
  * deliberately left alone — deciding it here would settle #5299's
- * key-missing-vs-value-null question as a side effect — and `driver-memory` /
- * `driver-mongodb` were pin-only under the #5499 freeze when #6125 scoped this,
- * so this compiler and those two answered the cell differently — a debt #6125
- * recorded as owed AT THAW. The thaw has arrived: the freeze dissolved
- * 2026-08-11 (head note of `@objectstack/spec`'s `aggregation-conformance.ts`),
- * so that debt became DUE rather than deferred.
- *
- * ⚠️ [#13166] That debt has since been triaged, and it was SMALLER than "those
- * two" makes it sound, because the clause was also wrong on its second half —
- * which is why #13166 settled the wording together with the divergence instead
- * of re-tensing it. A tense-only rewrite would have carried the false half
- * forward as settled-looking prose.
- *   (a) `driver-mongodb` was never a holdout for the negation-carrying operator
- *       family. `translateFieldOperators` passes `$nin` straight through and
- *       compiles `$notContains` to `{ $not: { $regex } }`, and both match a
- *       missing or null field — so it has always answered as this compiler does
- *       (through the shared lowering's NULL-polarity table since #5930 step 4).
- *   (b) `driver-memory` was the one real holdout, and only on its REFERENCE
- *       matcher; its live mingo query path already agreed. #13166 aligned that
- *       matcher, so on the null SEMANTICS cell nothing answers differently now.
- * ⛔ That does NOT discharge the whole debt. This section is about the
- * `undefined`-COMPARAND question, a DIFFERENT cell from the null-semantics one,
- * and it remains open on both drivers. Do not read #13166 as having closed it.
+ * key-missing-vs-value-null question as a side effect.
  *
  * The eleventh message was measured against `looksLikeInternalErrorLeak` before
  * being added, because the section above turns on that predicate answering FALSE
@@ -1843,7 +1821,7 @@ function compileNode(node: unknown, qAlias: string, params: unknown[], opts: Rea
       // NULL-safe negation (#5146): the operand's leaves arrive TOTAL — the
       // shared lowering guarded each one at this compiler's entry — so
       // `NOT (…)` can never be UNKNOWN and this compiler admits the rows
-      // `driver-sql` / `driver-memory` / `formula` admit. A non-node operand
+      // `driver-sql` / `formula` admit. A non-node operand
       // still reaches `compileNode`, which rejects it with its own message.
       const inner = compileSub(value, qAlias, opts);
       if (inner.sql.length === 0) {

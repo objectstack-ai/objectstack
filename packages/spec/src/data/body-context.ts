@@ -13,7 +13,7 @@
 
 import type { AppLinkName, AppRecord, AppRecordWrite, BodyApi } from './app-objects';
 import type { BatchHookAbsentMember } from './hook-refusal-codes';
-import type { BodyActivityAppendInput, BodyMailSendInput } from './hook-body-doors.zod';
+import type { BodyActivityAppendInput, BodyMailSendInput, BodyWorkingDays, BodyWorkingDaysInput } from './hook-body-doors.zod';
 import type { HookContext, HookDispatch, HookEventType, HookNoticeSetter, HookTextReader } from './hook.zod';
 
 /** `ctx.log`: one line in the server log, with structured data beside it. */
@@ -39,6 +39,8 @@ export interface BodyContext {
   currency?: string;
   /** Add one entry to a record's activity timeline. Needs the `activity.append` capability. */
   activity: { append(input: BodyActivityAppendInput): Promise<{ id: string }> };
+  /** Read the working days of a span on the organization's working calendar. Needs the `calendar.read` capability. */
+  workCalendar: { workingDays(input: BodyWorkingDaysInput): Promise<BodyWorkingDays> };
 }
 
 /** The members an action or a job body has beyond {@link BodyContext}. A hook body cannot send mail. */

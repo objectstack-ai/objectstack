@@ -96,6 +96,14 @@ export { evalFieldPredicate };
 export type { FieldPredicateDiagnostic, FieldRulePredicate };
 
 /**
+ * Which params an action asks for and requires, given what was entered: the
+ * judge of a param's `visibleWhen` / `requiredWhen` for both param dialogs, and
+ * the one the server runs before the action (objectstack#47671).
+ */
+export { judgeActionParamConditions } from '@objectstack/formula';
+export type { ActionParamConditionVerdict } from '@objectstack/formula';
+
+/**
  * The verdict {@link resolveFieldRuleState} applies when a rule's predicate
  * CANNOT BE EVALUATED — parse error, unbound identifier, engine fault, or a
  * predicate the author left blank.
