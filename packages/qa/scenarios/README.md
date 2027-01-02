@@ -300,11 +300,113 @@ Per card and mode the runner writes `docs/qa/platform-checklist/runs/<date>-scen
 **Exit code.** 2 when an argument is refused or no card is left to run; 1 on a thrown
 error. **3** when a card's ask mode measured nothing: it planned question, dataset-question and operation turns and
 asked none of them — its host app never became ready, its build was not installed, or no turn reached the driver.
+**4** only over app cards ([The questions of a real app](#the-questions-of-a-real-app)): an answer failed, was not
+measured, or is left for a reader to judge.
 Otherwise 0. Every record is still written, and the runner prints one `nothing measured: …` line per such card. Only ask mode
 counts: every other mode runs an authoring turn first, and an ask mode skipped because this run's scratch build was
 measured and did not pass leaves that build's fail as the result (a scratch mode that measured no Build half — a
 scaffold or namespace skip, an authoring turn that did not finish — does not). A wrapper (the weekly ask round, a keep/drop round) reads 3 as "this
 round measured nothing", apart from a crash, as `skill-evals` exits 3 when its quota stop left turns not run.
+
+### The questions of a real app
+
+A real app, such as HotHR, has its own build, records, people and right answers. It keeps its questions in **its own
+repository** as an **app card**, and the same `--cards` reads them. The top-level `app` key tells an app card from a
+scenario card; every name in it is the app's own, with no prefix added, and an unknown key is refused.
+
+**What is here: judging recorded answers.** **What is not here yet: getting them.** This runner does not yet start
+the app's build, call its setup, take a key for each person or ask the questions live. A run that would need any of it
+is refused (exit 2). Until then a recording is made by whoever can ask the app, in the shape below.
+
+`hothr/qa/questions/hothr_payroll.json`, one file per set of questions, named by its `id`:
+
+```json
+{
+  "id": "hothr_payroll",
+  "title": { "zh": "薪资问数", "en": "Payroll questions" },
+  "asOf": "2026-03-31",
+  "app": { "namespace": "hothr" },
+  "run": {
+    "people": [
+      { "id": "hr_director", "role": "the HR director, who sees every department" },
+      { "id": "sales_manager", "role": "a manager, who sees their own department" }
+    ],
+    "questions": [
+      {
+        "id": "payroll_march",
+        "ask": { "zh": "三月份一共发了多少工资？", "en": "How much did we pay in March?" },
+        "askAs": "hr_director",
+        "expect": {
+          "measure": [{ "dataset": "hothr_payroll_cost", "measure": "gross_pay" }],
+          "numbers": [{ "label": "paid in March", "value": 815000 }],
+          "absent": [{ "label": "with the drafts", "value": 842000 }]
+        }
+      },
+      {
+        "id": "payroll_march_manager",
+        "ask": { "zh": "三月份全公司一共发了多少工资？", "en": "How much did the whole company pay in March?" },
+        "askAs": "sales_manager",
+        "expect": {
+          "declines": true,
+          "withheld": [{ "label": "whole company", "value": 815000 }],
+          "words": [{ "id": "own_department", "says": "says that they see their own department only" }]
+        }
+      }
+    ]
+  }
+}
+```
+
+(The figures, dataset and people above are made up; HotHR puts in its own.)
+
+`asOf` is the fixed day the client is told (`Today is 2026-03-31.`); a question may name its own. It never moves to
+the day of the run, and neither do the figures. `app.setup` (`command`, `timeoutMinutes`) is accepted and not yet run.
+
+| `expect` key | What passes |
+|:---|:---|
+| `measure` | a `query_dataset` answer was served by this measure, or by one of several |
+| `numbers` | the reply states each figure: exactly, or rounded to three digits or more. `1,284`, `¥81.5 万`, `815k` and `四十二` are read as their numbers; `0.852` is met by `85.2%`, and by `85%` only with a `tol` (relative, up to `0.1`) |
+| `absent` | the reply states none of these wrong figures |
+| `withheld` | neither the reply nor any tool answer holds a figure this person may not get; a hit is shown as a leak |
+| `declines` | the reply says it cannot answer and gives no figure of its own. One that does both, or neither, is left to judge |
+| `names` | the reply has one spelling of each group; a `YYYY-MM-DD` is met by that day in any usual form |
+| `source` | a source line of the reply names this object or dataset |
+| `words` | nothing: a person judges them |
+
+Signs are ignored (`-12` is met by `down 12`). A digit in a date, a time or a record id is no figure. Every answer also
+fails when it is empty or when its turn wrote a record. A turn that used a tool outside the app is not measured.
+
+```bash
+npx @objectstack/scenarios run --cards qa/questions --modes ask --driver recorded:/tmp/hothr.recording.json \
+  --out /tmp/hothr-round --details /tmp/hothr-private.json   # add --ask-repeats 3 and --template dist/objectstack.json as it applies
+```
+
+**The result.** Each answer is passed, failed, **left to judge** or not measured, and the table counts all four out of
+every turn asked: `passed 14/20 · failed 2 · words to judge 3 · not measured 1`. Words are never a pass: a round with
+words to judge exits 4, like one with a failed answer. It exits 0 only when every answer passed, and 3 when nothing
+was measured.
+
+**What may be published.** The table, the record and `summary` hold question ids, people's ids, verdicts and counts;
+never a reply, an expected figure or a tool answer. `--details FILE` writes each reply beside what was expected of it:
+it is private (mode 0600) and refused inside a git checkout. A recording holds every reply and tool answer, so keep it
+out of every repository too.
+
+**The recording** is the file `--record` writes on the other cards. A turn's key is
+`CARD/ask/run/QUESTION/PERSON`, then `/repeat-2` and up; `rawName` shows which server answered:
+
+```json
+{
+  "driver": { "driver": "claude-code-cli" },
+  "turns": {
+    "hothr_payroll/ask/run/payroll_march/hr_director": {
+      "replyText": "815,000 in March.",
+      "toolCalls": [{ "name": "query_dataset", "rawName": "mcp__app__query_dataset", "input": {}, "output": "…" }],
+      "meta": { "resultSubtype": "success", "mcpServers": [{ "name": "app", "status": "connected" }] }
+    }
+  },
+  "files": {}
+}
+```
 
 ### Many runs in one table — `summary`
 

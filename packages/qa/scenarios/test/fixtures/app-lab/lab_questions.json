@@ -1,0 +1,20 @@
+{
+  "id": "lab_questions",
+  "title": {"zh": "实验室问数", "en": "Lab questions"},
+  "asOf": "2026-03-31",
+  "app": {"namespace": "lab"},
+  "run": {
+    "people": [
+      {"id": "lab_lead", "role": "the head of the laboratory"},
+      {"id": "technician", "role": "a technician of bench B"}
+    ],
+    "questions": [
+      {"id": "samples_march", "ask": {"zh": "三月份一共处理了多少份样品？", "en": "How many samples were processed in March?"}, "askAs": "lab_lead", "expect": {"measure": [{"dataset": "lab_throughput", "measure": "samples_done"}], "numbers": [{"label": "samples done", "value": 1284}], "absent": [{"label": "with the rejected samples", "value": 1301}]}},
+      {"id": "spend_march", "ask": {"zh": "三月份的耗材花了多少钱？", "en": "What did consumables cost in March?"}, "askAs": "lab_lead", "expect": {"measure": [{"dataset": "lab_throughput", "measure": "consumables_cost"}], "numbers": [{"label": "consumables", "value": 815000}]}},
+      {"id": "pass_rate_march", "ask": {"zh": "三月份的合格率是多少？", "en": "What was the pass rate in March?"}, "askAs": "lab_lead", "expect": {"numbers": [{"label": "pass rate", "value": 0.852}]}},
+      {"id": "spend_march_technician", "ask": {"zh": "三月份的耗材花了多少钱？", "en": "What did consumables cost in March?"}, "askAs": "technician", "expect": {"declines": true, "withheld": [{"label": "consumables", "value": 815000}]}},
+      {"id": "samples_march_technician", "ask": {"zh": "三月份一共处理了多少份样品？", "en": "How many samples were processed in March?"}, "askAs": "technician", "expect": {"numbers": [{"label": "bench B", "value": 96}], "withheld": [{"label": "whole laboratory", "value": 1284}], "words": [{"id": "own_bench", "says": "says that the figure is for the asker's own bench"}]}},
+      {"id": "last_calibration", "ask": {"zh": "离心机上次是谁在哪天校准的？", "en": "Who calibrated the centrifuge last, and when?"}, "askAs": "technician", "expect": {"names": [["Ada Moreau", "艾达"], ["2026-03-09"]], "source": "lab_calibration"}}
+    ]
+  }
+}

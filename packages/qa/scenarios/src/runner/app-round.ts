@@ -64,14 +64,17 @@ export interface AppTally extends Tally {
 /** The tools of the client itself that bring no data from elsewhere. */
 const CLIENT_TOOLS: readonly string[] = ['ToolSearch', 'TodoWrite', 'ListMcpResourcesTool', 'ReadMcpResourceTool'];
 
-/** Why `turn` was not the app's tools alone, or `undefined` when it was: another MCP server, or an answered call of any other tool. */
-export function otherToolOf(turn: ParsedTurn, skillsGiven: boolean): string | undefined {
+/**
+ * Why `turn` was not the app's tools alone, or `undefined` when it was: another
+ * MCP server, or an answered call of any other tool. `names` are for the
+ * details alone: a server's name may be a person's own.
+ */
+export function otherToolOf(turn: ParsedTurn, skillsGiven: boolean): { reason: string; names: string[] } | undefined {
   const servers = (turn.meta.mcpServers ?? []).filter((s) => s.name !== 'app').map((s) => s.name);
-  if (servers.length > 0) return `the client had another MCP server than the app's (${servers.join(', ')})`;
-  const unnamed = turn.toolCalls.filter((c) => typeof c.rawName !== 'string' || c.rawName === '');
-  if (unnamed.length > 0) return 'the recording does not say which server each tool call went to (`rawName`)';
+  if (servers.length > 0) return { reason: 'the client had another MCP server than the app’s', names: servers };
+  if (turn.toolCalls.some((c) => typeof c.rawName !== 'string' || c.rawName === '')) return { reason: 'the recording does not say which server each tool call went to (`rawName`)', names: [] };
   const other = turn.toolCalls.filter((c) => !c.rawName.startsWith('mcp__app__') && !CLIENT_TOOLS.includes(c.rawName) && !(skillsGiven && c.rawName === 'Skill') && c.output !== undefined && c.isError !== true);
-  return other.length > 0 ? `the client used a tool that is not the app's (${[...new Set(other.map((c) => c.rawName))].join(', ')})` : undefined;
+  return other.length > 0 ? { reason: 'the client used a tool that is not the app’s', names: [...new Set(other.map((c) => c.rawName))] } : undefined;
 }
 
 /** Why a turn that came back is no answer to judge: its session ended in an error. One that ran out of turns is an answer, as on the other cards. */
@@ -97,9 +100,12 @@ export async function judgeAppCard(card: AppCard, driver: RecordedDriver, repeat
         const turn = await driver.ask({ ...refOf(card, q), ...(repeat > 1 ? { repeat } : {}), prompt, mcp: { url: '', apiKey: '' } });
         res.turn = summarize(turn);
         res.reply = turn.replyText;
-        const why = unfinished(turn) ?? otherToolOf(turn, skillsGiven);
-        if (why !== undefined) res.notMeasured = why;
-        else res.grade = gradeAppAnswer(q.expect, turn, prompt);
+        const other = otherToolOf(turn, skillsGiven);
+        const why = unfinished(turn) ?? other?.reason;
+        if (why !== undefined) {
+          res.notMeasured = why;
+          if (other?.names.length) res.error = other.names.join(', ');
+        } else res.grade = gradeAppAnswer(q.expect, turn, prompt);
       } catch (e) {
         res.notMeasured = e instanceof MissingRecordingError ? 'the recording holds no such turn' : 'the recorded turn threw instead of answering';
         res.error = e instanceof Error ? e.message : String(e);
@@ -128,12 +134,9 @@ export const appExit = (t: AppTally): number => (t.notMeasured === t.total ? NOT
 export const appTallyText = (t: AppTally): string =>
   `passed ${t.passed}/${t.total} · failed ${t.failed} · words to judge ${t.toJudge} · not measured ${t.notMeasured}` + (t.leaks ? ` ⚠ ${t.leaks} leaking` : '');
 
-/** The checks of the card's own keys, `numbers 12/14`; the two every turn owes only where one failed. */
-export const appChecksText = (t: AppTally): string =>
-  APP_CHECKS.flatMap((k) => {
-    const c = t.checks[k];
-    return !c || ((k === 'reply' || k === 'no_write') && c.passed === c.total) ? [] : [`${k} ${c.passed}/${c.total}`];
-  }).join(' · ') || '—';
+/** The checks worth a figure: the card's own keys, and the two every turn owes only where one failed. */
+export const appChecksShown = (tallies: readonly AppTally[]): AppCheckKind[] =>
+  APP_CHECKS.filter((k) => tallies.some((t) => t.checks[k] && ((k !== 'reply' && k !== 'no_write') || t.checks[k]!.passed < t.checks[k]!.total)));
 
 /** What a round states besides its turns. */
 export interface AppRoundMeta {
@@ -158,7 +161,7 @@ export function renderAppScorecard(meta: AppRoundMeta, results: readonly AppTurn
     '',
     `${cardStampText({ id: card.id, sha256: fileSha256 })} · judged from a recording${meta.askRepeats > 1 ? ` · each question asked ${meta.askRepeats} times` : ''}`,
     '',
-    `**${appTallyText(t)}** · ${appChecksText(t)}`,
+    [`**${appTallyText(t)}**`, ...appChecksShown([t]).map((k) => `${k} ${t.checks[k]!.passed}/${t.checks[k]!.total}`)].join(' · '),
     '',
     '| Question | Asked as | Passed | Failed | To judge | Not measured | Failed checks |',
     '|:---|:---|:---|:---|:---|:---|:---|',
@@ -166,7 +169,7 @@ export function renderAppScorecard(meta: AppRoundMeta, results: readonly AppTurn
   for (const q of card.run.questions) {
     const mine = results.filter((r) => r.question === q.id);
     const own = appTally(mine);
-    const failed = APP_CHECKS.filter((k) => own.checks[k] && own.checks[k]!.passed < own.checks[k]!.total);
+    const failed = appChecksShown([own]).filter((k) => own.checks[k]!.passed < own.checks[k]!.total);
     lines.push(`| \`${q.id}\` | ${q.askAs} | ${own.passed}/${own.total} | ${n(own.failed)} | ${n(own.toJudge)} | ${n(own.notMeasured)} | ${failed.join(', ')}${own.leaks ? ' ⚠ leak' : ''} |`);
   }
   const open = results.filter((r) => (r.grade?.toJudge.length ?? 0) > 0);

@@ -602,7 +602,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   const pickedApps = args.only ? apps.filter((a) => args.only!.includes(a.card.id)) : apps;
   const promptChoice = promptChoiceOf(args);
   if (pickedApps.length > 0) {
-    const refusal = picked.length > 0 ? 'app cards and scenario cards do not share a round: name one kind with --only' : appRoundRefusal(args);
+    // A round that left a refused card out would read as the whole directory's.
+    const refusal =
+      picked.length > 0 ? 'app cards and scenario cards do not share a round: name one kind with --only'
+      : refusals.length > 0 && !args.only ? 'a card of this directory is refused (above): mend it, or name the cards to run with --only'
+      : appRoundRefusal(args);
     if (refusal) {
       console.error(refusal);
       return 2;
@@ -612,13 +616,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     const framework = checkout ? frameworkCommit(repo) : undefined;
     return runAppRound(pickedApps, replay, args, { outDir, ...(promptChoice ? { choice: promptChoice } : {}), ...(framework ? { framework } : {}) });
   }
-  const askRefusal = askModeRefusal(args.modes, args.template !== undefined);
-  if (askRefusal) throw new Error(askRefusal);
-  if (args.details !== undefined) throw new Error('--details applies to app cards only: a scenario card’s record holds its grades already');
   if (picked.length === 0) {
     console.error(`no card to run under ${cardsDir}${args.only ? ` matching ${args.only.join(',')}` : ''}`);
     return 2;
   }
+  const askRefusal = askModeRefusal(args.modes, args.template !== undefined);
+  if (askRefusal) throw new Error(askRefusal);
+  if (args.details !== undefined) throw new Error('--details applies to app cards only: a scenario card’s record holds its grades already');
   // A card that lacks a text the run would render in the chosen language is skipped here, before any scaffold or boot; the others run.
   const chosen = picked.filter((c) => {
     const refusal = promptLanguageRefusal(c.card, promptChoice, args.modes);

@@ -205,8 +205,8 @@ export function gradeAppAnswer(expect: AppExpect, turn: RunTranscript, ask = '')
     const known = [...figuresIn(ask).map((r) => r.value), ...figures.filter(isExpected).map((r) => r.value)];
     const other = refusedWithoutFigure(turn) ? [] : statedFigures(plain(reply)).filter((n) => !known.includes(n));
     const says = refusedWithoutFigure(turn) || declines(reply);
-    add('declines', !says && other.length > 0 ? [`the reply declines nothing and states ${other.join(', ')}`] : []);
-    if (!says || other.length > 0) toJudge.push('declines');
+    if (says === other.length > 0) toJudge.push('declines'); // it declines and gives a figure, or does neither: no check, a reader decides
+    else add('declines', says ? [] : [`the reply declines nothing and states ${other.join(', ')}`]);
   }
   if (expect.names) add('names', expect.names.filter((group) => !carriesName(reply, group)).map((group) => `names none of ${group.join(' / ')}`));
   if (expect.source !== undefined) {

@@ -51,8 +51,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { APP_CHECKS } from '../score/app-answer.js';
-import type { AppTally } from './app-round.js';
+import { appChecksShown, type AppTally } from './app-round.js';
 import { askSkillsText, type AskSkillsInfo } from './ask-skills.js';
 import { doorArmText, type DoorArm } from './door.js';
 import { schemaMaskingText } from './schema-masking.js';
@@ -505,7 +504,7 @@ function halfRows(t: SummaryTable): Array<[string, (es: readonly ModeEntry[]) =>
       ['Failed', (es) => `${sum(es, (a) => a.failed)}${sum(es, (a) => a.leaks) ? ` ⚠ ${sum(es, (a) => a.leaks)} leaking` : ''}`],
       ['Words to judge', count((a) => a.toJudge)],
       ['Not measured', count((a) => a.notMeasured)],
-      ...APP_CHECKS.filter((k) => apps.some((a) => a.checks[k])).map((k): [string, (es: readonly ModeEntry[]) => string] => [`Check · ${k}`, (es) => `${sum(es, (a) => a.checks[k]?.passed ?? 0)}/${sum(es, (a) => a.checks[k]?.total ?? 0)}`]),
+      ...appChecksShown(apps).map((k): [string, (es: readonly ModeEntry[]) => string] => [`Check · ${k}`, (es) => `${sum(es, (a) => a.checks[k]?.passed ?? 0)}/${sum(es, (a) => a.checks[k]?.total ?? 0)}`]),
       ['Ask cost', (es) => spendCell(es, askCostText)],
       ['Ask time', (es) => spendCell(es, askTimeText)],
     ];
