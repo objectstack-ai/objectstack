@@ -514,6 +514,7 @@ const VALIDATION = [
 const SEED = [
   'optional-value-as-function-argument-refused',
   'package-run-resolves-the-whole-artifact',
+  'seed-address-country-code-refused',
   'seed-color-and-vector-length-refused',
   'seed-key-blank-record-refused',
   'seed-key-repeated-record-refused',
