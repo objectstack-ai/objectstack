@@ -98,7 +98,7 @@ describe('a sort the server refuses all the same', () => {
     await waitFor(() => expect(head('Subject')).toHaveAttribute('aria-sort', 'ascending'));
 
     fireEvent.click(head('Contact'));
-    expect(await screen.findByTestId('record-picker-sort-refused')).toHaveTextContent('Cannot sort by Contact, so the order has not changed.');
+    await waitFor(() => expect(screen.getByTestId('record-picker-sort-refused')).toHaveTextContent('Cannot sort by Contact, so the order has not changed.'));
     await waitFor(() => expect(lastQuery(find).$orderby).toEqual({ subject: 'asc' }));
     expect(screen.getByTestId('record-row-r1')).toBeInTheDocument();
     expect(head('Subject')).toHaveAttribute('aria-sort', 'ascending');
