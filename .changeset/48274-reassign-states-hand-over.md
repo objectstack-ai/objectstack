@@ -1,8 +1,8 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/plugin-approvals': minor
-'@objectstack/rest': minor
-'@objectstack/client': minor
+'@objectstack/spec': patch
+'@objectstack/plugin-approvals': patch
+'@objectstack/rest': patch
+'@objectstack/client': patch
 '@object-ui/app-shell': patch
 ---
 
