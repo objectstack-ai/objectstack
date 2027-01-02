@@ -2735,7 +2735,7 @@ export interface StackExpressionOptions {
    * #25680, a holeless `${…}` sentence included since #25709) judges an object
    * write's own `actions[]`; on a `page` write it runs over the written page's
    * action rows and inline actions, and the one pass beside it there is
-   * [#48326] the param conditions of those inline actions
+   * [#48326] the param conditions of those actions
    * (`pageActionParamConditionIssues`).
    *
    * The passes over the stack's OTHER collections — flows, the top-level
@@ -2865,7 +2865,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // [#24814] On a `page` write two passes judge: the action copy pass over the
   // written page's action rows and inline actions
   // (`validate-action-copy-templates.ts`), whose findings are errors (#25680),
-  // and [#48326] the param conditions of its inline actions.
+  // and [#48326] the param conditions of the same actions.
   if (options.runtimeWriteType === 'page') {
     return [
       ...actionCopyTemplateIssues(stack, { actions: false, objects: false, pages: true }),
@@ -5581,7 +5581,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // pages' action rows off an object write. Errors since #25680, a holeless
   // `${…}` sentence included since #25709.
   issues.push(...actionCopyTemplateIssues(stack, { actions: !objectWrite, objects: true, pages: !objectWrite }));
-  // [#48326] What the param conditions of an action written inline on a page read.
+  // [#48326] What the param conditions of an action written on a page read.
   if (!objectWrite) issues.push(...pageActionParamConditionIssues(stack, { types: fieldTypeIndex, multiValued: multiValueFieldIndex }));
   // [#34273] An action refusal sentence over declared `params` — the hook
   // refusal's compile half, on the same collections the copy pass reads.

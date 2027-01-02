@@ -1,30 +1,65 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#48326] The conditions of an action's params, for an action written inline
- * on a page: a component's `properties.action` (`InlineActionSchema`, what an
- * `element:button` carries). It never enters `stack.actions` or an object's
- * `actions`, so the pass over those did not see it, and a misspelt name in a
- * `visibleWhen` was published without a word.
+ * [#48326] The conditions of an action's params, for an action written on a
+ * page: a component's inline `properties.action` (`InlineActionSchema`, what an
+ * `element:button` carries), and an action row, which is the `properties` of an
+ * `action:button` / `action:icon` and each `properties.actions[]` member of an
+ * `action:group` / `action:menu`. None of them enters `stack.actions` or an
+ * object's `actions`, so the pass over those did not see them, and a misspelt
+ * name in a `visibleWhen` was published without a word.
  *
- * The verdict is {@link actionParamConditionIssues}', the one a declared
- * action gets: the button opens the same param dialog.
+ * The verdict is {@link actionParamConditionIssues}', the one a declared action
+ * gets, because the button opens the same param dialog. An array `params` is
+ * the list of inputs that dialog collects; an object is static values and holds
+ * no condition.
  */
 
-import { actionParamConditionIssues, type ActionParamFieldTypes } from './action-param-conditions.js';
+import {
+  ACTION_PARAM_CONDITION_COSTS,
+  actionParamConditionIssues,
+  type ActionParamConditionCosts,
+  type ActionParamFieldTypes,
+} from './action-param-conditions.js';
 import { recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import type { ExprIssue } from './validate-expressions.js';
 
 type AnyRec = Record<string, unknown>;
 
+/**
+ * Only the dialog judges the params written on a page; the server never sees
+ * that list. The dialog draws no mark for a `requiredWhen` it cannot evaluate
+ * and lets the submit through, where the server refuses a declared action.
+ */
+const COSTS: ActionParamConditionCosts = {
+  ...ACTION_PARAM_CONDITION_COSTS,
+  requiredWhen: 'The condition cannot be evaluated, so the dialog would never require the param.',
+};
+
 function isRec(v: unknown): v is AnyRec {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
 /**
- * Every finding about the param conditions of the actions written inline on
- * the stack's pages, each named by its page, its place there and, where it has
+ * The actions one component carries, each with where it stands on it. Matched as
+ * the copy pass matches them (`validate-action-copy-templates.ts`).
+ */
+function actionsOf(type: unknown, props: AnyRec): Array<{ at: string; action: AnyRec }> {
+  const found: Array<{ at: string; action: AnyRec }> = [];
+  if (type === 'action:button' || type === 'action:icon') found.push({ at: 'action', action: props });
+  if ((type === 'action:group' || type === 'action:menu') && Array.isArray(props.actions)) {
+    props.actions.forEach((action: unknown, i: number) => {
+      if (isRec(action)) found.push({ at: `actions[${i}]`, action });
+    });
+  }
+  if (isRec(props.action)) found.push({ at: 'action', action: props.action });
+  return found;
+}
+
+/**
+ * Every finding about the param conditions of the actions written on the
+ * stack's pages, each named by its page, its place there and, where it has
  * one, its name (`name` is optional on an inline action).
  *
  * A param that names a `field` takes its type from the page's own object: the
@@ -37,11 +72,12 @@ export function pageActionParamConditionIssues(stack: AnyRec, fields: ActionPara
     const pageName = typeof page.name === 'string' ? page.name : `#${index}`;
     const objectName = typeof page.object === 'string' ? page.object : undefined;
     for (const { component, path } of walkPageComponents(page, `page '${pageName}'`)) {
-      const action = isRec(component.properties) ? component.properties.action : undefined;
-      if (!isRec(action)) continue;
-      const named = typeof action.name === 'string' ? ` '${action.name}'` : '';
-      const where = `${path} (${String(component.type)}) · action${named}`;
-      issues.push(...actionParamConditionIssues(where, action, objectName, fields));
+      if (!isRec(component.properties)) continue;
+      for (const { at, action } of actionsOf(component.type, component.properties)) {
+        const named = typeof action.name === 'string' ? ` '${action.name}'` : '';
+        const where = `${path} (${String(component.type)}) · ${at}${named}`;
+        issues.push(...actionParamConditionIssues(where, action, objectName, fields, COSTS));
+      }
     }
   }
   return issues;

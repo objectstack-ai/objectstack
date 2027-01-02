@@ -1103,7 +1103,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // a blank sentence in `validate-expressions.bulk-confirm-text.test.ts`.
     //
     // [#24814, ruling A] `page` joins, for ONE pass ([#48326] two since: the
-    // param conditions of its inline actions too): an action's copy —
+    // param conditions of its actions too): an action's copy —
     // `confirmText`, `successMessage`, `errorMessage` — is an ADR-0032
     // `template` slot over the roots the console's runner binds
     // (`validate-action-copy-templates.ts`). On a page write

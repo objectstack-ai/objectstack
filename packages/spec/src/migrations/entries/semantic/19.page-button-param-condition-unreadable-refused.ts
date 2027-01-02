@@ -2,16 +2,18 @@
 
 import type { SemanticMigration } from '../../types.js';
 
-// The param conditions of an action written inline on a page are judged as a
+// The param conditions of an action written on a page are judged as a
 // declared action's are (#48326). Notice only: no key is removed and no D2
 // conversion exists, because the param the author meant is theirs to name.
 export const entry: SemanticMigration = {
   id: 'page-button-param-condition-unreadable-refused',
   surface:
-    'A `visibleWhen` or `requiredWhen` of an action param that cannot be evaluated, where the action is written inline '
-    + 'on a page, in the `action` of an `element:button` (`expression-invalid`, error): one that reads a name which is '
-    + 'no param of that action, a root other than `record` and `current_user`, or a field through a picked record, one '
-    + 'that fails while a param has no value, and params whose `visibleWhen` read each other in a circle. Both keys '
+    'A `visibleWhen` or `requiredWhen` of an action param that cannot be evaluated, where the action is written '
+    + 'on a page (`expression-invalid`, error): in the `action` of an `element:button`, in the `properties` of an '
+    + '`action:button` or `action:icon`, or in an `actions[]` member of an `action:group` or `action:menu`. Refused: a '
+    + 'condition that reads a name which is no param of that action, a root other than `record` and `current_user`, a '
+    + 'member of `current_user` other than `id`, `positions`, `isPlatformAdmin` and `organizationId`, or a field '
+    + 'through a picked record; one that calls a working-day function; one that fails while a param has no value; and params whose `visibleWhen` read each other in a circle. Both keys '
     + 'came in the same major, and a declared action was judged from their first day',
   replacement:
     'Read another param of the same action as `record.PARAM`; the message names the nearest one. Test a param before an '
@@ -20,11 +22,11 @@ export const entry: SemanticMigration = {
     + '`defaultFromRow: true`',
   reason:
     'The dialog the button opens cannot evaluate such a condition: a param with a broken `visibleWhen` was always asked '
-    + 'for, and a broken `requiredWhen` refused every submit. Nothing said so when the page was saved. Stored pages are '
+    + 'for, and one with a broken `requiredWhen` was never required. Nothing said so when the page was saved. Stored pages are '
     + 'not rewritten or refused at boot; the next save or publish that carries such a condition is refused with the fix '
     + 'named.',
   acceptanceCriteria:
-    'os validate reports no expression-invalid error located at a page\'s `action param`; a save or publish of every '
+    'os validate reports no expression-invalid error located at a param of an action written on a page; a save or publish of every '
     + 'page the package carries succeeds.',
   relevantWhen: { kind: 'stack-declares', keys: ['pages'] },
 };

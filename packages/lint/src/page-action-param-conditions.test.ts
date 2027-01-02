@@ -45,6 +45,31 @@ describe('the param conditions of an action written inline on a page (#48326)', 
     expect(judge(page(button([reason, note({ required: true })])))).toEqual([]);
   });
 
+  it('reads an action row, and each member of a group or a menu', () => {
+    const params = [reason, note({ visibleWhen: "record.reasn == 'x'" })];
+    const row = { name: 'close_ticket', label: 'Close', type: 'api', target: '/api/v1/close', params };
+    for (const type of ['action:button', 'action:icon']) {
+      expect(judge(page({ type, properties: row })).map((i) => i.where)).toEqual([
+        `page 'desk'.regions[0].components[0] (${type}) · action 'close_ticket' param 'note' visibleWhen`,
+      ]);
+      expect(judge(page({ type, properties: { ...row, params: { note: 'x' } } }))).toEqual([]);
+    }
+    for (const type of ['action:group', 'action:menu']) {
+      const right = { ...row, name: 'other', params: [reason] };
+      expect(judge(page({ type, properties: { label: 'More', actions: [right, row] } })).map((i) => i.where)).toEqual([
+        `page 'desk'.regions[0].components[0] (${type}) · actions[1] 'close_ticket' param 'note' visibleWhen`,
+      ]);
+    }
+  });
+
+  it('says what a broken `requiredWhen` does there: the dialog alone judges it, and never requires the param', () => {
+    for (const source of ["record.reasn == 'x'", '!record.reason', "features.sso == true"]) {
+      const [issue] = judge(page(button([reason, note({ requiredWhen: source })])));
+      expect(issue!.message, source).toContain('would never require the param');
+      expect(issue!.message, source).not.toContain('every submit would be refused');
+    }
+  });
+
   it('reads a button inside a container, in a slot, and one whose action has no name', () => {
     const broken = [reason, note({ visibleWhen: "record.reasn == 'x'" })];
     const nested = judge(page({ type: 'page:card', properties: { title: 'Card', children: [button(broken, {})] } }));
