@@ -380,6 +380,14 @@ describe('field-title-keys-to-parent — an audit FK whose parent is not an obje
       .toContain("{ list: 'invoice.manager', label } on the relatedLists of 'account'");
   });
 
+  // [#48176] The notice sits on one child; a parent with two lookups from it needs the field named too.
+  it.each([false, true])('names the lookup, not the child alone, for an inlineTitle (at rest: %s)', (atRest) => {
+    const invoice = { name: 'invoice', label: 'Invoice', fields: { manager: { type: 'lookup', reference: 'account', inlineTitle: 'Lines' } } };
+    const { notices, todos } = run({ objects: [invoice] }, atRest ? { atRest: true } : undefined);
+    const text = atRest ? notices[0]!.to : todos[0]!.reason;
+    expect(text).toContain("whose relatedList names 'invoice.manager'");
+  });
+
   // [#42885] The bundle string's TODO agrees with the field's: delete, no `_relatedLists` address.
   const translated = (audit: string) => ({
     ...outside(audit),

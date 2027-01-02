@@ -378,7 +378,7 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'RUNTIME-ONLY (objectui#3245) — stamped by `ObjectForm` from `ObjectFormSchema.mobile.fullscreenLongText`.',
   },
   valueDomain: {
-    readers: [USED_CODES, 'entry@fields/src/widgets/CountryField.tsx', 'entry@fields/src/widgets/CurrencyCodeField.tsx'],
+    readers: [USED_CODES, 'entry@fields/src/widgets/address-format.ts', 'entry@fields/src/widgets/CurrencyCodeField.tsx'],
     why: 'RUNTIME-ONLY (objectstack#27188) — object-field metadata (the spec\'s `FieldSchema.valueDomain`, ADR-0144 D2) read '
       + 'off the resolved `field` stash: a record-currency code field takes its domain from the object, not from the form, and so does a country code '
       + 'field (objectstack#47108).',

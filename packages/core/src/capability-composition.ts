@@ -110,6 +110,15 @@ export function stackItemCapabilities(stack: unknown): string[] {
 const NEEDS_JOB_AND_QUEUE: readonly string[] = ['email', 'approvals', 'auth'];
 
 /**
+ * [#48202] The services `os serve` mounts at its start because an INSTALLED app
+ * requires them (ruling 8302147803): handed to
+ * {@link resolveServedCapabilities} as `hostDefaults`, so each is best-effort
+ * and an installed app never stops a start. ⛔ No fourth one without a ruling:
+ * every other service stays the decision of whoever runs the server.
+ */
+export const INSTALLED_APP_CAPABILITIES: readonly string[] = Object.freeze(['automation', 'triggers', 'approvals']);
+
+/**
  * The capability tokens a served boot mounts providers for, in mount order,
  * given the tokens the stack DECLARES — the rule `os serve` reads, in its
  * order:
@@ -131,7 +140,9 @@ const NEEDS_JOB_AND_QUEUE: readonly string[] = ['email', 'approvals', 'auth'];
  *  5. `job`, then `queue`, moved to the FRONT when a token that schedules
  *     background work is present and they are not already mounted — so their
  *     plugins load, and their `kernel:ready` hooks fire, before a consumer
- *     subscribes to a queue from its own.
+ *     subscribes to a queue from its own. `triggers` asks for them too: the
+ *     scheduled and API triggers depend on them, which only the `minimal`
+ *     preset, with no slate, left unmet.
  *
  * A token with no provider row (a tier token such as `auth` or `ui`) is kept:
  * which tokens mount nothing is each reader's lookup in `CAPABILITY_PROVIDERS`.
@@ -167,7 +178,7 @@ export function resolveServedCapabilities(
       if (!tokens.includes(token)) tokens.push(token);
     }
   }
-  if (NEEDS_JOB_AND_QUEUE.some((token) => tokens.includes(token))) {
+  if ([...NEEDS_JOB_AND_QUEUE, 'triggers'].some((token) => tokens.includes(token))) {
     if (!tokens.includes('queue')) tokens.unshift('queue');
     if (!tokens.includes('job')) tokens.unshift('job');
   }

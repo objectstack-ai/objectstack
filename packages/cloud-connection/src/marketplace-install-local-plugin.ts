@@ -291,6 +291,7 @@ import {
     // both artifact shapes: every seed door reads `data` through it
     // ({@link seedDatasetsOf}).
     resolveStackCollection,
+    stackDeclaredCapabilities,
     stackPackageBodies,
     // [#43800] Which language a package declares its text to be written in.
     recordPackageSourceLocales,
@@ -398,7 +399,7 @@ import { MAX_INSTALL_BODY_BYTES, readJsonRequestBodyWithin } from './request-jso
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
-import { missingCapabilityAdvisories, type MissingCapabilityAdvisory } from './marketplace-install-local-missing-capabilities.js';
+import { missingCapabilityAdvisories, type MissingCapabilityAdvisory, type MissingCapabilityOccasion } from './marketplace-install-local-missing-capabilities.js';
 import { heldReadAdvisories, type HeldReadAdvisory } from './marketplace-install-local-held-reads.js';
 import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
@@ -1525,6 +1526,34 @@ function installedUnitPackageIds(manifestId: string, entryManifest: unknown): st
     return ids.includes(manifestId) ? ids : [...ids, manifestId];
 }
 
+/**
+ * [#48202] Which installed apps require each of `capabilities`, read off the
+ * ledger the next rehydrate loads, for a start that has not chosen its services
+ * yet. Writes nothing. Left out: a file that cannot be read and an app this
+ * runtime refuses to load (the rehydrate reports both), and what a package that
+ * is switched off (`off`) requires: of an app, its modules can be.
+ */
+export function installedAppsRequiring(
+    entries: readonly InstalledManifestEntry[],
+    capabilities: readonly string[],
+    off: ReadonlySet<string>,
+): Map<string, string[]> {
+    const wanted = new Map<string, string[]>();
+    for (const entry of entries) {
+        try {
+            const body = flattenPackageBody(entry.manifest);
+            const members = Array.isArray(body.requires) ? [] : stackPackageBodies(body);
+            const requires = (members.length > 0 ? members : [body])
+                .filter((member) => !off.has(artifactPackageId(member) ?? entry.manifestId))
+                .flatMap((member) => stackDeclaredCapabilities(member));
+            const asked = capabilities.filter((capability) => requires.includes(capability));
+            if (asked.length === 0 || checkProtocolCompat(body).status === 'incompatible') continue;
+            for (const capability of asked) wanted.set(capability, [...(wanted.get(capability) ?? []), entry.manifestId]);
+        } catch { /* a record of another shape: the rehydrate says what it cannot load */ }
+    }
+    return wanted;
+}
+
 /** The `packages[]` member ids a stored ledger manifest carries, as the ledger wrote them. */
 function memberIdsOfManifest(manifest: unknown): string[] {
     const list = (manifest as { packages?: unknown } | null | undefined)?.packages;
@@ -2378,7 +2407,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      */
     private readonly packageRecords: PackageRecords;
     /** [#48201] Whether the host named the ledger directory (`storageDir`). */
-    private readonly hostNamedStorage: boolean;
+    readonly hostNamedStorage: boolean;
     /** [#48201] This kernel's data engine, asked at each use; set by init() and by a reading boot. */
     private packageRecordEngine?: () => unknown;
     private readonly storageDir: string;
@@ -2761,7 +2790,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 await this.maybeHealSampleData(ctx, entry, converted);
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
                 loaded.push({ entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) });
-                await this.missingCapabilityWarnings(ctx, entry.manifestId, converted);
+                await this.missingCapabilityWarnings(ctx, entry.manifestId, converted, { occasion: 'start' });
                 this.heldReadWarnings(ctx, entry.manifestId, converted);
             } catch (err: any) {
                 ctx.logger?.error?.(`[MarketplaceInstallLocal] rehydrate failed for ${entry.manifestId}`, err instanceof Error ? err : new Error(String(err)));
@@ -4973,8 +5002,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#34405] A row the landed-key record keeps out (a person deleted it)
         // is in `skipped` too, and is not there: it is taken off again. The
         // listing reads the rows, not this flag.
+        // [#48121] So is a row held back because the samples were purged.
         // [#48059] So are the rows that are no sample data.
-        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + (tally.sample === false ? 0 : tally.withdrawn), 0);
+        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + (tally.sample === false ? 0 : tally.withdrawn + tally.heldBack), 0);
         const needed = neededRowsOf(seededSummary.seeded.objects);
         const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0) - keptOut
             - needed.inserted - needed.updated - needed.skipped;
@@ -7157,7 +7187,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 : undefined;
         const advisories = [
             ...await uniqueRuleAdvisories(ctx, manifestId, copiedDeclarations(ctx, result.copied)),
-            ...await this.missingCapabilityWarnings(ctx, manifestId, packageBody),
+            ...await this.missingCapabilityWarnings(ctx, manifestId, packageBody, { occasion: 'unmanaged-copy' }),
             ...this.heldReadWarnings(ctx, manifestId, packageBody),
         ];
         return c.json({
@@ -9794,10 +9824,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         manifestId: string,
         body: unknown,
-        { log = true }: { log?: boolean } = {},
+        { log = true, occasion }: { log?: boolean; occasion?: MissingCapabilityOccasion } = {},
     ): Promise<MissingCapabilityAdvisory[]> => {
         try {
-            const said = await missingCapabilityAdvisories(ctx, manifestId, flattenPackageBody(body as Record<string, any>));
+            const said = await missingCapabilityAdvisories(ctx, manifestId, flattenPackageBody(body as Record<string, any>), occasion);
             if (log && said.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${said.map((a) => `${a.message} ${a.hint}`).join(' ')}`);
             return said;
         } catch (err: any) {
@@ -10401,7 +10431,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // [#39681] The run by object, and why each skipped row was not
             // written. Which objects are the package's is the caller's to say.
             objects: tallySeedObjects(result?.results, undefined,
-                (r) => typeof seedLoader.isNeededResult === 'function' && seedLoader.isNeededResult(r)),
+                (r) => typeof seedLoader.isNeededResult === 'function' && seedLoader.isNeededResult(r),
+                (r) => typeof seedLoader.isHeldBackResult === 'function' && seedLoader.isHeldBackResult(r)),
         };
     };
 

@@ -412,6 +412,11 @@ const ja = {
     nameHelp: "招待メールと招待ページに表示されます。組織が複数ある場合は、コンソールにも表示されます。",
     logoHelp: "組織自体のロゴ。サインインページとホームのヘッダーのロゴは別の設定です。",
     noLogo: "ロゴなし",
+    openRecord: "組織のレコードを開く",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "組織での役割",
   },
 };
 

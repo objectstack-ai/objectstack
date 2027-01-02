@@ -335,6 +335,7 @@
     "automation/NotifyConfig:templateData",
     "automation/NotifyConfig:title",
     "automation/NotifyConfig:topic",
+    "automation/NotifyConfig:withinRecordCompany",
     "automation/NotifyEmailFieldRecipient:emailField",
     "automation/ParallelBranch:edges",
     "automation/ParallelBranch:name",

@@ -63,7 +63,7 @@ import { HookSchema } from '@objectstack/spec/data';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { JobSchema } from '@objectstack/spec/system';
 import { ActionSchema } from '@objectstack/spec/ui';
-import { bodyChecksum } from './body-maps.js';
+import { bodyChecksum, decodedMapSource } from './body-maps.js';
 import { detectFreeIdentifiers } from './detect-free-identifiers.js';
 import { sandboxRefusalReason, type SandboxRefusalId } from './extract-hook-body.js';
 import { metadataFileInfix } from './metadata-file-name.js';
@@ -484,11 +484,12 @@ async function bundleFunction(
   if (cycle) throw new Refusal(`import cycle: ${cycle.join(' → ')}. Move what both need into a third file.`);
 
   const output = (ending: string): string => result.outputFiles.find((f) => f.path.endsWith(ending))?.text ?? '';
-  const parsedMap = JSON.parse(output('.map')) as { mappings: string };
+  const parsedMap = JSON.parse(output('.map')) as { mappings: string; sources: string[] };
   const { code, mappings } = inLines(output('.js'), parsedMap.mappings);
   const source = `let __handler;\n${code}return await __handler(${PARAMETERS[slot]});`;
   // One line stands before the bundle.
   parsedMap.mappings = `;${mappings}`;
+  parsedMap.sources = parsedMap.sources.map(decodedMapSource);
 
   const problems = judge(source, parsedMap, slot, capabilities);
   const bytes = Buffer.byteLength(source, 'utf8');

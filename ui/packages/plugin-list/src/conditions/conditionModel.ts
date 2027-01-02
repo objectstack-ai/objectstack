@@ -26,6 +26,7 @@ import {
 } from '@object-ui/types';
 import { jsonColumnFilterOperators } from '@object-ui/components';
 import { relatedConditionRow } from '@object-ui/core';
+import { isCountryCodeField } from '@object-ui/fields';
 import { VIEW_FILTER_FIELD_COMPARISON_OPERATORS, isPlainRecord, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { FilterBuilderRow, FilterBuilderRowGroup, SortItem } from '@object-ui/components';
 
@@ -40,6 +41,8 @@ export interface ConditionField {
   referenceTo?: string;
   displayField?: string;
   idField?: string;
+  /** The list a text value is taken from: a country code is picked and read by the country's name. */
+  valueDomain?: string;
   /** Named but not choosable anew: a sort kept only because it is in use, a computed field in the filter. */
   disabled?: boolean;
   /**
@@ -96,6 +99,28 @@ export function quickFilterFamily(field: Pick<ConditionField, 'type' | 'options'
   if (LOOKUP_TYPES.has(type)) return field?.options?.length ? 'option' : 'lookup';
   if (SELECT_TYPES.has(type) || (field?.options?.length ?? 0) > 0) return 'option';
   return 'text';
+}
+
+const WHOLE_VALUE_OPERATORS: ReadonlySet<string> = new Set(['in', 'not_in', 'equals', 'not_equals']);
+
+/**
+ * The value control one held row takes. It is its field's, except on a country
+ * code: a saved row that searches part of the text (`contains "F"`) holds text,
+ * which the country list cannot show.
+ */
+export function quickRowFamily(field: ConditionField | undefined, row: { operator: string }): QuickFilterFamily {
+  const searchesText = isCountryCodeField(field) && !isValuelessOperator(row.operator) && !WHOLE_VALUE_OPERATORS.has(row.operator);
+  return searchesText ? 'text' : quickFilterFamily(field);
+}
+
+/**
+ * The value a held row takes when its operator changes. Searched text that
+ * names no listed country is dropped on the way to the country list.
+ */
+export function valueForOperator(field: ConditionField, row: FilterBuilderRow, operator: string): FilterBuilderRow['value'] {
+  const leavesText = quickRowFamily(field, row) === 'text' && quickRowFamily(field, { operator }) === 'option';
+  const listed = !leavesText || field.options?.some((option) => option.value === row.value);
+  return seedValueFor(operator, listed ? row.value : undefined);
 }
 
 /**

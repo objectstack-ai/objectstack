@@ -79,7 +79,7 @@ describe('objectstack#48103 — a restore is an entry of its own', () => {
 });
 
 /** The default page's 动态 block drawn in full, on a project named Apollo. */
-function mountStream({ feed, ledger, total }: { feed: FeedItem[]; ledger: AuditEntryLike[] | null; total: number | null }) {
+function mountStream({ feed, ledger, total }: { feed: FeedItem[]; ledger: AuditEntryLike[] | null; total: number | 'reading' | null }) {
   const reported = vi.fn();
   const view = render(
     <RecordContextProvider
@@ -117,7 +117,7 @@ describe('objectstack#48103 — the restore as the stream draws it', () => {
 });
 
 describe('objectstack#48103 — the number is that of the entries the reader is shown', () => {
-  const probe = (feed: FeedItem[], ledger: AuditEntryLike[] | null, total: number | null) => {
+  const probe = (feed: FeedItem[], ledger: AuditEntryLike[] | null, total: number | 'reading' | null) => {
     const onCount = vi.fn();
     render(
       <DiscussionContextProvider items={feed as any[]} loading={false}>
@@ -162,5 +162,27 @@ describe('objectstack#48103 — the number is that of the entries the reader is 
   it('CONTROL — with no ledger read, the server\'s count stands', async () => {
     const onCount = probe([created], null, 2);
     await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(2));
+  });
+});
+
+describe("objectstack#48131 — while the host reads the field changes, the stream names no number", () => {
+  it('the probe and the stream drawn in full both report it unknown, not the rows held', async () => {
+    const onCount = vi.fn();
+    render(
+      <DiscussionContextProvider items={[created, updated] as any[]} loading={false}>
+        <RecordTimelineTotalContext.Provider value="reading">
+          <RecordTimelineCountProbe nodes={[buildDefaultTimeline()]} onCount={onCount} />
+        </RecordTimelineTotalContext.Provider>
+      </DiscussionContextProvider>,
+    );
+    await waitFor(() => expect(onCount).toHaveBeenCalled());
+    expect(onCount.mock.calls.every(([count]) => count === null)).toBe(true);
+    cleanup();
+
+    const { container, reported } = mountStream({ feed: [created, updated], ledger: null, total: 'reading' });
+    // The entries it holds are drawn all the same.
+    await waitFor(() => expect(rowsOf(container)).toHaveLength(2));
+    expect(reported).toHaveBeenCalled();
+    expect(reported.mock.calls.every(([count]) => count === null)).toBe(true);
   });
 });

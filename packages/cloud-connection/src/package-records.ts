@@ -352,8 +352,27 @@ export class PackageRecords {
      * disk of its own, and without this it would find no installed package.
      */
     async readingLedger(ledger: LocalManifestSource): Promise<LocalManifestSource> {
+        const wanted = await this.installRecords(ledger);
+        if (wanted === undefined) return ledger;
+        const listing = ledger.listWithoutAdopting();
+        const own = new LocalManifestSource(listing.dir);
+        const dir = mkdtempSync(join(tmpdir(), 'os-installed-packages-'));
+        process.once('exit', () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* a temporary directory */ } });
+        const copy = new LocalManifestSource(dir);
+        // A file that does not read is carried over, so it is still reported.
+        for (const { file } of listing.skipped) own.copyFileTo(file, copy);
+        for (const [packageId, record] of wanted) copy.writeText(packageId, record);
+        return copy;
+    }
+
+    /**
+     * The install records a boot that only reads takes, by package id, or
+     * `undefined` when the files of `ledger` already say what the table says.
+     * Nothing is written, here or in the table.
+     */
+    private async installRecords(ledger: LocalManifestSource): Promise<Map<string, string> | undefined> {
         const held = await this.installRows();
-        if (held.size === 0) return ledger;
+        if (held.size === 0) return undefined;
         const listing = ledger.listWithoutAdopting();
         const own = new LocalManifestSource(listing.dir);
         const files = new Map<string, string>();
@@ -366,7 +385,7 @@ export class PackageRecords {
             const file = files.get(packageId);
             return state === 'installed' ? file === undefined || digestOf(file) !== digest : file !== undefined;
         });
-        if (differs.length === 0) return ledger;
+        if (differs.length === 0) return undefined;
 
         const wanted = new Map([...files].filter(([packageId]) => !held.has(packageId)));
         for (const [packageId, row] of held) {
@@ -376,13 +395,29 @@ export class PackageRecords {
             const taken = file !== undefined && isLaterInstall(file, row, record) ? file : record;
             if (taken !== undefined) wanted.set(packageId, taken);
         }
-        const dir = mkdtempSync(join(tmpdir(), 'os-installed-packages-'));
-        process.once('exit', () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* a temporary directory */ } });
-        const copy = new LocalManifestSource(dir);
-        // A file that does not read is carried over, so it is still reported.
-        for (const { file } of listing.skipped) own.copyFileTo(file, copy);
-        for (const [packageId, record] of wanted) copy.writeText(packageId, record);
-        return copy;
+        return wanted;
+    }
+
+    /**
+     * [#48202] What is installed and what is switched off, for a start that has
+     * to know it before its kernel stands: the records {@link readingLedger}
+     * answers, without its copy on disk. `offInFile` is what this server's own
+     * file switches off, which counts while the table has no switch for it.
+     */
+    async readBeforeStart(
+        ledger: LocalManifestSource,
+        offInFile: Iterable<string>,
+    ): Promise<{ entries: InstalledManifestEntry[]; off: Set<string> }> {
+        const records = await this.installRecords(ledger);
+        const switches = await this.switches();
+        const entries = records === undefined
+            ? ledger.listWithoutAdopting().entries
+            : [...records.values()].flatMap((record) => {
+                try { return [JSON.parse(record) as InstalledManifestEntry]; } catch { return []; }
+            });
+        const off = new Set([...offInFile].filter((packageId) => !switches.has(packageId)));
+        for (const [packageId, switched] of switches) if (switched === 'off') off.add(packageId);
+        return { entries, off };
     }
 }
 

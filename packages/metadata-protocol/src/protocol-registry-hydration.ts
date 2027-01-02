@@ -68,6 +68,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { HEAL_BINDING_UNKNOWN, type HealPackageBinding } from './protocol-heal-binding.js';
 import type { ViewContainerWrite } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { objectStorageLeftNotice, type DroppedObjectStorage } from './protocol-storage-left-notice.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
@@ -2725,11 +2726,16 @@ export class ProtocolRegistryHydrationFacet {
      * DESTRUCTIVE — deletes the table and all its rows. Only invoked when a
      * delete explicitly opts into storage teardown (see {@link deleteMetaItem}'s
      * `dropStorage`), so publishing an object solely to preview it can be undone
-     * without leaving an orphan table. Best-effort: a failure is logged, not
-     * thrown — the metadata delete already succeeded, and a stray table is
-     * reclaimed by the next sync/drop rather than blocking the delete.
+     * without leaving an orphan table. Best-effort: the metadata delete already
+     * succeeded, so a failure is not thrown. It is logged, and answered as the
+     * notice the delete puts on its `advisories`.
+     *
+     * [#48252] `from.storage` is where the records were while the object was
+     * registered: by now its name routes to the default database.
      */
-    static async dropObjectStorage(host: Pick<ProtocolHost, 'engine'>, type: string, name: string): Promise<void> {
+    static async dropObjectStorage(
+        host: Pick<ProtocolHost, 'engine'>, type: string, name: string, from: DroppedObjectStorage = {},
+    ): Promise<RuntimeAuthoringIssue | undefined> {
         // [#8862] The `&& type !== 'objects'` limb is GONE. Both call sites
         // are in `deleteMetaItem` and fold at the producer: one passes
         // `singularTypeForRepo` (`PLURAL_TO_SINGULAR[request.type] ??
@@ -2739,9 +2745,10 @@ export class ProtocolRegistryHydrationFacet {
         // deciding, so this guard was answering a question settled upstream.
         if (type !== 'object') return;
         try {
-            await host.engine.dropObjectSchema(name);
+            await (from.storage ? host.engine.dropObjectSchema(name, from.storage) : host.engine.dropObjectSchema(name));
+            return undefined;
         } catch (err: any) {
-            console.warn(`[Protocol] table drop failed for object '${name}': ${err?.message ?? err}`);
+            return objectStorageLeftNotice(name, from, err);
         }
     }
 

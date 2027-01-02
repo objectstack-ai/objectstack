@@ -137,6 +137,7 @@ describe('the dataset write door is wired at all (#19143)', () => {
       'validateDatasetMeasureAggregates',
       'validateDatasetRecordModeMeasures',
       'validateDatasetMemberVocabulary',
+      'validateDatasetSynonymTranslations',
       'validateReferenceIntegrity',
     ]);
   });
@@ -164,6 +165,7 @@ describe('the dataset write door is wired at all (#19143)', () => {
       'validateDatasetMeasureAggregates',
       'validateDatasetRecordModeMeasures',
       'validateDatasetMemberVocabulary',
+      'validateDatasetSynonymTranslations',
       'validateReferenceIntegrity',
     ]);
     expect(clean.errors).toEqual([]);

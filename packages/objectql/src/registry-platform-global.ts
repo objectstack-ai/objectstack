@@ -757,7 +757,9 @@ export class PlatformGlobalFacet {
           violations.push(
             `Object "${fqn}" has an orphan overlay layer [${bindings}] and no owner. ` +
             `An overlay layers OVER an owned object — re-install the package that owns it, ` +
-            `or delete the sys_metadata row.`
+            `or, where the object is no longer wanted, remove the stored overlay: on a running ` +
+            `server with DELETE /api/v1/meta/object/${fqn} (add ?package= where it is bound to ` +
+            `a package); where the server does not start, delete its sys_metadata row.`
           );
         } else {
           const extenders = contributors.map(c => c.packageId).join(', ') || '(none)';

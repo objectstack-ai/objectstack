@@ -4,8 +4,9 @@
  * An answer that comes after a run has ended is dropped.
  *
  * A body may leave a host call unanswered: it did not wait for it, or it was cut
- * off while it waited. The call goes on in the host, and a write that was sent is
- * stored; only its answer has nowhere to go. That is decided by the end of the
+ * off while it waited. The call goes on in the host; only its answer has nowhere to
+ * go. A write that was sent is stored, unless the transaction it belongs to was
+ * rolled back (#48296). That is decided by the end of the
  * run, however the run ended, and not by what the context says of itself.
  */
 

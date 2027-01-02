@@ -56,6 +56,7 @@ import { useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } fro
 import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
 import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
+import { countryChoices, isCountryCodeField } from '@object-ui/fields';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { GoneIcon, UnreadCondition, closedFieldOf, namesOfCondition } from './closedConditions';
@@ -71,6 +72,7 @@ import {
   isValuelessOperator,
   newConditionId,
   quickFilterFamily,
+  quickRowFamily,
   readViewConditions,
   placeCondition,
   relationPathOf,
@@ -137,7 +139,7 @@ export function describeConditionValue(
   // The operator is always named here: 「equals Billing City」, never a bare label that reads as a value.
   if (isViewFilterFieldReference(value)) return `${opLabel} ${comparedFieldLabel(field, value.$field, fields)}`;
   if (isValuelessOperator(operator)) return opLabel;
-  const family = quickFilterFamily(field);
+  const family = quickRowFamily(field, { operator });
   const joiner = t('listConditions.chips.listJoiner');
   const list = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
   let text: string;
@@ -260,6 +262,7 @@ export function useRelatedConditionFields(
   conditions: ReadonlyArray<NamedCondition>,
 ): RelatedFieldOf {
   const { fieldLabel, translateOptions } = useSafeFieldLabel();
+  const locale = useDisplayLocale();
   const wanted = new Set<string>();
   for (const condition of conditions) {
     const path = relationPathOf(condition.field);
@@ -297,11 +300,13 @@ export function useRelatedConditionFields(
       const path = relationPathOf(chipField);
       const target = path ? fields.find((f) => f.value === path.lookup)?.referenceTo : undefined;
       if (!path || !target) return undefined;
-      const def = defs?.get(target) as { fields?: Record<string, { label?: unknown; type?: unknown; multiple?: unknown; options?: unknown }> } | undefined;
+      const def = defs?.get(target) as { fields?: Record<string, { label?: unknown; type?: unknown; multiple?: unknown; options?: unknown; valueDomain?: unknown }> } | undefined;
       const declared = def?.fields?.[path.field];
       if (!declared) return undefined;
       const label = typeof declared.label === 'string' && declared.label ? declared.label : path.field;
-      const options = declaredOptions(declared.options);
+      const options = isCountryCodeField(declared)
+        ? countryChoices(locale)
+        : declaredOptions(declared.options);
       return {
         value: path.field,
         label: fieldLabel(target, path.field, label),
@@ -310,7 +315,7 @@ export function useRelatedConditionFields(
         ...(options ? { options: translateOptions(target, path.field, options) } : {}),
       };
     },
-    [defs, fields, fieldLabel, translateOptions],
+    [defs, fields, fieldLabel, translateOptions, locale],
   );
 }
 

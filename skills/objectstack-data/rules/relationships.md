@@ -141,7 +141,7 @@ A parent `summary` field aggregates a child collection. The engine recomputes it
 **server-side**, in the write's transaction, on every child insert and delete.
 An update recomputes it only when it can move it: it writes the summed field
 (or one that field is computed or converted from), the relationship field or a
-field `filter` reads. (A few recompute on every update, such as one
+field `filter` reads. (Some summaries recompute on every update, e.g. one
 whose `filter` holds `{today}`.) Any other update leaves the parent unwritten:
 its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows and
 audit entry do not run. Logic that must run on every line edit goes on the
@@ -156,14 +156,14 @@ tax added or a cap is a field of its own that reads it:
 { "type": "summary", "summaryOperations": { "object": "invoice_line", "field": "amount", "function": "sum" } }
 ```
 
-`object` is the child object, `field` its field (ignored for
-`count`), `function` one of `count` / `sum` / `min` / `max` / `avg`. Optional:
+`object` is the child, `field` its field (`count`
+ignores it), `function` one of `count`/`sum`/`min`/`max`/`avg`. Optional:
 `filter` (below) and `relationshipField` (omitted: the child's `lookup` /
 `master_detail` referencing this parent). Refused at publish when omitted and the
 child has neither, or naming no child field
 (`rollup/child-without-parent-reference`).
 
-Empty: `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
+No matching child: `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
 
 **Pick the function from the request's own words, and put every qualifier in
 `filter`.** "how many" / "number of" → `count`. A qualified roll-up — any "done / overdue / STATE" count
