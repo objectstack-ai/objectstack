@@ -599,6 +599,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Read on master is enough to write",
         helpText: "On: anyone who can read the master may insert, update and delete detail rows, as the detail's own permissions, row-level security and field-level security allow. Off (the default): every write of a detail needs edit access to its master. Do not turn on together with Owner may edit, which this already covers."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Within the record's company",
+        helpText: "For a group of companies that share the master. On: among those who can read the master, a detail row is read only by people whose positions give them this object in the row's own company, and by its owner. View all records, or the record scope 'org', on this object lifts it. Off (the default): whoever can read the master reads every detail row. Changes nothing while the organization has fewer than two companies."
+      },
       access: {
         label: "Access",
         helpText: "Wildcard-grant posture (ADR-0066 D2). Absent resolves to public. It decides whether a permission set's '*' object grant covers this object; record visibility between users is sharingModel."
@@ -4233,7 +4237,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capabilities",
-        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append or calendar.read."
+        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read or notification.send."
       },
       "body.memoryMb": {
         label: "Memory limit (MB)",

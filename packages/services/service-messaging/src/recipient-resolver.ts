@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { accountIdsByAddress, hasPlatformAdminStanding } from '@objectstack/core';
+import { USER_BAN_FIELDS, accountIdsByAddress, hasPlatformAdminStanding, isGrantActive, isUserBanInForce } from '@objectstack/core';
 import type { IDataEngine, IOwnershipQueueService } from '@objectstack/spec/contracts';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import { createRecordWallOrganizationResolver, type PackageScopedRefusal, type RecordOrganizationResolver } from '@objectstack/metadata-core';
@@ -60,6 +60,11 @@ const QUEUE_OF_AUDIENCE_PREFIX = 'queue_of:';
 /** The two columns that say which queue a record sits in (ADR-0142 D3): `queue` names it, and `owner_id` is empty. */
 const QUEUE_FIELD = 'queue';
 const QUEUE_OWNER_FIELD = 'owner_id';
+
+/** The prefix of a `position:NAME` audience — the people who hold that position now in the emitting organization. */
+const POSITION_AUDIENCE_PREFIX = 'position:';
+/** The assignments of positions to people (ADR-0057 D4): `position` is the position's machine name. */
+const POSITION_ASSIGNMENT_OBJECT = 'sys_user_position';
 
 /** The prefix of a `role:NAME` audience — the holders of that role in the emitting organization. */
 export const ROLE_AUDIENCE_PREFIX = 'role:';
@@ -129,7 +134,7 @@ export interface ResolveContext {
      */
     callerPackageId?: string;
     /**
-     * The emitting organization: the one organization `role:`, `queue:`,
+     * The emitting organization: the one organization `role:`, `position:`, `queue:`,
      * `queue_of:` and `org:members` resolve in — each resolves to nobody
      * without it — the one
      * a `team:` team and an `owner_of:` record are read in, and the one every
@@ -168,8 +173,8 @@ export function isOrganizationAudience(spec: AudienceSpec): boolean {
 
 /**
  * One resolved recipient. `member` marks an id a membership read of the
- * emitting organization already returned (`role:`, `org:members`, `queue:`,
- * `queue_of:`), so the
+ * emitting organization already returned (`role:`, `org:members`, `position:`,
+ * `queue:`, `queue_of:`), so the
  * organization filter need not ask about it again; `address` is the email it
  * was named by, kept so a user outside the emitting organization falls back
  * to the address exactly as an email no user holds does.
@@ -196,6 +201,7 @@ interface ResolvedRecipient {
  *   - `'user:<id>'`           → the id (prefix stripped; the same)
  *   - `'<email>'`             → `sys_user` lookup by email → id (verbatim on miss; the same)
  *   - `'role:<name>'`         → `sys_member` where `role = name` in the emitting organization (nobody without one)
+ *   - `'position:<name>'`     → the people who hold that position now in the emitting organization (nobody without one)
  *   - `'org:members'`         → every `sys_member` of the emitting organization
  *   - `'team:<id>'`           → `sys_team_member` where `team_id = id`, for a team of the emitting organization
  *   - `'owner_of:<obj>:<id>'` → the owner field of that record, read in the emitting organization
@@ -211,8 +217,8 @@ interface ResolvedRecipient {
  * ({@link ResolveContext.organizationId}), whatever spec produced it: the
  * resolved ids pass one membership filter ({@link RecipientResolver.outsiders})
  * before they are returned. A queue's members are judged as they are
- * expanded ({@link RecipientResolver.confirmedQueueMembers}), because a member
- * row may hold text that is no user's id. A user of the install who is not a member is not a
+ * expanded ({@link RecipientResolver.confirmedMembers}), because a member
+ * row may hold text that is no user's id, and a position's holders so too. A user of the install who is not a member is not a
  * recipient — an id names nobody (warned, 0 recipients), an email is kept
  * verbatim as one no user holds. A recipient that is no user (an address no
  * user holds, a phone number) passes as before. A team, or a record, outside
@@ -298,6 +304,9 @@ export class RecipientResolver {
             return id ? [{ id }] : [];
         }
         if (isRoleAudience(value)) return members(await this.resolveRole(value.slice(ROLE_AUDIENCE_PREFIX.length), data, ctx));
+        if (value.startsWith(POSITION_AUDIENCE_PREFIX)) {
+            return members(await this.resolvePosition(value.slice(POSITION_AUDIENCE_PREFIX.length).trim(), data, ctx));
+        }
         if (value.startsWith('team:')) return ids(await this.resolveTeam(value.slice(5), data, ctx));
         if (value.startsWith(ORGANIZATION_AUDIENCE_PREFIX)) {
             if (value === ORGANIZATION_MEMBERS_AUDIENCE) return members(await this.resolveOrganizationMembers(data, ctx));
@@ -537,6 +546,108 @@ export class RecipientResolver {
     }
 
     /**
+     * `position:` → the people who hold the position of that name NOW in the
+     * emitting organization, and in no other: the holders the sharing engine's
+     * `PositionGraphService.expandPositionUsers` answers, so a queue whose
+     * member is the position and this audience reach the same people. Two
+     * sources: the assignments (`sys_user_position`) whose validity window is
+     * open (ADR-0091 D2, `isGrantActive`), and the members whose organization
+     * membership level carries that name (`sys_member.role`, the transition
+     * source of ADR-0057 D4).
+     *
+     * A holder whose ban is in force is left out, and then everyone who is no
+     * member of the organization ({@link confirmedMembers}): an assignment may
+     * outlive a membership. A position that is switched off still names its
+     * holders, as it does for a queue and an approver: a message tells people
+     * of work and confers no access.
+     *
+     * An assignment that names no organization applies in none
+     * (`resolve-authz-context.ts`, `@objectstack/core`), so the organization
+     * filter is the read's tenant boundary and ⛔ never optional: with no
+     * emitting organization nobody is named and nothing is read. Nobody
+     * holding the position, or no position of that name, is 0 recipients with
+     * a warning naming it; a read that failed is said as one.
+     */
+    private async resolvePosition(name: string, data: IDataEngine | undefined, ctx: ResolveContext): Promise<string[]> {
+        const organizationId = ctx.organizationId;
+        if (!name) {
+            this.opts.logger.warn(`[recipients] '${POSITION_AUDIENCE_PREFIX}' names no position; skipped`);
+            return [];
+        }
+        if (!organizationId) {
+            this.opts.logger.warn(
+                `[recipients] position '${name}' names the holders of that position in the emitting organization, and `
+                + 'this emit names no organization; 0 recipients — pass organizationId to emit()',
+            );
+            return [];
+        }
+        if (!data) return [];
+        let holders: string[];
+        let banned: ReadonlySet<string>;
+        try {
+            const nowMs = Date.now();
+            const assigned = (await this.rowsIfKept(
+                data, POSITION_ASSIGNMENT_OBJECT, { position: name, organization_id: organizationId },
+                ['user_id', 'valid_from', 'valid_until'],
+            )).filter((row) => row && isGrantActive(row, nowMs));
+            // The column holds a list of levels, so the match is a substring one
+            // and only a row that names this level whole is kept.
+            const levels = (await this.rowsIfKept(
+                data, this.memberObject, { role: { $contains: name }, organization_id: organizationId },
+                ['user_id', 'role'],
+            )).filter((row) => String(row?.role ?? '').split(',').some((level) => level.trim() === name));
+            holders = userIds([...assigned, ...levels]);
+            banned = await this.bannedAmong(data, holders, nowMs);
+        } catch (err) {
+            this.opts.logger.warn(`[recipients] the holders of position '${name}' could not be read (${msg(err)}); 0 recipients`);
+            return [];
+        }
+        const listed = holders.filter((id) => !banned.has(id));
+        if (listed.length === 0) {
+            this.opts.logger.warn(
+                `[recipients] nobody holds position '${name}' in organization '${organizationId}' now, or no position of `
+                + `that name exists there${banned.size > 0 ? ` (${banned.size} holder(s) are banned)` : ''}; 0 recipients`,
+            );
+            return [];
+        }
+        return this.confirmedMembers(
+            `position '${name}'`, 'holder(s)', 'an assignment may outlive the membership', listed, data, organizationId,
+        );
+    }
+
+    /** {@link membershipRows}, where an object this deployment does not have holds no row. */
+    private async rowsIfKept(
+        data: IDataEngine,
+        object: string,
+        where: Record<string, unknown>,
+        fields: string[],
+    ): Promise<Array<Record<string, unknown> | null>> {
+        try {
+            return await this.membershipRows(data, object, where, fields);
+        } catch (err) {
+            if (isObjectAbsentError(err, object)) return [];
+            throw err;
+        }
+    }
+
+    /** Which of `ids` are users whose ban is in force at `nowMs`. Chunked; a read that fails, or answers no result set, throws. */
+    private async bannedAmong(data: IDataEngine, ids: readonly string[], nowMs: number): Promise<ReadonlySet<string>> {
+        const banned = new Set<string>();
+        for (let start = 0; start < ids.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
+            const chunk = ids.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
+            const rows = await data.find(
+                this.userObject,
+                { where: { id: { $in: chunk } }, fields: [...USER_BAN_FIELDS], limit: chunk.length },
+                { context: FAN_OUT_SYSTEM_CONTEXT },
+            );
+            for (const row of rowsOf(rows, this.userObject) as Array<Record<string, unknown> | null>) {
+                if (row && isUserBanInForce(row, nowMs)) banned.add(String(row.id));
+            }
+        }
+        return banned;
+    }
+
+    /**
      * `team:` → `sys_team_member` rows for that team, when the team is one of
      * the emitting organization.
      *
@@ -622,22 +733,32 @@ export class RecipientResolver {
         object: string,
         where: Record<string, unknown>,
     ): Promise<string[]> {
-        const ids = new Set<string>();
+        return userIds(await this.membershipRows(data, object, where, ['user_id']));
+    }
+
+    /** {@link memberUserIds}'s read: every row matching `where`, `fields` of it, page by page to the end. A failed page throws. */
+    private async membershipRows(
+        data: IDataEngine,
+        object: string,
+        where: Record<string, unknown>,
+        fields: string[],
+    ): Promise<Array<Record<string, unknown> | null>> {
+        const out: Array<Record<string, unknown> | null> = [];
         for (let offset = 0; ; offset += this.membershipPageSize) {
             const rows = await data.find(
                 object,
                 {
                     where,
-                    fields: ['user_id'],
+                    fields,
                     orderBy: [{ field: 'id', order: 'asc' }],
                     limit: this.membershipPageSize,
                     offset,
                 },
                 { context: FAN_OUT_SYSTEM_CONTEXT },
             );
-            const page = rowsOf(rows, object);
-            for (const id of userIds(page)) ids.add(id);
-            if (page.length < this.membershipPageSize) return [...ids];
+            const page = rowsOf(rows, object) as Array<Record<string, unknown> | null>;
+            for (const row of page) out.push(row);
+            if (page.length < this.membershipPageSize) return out;
         }
     }
 
@@ -726,7 +847,7 @@ export class RecipientResolver {
      *
      * With no emitting organization there is no read, as for `role:`: an
      * organization's own queue is its own. What comes back is a list a person
-     * wrote, so only the people in it are kept ({@link confirmedQueueMembers}).
+     * wrote, so only the people in it are kept ({@link confirmedMembers}).
      */
     private async resolveQueue(
         name: string,
@@ -780,23 +901,30 @@ export class RecipientResolver {
             );
             return [];
         }
-        return this.confirmedQueueMembers(name, listed, data, organizationId);
+        return this.confirmedMembers(
+            `queue '${name}'`, 'member(s)',
+            'a person any kind of member row reaches must be a member there, and a user member row may also hold text that is no user id',
+            listed, data, organizationId,
+        );
     }
 
     /**
-     * The entries of a queue's member list that are people of
-     * `organizationId`. A `user` member row holds free text, so an entry may be
-     * an address, or the id of a user who was deleted; what the membership read
-     * does not confirm is no recipient, and is logged.
+     * The people `subject` (a queue, a position) lists that are members of
+     * `organizationId`. A queue's `user` member row holds free text, so an
+     * entry may be an address, or the id of a user who was deleted; an
+     * assignment of a position may outlive the membership. What the membership
+     * read does not confirm is no recipient, and is logged with `why`.
      *
      * A deployment that keeps no memberships (no `sys_member` object, or no row
      * of any organization in it) has no organization to be outside of: there an
-     * entry is confirmed by being a `sys_user` id, so its queues still reach
-     * their people. A read that fails confirms nobody, logged as a failed read
+     * entry is confirmed by being a `sys_user` id, so its queues and
+     * positions still reach their people. A read that fails confirms nobody, logged as a failed read
      * and ⛔ never as "not a member".
      */
-    private async confirmedQueueMembers(
-        name: string,
+    private async confirmedMembers(
+        subject: string,
+        entries: string,
+        why: string,
         listed: readonly string[],
         data: IDataEngine,
         organizationId: string,
@@ -806,7 +934,7 @@ export class RecipientResolver {
             confirmed = (await this.membershipsIfKept(data, listed, organizationId)) ?? await this.usersAmong(data, listed);
         } catch (err) {
             this.opts.logger.warn(
-                `[recipients] whether the ${listed.length} member(s) of queue '${name}' are members of organization `
+                `[recipients] whether the ${listed.length} ${entries} of ${subject} are members of organization `
                 + `'${organizationId}' could not be read (${msg(err)}); 0 recipients`,
             );
             return [];
@@ -814,9 +942,8 @@ export class RecipientResolver {
         const dropped = listed.filter((id) => !confirmed.has(id));
         if (dropped.length > 0) {
             this.opts.logger.warn(
-                `[recipients] ${dropped.length} member(s) of queue '${name}' are no members of organization `
-                + `'${organizationId}' (${dropped.map((id) => `'${id}'`).join(', ')}): 0 recipients for each — a person any kind of `
-                + 'member row reaches must be a member there, and a user member row may also hold text that is no user id',
+                `[recipients] ${dropped.length} ${entries} of ${subject} are no members of organization `
+                + `'${organizationId}' (${dropped.map((id) => `'${id}'`).join(', ')}): 0 recipients for each — ${why}`,
             );
         }
         return listed.filter((id) => confirmed.has(id));

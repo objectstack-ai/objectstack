@@ -108,6 +108,10 @@
  * `approvalReassignRefusedUserExcluded*` are its refusal of somebody the step's
  * `excludeUsersInFields` keeps from approving, with the same three forms.
  *
+ * [#47994] `approvalRequestWriteRefused` is the refusal of an app's automation
+ * that writes an approval request directly, as the person who set it off reads
+ * it (the thrown error's `userMessage`, `app-automation-request-write.ts`). No holes.
+ *
  * [#46537] `approvalDecisionValueUnchecked` is the decision door's refusal of a
  * picked value it could not check because a read failed, as the approver reads
  * it (the thrown error's `userMessage`). No holes.
@@ -226,6 +230,7 @@ const enSentences = {
   approvalOpeningNoJobService: '{{object}} declares closedStates, and this host runs no job service, so nothing would end an approval nobody finishes; install a job service.',
   approvalHeldForAutomation: "The outcome of the approval of this {{object}} has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect.",
   approvalHeldForAutomationUnlabeled: "The outcome of the approval of this record has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect.",
+  approvalRequestWriteRefused: 'An automation of this app tried to change an approval request directly, so nothing was changed. To reassign, approve or reject the request, open it.',
   approvalSlaBreachedSubmitterTitle: 'Your approval request breached its SLA',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: escalation action '{{action}}' was taken.",
   approvalApprovedTitle: 'Request approved',
@@ -446,6 +451,7 @@ export const zhCNMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} 声明了 closedStates，而本宿主没有运行 job 服务，没人完成的审批将无法结束；请安装 job 服务。',
   approvalHeldForAutomation: '这条{{object}}的审批结果尚未生效，现在不能修改。请在审批结果生效后重试。',
   approvalHeldForAutomationUnlabeled: '这条记录的审批结果尚未生效，现在不能修改。请在审批结果生效后重试。',
+  approvalRequestWriteRefused: '此应用的自动化试图直接修改审批请求，因此没有做任何改动。如需转签、通过或驳回，请打开该请求操作。',
   approvalSlaBreachedSubmitterTitle: '您的审批请求已超出时限',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：已执行升级操作「{{action}}」。',
   approvalApprovedTitle: '请求已批准',
@@ -603,6 +609,7 @@ export const jaJPMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} は closedStates を宣言していますが、このホストでは job サービスが動いていないため、誰も完了しない承認を終わらせるものがありません。job サービスをインストールしてください。',
   approvalHeldForAutomation: 'この{{object}}の承認結果はまだ反映されていないため、今は変更できません。承認結果が反映されてから、もう一度お試しください。',
   approvalHeldForAutomationUnlabeled: 'このレコードの承認結果はまだ反映されていないため、今は変更できません。承認結果が反映されてから、もう一度お試しください。',
+  approvalRequestWriteRefused: 'このアプリの自動処理が承認リクエストを直接変更しようとしたため、何も変更していません。再割り当て、承認、却下を行うには、そのリクエストを開いてください。',
   approvalSlaBreachedSubmitterTitle: 'あなたの承認申請が期限を超過しました',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：エスカレーション操作「{{action}}」が実行されました。',
   approvalApprovedTitle: '申請が承認されました',
@@ -760,6 +767,7 @@ export const esESMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} declara closedStates y este host no ejecuta ningún servicio job, así que nada terminaría una aprobación que nadie complete; instale un servicio job.',
   approvalHeldForAutomation: 'El resultado de la aprobación de este registro de {{object}} aún no ha surtido efecto, por lo que no se puede modificar ahora. Inténtelo de nuevo cuando el resultado haya surtido efecto.',
   approvalHeldForAutomationUnlabeled: 'El resultado de la aprobación de este registro aún no ha surtido efecto, por lo que no se puede modificar ahora. Inténtelo de nuevo cuando el resultado haya surtido efecto.',
+  approvalRequestWriteRefused: 'Una automatización de esta aplicación intentó modificar directamente una solicitud de aprobación, por lo que no se modificó nada. Para reasignar, aprobar o rechazar la solicitud, ábrala.',
   approvalSlaBreachedSubmitterTitle: 'Su solicitud de aprobación ha superado su plazo',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: se ha ejecutado la acción de escalado '{{action}}'.",
   approvalApprovedTitle: 'Solicitud aprobada',
@@ -917,6 +925,7 @@ export const zhHantMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} 宣告了 closedStates，而本主機沒有執行 job 服務，沒有人完成的核准將無法結束；請安裝 job 服務。',
   approvalHeldForAutomation: '這筆{{object}}的核准結果尚未生效，現在不能修改。請在核准結果生效後重試。',
   approvalHeldForAutomationUnlabeled: '這筆記錄的核准結果尚未生效，現在不能修改。請在核准結果生效後重試。',
+  approvalRequestWriteRefused: '此應用程式的自動化試圖直接修改核准請求，因此沒有做任何改動。如需轉簽、核准或駁回，請開啟該請求操作。',
   approvalSlaBreachedSubmitterTitle: '你的核准請求已逾時',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：已執行升級動作「{{action}}」。',
   approvalApprovedTitle: '請求已核准',
@@ -1074,6 +1083,7 @@ export const arMessages: ApprovalMessages = {
   approvalOpeningNoJobService: 'يصرّح {{object}} بـ closedStates، وهذا المضيف لا يشغّل خدمة job، فلا شيء سينهي موافقة لا يكملها أحد؛ ثبّت خدمة job.',
   approvalHeldForAutomation: 'لم تصبح نتيجة الموافقة على سجل {{object}} هذا سارية بعد، لذلك لا يمكن تغييره الآن. حاول مرة أخرى بعد سريان نتيجة الموافقة.',
   approvalHeldForAutomationUnlabeled: 'لم تصبح نتيجة الموافقة على هذا السجل سارية بعد، لذلك لا يمكن تغييره الآن. حاول مرة أخرى بعد سريان نتيجة الموافقة.',
+  approvalRequestWriteRefused: 'حاولت عملية تلقائية في هذا التطبيق تغيير طلب موافقة مباشرةً، لذلك لم يُغيَّر شيء. لإعادة إسناد الطلب أو الموافقة عليه أو رفضه، افتحه.',
   approvalSlaBreachedSubmitterTitle: 'تجاوز طلب الموافقة الخاص بك مهلته',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: نُفِّذ إجراء التصعيد «{{action}}».',
   approvalApprovedTitle: 'تمت الموافقة على الطلب',
@@ -1231,6 +1241,7 @@ export const frMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} déclare closedStates et cet hôte n\'exécute aucun service job : rien ne terminerait une approbation que personne n\'achève ; installez un service job.',
   approvalHeldForAutomation: 'Le résultat de l’approbation de cet enregistrement {{object}} n’a pas encore pris effet, il ne peut donc pas être modifié maintenant. Réessayez une fois que ce résultat a pris effet.',
   approvalHeldForAutomationUnlabeled: 'Le résultat de l’approbation de cet enregistrement n’a pas encore pris effet, il ne peut donc pas être modifié maintenant. Réessayez une fois que ce résultat a pris effet.',
+  approvalRequestWriteRefused: 'Une automatisation de cette application a tenté de modifier directement une demande d’approbation, rien n’a donc été modifié. Pour réattribuer, approuver ou rejeter la demande, ouvrez-la.',
   approvalSlaBreachedSubmitterTitle: 'Votre demande d’approbation a dépassé son délai',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}} : l’action d’escalade « {{action}} » a été exécutée.',
   approvalApprovedTitle: 'Demande approuvée',
@@ -1388,6 +1399,7 @@ export const ptBRMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} declara closedStates e este host não executa nenhum serviço job, então nada encerraria uma aprovação que ninguém conclua; instale um serviço job.',
   approvalHeldForAutomation: 'O resultado da aprovação deste registro de {{object}} ainda não entrou em vigor, por isso ele não pode ser alterado agora. Tente novamente depois que o resultado entrar em vigor.',
   approvalHeldForAutomationUnlabeled: 'O resultado da aprovação deste registro ainda não entrou em vigor, por isso ele não pode ser alterado agora. Tente novamente depois que o resultado entrar em vigor.',
+  approvalRequestWriteRefused: 'Uma automação deste aplicativo tentou alterar diretamente uma solicitação de aprovação, por isso nada foi alterado. Para reatribuir, aprovar ou rejeitar a solicitação, abra-a.',
   approvalSlaBreachedSubmitterTitle: 'Sua solicitação de aprovação estourou o prazo',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: a ação de escalonamento "{{action}}" foi executada.',
   approvalApprovedTitle: 'Solicitação aprovada',
@@ -1545,6 +1557,7 @@ export const ruMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} объявляет closedStates, а на этом хосте не работает служба job, поэтому согласование, которое никто не завершит, ничто не закончит; установите службу job.',
   approvalHeldForAutomation: 'Результат согласования этой записи ({{object}}) ещё не вступил в силу, поэтому сейчас её нельзя изменить. Повторите попытку после того, как результат согласования вступит в силу.',
   approvalHeldForAutomationUnlabeled: 'Результат согласования этой записи ещё не вступил в силу, поэтому сейчас её нельзя изменить. Повторите попытку после того, как результат согласования вступит в силу.',
+  approvalRequestWriteRefused: 'Автоматизация этого приложения попыталась напрямую изменить запрос на согласование, поэтому ничего не изменено. Чтобы переназначить, одобрить или отклонить запрос, откройте его.',
   approvalSlaBreachedSubmitterTitle: 'Ваш запрос на согласование нарушил срок',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: выполнено действие эскалации «{{action}}».',
   approvalApprovedTitle: 'Запрос одобрен',
@@ -1702,6 +1715,7 @@ export const deMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}} deklariert closedStates, und dieser Host betreibt keinen job-Dienst, sodass nichts eine Genehmigung beenden würde, die niemand abschließt; installieren Sie einen job-Dienst.',
   approvalHeldForAutomation: 'Das Ergebnis der Genehmigung dieses Datensatzes ({{object}}) ist noch nicht wirksam, daher kann er jetzt nicht geändert werden. Versuchen Sie es erneut, sobald das Ergebnis wirksam ist.',
   approvalHeldForAutomationUnlabeled: 'Das Ergebnis der Genehmigung dieses Datensatzes ist noch nicht wirksam, daher kann er jetzt nicht geändert werden. Versuchen Sie es erneut, sobald das Ergebnis wirksam ist.',
+  approvalRequestWriteRefused: 'Eine Automatisierung dieser App hat versucht, eine Genehmigungsanfrage direkt zu ändern, daher wurde nichts geändert. Öffnen Sie die Anfrage, um sie neu zuzuweisen, zu genehmigen oder abzulehnen.',
   approvalSlaBreachedSubmitterTitle: 'Ihre Genehmigungsanfrage hat ihre Frist überschritten',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: Die Eskalationsaktion „{{action}}“ wurde ausgeführt.',
   approvalApprovedTitle: 'Anfrage genehmigt',
@@ -1859,6 +1873,7 @@ export const koMessages: ApprovalMessages = {
   approvalOpeningNoJobService: '{{object}}는 closedStates를 선언하지만 이 호스트는 job 서비스를 실행하지 않아, 아무도 끝내지 않는 승인을 종료할 수단이 없습니다. job 서비스를 설치하세요.',
   approvalHeldForAutomation: '이 {{object}}의 승인 결과가 아직 적용되지 않아 지금은 변경할 수 없습니다. 승인 결과가 적용된 후 다시 시도하세요.',
   approvalHeldForAutomationUnlabeled: '이 레코드의 승인 결과가 아직 적용되지 않아 지금은 변경할 수 없습니다. 승인 결과가 적용된 후 다시 시도하세요.',
+  approvalRequestWriteRefused: '이 앱의 자동화가 승인 요청을 직접 변경하려고 하여 아무것도 변경하지 않았습니다. 요청을 재배정, 승인 또는 반려하려면 해당 요청을 여세요.',
   approvalSlaBreachedSubmitterTitle: '승인 요청이 기한을 넘겼습니다',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: 에스컬레이션 작업 '{{action}}'이(가) 실행되었습니다.",
   approvalApprovedTitle: '요청 승인됨',

@@ -2895,6 +2895,8 @@ const ko = {
       firstRecord: { title: '첫 번째 레코드 추가', todo: '아직 앱에서 레코드를 만든 사람이 없습니다.', done: '앱에서 레코드가 만들어졌습니다.', action: '앱 열기' },
     },
     error: {
+      offline: "네트워크에 연결되어 있지 않습니다",
+      offlineHint: "네트워크를 확인하세요. 다시 연결되면 이 페이지가 자동으로 열립니다.",
       connectionFailed: "서버에 연결할 수 없습니다",
       checkServer: "네트워크 연결을 확인하거나 백엔드가 실행 중인지 확인하세요.",
       notAnswering: "{{seconds}}초 동안 기다렸지만 시스템이 아직 응답하지 않습니다.",
@@ -4216,7 +4218,7 @@ const ko = {
       notWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 메뉴를 저장할 수 없습니다.',
       storedUnread: '이 앱의 저장된 메뉴를 읽을 수 없어 아무것도 저장하지 않았습니다.',
       publishedMoved: '저장하는 동안 다른 사용자가 이 앱의 메뉴를 게시하여 아무것도 저장하지 않았습니다. 다시 저장하면 그 변경 위에 내 변경이 적용됩니다.',
-      translationPendingDraft: '이 앱의 이 언어 메뉴 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
+      translationPendingDraft: '이 앱의 이 언어 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
       refusedNotListed: '이 앱의 패키지가 목록에 없어 여기서 메뉴를 변경할 수 없습니다.',
       refusedPendingDraft: '이 앱에 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 메뉴를 변경하려면 그곳에서 게시하거나 취소하세요.',
       refusedWalled: '이 앱은 설치된 앱이며 패키지를 사용자 지정할 수 없어 여기서 메뉴를 변경할 수 없습니다.',

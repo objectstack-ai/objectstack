@@ -180,7 +180,7 @@
           "status": "dead",
           "verifiedAt": "2026-08-25",
           "evidenceScope": "cross-repo",
-          "note": "RETIRED, and the row must STAY: `retiredKey()` keeps the key in the walked/drilled shape (a tombstone, not a strict removal; the `loading` precedent). Removed in @objectstack/spec 17.x (commit be21955ba, ADR-0049), ADR-0087 D3 entry `plugin-manifest-contributes-dead-members-retired`, retired-key entry `kernel/Manifest:contributes.drivers`. Prior verdict kept below as provenance: the census verdict that commit records. Its only in-repo author — packages/drivers/driver-memory/objectstack.config.ts:250 — is registered by the SERVICE path (packages/objectql/src/plugin.ts:592, `registerDriver` for services named `driver.*`), not by its declaration: the second decorative declaration in the tree, alongside `events`."
+          "note": "RETIRED, and the row must STAY: `retiredKey()` keeps the key in the walked/drilled shape (a tombstone, not a strict removal; the `loading` precedent). Removed in @objectstack/spec 17.x (commit be21955ba, ADR-0049), ADR-0087 D3 entry `plugin-manifest-contributes-dead-members-retired`, retired-key entry `kernel/Manifest:contributes.drivers`. Prior verdict kept below as provenance: the census verdict that commit records. Its only in-repo author — packages/drivers/driver-memory/objectstack.config.ts:250, deleted since with its package (#47616) — was registered by the SERVICE path (packages/objectql/src/plugin.ts:592, `registerDriver` for services named `driver.*`), not by its declaration: the second decorative declaration in the tree, alongside `events`."
         },
         "fieldTypes": {
           "status": "dead",

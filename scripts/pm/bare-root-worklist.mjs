@@ -1343,8 +1343,8 @@ const TRIAGE = new Map([
  * `tsx`-run gate rather than a plain `node` one.
  *
  * ⚠️ Five of the thirteen below measure OUTSIDE the issue's summarised
- * "32–52%" range for this bucket, all above it (`check:driver-memory-census`
- * 91.7%, `check:parse-guard` 90.6%, `check:live-db-isolation` 90.3%,
+ * "32–52%" range for this bucket, all above it (`check:driver-memory-census`,
+ * 91.7%, retired with its package, `check:parse-guard` 90.6%, `check:live-db-isolation` 90.3%,
  * `check:type-check-coverage`/`check:type-check-debt` 55.8%). Each is measured on this tree by the SAME method as
  * every other row here, and the ratio does not change the verdict either
  * direction — existing `TRIAGE` rows already span 39% (`check:authz-resolver`)
@@ -1376,16 +1376,6 @@ export const CENSUS_REFUSE_WIDE = new Map([
       + 'REFUSE-WIDE above at 39%: the population is not a subset of the root, it IS the root, so a '
       + 'declaration would be TRUE and is refused for the same width trade',
   }],
-  ['check:driver-memory-census packages', {
-    verdict: 'REFUSE-WIDE',
-    reads: 5352,
-    of: 5837,
-    base: '2aa8456cf',
-    why: 'candidateFiles() runs git ls-files over *.ts/*.tsx/*.mts/*.cts/package.json REPO-WIDE, with '
-      + 'no root argument at all — traced at 5352 of 5837 tracked packages/ files (91.7%). The widest '
-      + 'of the twelve: nearer the whole-tree class (check:skill-identifier-liveness, 96%) than the '
-      + 'issue text\'s summarised 32–52%, and refused on the same width-alone ground either way',
-  }],
   ['check:parse-guard packages', {
     verdict: 'REFUSE-WIDE',
     reads: 5289,
@@ -1401,7 +1391,7 @@ export const CENSUS_REFUSE_WIDE = new Map([
     of: 5837,
     base: '2aa8456cf',
     why: 'traced at 5269 of 5837 tracked packages/ files (90.3%), the same whole-tree-adjacent class '
-      + 'as check:driver-memory-census and check:parse-guard above',
+      + 'as check:parse-guard above',
   }],
   ['check:org-identifier packages', {
     verdict: 'REFUSE-WIDE',

@@ -1656,8 +1656,10 @@ Before you use it:
 - **`from` names who is waiting now.** When a delegate stands in for an approver
   who is out of office, or somebody reassigned the request by hand, the field's
   old value is not waiting, and the step answers `from_not_waiting`.
-- **Writing `pending_approvers` directly does not reassign a request.** Use this
-  step, or the action.
+- **An app does not write a request directly.** An update of
+  `sys_approval_request` by a flow, a hook, an action body or a job that runs as
+  the system is refused with `403 PERMISSION_DENIED`, whatever field it writes,
+  `pending_approvers` included. Use this step, or the action.
 
 ### Acting on requests in the console
 
@@ -2043,6 +2045,10 @@ before its `valid_from` (on `valid_until`), and a `delegate_id` equal to the
 window. A row stored with either shape before this check existed stays inert:
 correct its dates or its delegate (an organization owner or administrator can
 also delete it).
+
+An empty `valid_until` lasts until somebody ends the delegation, so the console's
+form asks before it saves one, and says whose new approvals go to whom and from
+when. The data API does not ask.
 
 A delegation belongs to the organization it is created in, and reroutes only the
 approvals opened in that organization; a request's organization is its record's.

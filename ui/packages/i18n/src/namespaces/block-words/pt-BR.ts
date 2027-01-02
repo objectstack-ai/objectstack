@@ -103,6 +103,15 @@ const pt = {
   navUnknownName: {
     reason: "Este item de menu não pode ser aberto: a configuração dele usa “{{name}}”, que não existe. Peça a um administrador para corrigir.",
   },
+  delegationSaveQuestion: {
+    title: "Salvar sem data de término?",
+    now: "A partir de agora, cada nova aprovação atribuída pessoalmente a {{delegator}} vai para {{delegate}}, até você encerrar esta delegação.",
+    from: "A partir de {{start}}, cada nova aprovação atribuída pessoalmente a {{delegator}} vai para {{delegate}}, até você encerrar esta delegação.",
+    nowUnnamed: "A partir de agora, cada nova aprovação atribuída pessoalmente a você vai para o delegado escolhido, até você encerrar esta delegação.",
+    fromUnnamed: "A partir de {{start}}, cada nova aprovação atribuída pessoalmente a você vai para o delegado escolhido, até você encerrar esta delegação.",
+    save: "Salvar sem data de término",
+    setEnd: "Definir data de término",
+  },
 };
 
 export default pt;

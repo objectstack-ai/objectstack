@@ -164,6 +164,50 @@ describe('[#47568] a start of an app whose package names its own default datasou
     }
   }, BOOT_TIMEOUT);
 
+  it('[#48030] an uninstall is refused, before anything is removed, while another package\'s objects are on a datasource that would go', async () => {
+    const { main, ql, admin, protocol } = await boot(undefined);
+    const packageId = 'com.example.bring';
+    for (const id of [packageId, 'com.example.other']) {
+      await protocol.installPackage({ manifest: { id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.')[2] } });
+    }
+    const publish = (type: string, item: { name: string }, into = packageId) => protocol.saveMetaItem({ type, name: item.name, item, packageId: into, mode: 'publish' });
+    const note = (name: string, datasource: string) => ({ name, label: name, datasource, sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } });
+    await query(main, 'DELETE FROM led_note');
+    await publish('datasource', { name: 'ledger', label: 'Ledger', schemaMode: 'managed', ...SQLITE } as { name: string });
+    await publish('object', note('bring_note', 'ledger'));
+    await publish('object', note('other_note', 'ledger'), 'com.example.other');
+
+    await expect(protocol.deletePackage({ packageId })).rejects.toMatchObject({
+      code: 'DATASOURCE_ADMIN_ERROR', status: 400,
+      message: "Package 'com.example.bring' cannot be uninstalled, because its datasource 'ledger' goes with it. "
+        + "Cannot remove datasource 'ledger': 2 object(s) are still bound to it. It is the default datasource of package 'com.example.led'. "
+        + "The objects: 'led_note' of package 'com.example.led', 'other_note' of package 'com.example.other'.",
+    });
+    expect((await admin.listDatasources()).map(({ name }) => name)).toContain('ledger');
+    expect(ql.registry.getObject('bring_note')).toBeDefined();
+    await ql.insert('led_note', { title: 'new' }, asSystem);
+    expect(await titles(main)).toEqual([]);
+
+    // A package that takes only its own objects along is uninstalled as before.
+    await protocol.installPackage({ manifest: { id: 'com.example.own', name: 'own', version: '1.0.0', type: 'app', namespace: 'own' } });
+    await publish('datasource', { name: 'own_db', label: 'Own', schemaMode: 'managed', ...SQLITE } as { name: string }, 'com.example.own');
+    await publish('object', note('own_note', 'own_db'), 'com.example.own');
+    expect(await protocol.deletePackage({ packageId: 'com.example.own' })).toMatchObject({ success: true });
+    expect((await admin.listDatasources()).map(({ name }) => name)).not.toContain('own_db');
+  }, BOOT_TIMEOUT);
+
+  it('[#48030] an uninstall is answered 503 while the metadata store cannot be read, also for a package that brings no datasource', async () => {
+    const { main, protocol } = await boot(undefined);
+    const packageId = 'com.example.plain';
+    await protocol.installPackage({ manifest: { id: packageId, name: 'plain', version: '1.0.0', type: 'app', namespace: 'plain' } });
+    await protocol.saveMetaItem({ type: 'object', name: 'plain_note', packageId, mode: 'publish', item: { name: 'plain_note', label: 'Note', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } } });
+    await query(main, 'ALTER TABLE sys_metadata RENAME TO sys_metadata_away');
+    await expect(protocol.deletePackage({ packageId })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+
+    await query(main, 'ALTER TABLE sys_metadata_away RENAME TO sys_metadata');
+    expect(await protocol.deletePackage({ packageId })).toMatchObject({ success: true });
+  }, BOOT_TIMEOUT);
+
   it('[#47784] undoing a publish takes back the datasource it created, once its object is taken back too', async () => {
     const { admin, protocol } = await boot(undefined);
     const packageId = 'com.example.undo';

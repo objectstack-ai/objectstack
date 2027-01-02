@@ -77,8 +77,15 @@ describe('collectExpectedEntries: texts fieldPatches write on a base field (#442
     expect(texts({ objects: [ACCOUNT], objectExtensions: [refused] })).toEqual(texts({ objects: [ACCOUNT] }));
   });
 
-  it('asks for no text of an unseen owner field: no label the patch omits, no description, no placeholder', () => {
-    expect(texts({ objectExtensions: [patching({ industry: { description: 'D', placeholder: 'P' } })] })).toEqual({});
+  it('asks for no text of an unseen owner field: no label the patch omits, no description', () => {
+    expect(texts({ objectExtensions: [patching({ industry: { description: 'D' } })] })).toEqual({});
+  });
+
+  it('asks for a patched placeholder, whether or not the stack defines the object (#47115)', () => {
+    const objectExtensions = [patching({ industry: { placeholder: 'Steel' } })];
+    const key = { 'objects.account.fields.industry.placeholder': 'Steel' };
+    expect(texts({ objectExtensions })).toEqual(key);
+    expect(texts({ objects: [ACCOUNT], objectExtensions })).toEqual({ ...texts({ objects: [ACCOUNT] }), ...key });
   });
 
   it('asks for a patched description only where the field has no help text of its own', () => {

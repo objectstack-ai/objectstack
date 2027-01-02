@@ -316,7 +316,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectui#11782.
   'designer.field.labelTranslated': '在 {language} 中显示为“{label}”：应用的翻译包覆盖了此显示名。',
   'designer.field.translatedIn': '新名称只在{language}下显示，其他语言仍显示各自的名称。',
-  'designer.field.translationPendingDraft': '该字段的翻译已有一份待发布的草稿，请先发布或丢弃它。',
+  'designer.field.translationPendingDraft': '这个应用在当前语言下的名称有未发布的改动，请先在「概览」的「待发布」里发布或放弃，再改名。',
   'designer.field.type': '类型',
   'designer.field.required': '必填',
   'designer.field.requiredCbpMaster':

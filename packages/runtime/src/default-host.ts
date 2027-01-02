@@ -20,14 +20,15 @@
  *   3. `<cwd>/dist/objectstack.json`
  *
  * The returned object is shaped like the result of `defineStack()` —
- * `{ plugins, api, requires, objects, manifest }` — so the CLI can use
+ * `{ plugins, api, requires, objects, manifest, server }` — so the CLI can use
  * it interchangeably with a user-authored stack config.
  */
 
 import { resolve as resolvePath } from 'node:path';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
-import { createStandaloneStack, resolveObjectStackHome, type StandaloneStackConfig, type StandaloneStackResult } from './standalone-stack.js';
+import type { StackServerConfig } from '@objectstack/spec/system';
+import { assembleStandaloneStack, resolveObjectStackHome, type StandaloneStackConfig, type StandaloneStackResult } from './standalone-stack.js';
 import { isHttpUrl } from './load-artifact-bundle.js';
 import { makeDirectorySync } from './make-directory.js';
 
@@ -43,7 +44,16 @@ export interface DefaultHostConfigOptions extends StandaloneStackConfig {
     requireArtifact?: boolean;
 }
 
-export type DefaultHostConfigResult = StandaloneStackResult;
+export interface DefaultHostConfigResult extends StandaloneStackResult {
+    /**
+     * The artifact's `server` block, as compiled. On this boot the artifact is
+     * the whole deployment, so nobody else can state it: the caller hands
+     * `server.trustProxy` to the auth plugin and the block's inbound budget to
+     * the dispatcher, exactly as it does for a config it loaded itself.
+     * Absent when the artifact declares none.
+     */
+    server?: StackServerConfig;
+}
 
 /**
  * Resolve the artifact source for a default-host boot.
@@ -152,10 +162,11 @@ export async function createDefaultHostConfig(
         ensureEmptyBootStub(stubPath);
     }
 
-    return createStandaloneStack({
+    const { stack, artifactServer } = await assembleStandaloneStack({
         ...standaloneOpts,
         artifactPath: resolvedArtifact,
     });
+    return artifactServer ? { ...stack, server: artifactServer } : stack;
 }
 
 /** The manifest id of the stub {@link ensureEmptyBootStub} writes. */

@@ -51,8 +51,10 @@ describe('a translation write reaches the translation rule at the door (#38623)'
     expect(stackKeyForType('translation')).toBe('translations');
     // [#37909] The expression rule joins for one pass, the translated
     // validation-rule messages (`validate-rule-message-templates.test.ts`).
+    // [#48237] The translated texts of a dataset's members join as a rule of their own.
     expect(runtimeAuthoringRulesFor('translation').map((r) => r.name)).toEqual([
       'validateStackExpressions',
+      'validateDatasetMemberTranslations',
       'validateReferenceIntegrity',
     ]);
     const members = REFERENCE_INTEGRITY_RULES
@@ -67,7 +69,7 @@ describe('a translation write reaches the translation rule at the door (#38623)'
     expect(rulesOf(result.advisories)).toEqual([TRANSLATION_TARGET_UNKNOWN]);
     expect(result.advisories[0]!.severity).toBe('warning');
     expect(result.advisories[0]!.path).toBe('translations[0].objects.crm_lead.fields.zzz_removed');
-    expect(result.rulesRun).toEqual(['validateStackExpressions', 'validateReferenceIntegrity']);
+    expect(result.rulesRun).toEqual(['validateStackExpressions', 'validateDatasetMemberTranslations', 'validateReferenceIntegrity']);
   });
 
   it('⭐ LIT — an object, a validation rule and a milestone nothing declares are advised too', () => {

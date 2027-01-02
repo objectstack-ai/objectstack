@@ -267,3 +267,61 @@ PR #47575 (`c66163068`).
 ### D5: what the plan of a push says
 
 A form with a public address is open to anyone who has the address, without signing in. The plan names each such address that the push opens, and each that takes no more submissions because its form was switched off, moved or deleted (`packages/cli/src/sync/scripts.ts#addressNote`). The server refuses a push that gives the address of one form to another in one step.
+
+## Addendum (2027-01-02, card 47794): os sync, and no automatic sync in os dev
+
+A dated note. It adds to D4, D5, D7, stage 3 and Known limits, and to the addendum of 2026-12-30, and rewrites none of them. It says what `main` holds at `60458d950`. Where a line above says something else, that line is the record as it was written, and this note is what the commands do.
+
+zhuangjianguo, as two comments on #45433 record the words:
+
+- 2027-01-01 10:31Z (comment 8279219534), on the card 「同意改为由 AI 自己运行 os sync 来同步，并开始开发吗？」, the option 「同意，按 5 个 PR 开发」.
+- 2027-01-02 02:37Z (comment 8297156995): 「同意」, to the statement that a Save in Studio puts two versions together in production too, and between two people.
+
+### D4: a third command, its server and its key
+
+PR #47833 (`fcc41da7d`); `packages/cli/src/commands/sync.ts#Sync`.
+
+- `os sync [ID]` does what `os pull` and then `os push` do, for one package or for every syncable package of the project. It pulls all of them, in the order of their ids, then pushes each after the packages that its `dependencies` name.
+- It sends nothing, for any package, while a pull leaves something to settle. It says what, and exits 1.
+- When a file or the server changes while it runs, it starts over. After three rounds it stops.
+- The order of servers in the addendum of 2026-12-30 has one more entry: the project's own server, which `os dev` runs, at the port it has now. It stands after the server the project keeps and before the one that `use-runtime` remembers (`packages/cli/src/sync/target.ts#syncTarget`). A kept server that is the project's own counts as this entry, and the commands stop while it does not run. The last entry, `http://localhost:3000`, now needs a passed key.
+- At a loopback address, with no key passed and none stored, or a stored one that the server refuses, the commands sign in for the run as the administrator that a development server seeded (`packages/cli/src/sync/server.ts#SyncServer.signIn`). The server itself names that account, in development only and while its password is unchanged.
+- One sync command runs at a time in a project (`packages/cli/src/sync/lock.ts#lockProject`). The lock knows a command by its process number on this machine, so it does not hold between a container and its host.
+- A sync of several packages is not all or nothing: each package is published on its own.
+
+### D5 step 7: an object without records needs no flag
+
+PR #47833, and PR #48095 (`ebbac0cc6`, card #48092).
+
+- A `409 DESTRUCTIVE_CHANGE` and a deleted object still wait for `--allow-data-loss TYPE/NAME`, except for an object that holds no record: its save then goes again with `?force=true`, or it is deleted, without the flag (`packages/cli/src/sync/push.ts#saveDraft`, `packages/cli/src/commands/push.ts#pushPackage`).
+- That counts only when it is certain (`packages/cli/src/sync/server.ts#SyncServer.hasNoRecords`). This key sees every record of the object, and there is none. And no entry of the environment's recycle bin holds a row of the object: a line deleted with its document lies in the document's entry.
+- What cannot be told counts as a record, and the flag is asked for: a server that keeps organizations apart, a bin that this key is not shown, an entry that cannot be read, more than 2,000 entries.
+- A push asks again right before it publishes and before it deletes an object (`packages/cli/src/sync/push.ts#sendPush`). With a record there by then, the push is refused, or the object stays and the push exits 1. A record that somebody adds between that last look and the write is still lost without a question: only the server could look and write in one step.
+
+### D7: a push that was cut off, another database, no record
+
+- PR #47775 (`86adf71bd`). Before it sends, a push writes down what it sends, in `ID.unfinished` beside the record (`packages/cli/src/sync/state.ts#UnfinishedPush`). The next command reads it (`packages/cli/src/sync/session.ts#lastSync`): when the server holds all of it, the push went through and is recorded. Otherwise the next push takes its drafts over, or takes back those that the files no longer ask for. So the known limit on a draft left by an interrupted run no longer holds on that machine.
+- PR #47775, card #47747. A record names the newest entry of the server's metadata history at its sync (`packages/cli/src/sync/server.ts#SyncServer.newestEntry`). A server without that entry has another database behind the address, or an older copy, and the record does not count there. That is told only where the key may read the history (`studio.access`): without it no entry is written down, and another database behind the same address passes for changes made on the server.
+- PR #48065 (`457cef1ac`). Where no record is, or git changed the files since the last sync, the commands work out the base (`packages/cli/src/sync/starting-point.ts#startingPoint`): the newest version that the commits of a file and the server's metadata history both hold. Where neither history tells, both sides count as changed. Where git took a file back behind a change made in Studio, `os sync` sends nothing and names the places.
+- So D7's "With no state" line keeps its first sentence. Its stop until `--replace` is now for two cases (`packages/cli/src/sync/state.ts#noCommonSync`). One: no record is on this machine, and the key may not read the history, which takes `studio.access` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts#SysMetadataHistoryObject`). Two: the record is of another database.
+- D7 says that a pull merges with `git merge-file`. Since PR #47296 (`e272ab270`), where git finds a conflict though no value was changed on both sides, a pull merges by value (`packages/metadata-core/src/merge-values.ts#mergeValues`, called in `packages/cli/src/sync/pull.ts#mergeFolders`). Git's marks are left where both sides changed one value, and where the merged values cannot be written back into the file.
+- Only what changed is read, where the key may read the list of stored versions: an item whose version the record holds is not read again (`packages/cli/src/sync/server.ts#SyncServer.items`). Where it may not, every item is read (`#SyncServer.versions`).
+- Three limits (PR #48065). The history does not say that a person chose an old value again, so an edit that sets a value the server had before, committed before the first sync on a machine, can be taken for that older version. The server keeps no history of the manifest: the oldest committed one stands for it. When git takes files back, only a change that a person made in Studio is asked about: what an `os push` had sent is taken back without a question.
+
+### D5 step 1 and D7: a Save in Studio puts both together
+
+PR #48264 (`60458d950`, card #48188).
+
+- A Save in Studio, or in an app's design mode, of an item that changed on the server since it was opened puts the two together by the rules that a pull merges by, and says what came in (`ui/packages/app-shell/src/views/metadata-admin/liveMerge.ts#putTogether`, `ui/packages/app-shell/src/views/runtime-metadata-persistence.ts#saveInPlace`, `ui/packages/app-shell/src/layout/designModeObjectSave.ts#saveObjectChange`).
+- Where both changed the same place, it asks the person which side counts, before anything is written (`ui/packages/app-shell/src/views/metadata-admin/LiveClashDialog.tsx#LiveClashDialog`). So D7's "Nobody is asked anything in Studio" stays true of a pull, and a person is asked at their own Save.
+- A draft of an item that a push changes stops that push (D5 step 1, addendum of 2026-12-30). A person who goes on editing instead of answering leaves no such draft.
+- Where the two together contradict each other, the server refuses the Save as it refuses any such item.
+- It holds on every server, in production too, and between two people.
+- Not covered: an item whose draft was pending when it was opened, an installed app's customization, and Setup's own pages of permission sets and positions. Nor the menu in an app's design mode: the person's edits are replayed on the stored menu, entry by entry, and nobody is asked (`ui/packages/app-shell/src/layout/designModeMenuSave.ts`). Nor a name typed in another language than the item's own: it is kept as a translation, and the one saved last counts (`ui/packages/app-shell/src/views/ownItemTexts.ts#textsAsSaved`).
+
+### Stage 3: an AI agent runs the command
+
+- No automatic sync is built, and `os dev` stays as it is (`packages/cli/src/commands/dev.ts`). An AI agent runs `os sync` before it changes the files of a syncable package, and again when it is done. The project template tells it so (`packages/create-objectstack/src/templates/AGENTS.md`). Stage 3 says "built only if it makes the developer's experience better", and that is how the maintainer chose.
+- PR #48125 (`3d54f134e`, card #48074). On a server in development, a page that is open in a browser takes up what was published without a reload, and input that is not saved stays (`ui/apps/console/src/components/MetadataHmrReloader.tsx#MetadataHmrReloader`). The server says so on the stream `/api/v1/dev/metadata-events`, with a `reload` event whose `reason` is `published` (`packages/metadata/src/routes/hmr-routes.ts#broadcastPublishedChanges`). In production there is no stream (`#isDevMetadataEndpointEnabled`).
+- All five parts are on `main`.
+- Comment 8279219534 gives the reasons. It also records that a background sync is decided on after the command has been in use.

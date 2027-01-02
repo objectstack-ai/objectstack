@@ -64,7 +64,11 @@ const TYPES: ReadonlyArray<{ type: string; name: string; body: (n: string, l: st
 
 function holderPackage(p: 'alpha' | 'beta') {
   return defineStack({
-    manifest: { id: `com.qa.hd44063.${p}`, namespace: `hd63${p}`, name: `qa_hd44063_${p}`, version: '1.0.0', type: 'app' },
+    manifest: {
+      id: `com.qa.hd44063.${p}`, namespace: `hd63${p}`, name: `qa_hd44063_${p}`, version: '1.0.0', type: 'app',
+      // The dashboard saved below reads a dataset of the showcase (#48246).
+      dependencies: { 'com.example.showcase': '^0.1.0' },
+    },
   } as never);
 }
 

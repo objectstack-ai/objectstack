@@ -256,9 +256,9 @@ export async function computeDelegatedReadFilter(
 
   // Layers 1 to 4 — the security middleware's own four, in its order.
   const filter = await this.computeRlsFilter(permissionSets, object, 'find', context);
-  const cbpFilter = this.computeControlledByParentFilter(object, 'find', context, permissionSets);
+  const cbpFilter = await this.computeControlledByParentFilter(object, 'find', context, permissionSets);
   const delFilter = await this.computeRlsFilter(delegatorSets, object, 'find', delegatorContext);
-  const delCbpFilter = this.computeControlledByParentFilter(object, 'find', delegatorContext, delegatorSets);
+  const delCbpFilter = await this.computeControlledByParentFilter(object, 'find', delegatorContext, delegatorSets);
 
   const securityLayers = andComposeLayers(andComposeLayers(filter, cbpFilter), andComposeLayers(delFilter, delCbpFilter));
   return andComposeLayers(securityLayers, sharingLayers) ?? undefined;

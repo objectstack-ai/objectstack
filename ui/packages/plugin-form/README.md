@@ -1187,6 +1187,49 @@ changed fields, so it no longer rewrites fields this user never touched.
 the changed fields; after a save with nothing changed, it is the full payload.
 A host that needs the whole record must read it itself.
 
+## A question before a save
+
+A host can ask the person something before a record form sends its save. Provide
+`FormSaveQuestionContext` around the forms (`@object-ui/plugin-form/core` exports it
+without loading the form renderers):
+
+```tsx
+import type { ReactNode } from 'react';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@object-ui/components';
+import { FormSaveQuestionContext, type FormSaveQuestionHost, type FormSaveQuestionProps } from '@object-ui/plugin-form/core';
+
+function OpenEndedQuestion({ onSave, onReturn }: FormSaveQuestionProps) {
+  return (
+    <>
+      <AlertDialogTitle>Save without an end date?</AlertDialogTitle>
+      <AlertDialogDescription>The contract then runs until somebody ends it.</AlertDialogDescription>
+      <AlertDialogFooter>
+        <AlertDialogCancel onClick={onReturn}>Set an end date</AlertDialogCancel>
+        <AlertDialogAction onClick={onSave}>Save</AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+const host: FormSaveQuestionHost = {
+  // `null` sends the save at once.
+  ask: ({ objectName, mode, values }) =>
+    objectName === 'contract' && mode === 'create' && values.end_date == null
+      ? Promise.resolve({ Content: OpenEndedQuestion, returnToField: 'end_date' })
+      : null,
+};
+
+export function WithSaveQuestion({ children }: { children: ReactNode }) {
+  return <FormSaveQuestionContext.Provider value={host}>{children}</FormSaveQuestionContext.Provider>;
+}
+```
+
+`Content` draws the title, the description and the two answers inside the form's
+alert dialog. `onSave` sends the save, once. `onReturn` writes nothing, keeps the
+input and puts focus on `returnToField`; Escape does the same. A question that
+fails to load sends the save. `ObjectForm`'s own layout and `ModalForm` ask, on
+create and on edit; the drawer, tabbed and wizard layouts do not.
+
 ## Integration with Data Sources
 
 **The adapter is not a schema key.** A schema is a serialisable document; a live

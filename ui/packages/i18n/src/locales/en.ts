@@ -3317,6 +3317,8 @@ const en = {
       firstRecord: { title: 'Add your first record', todo: 'Nobody has created a record in your apps yet.', done: 'A record was created in your apps.', action: 'Open app' },
     },
     error: {
+      offline: 'No network connection',
+      offlineHint: 'Check your network. This page opens by itself once you are back online.',
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
       notAnswering: 'Waited {{seconds}} seconds, and the system is still not answering.',
@@ -5050,7 +5052,7 @@ const en = {
       notWritable: 'This app\'s customization package cannot be written, so its menu cannot be saved.',
       storedUnread: 'This app\'s saved menu could not be read, so nothing was saved.',
       publishedMoved: 'Someone published this app\'s menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.',
-      translationPendingDraft: 'This app\'s menu names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.',
+      translationPendingDraft: 'This app\'s names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.',
       refusedNotListed: 'This app\'s package is not listed, so its menu cannot be changed here.',
       refusedPendingDraft: 'This app has unpublished changes in App Studio. Publish or discard them there to change its menu here.',
       refusedWalled: 'This app is installed and you may not customize its package, so its menu cannot be changed here.',

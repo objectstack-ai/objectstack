@@ -398,7 +398,13 @@ notification's organization, whatever their organization membership level, a
 member recorded with none included. The organization is the run's, else that
 of the record the notification is about — never one written in the string;
 any other `org:` value is no selector and reaches nobody, with a warning in the
-server log. Where there is none — a `schedule` flow that declares no
+server log. To reach whoever can act on something, write `position:NAME`: the
+people who hold that position in the organization at that moment. An assignment
+that has ended or has not begun, a banned user and a person who left the
+organization are left out; the holders of a position that is switched off are
+still told. There is no recipient for a capability: a user who has one only
+through a permission set assigned to them directly is reached once they are put
+in the position. Where there is none — a `schedule` flow that declares no
 `organization` and notifies about no record — the tenancy posture decides:
 under `single`, `org:members` reaches nobody, with a warning in the server log,
 and the step succeeds; under `isolated`, such a flow is never armed. Declare the flow's
@@ -466,8 +472,9 @@ flow is saved.** An approval node's `position` or `queue` names runtime data
 an administrator adds and removes, so a name nobody holds yet saves, and it is
 resolved when the run reaches the node
 ([who an entry that resolves to nobody leaves on the slate](/docs/automation/approvals)).
-A `notify` node's `queue:NAME` recipient is the same: a name no queue has
-reaches nobody, and the server log names it.
+A `notify` node's `queue:NAME` and `position:NAME` recipients are the same: a
+name no queue or position has, or a position nobody holds, reaches nobody, and
+the server log names it.
 
 **A `notify` node's `topic` is what its notification is chosen by.** In Setup, a
 notification template and a notification preference each pick a topic, so a

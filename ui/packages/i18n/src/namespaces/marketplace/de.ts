@@ -120,6 +120,7 @@ const de = {
       },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
+      prereleaseOnly: "Diese App hat noch kein Release. Ihre neueste Version, v{{version}}, ist eine Vorabversion.",
       moreOptions: "Weitere Installationsoptionen",
       uninstallFromRuntime: "Aus diesem Laufzeitsystem deinstallieren",
       addSampleData: 'Beispieldaten hinzufügen',
@@ -328,6 +329,7 @@ const de = {
         atMost: "bis zu {{count}}",
         byLanguage: "hängt von der Sprache der Installation ab",
         sampleNote: "Beispieldatensätze werden mit der App geladen. Sie können sie nach der Installation auf dieser Seite entfernen.",
+        neededRecords: "Datensätze, die die App braucht: {{total}}. Sie werden immer angelegt, auch ohne die Beispieldaten: {{objects}}.",
         suggestsEveryone: "Danach wird empfohlen, den Berechtigungssatz {{set}} allen angemeldeten Benutzern (Position Everyone) zu gewähren. Gewährt wird nichts, bevor Sie zustimmen.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'Bei der Neuinstallation wird dieses Paket erneut registriert, mit Folgendem:',

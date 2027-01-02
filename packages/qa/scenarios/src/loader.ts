@@ -36,6 +36,7 @@ import { basename, join } from 'node:path';
 
 import { ErrorCode } from '@objectstack/spec/api';
 
+import { isAppCard, readAppCard, type LoadedAppCard } from './app-card.js';
 import { checkAskKinds } from './ask-kinds.js';
 import { checkDatasets } from './datasets.js';
 import {
@@ -104,6 +105,8 @@ export interface LoadedScenario {
 
 export interface LoadResult {
   cards: LoadedScenario[];
+  /** The directory's app cards (`app-card.ts`); absent when it holds none. */
+  apps?: LoadedAppCard[];
   refusals: Refusal[];
 }
 
@@ -192,6 +195,8 @@ export function loadScenarios(dir: string, options: LoadOptions): LoadResult {
       });
     } else if (one.card) {
       result.cards.push(one.card);
+    } else if (one.app) {
+      (result.apps ??= []).push(one.app);
     }
     result.refusals.push(...one.refusals);
   }
@@ -202,13 +207,13 @@ export function loadScenarios(dir: string, options: LoadOptions): LoadResult {
 export function loadScenarioFile(
   file: string,
   options: LoadOptions,
-): { card?: LoadedScenario; refusals: Refusal[] } {
-  const { card, refusals } = loadOne(file, options);
-  return card ? { card, refusals } : { refusals };
+): { card?: LoadedScenario; app?: LoadedAppCard; refusals: Refusal[] } {
+  const { card, app, refusals } = loadOne(file, options);
+  return { ...(card ? { card } : {}), ...(app ? { app } : {}), refusals };
 }
 
 /** One file, plus its well-formed app code (read even when the card is refused for another fault). */
-function loadOne(file: string, options: LoadOptions): { card?: LoadedScenario; refusals: Refusal[]; code?: string } {
+function loadOne(file: string, options: LoadOptions): { card?: LoadedScenario; app?: LoadedAppCard; refusals: Refusal[]; code?: string } {
   const refusals: Refusal[] = [];
   const refuse = (path: IssuePath, message: string) =>
     refusals.push({ file, path: formatPath(path), message });
@@ -222,6 +227,10 @@ function loadOne(file: string, options: LoadOptions): { card?: LoadedScenario; r
   } catch (e) {
     refuse([], `not valid JSON: ${(e as Error).message}`);
     return { refusals };
+  }
+  if (isAppCard(raw)) {
+    const app = readAppCard(file, fileSha256, raw, options.library, refuse);
+    return { ...(app ? { app } : {}), refusals };
   }
   const rawCode = (raw as { code?: unknown } | null)?.code;
   const code = AppCodeSchema.safeParse(rawCode).success ? (rawCode as string) : undefined;

@@ -100,8 +100,7 @@ function sqliteFilename() {
 }
 
 const IN_MEMORY_GUIDANCE =
-  '`memory` is not a sqlite key. An ephemeral database is `filename: \':memory:\'`; for the '
-  + 'mingo in-memory engine (a different driver entirely) set `driver: \'memory\'`.';
+  '`memory` is not a sqlite key. An ephemeral in-memory database is `filename: \':memory:\'`.';
 
 export const SqliteConfigSchema = lazySchema(() => strictObject(
   {

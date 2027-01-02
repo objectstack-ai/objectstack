@@ -18,7 +18,6 @@
 // second spawns the REAL generator into a temporary directory.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,10 +32,10 @@ import {
   writeDocsPages,
   type DocsPagesInput,
 } from './lib/upgrade-guide-docs';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 const SPAWN_TIMEOUT_MS = 120_000;
 
 let tmp: string;
@@ -180,11 +179,9 @@ describe('writeDocsPages — replaces only what it wrote', () => {
 
 describe('the real generator writes the docs pages from the same renderer as the shipped file', () => {
   function run(args: string[]): { status: number; output: string } {
-    const r = spawnSync(TSX, [path.join(HERE, 'build-upgrade-guide.ts'), ...args], {
+    const r = spawnScript(path.join(HERE, 'build-upgrade-guide.ts'), args, {
       cwd: PKG,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
   }

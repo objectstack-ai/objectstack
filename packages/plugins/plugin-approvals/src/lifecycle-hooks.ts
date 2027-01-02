@@ -11,7 +11,9 @@
  * A single global `beforeUpdate` hook handles every object (the target object
  * of an approval node is only known at flow-run time). For each update it:
  *
- *   1. Skips engine self-writes (status mirror) and `sys_approval_*` bookkeeping.
+ *   1. Skips engine self-writes (status mirror) and `sys_approval_*` bookkeeping,
+ *      where it only refuses an app's automation that writes a request
+ *      (`app-automation-request-write.ts`).
  *   2. Resolves **which records the write would touch** and looks up the pending
  *      requests gating them.
  *   3. Reads the lock policy from each request's `node_config_json` snapshot:
@@ -154,6 +156,7 @@ import { renderOperationMessage, type ValidationMessageTranslator } from '@objec
 import { readerText } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { automationWriteOf, outcomeIsOnRecord, runsBehind, wasDecided, type AutomationWrite, type WriterRuns } from './app-automation-hold.js';
+import { assertNotAppAutomationRequestWrite } from './app-automation-request-write.js';
 import { heldForAutomationText } from './held-for-automation-text.js';
 import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
@@ -1029,8 +1032,13 @@ export function bindApprovalLockHook(
 ): void {
   engine.registerHook('beforeUpdate', async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
-    // No object name (shouldn't happen) or our own bookkeeping objects → skip.
-    if (!object || isApprovalBookkeepingObject(object)) return;
+    // No object name (shouldn't happen) → skip.
+    if (!object) return;
+    // Our own bookkeeping objects hold no record, but an app's automation does not write a request.
+    if (isApprovalBookkeepingObject(object)) {
+      assertNotAppAutomationRequestWrite(engine, ctx, () => refusalLocalization(ctx, i18nService).locale);
+      return;
+    }
 
     const data = (ctx?.input?.data ?? {}) as Record<string, unknown>;
     const changedFields = Object.keys(data).filter((k) => k !== 'id' && k !== 'updated_at');

@@ -136,6 +136,7 @@ const ar = {
       },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
+      prereleaseOnly: "لا يوجد إصدار نهائي لهذا التطبيق بعد. أحدث إصدار له، v{{version}}، هو إصدار تمهيدي.",
       moreOptions: "مزيد من خيارات التثبيت",
       uninstallFromRuntime: "إلغاء التثبيت من هذا الوقت التشغيل",
       addSampleData: 'إضافة بيانات تجريبية',
@@ -385,6 +386,7 @@ const ar = {
         atMost: "حتى {{count}}",
         byLanguage: "يعتمد على لغة التثبيت",
         sampleNote: "تُحمَّل السجلات التجريبية مع التطبيق. يمكنك حذفها من هذه الصفحة بعد التثبيت.",
+        neededRecords: "السجلات التي يحتاجها التطبيق: {{total}}. تُحمَّل دائمًا، حتى بدون البيانات التجريبية: {{objects}}.",
         suggestsEveryone: "بعد التثبيت سيقترح منح «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone). لن يُمنح أي شيء حتى توافق.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'تعيد إعادة التثبيت تسجيل هذه الحزمة بما يلي:',

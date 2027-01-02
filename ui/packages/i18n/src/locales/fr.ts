@@ -2959,6 +2959,8 @@ const fr = {
       firstRecord: { title: 'Ajouter votre premier enregistrement', todo: 'Personne n’a encore créé d’enregistrement dans vos applications.', done: 'Un enregistrement a été créé dans vos applications.', action: 'Ouvrir l’application' },
     },
     error: {
+      offline: "Aucune connexion réseau",
+      offlineHint: "Vérifiez votre réseau. Cette page s’ouvrira d’elle-même dès que la connexion sera rétablie.",
       connectionFailed: "Impossible de se connecter au serveur",
       checkServer: "Veuillez vérifier votre connexion réseau ou que le backend est en cours d’exécution.",
       notAnswering: "Après {{seconds}} secondes d’attente, le système ne répond toujours pas.",
@@ -4313,7 +4315,7 @@ const fr = {
       notWritable: 'Le package de personnalisation de cette application n’est pas modifiable : son menu ne peut pas être enregistré.',
       storedUnread: 'Le menu enregistré de cette application n’a pas pu être lu : rien n’a été enregistré.',
       publishedMoved: 'Quelqu’un a publié le menu de cette application pendant l’enregistrement : rien n’a été enregistré. Enregistrez de nouveau pour appliquer vos modifications par-dessus les siennes.',
-      translationPendingDraft: 'Les noms du menu de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
+      translationPendingDraft: 'Les noms de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
       refusedNotListed: 'Le package de cette application n’est pas répertorié, son menu ne peut donc pas être modifié ici.',
       refusedPendingDraft: 'Cette application a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier son menu ici.',
       refusedWalled: 'Cette application est installée et vous ne pouvez pas personnaliser son package, son menu ne peut donc pas être modifié ici.',

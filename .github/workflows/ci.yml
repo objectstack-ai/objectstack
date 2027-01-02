@@ -1016,14 +1016,13 @@ jobs:
               # packages only they load: through the dispatcher
               # (`dispatcher-plugin.ts`, whose barrel reaches nearly all of
               # `packages/runtime/src`), rest, plugin-security, the datasource
-              # service, the memory driver and four files of plugin-auth.
+              # service and four files of plugin-auth.
               - 'packages/runtime/src/**'
               - 'packages/runtime/package.json'
               - 'packages/plugins/plugin-sharing/**'
               - 'packages/plugins/plugin-security/src/**'
               - 'packages/rest/src/**'
               - 'packages/services/service-datasource/src/**'
-              - 'packages/drivers/driver-memory/src/**'
               - 'packages/plugins/plugin-auth/src/client-address.ts'
               - 'packages/plugins/plugin-auth/src/ip-range.ts'
               - 'packages/plugins/plugin-auth/src/per-key-serial.ts'
@@ -2873,7 +2872,7 @@ jobs:
   # green.
   #
   # The first leg also carries the non-SQL half of that axis (core, formula,
-  # driver-memory, service-analytics) — the other backends the
+  # service-analytics) — the other evaluators the
   # temporal conformance matrix holds to one standard. The NAME, on the aggregate
   # `temporal-conformance` below the two legs, still says
   # "live PG + MySQL" on purpose: it was a required check until #22998 moved
@@ -3082,7 +3081,6 @@ jobs:
         run: >-
           pnpm exec turbo run build
           --filter=@objectstack/service-analytics...
-          --filter=@objectstack/driver-memory...
           --filter=@objectstack/formula...
           --concurrency=4
 
@@ -3093,8 +3091,8 @@ jobs:
           # postgres service this job already runs. `service-analytics` keys
           # its live-PostgreSQL cells on it (`describe.skipIf(!config)`), so
           # without this line they were named skips here and the job read as
-          # though ADR-0053 D-A3's live non-UTC PostgreSQL row had run. Core,
-          # formula and driver-memory do not read it. No
+          # though ADR-0053 D-A3's live non-UTC PostgreSQL row had run. Core
+          # and formula do not read it. No
           # `OS_EXPECT_LIVE_DIALECT_MATRIX` here: no test in this step reads it.
           OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
           # [#41875] The same for the mysql service: `service-analytics` keys its
@@ -3116,7 +3114,6 @@ jobs:
             pnpm \
               --filter @objectstack/core \
               --filter @objectstack/formula \
-              --filter @objectstack/driver-memory \
               --filter @objectstack/service-analytics \
               test
 
