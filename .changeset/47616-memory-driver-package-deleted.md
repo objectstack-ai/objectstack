@@ -21,6 +21,9 @@ Metadata-protocol: none
 | `new InMemoryDriver()` from `@objectstack/driver-memory` | `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })` from `@objectstack/driver-sql` |
 | `InMemoryDriver` with `persistence: 'file'` | `SqlDriver` on a database file: `connection: { filename: 'path/to/app.db' }` |
 | `InMemoryDriver` with `persistence: 'local'` (browser `localStorage`) | no replacement |
+| `InMemoryDriver` with `persistence: 'auto'` | on a server, `SqlDriver` on a database file; in a browser, no replacement |
+| `InMemoryDriver` with a custom `persistence: { adapter }`, `FileSystemPersistenceAdapter`, `LocalStoragePersistenceAdapter` | no replacement for an adapter; `SqlDriver` keeps its data in the database file |
+| `InMemoryDriver` with `initialData` | write the records with `create` after `syncSchema`; `SqlDriver` takes no `initialData` |
 | `MemoryAnalyticsService`, `InMemoryStrategy` | `AnalyticsService` from `@objectstack/service-analytics`, over the SQL driver |
 | `@objectstack/driver-memory` in a `package.json` | delete the line; on 19.1 it stays installable |
 | code that reads the error code `MEMORY_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |

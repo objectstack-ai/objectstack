@@ -217,7 +217,7 @@ Two consequences worth knowing before you declare one:
 - **A store that cannot scope refuses the sweep rather than answering it.**
   A driver that implements no row-level tenant isolation has to refuse any call
   handed a tenant scope, so a scoped sweep there fails loudly every tick instead
-  of quietly selecting every organization's rows. Every driver the platform
+  of quietly selecting every organization's rows. Every SQL driver the platform
   ships scopes.
 - **On a platform-global or federated object the declaration cannot narrow
   anything.** The engine drops the tenant scope for an object declaring

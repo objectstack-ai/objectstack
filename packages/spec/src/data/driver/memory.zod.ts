@@ -364,34 +364,8 @@ export const MemoryConfigSchema = lazySchema(() => strictObject(
    * silent data loss. Supply a custom adapter (e.g. Upstash Redis, Vercel KV) for
    * durable storage there.
    *
-   * @example
-   * // Pure memory — the default
-   * new InMemoryDriver()
-   * // Node.js, durable across restarts
-   * new InMemoryDriver({ persistence: 'file' })
-   * // Browser, durable across reloads
-   * new InMemoryDriver({ persistence: 'local' })
-   * // Auto-detect the environment's best strategy
-   * new InMemoryDriver({ persistence: 'auto' })
-   * // Custom adapter for serverless
-   * new InMemoryDriver({ persistence: { adapter: upstashAdapter } })
-   *
-   * **A datasource declared with `driver: 'memory'` is ephemeral unless this
-   * key is set (#4083).** The shared datasource factory
-   * (`createDefaultDatasourceDriverFactory`) passes `false` when the
-   * declaration says nothing, so a declared memory datasource cannot silently
-   * become a file-backed store in the process's working directory — matching
-   * `objectstack dev`, which already reads an explicit memory driver as the
-   * user opting out of persistence. Set this key to opt back in; when you do
-   * without naming a `path`/`key`, the factory scopes the destination per
-   * datasource, so two memory datasources never share one file.
-   *
-   * That per-datasource scoping is still the reason to route a memory pool
-   * through the factory: #4065 made the DRIVER's own default `false` too, so
-   * the factory's explicit `false` is now belt-and-braces rather than the only
-   * thing standing between a declared datasource and a CWD write — but nothing
-   * else expands `'auto'`/`'file'`/`'local'` into a per-datasource destination,
-   * so two pools that DO opt in still need it to avoid aliasing one file.
+   * Since 19.2 the platform no longer opens this driver, so the key has no effect.
+   * It stays so that a stored configuration that carries it can still be read.
    */
   persistence: MemoryPersistenceConfigSchema.or(z.literal(false)).default(false).describe('Persistence configuration (opt-in; defaults to pure in-memory)'),
 })
