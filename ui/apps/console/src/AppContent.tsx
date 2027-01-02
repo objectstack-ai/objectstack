@@ -135,10 +135,10 @@ function MetadataRedirect() {
  * `platform-objects`' Setup-app navigation contributions and plugin-security's:
  *
  *   users         -> sys_user          (`nav_users`)
- *   organizations -> sys_organization  (`nav_organizations`, the LIST — the
- *                                       record-scoped `nav_organization`
- *                                       needs a runtime `{current_org_id}`
- *                                       that a static redirect cannot resolve)
+ *   organizations -> sys_organization  (`nav_organizations`, the LIST — one
+ *                                       record needs the active organization's
+ *                                       id, which a static redirect cannot
+ *                                       resolve)
  *
  * Three of the five no longer land on an object at all (objectui#7611):
  * `roles`, `positions` and `permissions` name the security CATALOG, which

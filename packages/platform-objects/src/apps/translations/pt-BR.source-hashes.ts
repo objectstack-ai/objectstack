@@ -85,7 +85,6 @@ export const ptBRSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_system_overview.label': '574b2a4b7fb7f979',
   'apps.setup.navigation.nav_connect_agent.label': 'a4542422fb5e8a68',
   'apps.setup.navigation.nav_users.label': 'eee81f7307a66c40',
-  'apps.setup.navigation.nav_organization.label': '3e55836156e1c1de',
   'apps.setup.navigation.nav_business_units.label': '46e0cd2344b40e77',
   'apps.setup.navigation.nav_teams.label': '3fe8519872f65108',
   'apps.setup.navigation.nav_organizations.label': '07488357631b973d',

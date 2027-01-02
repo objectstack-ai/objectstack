@@ -76,7 +76,6 @@ export const zhHant: TranslationData = {
         nav_connect_agent: { label: '連接 AI 助理' },
 
         nav_users: { label: '使用者' },
-        nav_organization: { label: '目前組織' },
         nav_business_units: { label: '業務單位', keywords: ['部門', '組織架構', '事業部'] },
         nav_teams: { label: '團隊' },
         nav_organizations: { label: '所有組織' },
@@ -118,7 +117,7 @@ export const zhHant: TranslationData = {
         nav_units_of_measure: { label: '計量單位', keywords: ['標準單位小數位數', '標準單位設定'] },
         nav_work_calendars: { label: '工作日曆' },
         nav_work_calendar_exceptions: { label: '節假日與補班', keywords: ['日曆例外'] },
-        nav_settings_company: { label: '公司資訊', keywords: ['公司'] },
+        nav_settings_company: { label: '公司資訊', keywords: ['公司', '目前組織'] },
         nav_settings_mail: { label: '郵件通道', keywords: ['郵件投遞'] },
         nav_settings_sms: { label: '簡訊通道', keywords: ['簡訊投遞'] },
         nav_settings_branding: { label: '品牌外觀', keywords: ['品牌'] },

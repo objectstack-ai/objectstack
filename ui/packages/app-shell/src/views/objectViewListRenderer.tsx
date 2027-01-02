@@ -435,7 +435,7 @@ export function useObjectViewListRenderer({
         return wrapped;
     }, [stagedFields, objectDef.name]);
 
-    // objectstack#48186 — the Users list's "Organization role" column.
+    // objectstack#48186 — the Users list's "Membership" column.
     const organizationRole = useOrganizationRoleColumn(objectDef.name);
 
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {

@@ -165,12 +165,28 @@ is writable*.
 
 ### D3 — The in-shell surface is the organization RECORD page, reached by a templated nav deep-link
 
-What **this repository declares** is a navigation contribution: an `object`-typed
-Setup entry naming `sys_organization` with a templated `recordId` of
-`{current_org_id}`, in the People & Org group
-(`packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_organization`).
-Its siblings — `#nav_teams`, `#nav_invitations` — carry **no** service gate, while
-the organization *list* keeps one (`#nav_organizations`, `requiresService: 'org-scoping'`):
+> **Amended (2027-01-02, #48186) — the record page stays; the menu entry goes.** Setup no longer carries
+> an entry that opens the active organization's record. Its Members, Invitations and Teams tabs repeated
+> the Users, Invitations and Teams entries of the same group, so the menu showed the same people twice.
+> What stays: the record page, its address and its tabs. What leads to it now: the "Open organization
+> record" link on Setup → Company Information, and the organization list where there is more than one.
+> A search for the entry's name finds Company Information
+> (`packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_settings_company`), which also
+> renames the organization. Who holds which membership is a column of Setup → Users, and it is changed on
+> the person's Organizations tab. ⚠️ This is a decision of this repository, directed by the maintainer on
+> #48186, and not a restatement: cloud ADR-0081 D3 still describes the entry. For the menu entry alone,
+> this amendment is the decision and the rule under [Provenance](#provenance--read-this-before-citing-this-file)
+> that the cloud record wins does not apply.
+
+As first recorded, this repository declared a navigation contribution: an
+`object`-typed Setup entry naming `sys_organization` with a templated `recordId` of
+`{current_org_id}`, in the People & Org group. The template remains part of the
+navigation contract (`packages/spec/src/ui/app.zod.ts#recordId`); only Setup's own
+use of it ended.
+
+The group's entries `packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_teams`
+and `#nav_invitations` carry **no** service gate, while the organization *list*
+keeps one (`#nav_organizations`, `requiresService: 'org-scoping'`):
 browsing organizations is meaningful only when more than one can exist. That
 asymmetry is D1 expressed in navigation.
 

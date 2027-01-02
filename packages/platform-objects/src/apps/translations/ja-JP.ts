@@ -76,7 +76,6 @@ export const jaJP: TranslationData = {
         nav_connect_agent: { label: 'AI アシスタントを接続' },
 
         nav_users: { label: 'ユーザー' },
-        nav_organization: { label: '現在の組織' },
         nav_business_units: { label: 'ビジネスユニット', keywords: ['部門', '組織図', '事業部'] },
         nav_teams: { label: 'チーム' },
         nav_organizations: { label: 'すべての組織' },
@@ -111,7 +110,7 @@ export const jaJP: TranslationData = {
         nav_units_of_measure: { label: '計量単位', keywords: ['標準単位の小数桁数', '標準単位の設定'] },
         nav_work_calendars: { label: '稼働カレンダー' },
         nav_work_calendar_exceptions: { label: '祝日と振替出勤', keywords: ['カレンダー例外'] },
-        nav_settings_company: { label: '会社情報', keywords: ['会社'] },
+        nav_settings_company: { label: '会社情報', keywords: ['会社', '現在の組織'] },
         nav_settings_mail: { label: 'メールチャネル', keywords: ['メール配信'] },
         nav_settings_sms: { label: 'SMS チャネル', keywords: ['SMS 配信'] },
         nav_settings_branding: { label: 'ブランディング' },

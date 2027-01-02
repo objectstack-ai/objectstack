@@ -76,7 +76,6 @@ export const fr: TranslationData = {
         nav_connect_agent: { label: 'Connecter un assistant IA' },
 
         nav_users: { label: 'Utilisateurs' },
-        nav_organization: { label: 'Organisation' },
         nav_business_units: { label: 'Unités commerciales', keywords: ['Département', 'Organigramme', 'Division'] },
         nav_teams: { label: 'Équipes' },
         nav_organizations: { label: 'Organisations' },
@@ -120,7 +119,7 @@ export const fr: TranslationData = {
         nav_units_of_measure: { label: 'Unités de mesure', keywords: ['Décimales des unités standard', 'Paramètres des unités standard'] },
         nav_work_calendars: { label: 'Calendriers de travail' },
         nav_work_calendar_exceptions: { label: 'Jours fériés et jours ouvrés déplacés', keywords: ['Exceptions de calendrier'] },
-        nav_settings_company: { label: 'Informations sur l’entreprise', keywords: ['Entreprise'] },
+        nav_settings_company: { label: 'Informations sur l’entreprise', keywords: ['Entreprise', 'Organisation'] },
         nav_settings_mail: { label: 'Canal e-mail', keywords: ['Envoi des e-mails'] },
         nav_settings_sms: { label: 'Canal SMS', keywords: ['Envoi des SMS'] },
         nav_settings_branding: { label: 'Image de marque' },

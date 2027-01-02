@@ -61,7 +61,7 @@ const de = {
           platform: "Name, Beschreibung und Berechtigungssätze kommen mit der Plattform und sind schreibgeschützt; Sie bestimmen, wer die Position innehat.",
           appReadOnly: "Name, Beschreibung und Berechtigungssätze werden von {{app}} gepflegt und sind schreibgeschützt. Um mehr zu gewähren, geben Sie den Inhabern zusätzlich eine selbst erstellte Position.",
           platformReadOnly: "Name, Beschreibung und Berechtigungssätze kommen mit der Plattform und sind schreibgeschützt.",
-          orgIdentity: "Name, Beschreibung und Berechtigungssätze kommen mit der Plattform und sind schreibgeschützt. Wer die Position innehat, richtet sich nach der Rolle des Mitglieds in der Organisation; diese ändern Sie auf der Registerkarte „Mitglieder“ unter Benutzer & Organisation → Organisation.",
+          orgIdentity: "Name, Beschreibung und Berechtigungssätze kommen mit der Plattform und sind schreibgeschützt. Wer die Position innehat, richtet sich nach der Mitgliedschaft der Person in der Organisation: Öffnen Sie die Person unter Benutzer & Organisation → Benutzer und ändern Sie die Mitgliedschaft auf der Registerkarte „Organisationen“.",
           platformAdmin: "Eine Betriebsidentität der Plattform, keine Position, die diese Organisation vergibt. Name, Beschreibung und Berechtigungssätze kommen mit der Plattform und sind schreibgeschützt.",
           own: "Eine von Ihnen erstellte Position: Sie können alles daran ändern.",
           ownReadOnly: "Eine von Ihnen erstellte Position.",

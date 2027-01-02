@@ -84,7 +84,6 @@ export const zhHantSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_cloud_connection.label': '3a7caad0cb98e71d',
   'apps.setup.navigation.nav_system_overview.label': '574b2a4b7fb7f979',
   'apps.setup.navigation.nav_users.label': 'eee81f7307a66c40',
-  'apps.setup.navigation.nav_organization.label': '3e55836156e1c1de',
   'apps.setup.navigation.nav_business_units.label': '46e0cd2344b40e77',
   'apps.setup.navigation.nav_teams.label': '3fe8519872f65108',
   'apps.setup.navigation.nav_organizations.label': '07488357631b973d',

@@ -411,9 +411,9 @@ const zhHant = {
     noLogo: "沒有徽標",
     openRecord: "開啟組織記錄",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "組織角色",
+    organizationRole: "成員身份",
   },
 };
 

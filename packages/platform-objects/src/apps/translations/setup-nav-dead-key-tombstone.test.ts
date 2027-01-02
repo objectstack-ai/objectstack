@@ -118,6 +118,12 @@
 //                           still open and redirect there. The last two were
 //                           plugin-security's; the declaring side is pinned in
 //                           its `people-org-assignment-nav-contribution.test.ts`.
+//   nav_organization        Setup › Organization, the active organization's
+//                           record (objectstack#48186, ADR-0133 D3 as amended):
+//                           its tabs repeated the group's other entries. The
+//                           record page and its address stay, and Company
+//                           Information links to it. `nav_organizations`, the
+//                           list, is a different id and stays.
 //
 // ---------------------------------------------------------------------------
 // What to do when this test goes red
@@ -167,6 +173,7 @@ const DEAD_SETUP_NAV_IDS = [
   'nav_jwks',
   'nav_marketplace_installed',
   'nav_metadata',
+  'nav_organization',
   'nav_packaged_actions',
   'nav_packaged_automation',
   'nav_permission_set_assignment',

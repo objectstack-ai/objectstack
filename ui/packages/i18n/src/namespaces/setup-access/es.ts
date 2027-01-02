@@ -63,7 +63,7 @@ const es = {
           platform: "Su nombre, su descripción y sus conjuntos de permisos vienen con la plataforma y son de solo lectura; usted decide quién lo ocupa.",
           appReadOnly: "{{app}} mantiene su nombre, su descripción y sus conjuntos de permisos, que son de solo lectura. Para dar más permisos, asigne además a sus titulares un puesto creado por usted.",
           platformReadOnly: "Su nombre, su descripción y sus conjuntos de permisos vienen con la plataforma y son de solo lectura.",
-          orgIdentity: "Su nombre, su descripción y sus conjuntos de permisos vienen con la plataforma y son de solo lectura. Quién lo ocupa depende del rol de cada miembro en la organización, que se cambia en la pestaña Miembros de Usuarios y organización → Organización.",
+          orgIdentity: "Su nombre, su descripción y sus conjuntos de permisos vienen con la plataforma y son de solo lectura. Quién lo ocupa depende de la pertenencia de cada persona a la organización: abra a la persona en Usuarios y organización → Usuarios y cámbiela en la pestaña Organizaciones.",
           platformAdmin: "Una identidad de operaciones de la plataforma, no un puesto que asigne esta organización. Su nombre, su descripción y sus conjuntos de permisos vienen con la plataforma y son de solo lectura.",
           own: "Un puesto creado por usted: puede cambiarlo todo.",
           ownReadOnly: "Un puesto creado por usted.",

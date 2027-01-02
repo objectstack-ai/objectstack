@@ -125,7 +125,7 @@ export const STRADDLE_OVERRIDES = Object.freeze([
  */
 export const MENU_PATHS = Object.freeze([
   ['账户 → 日历订阅', '帳戶 → 行事曆訂閱'],
-  ['用户与组织 → 当前组织', '使用者與組織 → 目前組織'],
+  ['用户与组织 → 用户', '使用者與組織 → 使用者'],
 ].map((pair) => Object.freeze(pair)));
 
 /**

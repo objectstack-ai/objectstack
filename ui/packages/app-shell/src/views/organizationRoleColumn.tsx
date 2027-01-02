@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The "Organization role" column of Setup → Users (objectstack#48186): what
+ * The "Membership" column of Setup → Users (objectstack#48186): what
  * each user is in the ACTIVE organization (owner, admin, member …).
  *
  * The role is a membership's (`sys_member.role`), one per user and
@@ -60,7 +60,7 @@ async function columnLabel(language: string): Promise<string> {
   } catch {
     // Said in English below.
   }
-  return 'Organization role';
+  return 'Membership';
 }
 
 const rowsOf = (answer: unknown): Row[] => {

@@ -988,34 +988,34 @@
     },
     {
       "id": "identity-auth.org-membership-team-management",
-      "title": "Setup Organization page resolves the active org and drives member/invitation/team management through the better-auth org endpoints — non-admins refused server-side",
+      "title": "The organization record page opens on the active org and drives member/invitation/team management through the better-auth org endpoints — non-admins refused server-side",
       "since": "v17",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["tenant admin / org owner", "a target org member", "a non-admin org member (forger)"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the organization capability mounted (always mounted per cloud ADR-0081 D1; plugin-auth's default-org bootstrap guarantees an org to manage) and a session with an active organization so {current_org_id} resolves",
+          "the organization capability mounted (always mounted per cloud ADR-0081 D1; plugin-auth's default-org bootstrap guarantees an org to manage) and a session with an active organization so Company Information shows its Organization section",
           "at least two members in the org so role changes and removals have a target that is not the admin"
         ]
       },
       "steps": [
-        "sign in as the org owner/admin and open Setup → People & Org → Organization (nav_organization: type object, objectName sys_organization, recordId {current_org_id}, cloud ADR-0081 D3); screenshot the org record page and confirm {current_org_id} resolved to the session's active org (not the list fallback)",
+        "sign in as the org owner/admin; confirm Setup → Users & Organization lists no Organization entry, and that searching Organization in the command palette offers Company Information; open Setup → Company Information → Open organization record (ADR-0133 D3 as amended); screenshot the org record page and confirm it is the session's active org",
         "confirm the record page exposes the Members / Invitations / Teams tabs with the better-auth row actions (GET list-members, list-invitations, list-teams feed them)",
         "change a member's role: POST /api/v1/auth/organization/update-member-role (client organizations.updateMemberRole) to one of the ADR-0108 closed 4-name vocabulary {owner, admin, delegated_admin, member}; read the membership back and confirm the new role",
         "prove the vocabulary is CLOSED, not merely conventional: attempt the same call with role 'guest' (and with any stack-declared position/permission-set name, e.g. showcase's 'showcase_contributor') — better-auth's role check refuses it (400 ROLE_NOT_FOUND) before any insert, and no membership/invitation row is left behind",
         "prove the role change bites: an operation the new role gates flips outcome for that member: POST /api/v1/auth/organization/invite-member, which a member is refused (better-auth's default member role carries no invitation:create, packages/plugins/plugin-auth/src/auth-manager-organization-plugin.ts) and an admin is admitted; promote to admin → it answers 2xx, demote → refused again. It does not tell admin from delegated_admin, which also holds invitation:create",
-        "rename the organization: POST /api/v1/auth/organization/update (organizations.update) with a new name; re-read GET get-full-organization and confirm the rename persisted and the organization record page's title follows. The Setup nav entry does NOT follow: nav_organization's label is the static string 'Organization' (packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_organization)",
+        "rename the organization: POST /api/v1/auth/organization/update (organizations.update) with a new name; re-read GET get-full-organization and confirm the rename persisted and the organization record page's title follows.",
         "remove a member: POST /api/v1/auth/organization/remove-member (organizations.removeMember); confirm the member's org-scoped access SHRINKS through a request that is answered BECAUSE of membership of that org — e.g. GET /api/v1/auth/organization/get-full-organization?organizationId=ORG, or POST /api/v1/auth/organization/set-active for it — succeeding before and refused 403 USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION after. Read the after-side on a FRESH sign-in: remove-member also revokes the member's live sessions (revoke_reason organization_membership_ended), so the old session answers 401 to every request and discriminates nothing. ⛔ Not a data read: on the stock `single` posture the `everyone` baseline grants survive remove-member, so an ex-member still reads the same showcase rows and the check could not discriminate",
         "create a team + add members: POST /api/v1/auth/organization/create-team (organizations.teams.create), then POST /api/v1/auth/organization/add-team-member (organizations.teams.addMember) for two users; read sys_team_member and confirm two join rows exist (unique on team_id+user_id)",
         "both-sides gate: as a NON-admin member, fire update-member-role / remove-member / update / create-team / add-team-member directly and capture each server refusal; screenshot that the management affordances are absent in the non-admin's UI"
       ],
       "acceptance": [
         {
-          "clause": "{current_org_id} resolves to the session's active organization: the Organization nav opens that org's record page (Members/Invitations/Teams tabs), not the raw sys_organization list — the cloud ADR-0081 D3 active-org token is wired",
+          "clause": "the link on Company Information opens the session's active organization's record page (Members/Invitations/Teams tabs), and the Setup menu carries no entry for it (ADR-0133 D3 as amended)",
           "oracle": "screenshot",
           "verify": "the org record page renders for the active org id (cross-checked against GET /api/v1/auth/organization/get-active-member / get-full-organization); the three management tabs are present",
           "evidence": "the org-page screenshot + the get-active/get-full response"
@@ -1033,7 +1033,7 @@
           "evidence": "the refusal response + the follow-up read"
         },
         {
-          "clause": "rename via organization/update persists: get-full-organization returns the new name and the organization record page's title follows (the static 'Organization' nav label is not expected to change)",
+          "clause": "rename via organization/update persists: get-full-organization returns the new name and the organization record page's title follows",
           "oracle": "api",
           "verify": "GET get-full-organization after the update shows the renamed org",
           "evidence": "the before/after org reads"
@@ -1061,11 +1061,12 @@
         "an org management surface where the affordance is hidden but the forged endpoint succeeds for a non-admin is a FAIL — the server is the authority (ADR-0124 D1)",
         "remove-member that drops the roster row but leaves the ex-member's org-scoped access intact is a FAIL — removal must change authorization",
         "a role written outside the {owner, admin, delegated_admin, member} vocabulary is a FAIL — including a stored 'guest': the closed list is the write-side guardrail that makes an ungoverned capability grant unrepresentable (ADR-0108), so a 2xx that persists 'guest' is a regression of the closure, not a vocabulary difference. A role change that does not flip any gate is equally a FAIL",
-        "the Organization nav landing on the raw sys_organization list because {current_org_id} did not resolve (when an active org exists) is a FAIL of the cloud ADR-0081 D3 wiring"
+        "Company Information offering no way to the organization record while an active organization exists, or the link opening another organization's record, is a FAIL (ADR-0133 D3 as amended)"
       ],
       "traps": ["wrong-persona", "dispatcher-vs-hono-route", "hydration-race"],
       "source": [
-        "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_organization (nav_organization recordId {current_org_id}, cloud ADR-0081 D3; Teams/Invitations always mounted per cloud ADR-0081 D1)",
+        "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_settings_company (the search word Organization; no entry opens the record, ADR-0133 D3 as amended; Teams/Invitations always mounted per cloud ADR-0081 D1)",
+        "ui/apps/console/src/pages/settings/organization/CompanyOrganizationSection.tsx#CompanyOrganizationSection (the link to the record)",
         "packages/platform-objects/src/pages/sys-organization.page.ts#SysOrganizationDetailPage (WHERE THE THREE TABS COME FROM: a kind: 'full' record page that authors its own page:tabs strip, drawn as authored with no synthesized strip, giving exactly Members / Invitations / Teams with Members at index 0 (a kind: 'slotted' page whose slots.tabs override replaced the synthesized strip until that slot retired, #27053). Handed to the runtime by plugin-auth's pages: [...]. NOT the Field.relatedList: 'primary' prominence key — no identity object declares that key, and it would not move this full page. A grader who finds a Details + stacked Related strip instead is looking at the synthesized default, i.e. this page failed to load)",
         "packages/plugins/plugin-auth/src/auth-route-ledger.ts (organization family: update-member-role, remove-member, update, create-team, add-team-member, list-members/teams/invitations, get-active-member, get-full-organization)",
         "packages/spec/src/identity/membership-role.ts#BUILTIN_MEMBERSHIP_ROLES (BUILTIN_MEMBERSHIP_ROLES / BUILTIN_MEMBERSHIP_ROLE_OPTIONS — THE role vocabulary: owner/admin/delegated_admin/member, ADR-0108; 'nothing widens these at boot any more')",
@@ -1087,7 +1088,8 @@
         },
         { "revision": 6, "date": "2026-10-28", "change": "PROVENANCE, no clause change: the record page's tabs slot retired (#27053), so SysOrganizationDetailPage moved from kind: 'slotted' with a slots.tabs override to kind: 'full', rebuilt as the header, highlights, the same Members / Invitations / Teams strip and the discussion the slotted page rendered. source[1] now names the full page; the tab order, steps, acceptance clauses, oracles and negatives are unchanged (ADR-0133 carries the matching amendment)", "ref": "#27053" },
         { "revision": 7, "date": "2026-11-14", "change": "steps[4] and acceptance[1].verify name the gated operation (checklist gap, QA run #33093, comment 6850899929; ledger row 249 of #32908): invite-member discriminates member from admin, because only the admin-grade roles hold invitation:create (auth-manager-organization-plugin.ts). The clause is unchanged. Read at base 82838e83", "ref": "#33328" },
-        { "revision": 8, "date": "2027-01-01", "change": "acceptance[6]: names the page to judge. A plain member has no Setup, and reads its organization at /_console/organizations/SLUG/members. Read in ui/packages/app-shell (the organizations routes). Not re-run.", "ref": "#46637" }
+        { "revision": 8, "date": "2027-01-01", "change": "acceptance[6]: names the page to judge. A plain member has no Setup, and reads its organization at /_console/organizations/SLUG/members. Read in ui/packages/app-shell (the organizations routes). Not re-run.", "ref": "#46637" },
+        { "revision": 9, "date": "2027-01-02", "change": "title, fixtures, steps[0], steps[5], acceptance[0], acceptance[3].clause, negative[3], source[0] and a new source: the Organization entry left the Setup menu, so the record page is opened from Company Information and the search word Organization finds that page. The record page, its tabs and every server clause are unchanged", "ref": "#48186" }
     ]
     },
     {
@@ -4116,7 +4118,7 @@
       "title": "Fields a code package adds to Users and Organizations: they show and save on both record pages and in a list of the app's own, a person edits only their own user record, an organization only by a platform administrator, and signing up, signing in, invitations and the first administrator work with the package installed",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -4133,8 +4135,8 @@
         ]
       },
       "steps": [
-        "as the administrator, invite a person from the organization's record page (Setup → Organization → Invite User); in a fresh browser context open the invitation mail's link and set a name and a password on the accept page: that one step makes the account and accepts (POST /api/v1/auth/organization/accept-invitation-one-step, packages/plugins/plugin-auth/src/invitation-mailbox-proof.ts). The link carries the proof of the address, so no verification mail follows",
-        "as the administrator, open that person's record in Setup → Users → Edit, fill in Employee Number, save; open Setup → Organization → Edit, fill in Cost Center, save; read both rows back over the data API",
+        "as the administrator, invite a person from the organization's record page (Setup → Company Information → Open organization record → Invite User); in a fresh browser context open the invitation mail's link and set a name and a password on the accept page: that one step makes the account and accepts (POST /api/v1/auth/organization/accept-invitation-one-step, packages/plugins/plugin-auth/src/invitation-mailbox-proof.ts). The link carries the proof of the address, so no verification mail follows",
+        "as the administrator, open that person's record in Setup → Users → Edit, fill in Employee Number, save; open Setup → Company Information → Open organization record → Edit, fill in Cost Center, save; read both rows back over the data API",
         "open Employees in the showcase app and read the number there; repeat the two record pages and the list in zh-CN",
         "as the member, open their own user record from Employees, change their number and save; then PATCH another person's sys_user row and the organization's row with the added field over the data API",
         "on the empty database: open /_console/setup, create the first administrator, land in Setup and save their own number; then sign up a second person at /_console/register and sign in as them"
@@ -4205,7 +4207,8 @@
           "date": "2027-01-01",
           "change": "steps[0], fixtures.requires[1] and acceptance[4]: an invited person sets a name and a password on the accept page, which makes the account and accepts in one step; no verification mail follows. The old text waited for one. Read in packages/plugins/plugin-auth/src/invitation-mailbox-proof.ts and ui/packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx. What the clause asks for is unchanged: the invited person is made, signed in and a member. Not re-run.",
           "ref": "#46637"
-        }
+        },
+        { "revision": 3, "date": "2027-01-02", "change": "steps[0] and steps[1]: the organization's record is opened from Company Information, because the Organization entry left the Setup menu. Nothing else changed", "ref": "#48186" }
       ]
     },
     {

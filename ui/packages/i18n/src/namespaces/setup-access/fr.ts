@@ -63,7 +63,7 @@ const fr = {
           platform: "Son nom, sa description et ses ensembles d’autorisations sont fournis par la plateforme et en lecture seule ; vous décidez qui l’occupe.",
           appReadOnly: "Son nom, sa description et ses ensembles d’autorisations sont gérés par {{app}} et en lecture seule. Pour accorder davantage, attribuez aussi à ses titulaires un poste que vous avez créé.",
           platformReadOnly: "Son nom, sa description et ses ensembles d’autorisations sont fournis par la plateforme et en lecture seule.",
-          orgIdentity: "Son nom, sa description et ses ensembles d’autorisations sont fournis par la plateforme et en lecture seule. Ses titulaires dépendent du rôle de chaque membre dans l’organisation, que vous modifiez dans l’onglet Membres de Utilisateurs et organisation → Organisation.",
+          orgIdentity: "Son nom, sa description et ses ensembles d’autorisations sont fournis par la plateforme et en lecture seule. Ses titulaires dépendent de l’appartenance de chaque personne à l’organisation : ouvrez la personne dans Utilisateurs et organisation → Utilisateurs et modifiez-la dans l’onglet Organisations.",
           platformAdmin: "Une identité d’exploitation de la plateforme, pas un poste que cette organisation attribue. Son nom, sa description et ses ensembles d’autorisations sont fournis par la plateforme et en lecture seule.",
           own: "Un poste que vous avez créé : vous pouvez tout y modifier.",
           ownReadOnly: "Un poste que vous avez créé.",

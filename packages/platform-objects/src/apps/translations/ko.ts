@@ -76,7 +76,6 @@ export const ko: TranslationData = {
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
 
         nav_users: { label: '사용자' },
-        nav_organization: { label: '현재 조직' },
         nav_business_units: { label: '사업부', keywords: ['부서', '조직도', '본부'] },
         nav_teams: { label: '팀' },
         nav_organizations: { label: '전체 조직' },
@@ -120,7 +119,7 @@ export const ko: TranslationData = {
         nav_units_of_measure: { label: '측정 단위', keywords: ['표준 단위 소수 자릿수', '표준 단위 설정'] },
         nav_work_calendars: { label: '근무 캘린더' },
         nav_work_calendar_exceptions: { label: '공휴일 및 대체 근무일', keywords: ['캘린더 예외'] },
-        nav_settings_company: { label: '회사 정보', keywords: ['회사'] },
+        nav_settings_company: { label: '회사 정보', keywords: ['회사', '현재 조직'] },
         nav_settings_mail: { label: '이메일 채널', keywords: ['메일 전송'] },
         nav_settings_sms: { label: 'SMS 채널', keywords: ['SMS 전송'] },
         nav_settings_branding: { label: '브랜딩' },

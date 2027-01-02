@@ -414,9 +414,9 @@ const ja = {
     noLogo: "ロゴなし",
     openRecord: "組織のレコードを開く",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "組織での役割",
+    organizationRole: "メンバーシップ",
   },
 };
 

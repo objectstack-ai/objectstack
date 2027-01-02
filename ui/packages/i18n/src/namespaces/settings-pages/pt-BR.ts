@@ -417,9 +417,9 @@ const pt = {
     noLogo: "Sem logotipo",
     openRecord: "Abrir o registro da organização",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "Função na organização",
+    organizationRole: "Associação",
   },
 };
 
