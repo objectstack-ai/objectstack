@@ -30,10 +30,13 @@
  *   - `MasterDetailForm` reports its combined verdict (header OR lines OR row
  *     editor) to that one, and provides its OWN reporters around the header
  *     form and the row editor, so neither reaches the host directly;
+ *   - `PageFormChanges` provides one around a form block that sits in a page,
+ *     and hands the verdict to the record page (objectstack#48469);
  *   - the record-form layouts the header and the row editor render through
- *     (`ObjectForm`'s default arm, `TabbedForm`) report the renderer's
+ *     (`ObjectForm`'s default arm, `TabbedForm`), and `WizardForm`, report the renderer's
  *     `onDirtyChange` verdict to the nearest provider, beside their bus gate,
- *     through {@link useReportedDirtyChange}.
+ *     through {@link useReportedDirtyChange}, and `false` once their save has
+ *     landed ({@link useReportedSave}).
  *
  * With no provider mounted nothing is reported and every form behaves as
  * before. The module is not re-exported from the package index: no prop or
@@ -44,7 +47,7 @@
  * on stable inputs): the form renderer resubscribes its dirty watcher whenever
  * the `onDirtyChange` it is handed changes identity.
  */
-import { createContext, useCallback, useContext } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 
 export type FormDirtyReporter = (dirty: boolean) => void;
 
@@ -56,6 +59,36 @@ export const FormDirtyReportContext = createContext<FormDirtyReporter | null>(nu
  * close, Cancel included, since a person who closes now may enter it twice.
  */
 export const SaveUnknownReportContext = createContext<((unknown: boolean) => void) | null>(null);
+
+/**
+ * Told `true` while a save of the form is under way, `false` once it has been
+ * answered (objectstack#48469).
+ */
+export const FormSavingReportContext = createContext<((saving: boolean) => void) | null>(null);
+
+/**
+ * What a layout says about its own save: `underWay` runs it and tells the host
+ * for as long as it runs; `landed` says that what was typed is stored now,
+ * which the renderer does not know until the record is read again.
+ */
+export function useReportedSave(): {
+  underWay: <T>(save: () => Promise<T>) => Promise<T>;
+  landed: () => void;
+} {
+  const reportDirty = useContext(FormDirtyReportContext);
+  const reportSaving = useContext(FormSavingReportContext);
+  return useMemo(() => ({
+    underWay: async (save) => {
+      reportSaving?.(true);
+      try {
+        return await save();
+      } finally {
+        reportSaving?.(false);
+      }
+    },
+    landed: () => reportDirty?.(false),
+  }), [reportDirty, reportSaving]);
+}
 
 /**
  * The verdict this form reports: `onDirtyChange` (the layout's own handling,
