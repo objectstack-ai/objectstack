@@ -519,7 +519,7 @@ function reconcile(exportsMap: ExportsMap, ledger: Ledger, problems: string[]): 
 // Audit
 // ---------------------------------------------------------------------------
 
-function audit(): never {
+function audit(): void {
   const freshness = inspectBundleFreshness(PKG_DIR, 'check', RERUN);
   if (!freshness.fresh) {
     // This refusal already SAID "NOT MEASURED" in prose and then exited with a
@@ -715,7 +715,6 @@ function audit(): never {
       `${serverOnlyLinksOnNodeSide} server-only link(s) on their Node side — positive control ` +
       `held); exports map fully classified.`,
   );
-  process.exit(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1282,12 +1281,12 @@ function selfTest(): void {
   selfTestReachedVerdict = true;
 }
 
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (SELF_TEST) {
   selfTest();
   // The handshake. Without it a `return` above the verdict prints nothing and
-  // does not even stop: control reaches `audit()` below, which on a built tree
-  // prints its own green line and exits 0 — a self-test that never finished,
-  // reported as one that passed.
+  // the process still ends with 0 — a self-test that never finished, reported
+  // as one that passed.
   if (!selfTestReachedVerdict) {
     console.error(
       '\n✗ check-browser-reachable-entries self-test: selfTest() returned without reaching its verdict,\n' +
@@ -1296,6 +1295,6 @@ if (SELF_TEST) {
     );
     process.exit(1);
   }
-  process.exit(0);
+} else {
+  audit();
 }
-audit();
