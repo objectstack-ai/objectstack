@@ -6122,7 +6122,7 @@
       "title": "A dataset member's synonyms and description: the save door refuses a repeated synonym, one another member answers to, an untrimmed or overlong one and an overlong description, Studio's dataset form edits both, and list_datasets matches a saved synonym",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -6148,7 +6148,7 @@
         {
           "clause": "a synonym repeated within its member once case, width, spacing, `_` and `-` are folded is refused at its position",
           "oracle": "api",
-          "verify": "(a) answers 422 INVALID_METADATA at measures.0.synonyms.1 with 'repeats synonyms[0]' (packages/spec/src/ui/dataset.zod.ts#normalizeDatasetTerm, the vocabulary check)",
+          "verify": "(a) answers 422 INVALID_METADATA at measures.0.synonyms.1 with 'repeats synonyms[0]' (packages/spec/src/ui/dataset-term.ts#normalizeDatasetTerm, the vocabulary check)",
           "evidence": "status, path and message"
         },
         {
@@ -6195,7 +6195,7 @@
       },
       "source": [
         "docs/adr/0149-ai-answers-business-questions-through-the-dataset-semantic-layer.md D1",
-        "packages/spec/src/ui/dataset.zod.ts#normalizeDatasetTerm",
+        "packages/spec/src/ui/dataset-term.ts#normalizeDatasetTerm",
         "packages/spec/src/ui/dataset.zod.ts#DatasetMemberSynonymsSchema",
         "packages/spec/src/ui/dataset.zod.ts#checkDatasetVocabulary",
         "packages/spec/src/ui/dataset.metadata-form.ts#datasetForm"
@@ -6218,6 +6218,12 @@
           "date": "2026-12-22",
           "change": "steps[0]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the vocabulary rules pass meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-02",
+          "change": "acceptance[0].verify and source[1]: normalizeDatasetTerm is declared in packages/spec/src/ui/dataset-term.ts now. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },

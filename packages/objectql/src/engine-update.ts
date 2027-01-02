@@ -278,8 +278,8 @@ export class UpdateFacet {
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own
      // columns (`writeDataOwnKeys`) first, so every reader below — the dispatch
-     // that routes by `data.id` included — reads the row's own columns. An
-     // ordinary patch is the same reference.
+     // that routes by `data.id` included — reads the row's own columns. The
+     // patch is copied, so nothing filled in below reaches the caller's own object.
      data = writeDataOwnKeys(data);
      // [ADR-0153 D4] The insert face's rule: a `_sync_` provenance column is the
      // sync-in pull's alone, judged on the caller's payload before anything
@@ -724,14 +724,21 @@ export class UpdateFacet {
        const references = referenceCheckOfUpdate(updateSchema, (payload, storedRows, messages) => this.assertReferencesResolve(
          updateSchema, payload, opCtx.data as Record<string, unknown>, opCtx.context, messages, storedRows,
        ));
+       // [#44795] The parents whose totals the write moves, held before the row: those it has and those it is given.
+       // [#48270] Not for a row that holds totals itself, which is locked before its parents.
+       const holdsTotals = this.facade['getOwnedSummaryDescriptors'](object).length > 0;
+       const parentsMoved = (payload: unknown, rows: readonly (Record<string, unknown> | null | undefined)[] | null | undefined) => {
+         if (!rows?.length || holdsTotals) return {};
+         // [#47830] With the company a row without one may get: a total by company moves too.
+         const mayFill = rows.some((row) => row && row[SystemFieldName.OWNING_COMPANY_ID] == null) && companyItMayWrite(updateSchema, payload);
+         const keys = summaryKeysOf({ ...mayFill, ...payload as Record<string, unknown> });
+         return { rollsUpInto: summaryKeyRows(rows, keys), movesInto: summaryKeyRows([payload], keys)[0] };
+       };
        // [#44795] What the write's links name, checked, and held before the row itself is locked.
-       const holdFirst = (payload: unknown, row: Record<string, unknown> | null, check: () => Promise<void>) => holdReferencesFirst({
+       const holdFirst = (payload: unknown, rows: readonly (Record<string, unknown> | null)[] | null | undefined, check: () => Promise<void>) => holdReferencesFirst({
          engine: this.facade, driver, schema: updateSchema, context: opCtx.context,
          driverOptions: this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck }), rows: [{ data: payload, supplied: opCtx.data }],
-         // [#47830] With the company it may get once it is locked: a total by company moves too.
-         rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf({
-           ...(row[SystemFieldName.OWNING_COMPANY_ID] == null && companyItMayWrite(updateSchema, payload)), ...payload as Record<string, unknown>,
-         }))[0] : undefined,
+         ...parentsMoved(payload, rows),
        }, check);
        // [#44246] The row, locked until this write's unit ends (or compared by
        // the statement, where no lock can be held), and the numbers
@@ -743,7 +750,7 @@ export class UpdateFacet {
        if (increment) {
          await place?.enter();
          lockedIn = this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction;
-         if (guard!.by !== 'compare') await holdFirst(opCtx.data, unlockedRow, () => references.beforeHold(opCtx.data as Record<string, unknown>, async () => [unlockedRow]));
+         if (guard!.by !== 'compare') await holdFirst(opCtx.data, [unlockedRow], () => references.beforeHold(opCtx.data as Record<string, unknown>, async () => [unlockedRow]));
          lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, guard!.by === 'compare' ? opCtx.options : { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
          if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
          settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
@@ -2237,7 +2244,7 @@ export class UpdateFacet {
                    result = noOpUpdate ? { ...priorRecord } : await writeHoldingReferences({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
-                     rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
+                     ...(rollsUpInUnit ? parentsMoved(columns, [priorRecord]) : {}),
                    }, (driverOptions) => writeNotingParents({
                      driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && parentsAtWrite.length === 0 ? [storedPreImage(hookContext, priorRecord)] : [],
                      target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
@@ -2285,7 +2292,7 @@ export class UpdateFacet {
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
                        rowHeld = locked;
-                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? [priorRecord] : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
                        if (row) return row;
                        if (computes) throw recordNotFoundError(object, id, opCtx.context);
@@ -2982,6 +2989,8 @@ export class UpdateFacet {
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                        rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
+                       // [#48270] Their parents too, where the rows were read already; else the roll-up locks them after the rows.
+                       ...(rollsUpInUnit ? parentsMoved(hookContext.input.data, summaryRows?.previous) : {}),
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows,
@@ -3021,7 +3030,7 @@ export class UpdateFacet {
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, ast,
                      first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
                      read: async (reach, locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, null, () => references.beforeHold(
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit && priorRowsRead ? await readPriorRows() : null, () => references.beforeHold(
                          hookContext.input.data as Record<string, unknown>, async () => (priorRowsRead ? priorRows : findMatchedRows(ast, false)),
                        ));
                        return findMatchedRows(reach, locked);
