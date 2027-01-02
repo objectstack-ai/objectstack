@@ -41,7 +41,7 @@ const BILLING = 'com.acme.billing';
  * A store holding `object` as a draft or as live, and a draft of the item that is published.
  * Both are loose, unless `owners` names the packages they are in.
  */
-function makeProtocol(type: string, item: AnyRec, objectState: 'draft' | 'active', owners: { object?: string; item?: string } = {}) {
+function makeProtocol(type: string, item: AnyRec, objectState: 'draft' | 'active', owners: { object?: string; item?: string } = {}, registry: AnyRec = {}) {
     const row = (t: string, body: AnyRec, state: string, owner: string | undefined) => ({
         id: `${t}_${body.name}`, type: t, name: body.name, organization_id: null, package_id: owner ?? null, state, metadata: JSON.stringify(body),
     });
@@ -72,6 +72,7 @@ function makeProtocol(type: string, item: AnyRec, objectState: 'draft' | 'active
             getObject: () => undefined,
             getPackage: (id: string) => packages.find((p) => p.manifest.id === id),
             getAllPackages: () => packages,
+            ...registry,
         },
     };
     return new ObjectStackProtocolImplementation(engine as never, () => new Map(), 'env_test') as any;
@@ -127,6 +128,31 @@ describe('publishing what is bound to an object that is still a draft of the sam
         expect(err.issues.map((i: AnyRec) => i.rule), String(err?.stack)).toEqual([rule]);
         expect(err.issues[0].message).toContain(`"${DRAFTED}", which is outside package "${CRM}"'s closure`);
         expect(err.issues[0].hint).toContain('Declare a dependency on the package that defines');
+    });
+
+    it('the second judging never lets the write through, nor mixes in the fields a disabled package redeclares', async () => {
+        // `crm_account.title` is not sortable as served, and is by the definition of a package that is off.
+        const title = (sortable: boolean) => ({ title: { type: 'text', label: 'Title', sortable } });
+        const account = { ...object('crm_account'), fields: title(false), _packageId: CRM };
+        const registry = {
+            listItems: (t: string) => (t === 'object' ? [account] : []),
+            getWithheldExtensionFields: (name: string) => (name === 'crm_account' ? { grade: { type: 'text' } } : {}),
+            foldObjectExtendersOnto: (_name: string, base: AnyRec) => ({ ...base, fields: title(true) }),
+        };
+        const accounts = { type: 'object-grid', properties: { objectName: 'crm_account', columns: ['title'], sort: [{ field: 'title', order: 'asc' }] } };
+        const publishBoard = (components: AnyRec[]) => {
+            const board = { ...page, regions: [{ name: 'main', components }] };
+            return makeProtocol('page', board, 'draft', { object: CRM, item: CRM }, registry)
+                .publishMetaItem({ type: 'page', name: board.name, packageId: CRM }).catch((e: unknown) => e);
+        };
+
+        // CONTROL: alone, the sort is right by the package that is off, so the page is not refused.
+        expect((await publishBoard([accounts]))?.issues).toBeUndefined();
+
+        const err = await publishBoard([...page.regions[0]!.components, accounts]);
+        expect({ code: err?.code, status: err?.status }, String(err?.stack)).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(err.issues.map((i: AnyRec) => i.rule).sort()).toEqual(['page-object-outside-closure', 'sort-field-unsortable']);
+        expect(JSON.stringify(err.issues)).toContain('Publish the object');
     });
 
     it.each([['view', view], ['page', page]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
