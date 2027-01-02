@@ -12,7 +12,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createI18n, I18nProvider, transformSpecTranslations, useI18nContext, useObjectLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { MetadataProvider } from '../MetadataProvider';
@@ -28,12 +28,16 @@ const bundleOf = (headings: Headings) =>
     ),
   } as never);
 
-let changeLanguage: (language: string) => Promise<void>;
-
 function Heading({ object }: { object: string }) {
   const { sectionLabel } = useObjectLabel();
-  changeLanguage = useI18nContext().changeLanguage;
   return <h3 data-testid={object}>{sectionLabel(object, 'basics', 'Basics')}</h3>;
+}
+
+function LanguageMenu() {
+  const { changeLanguage } = useI18nContext();
+  return ['zh-Hans', 'ja'].map((language) => (
+    <button key={language} onClick={() => void changeLanguage(language)}>{language}</button>
+  ));
 }
 
 /** `server`: what it holds by language, which a case changes as an install does. */
@@ -43,6 +47,7 @@ async function openConsole(server: Record<string, Headings>) {
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'zh-Hans', detectBrowserLanguage: false })} loadLanguage={loadLanguage}>
       <MetadataProvider adapter={adapter}>
+        <LanguageMenu />
         <Heading object="crm_lead" />
         <Heading object="hr_leave" />
       </MetadataProvider>
@@ -50,6 +55,11 @@ async function openConsole(server: Record<string, Headings>) {
   );
   await drain();
   return loadLanguage;
+}
+
+async function pickLanguage(language: string) {
+  fireEvent.click(screen.getByText(language));
+  await drain();
 }
 
 async function signal() {
@@ -97,7 +107,7 @@ describe('the refresh signal and the app translations (objectstack#48305)', () =
       ja: { crm_lead: '基本情報' } as Headings,
     };
     await openConsole(server);
-    await act(() => changeLanguage('ja'));
+    await pickLanguage('ja');
     expect(heading('crm_lead')).toBe('基本情報');
 
     server['zh-Hans'].hr_leave = '请假信息';
@@ -105,8 +115,7 @@ describe('the refresh signal and the app translations (objectstack#48305)', () =
     await signal();
     expect(heading('hr_leave')).toBe('休暇情報');
 
-    await act(() => changeLanguage('zh-Hans'));
-    await drain();
+    await pickLanguage('zh-Hans');
     expect(heading('hr_leave')).toBe('请假信息');
   });
 });
