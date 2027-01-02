@@ -76,7 +76,7 @@ async function leaveUnanswered(body: string, answer: 'success' | 'error') {
       find: () => new Promise<never>(() => {}),
     }),
   };
-  const ended = await new QuickJSScriptRunner({ hookTimeoutMs: 150, wallCeilingMs: 200 })
+  const ended = await new QuickJSScriptRunner({ hookTimeoutMs: 150, wallCeilingMs: body === 'for (;;);' ? 30_000 : 200 })
     .runScript(
       { language: 'js', source: `ctx.api.object('note').insert({ name: 'sent' }); await ctx.api.object('note').count({}); ${body}`, capabilities: ['api.read', 'api.write'] },
       { input: {}, api } as ScriptContext,

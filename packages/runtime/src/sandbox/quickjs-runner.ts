@@ -28,7 +28,8 @@
  *   `OS_SANDBOX_ACTION_TIMEOUT_MS`; `OS_SANDBOX_WALL_CEILING_MS` the wall
  *   backstop), so host-await time and a nested hook's own run are not charged to
  *   the caller — the load flake that motivated this (framework#3259) cannot recur
- *   while a script is merely waiting on the host.
+ *   while a script is merely waiting on the host. Nor is the time in which the
+ *   machine runs another process (`slice-clock.ts`).
  * - The VM is synchronous, so a body that computes holds its thread. A job's body
  *   may compute for minutes, so it runs on a worker thread of its own
  *   (`quickjs-job-worker-host.ts`); hooks and actions run on the caller's.
@@ -49,6 +50,7 @@ import type { ErrorCode } from '@objectstack/spec/api';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
 import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
 import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
+import { SliceClock } from './slice-clock.js';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
 import type {
   ScriptContext,
@@ -163,8 +165,9 @@ export interface QuickJSScriptRunnerOptions {
   flowTimeoutMs?: number;
   /**
    * Wall-clock ceiling (ms) — the backstop for a body stuck on a never-settling
-   * host call. Effective ceiling is `max(this, cpuBudget)`, so it can never cut
-   * a body still inside its CPU budget. Default 30_000.
+   * host call. Effective ceiling is `max(this, cpuBudget)`, so it never cuts a
+   * body that gets the processor to itself and is inside its CPU budget. Default
+   * 30_000.
    */
   wallCeilingMs?: number;
   /** Default memory cap in MB. */
@@ -463,12 +466,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const cpuBudget = args.timeoutMs;
     const wallDeadline = start + wallCeiling;
     let cpuMs = 0; // sum of completed VM slices
-    // Init to `start`, NOT 0: the interrupt handler reads `now - sliceStart`, and a
-    // 0 init makes that the full unix-epoch millis — firing the interrupt during
-    // `installCtx` (before the first real slice), which corrupts ctx marshalling
-    // (the host-side setup evalCodes get interrupted). Elapsed-since-start is ~0
-    // here, so the handler stays quiet until a real slice begins.
-    let sliceStart = start;
+    // Begun here and not at the first real slice: the interrupt handler also asks
+    // it during `installCtx`, whose steps are charged to the body.
+    const slice = new SliceClock();
+    // The wall ceiling passed while the body computed, so it was not waiting.
+    let stoppedComputing = false;
     // Set while the runner's own code runs in the VM on a budget of its own (the
     // `ctx.result` comparison): the body's budget is then neither read nor spent.
     let ownDeadline: number | undefined;
@@ -494,18 +496,21 @@ export class QuickJSScriptRunner implements ScriptRunner {
       api: null, handle: null, open: false, owned: true, wrote: false, stored: calledByOther, askedInside: false, mayBeStored: calledByOther,
     };
 
-    // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
+    // Fires only while VM code runs, so `slice.charge()` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(() => {
       if (memory.over) return true;
       if (ownDeadline !== undefined) return Date.now() > ownDeadline;
-      const inFlight = Date.now() - sliceStart;
-      if (cpuMs + inFlight <= cpuBudget && !deferreds.isOver()) return false;
+      const inFlight = slice.charge(cpuBudget - cpuMs);
+      if (cpuMs + inFlight <= cpuBudget) {
+        if (!deferreds.isOver()) return false;
+        stoppedComputing = true;
+      }
       if (setup.running) {
         // Charged here: no step of the setup adds its own slice to `cpuMs`.
         cpuMs += inFlight;
-        sliceStart += inFlight;
+        slice.begin();
         setup.cut ??= budgetError(0);
       }
       return true;
@@ -548,15 +553,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
             `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
           ));
         }
+        const waiting = stoppedComputing ? '' : ' while awaiting host calls';
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
-            `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
-            actionTimeoutSentence(args.origin.name, wallCeiling, true, txState.mayBeStored),
+            `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms${waiting} (after ${pumps} pump iterations)`,
+            actionTimeoutSentence(args.origin.name, wallCeiling, !stoppedComputing, txState.mayBeStored),
             actionTimeoutAnswer(txState.mayBeStored),
           ));
         }
         return markHookTimeLimit(new SandboxError(
-          `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
+          `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms${waiting} (after ${pumps} pump iterations)`,
         ));
       }
       return null;
@@ -598,7 +604,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   return run();
                 } finally {
                   ownDeadline = undefined;
-                  sliceStart = Date.now();
+                  slice.begin();
                 }
               },
               allowExtraMemory: (bytes) => {
@@ -628,9 +634,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // L1 expressions are pure-sync: evaluate and read __result.
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
-        sliceStart = Date.now();
+        slice.begin();
         const result = memory.runBody(() => crash.watch(() => vm.evalCode(wrapped)));
-        cpuMs += Date.now() - sliceStart;
+        cpuMs += slice.charge();
         if (result.error) {
           const budget = budgetError(0);
           if (budget) {
@@ -775,9 +781,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
         return err;
       };
 
-      sliceStart = Date.now();
+      slice.begin();
       const evalRes = memory.runBody(() => crash.watch(() => vm.evalCode(wrapped, BODY_FILENAME)));
-      cpuMs += Date.now() - sliceStart;
+      cpuMs += slice.charge();
       if (evalRes.error) {
         const budget = budgetError(0);
         if (budget) {
@@ -834,9 +840,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           await deferreds.sleep(backoffMs);
         }
 
-        sliceStart = Date.now();
+        slice.begin();
         const pending = memory.runBody(() => crash.watch(() => runtime.executePendingJobs()));
-        cpuMs += Date.now() - sliceStart;
+        cpuMs += slice.charge();
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
           // as an error too — map it to the clean budget message rather than
