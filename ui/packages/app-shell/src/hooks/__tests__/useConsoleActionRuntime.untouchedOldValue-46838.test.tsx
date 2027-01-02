@@ -40,7 +40,8 @@ import { toast } from 'sonner';
 import { ActionRunner, type ActionDef, type ActionResult } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
 import { useConsoleActionRuntime, type ConsoleActionRuntime } from '../useConsoleActionRuntime';
-// The write's `import()` target, paid at collection (check:test-source-alias).
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import '@object-ui/plugin-detail';
 
 const OBJECTS = [{
