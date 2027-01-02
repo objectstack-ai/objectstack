@@ -135,17 +135,21 @@ function consequence(names: readonly string[]): string {
  */
 async function howToTurnOn(ctx: PluginContext, names: readonly string[]): Promise<string> {
     if (isCloudManaged()) return 'Whoever provides this environment has to turn this on.';
-    // With no transport of its own the service delivers through the control plane, and refuses to start where there is none.
-    const push = names.includes('push') && isControlPlaneDeclined()
-        ? ' "push" also needs a `push` key there that names a transport of its own: this server has no control plane, and without the key it does not start.'
-        : '';
     const { EMPTY_BOOT_STUB_ID, resolveObjectStackHome } = await import('@objectstack/runtime');
-    if (providerProbe(ctx)?.([`plugin.app.${EMPTY_BOOT_STUB_ID}`])) {
-        return `To turn this on, add ${listed(names)} to the \`requires\` list in the file `
-            + `${join(resolveObjectStackHome(), 'dist', 'objectstack.json')} on the server, then restart the server.${push}`;
-    }
-    return `To turn this on, add ${listed(names)} to the \`requires\` list of the app this server starts from (in its `
-        + `objectstack.config.ts, then build that app again), then restart the server.${push}`;
+    const noApp = providerProbe(ctx)?.([`plugin.app.${EMPTY_BOOT_STUB_ID}`]) === true;
+    // `push` without a transport of its own delivers through the control plane. Where there is none it refuses to start,
+    // and a declared service that does not start stops the server: it is never among the names to add there.
+    const noPush = names.includes('push') && isControlPlaneDeclined();
+    const add = noPush ? names.filter((name) => name !== 'push') : names;
+    const way = noApp
+        ? `the \`requires\` list in the file ${join(resolveObjectStackHome(), 'dist', 'objectstack.json')} on the server`
+        : 'the `requires` list of the app this server starts from (in its objectstack.config.ts, then build that app again)';
+    return [
+        ...(add.length > 0 ? [`To turn this on, add ${listed(add)} to ${way}, then restart the server.`] : []),
+        ...(noPush ? [noApp
+            ? '"push" cannot be turned on on this server as it is started: it has no control plane.'
+            : '"push" is not turned on by that list alone: this server has no control plane, so the app it starts from has to set up a push transport of its own.'] : []),
+    ].join(' ');
 }
 
 /**

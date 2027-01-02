@@ -144,11 +144,16 @@ describe('what an install answers', () => {
         });
     });
 
-    it('push needs a transport of its own where the server has no control plane', async () => {
-        const hint = async () => said(await (await start([], { empty: true }))(app(['push'])))[0].hint;
-        expect(await hint()).toMatch(/restart the server\.$/);
+    it('with no control plane, push is never among the names to add', async () => {
+        const hint = async (requires: string[], empty: boolean) => said(await (await start([], { empty }))(app(requires)))[0].hint;
+        expect(await hint(['push'], true)).toMatch(/^To turn this on, add "push" to /);
         vi.stubEnv('OS_CLOUD_URL', 'off');
-        expect(await hint()).toContain('"push" also needs a `push` key there');
+        const never = '"push" cannot be turned on on this server as it is started: it has no control plane.';
+        expect(await hint(['push'], true)).toBe(never);
+        const both = await hint(['automation', 'push'], true);
+        expect(both).toMatch(/^To turn this on, add "automation" to the `requires` list in the file /);
+        expect(both.endsWith(`then restart the server. ${never}`)).toBe(true);
+        expect(await hint(['push'], false)).toMatch(/^"push" is not turned on by that list alone: /);
     });
 
     it('a service an item of the package needs counts as required', async () => {
