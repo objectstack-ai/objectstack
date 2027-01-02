@@ -36,6 +36,7 @@
  * "which database holds the rows?", places its objects.
  */
 
+import { isMissingTableError } from '@objectstack/types';
 import { CODE_DATASOURCE_NAMES_SERVICE } from './one-shot-env-credentials.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
@@ -130,7 +131,15 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
   const engine = service<PlacingEngine>('objectql');
   const connection = service<ConnectionService>('datasource-connection');
   if (!engine || typeof connection?.connect !== 'function') return;
-  const stored = await readStoredDatasources(engine);
+  let stored: Map<string, StoredDatasourceRecord>;
+  try {
+    stored = await readStoredDatasources(engine);
+  } catch (error) {
+    // A database with no metadata table holds no datasource made in Setup. ⛔ Any other failure ends the boot:
+    // without the rows, an app's objects would be looked for in the default database.
+    if (isMissingTableError(error, 'sys_metadata')) return;
+    throw error;
+  }
   const inCode = service<{ has?(name: string): boolean }>(CODE_DATASOURCE_NAMES_SERVICE);
   for (const name of stored.keys()) if (inCode?.has?.(name)) stored.delete(name);
   if (stored.size === 0) return;
@@ -211,7 +220,9 @@ async function readPackageManifests(driver: unknown): Promise<unknown[]> {
   const columns = await (driver as { listPhysicalColumns?(table: string): Promise<string[]> } | undefined)?.listPhysicalColumns?.('sys_packages');
   if (!exec || columns?.length === 0) return [];
   const latest = new Map<unknown, unknown>();
-  for (const row of normalizeRows(await exec('SELECT id, manifest FROM sys_packages ORDER BY updated_at ASC', []))) {
+  const rows = await exec('SELECT id, manifest FROM sys_packages ORDER BY updated_at ASC', [])
+    .catch((error: unknown) => { if (isMissingTableError(error, 'sys_packages')) return []; throw error; });
+  for (const row of normalizeRows(rows)) {
     try {
       latest.set(row.id, typeof row.manifest === 'string' ? JSON.parse(row.manifest) : row.manifest);
     } catch {
