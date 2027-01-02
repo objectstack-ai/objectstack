@@ -39,8 +39,8 @@ on all but `separator`): `group` `expanded`, `children[]`; `object`
 > **`requiresObject` / `requiresService`** hide an item whose optional
 > system object or kernel service is missing.
 > `AppContextSelector` ids (e.g. `{active_package}`) resolve in navigation
-> `recordId` / `params` only: filters are not evaluated with the sidebar's
-> selector state.
+> `recordId`, `filters` values and a page's `params`. `{data}` is refused in
+> the latter two.
 
 **A record only the server can name** (its id differs per organization):
 `nav_our_company` below; `path` selects the id itself (`{data.id}` is no
