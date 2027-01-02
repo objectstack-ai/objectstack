@@ -27,6 +27,8 @@ const LINE = {
   fields: {
     receipt: { type: 'master_detail', label: 'Receipt', reference: 'wms_receipt', required: true },
     shelf: { type: 'text', label: 'Shelf' },
+    flags: { type: 'tags', label: 'Flags' },
+    locked: { type: 'boolean', label: 'Locked' },
   },
 };
 const group = (visibleWhen: unknown) => ({
@@ -148,5 +150,73 @@ describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
 
   it.each(['readonlyWhen', 'requiredWhen'])('leaves a %s that does not parse to the syntax check, reported once', (slot) => {
     expect(withRule(slot, 'record.shelf ==')).toHaveLength(1);
+  });
+});
+
+describe('#47896 — the fields a cell rule reads', () => {
+  const judged = (columns: Record<string, unknown>[], relatedList = 'wms_receipt_line', objects: unknown[] = [LINE]) => validateStackExpressions({
+    objects: [{ ...RECEIPT, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList, formColumns: columns }] }, ...objects],
+  } as never).map((f) => [f.where, f.severity, f.message]);
+  const withRule = (slot: string, source: string, ...more: [string?, unknown[]?]) => judged([{ name: 'shelf', [slot]: source }], ...more);
+  const CONSEQUENCE = { readonlyWhen: 'so it never locks the cell.', requiredWhen: 'so it never marks the cell as required.' } as const;
+
+  describe.each(['readonlyWhen', 'requiredWhen'] as const)('%s', (slot) => {
+    const at = `object 'wms_receipt' · field group 'lines' · column 'shelf' ${slot}`;
+    const says = (read: string, holder: string, tail: string) => [[at, 'error',
+      `\`${slot}\` of a grid column reads \`${read}\`, but the ${holder} has no field \`${read.split('.')[1]}\`${tail} ` +
+      `The grid cannot evaluate that read, ${CONSEQUENCE[slot]}`]];
+
+    it('refuses a name the line does not have, and one the header does not have', () => {
+      expect(withRule(slot, "record.shelff == 'A'")).toEqual(says('record.shelff', "line 'wms_receipt_line'", ': did you mean `shelf`?'));
+      expect(withRule(slot, 'record.no_such_field == 1')).toEqual(says('record.no_such_field', "line 'wms_receipt_line'", '.'));
+      expect(withRule(slot, 'parent.has_shelve == true')).toEqual(says('parent.has_shelve', "header 'wms_receipt'", ': did you mean `has_shelves`?'));
+    });
+
+    it('does not take a field of one record for a field of the other', () => {
+      expect(withRule(slot, 'record.has_shelves == true')).toHaveLength(1);
+      expect(withRule(slot, "parent.shelf == 'A'")).toHaveLength(1);
+    });
+
+    it('refuses it beside a read the grid answers, and under a reference', () => {
+      expect(withRule(slot, "record.locked == true || record.shelff == 'A'")).toHaveLength(1);
+      expect(withRule(slot, 'record.recipt.status == 1')).toHaveLength(1);
+    });
+
+    it('accepts the columns the platform adds to either record', () => {
+      expect(withRule(slot, 'record.id != null && record.created_at > daysAgo(3) && parent.created_at > daysAgo(3)')).toEqual([]);
+    });
+
+    it('accepts the name of a computed column, which the grid writes into the line', () => {
+      const computed = { name: 'double', computed: true, expr: 'record.qty * 2' };
+      const rule = { name: 'shelf', [slot]: 'record.double > 10' };
+      expect(judged([computed, rule])).toEqual([]);
+      expect(judged([{ name: 'double' }, rule])).toHaveLength(1);
+    });
+
+    it('reads the child of a list named with its reference field', () => {
+      expect(withRule(slot, "record.shelff == 'A'", 'wms_receipt_line.receipt')).toHaveLength(1);
+      expect(withRule(slot, "record.shelf == 'A'", 'wms_receipt_line.receipt')).toEqual([]);
+    });
+
+    it('a line object the stack does not declare: its fields are not judged, the header\'s and the roots are', () => {
+      expect(withRule(slot, 'record.anything == 1', 'crm_line', [])).toEqual([]);
+      expect(withRule(slot, 'record.anything == 1 && parent.has_shelve', 'crm_line', [])).toHaveLength(1);
+      expect(withRule(slot, 'data.anything == 1', 'crm_line', [])).toHaveLength(1);
+    });
+
+    it('a condition that gives its own variable the name of a record is not judged for that record', () => {
+      expect(withRule(slot, '[{"qty": 1}].exists(record, record.qty == 1)')).toEqual([]);
+      expect(withRule(slot, '[{"qty": 1}].exists(record, record.qty == 1) && parent.has_shelve')).toHaveLength(1);
+    });
+  });
+
+  it('is refused where an object is saved, too', () => {
+    const saved = (source: string) => runRuntimeAuthoringRules({
+      type: 'object',
+      item: { ...RECEIPT, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_receipt_line', formColumns: [{ name: 'shelf', readonlyWhen: source }] }] },
+      context: { objects: [LINE] },
+    }).errors.filter((f) => f.rule === EXPRESSION_INVALID).length;
+    expect(saved("record.shelff == 'A'")).toBe(1);
+    expect(saved("record.shelf == 'A'")).toBe(0);
   });
 });

@@ -27,6 +27,7 @@ const LINE = {
   fields: {
     receipt: { type: 'master_detail', label: 'Receipt', reference: 'wms_receipt', required: true },
     shelf: { type: 'text', label: 'Shelf' },
+    flags: { type: 'tags', label: 'Flags' },
   },
 };
 const OBJECTS = [RECEIPT, LINE];
@@ -90,6 +91,11 @@ describe.each(BLOCKS)('#46579 — a column of %s', (_type, block, at, where) => 
     ['visibleWhen', 'parent.warehouse.code != null'],
     ['visibleWhen', 'parent.has_shelves =='],
     ['readonlyWhen', 'noSuchFunction(record.shelf)'],
+    // [#47896] A name the line, or the header, does not have.
+    ['readonlyWhen', "record.shelff == 'A'"],
+    ['readonlyWhen', 'parent.has_shelve == true'],
+    ['requiredWhen', "record.shelff == 'A'"],
+    ['requiredWhen', 'parent.has_shelve == true'],
   ] as const)('says of %s: %s what the field group says', (slot, source) => {
     const onGroup = validateStackExpressions({
       objects: [{
@@ -120,6 +126,24 @@ describe('#46579 — the header', () => {
   });
 });
 
+describe.each(BLOCKS)('#47896 — the line of %s', (type, block) => {
+  const reads = { readonlyWhen: 'record.anything == true' };
+
+  it('unknown to the stack: its fields are not judged, the header\'s and the roots are', () => {
+    const without = (rules: Rec) => judge(block(rules), undefined, [RECEIPT]);
+    expect(without(reads)).toEqual([]);
+    expect(without({ readonlyWhen: 'parent.anything == true' })).toHaveLength(1);
+    expect(without({ readonlyWhen: 'data.anything == true' })).toHaveLength(1);
+  });
+
+  it('holds the value of a computed column', () => {
+    const page = block(reads) as { properties: Rec & { columns?: Rec[]; details?: { columns: Rec[] }[] } };
+    (type === 'record:line_items' ? page.properties.columns! : page.properties.details![0]!.columns).push({ name: 'anything', computed: true, expr: 'record.shelf' });
+    expect(judge(block(reads))).toHaveLength(1);
+    expect(judge(page)).toEqual([]);
+  });
+});
+
 describe('#46579 — where it runs', () => {
   it.each(['validate', 'build', 'lint'] as const)('`os %s` refuses it', (command) => {
     const stack = { objects: OBJECTS, pages: [pageWith(lineItems({ visibleWhen: 'record.item != null' }))] };
@@ -133,6 +157,8 @@ describe('#46579 — where it runs', () => {
     expect(saved({ visibleWhen: 'record.item != null' })).toBe(1);
     expect(saved({ visibleWhen: 'parent.has_shelve == true' })).toBe(1);
     expect(saved({ visibleWhen: 'parent.has_shelves == true' })).toBe(0);
+    expect(saved({ readonlyWhen: "record.shelff == 'A'" })).toBe(1);
+    expect(saved({ readonlyWhen: "record.shelf == 'A'" })).toBe(0);
   });
 
   it('a condition over the size limit stays the bounds rule\'s', () => {

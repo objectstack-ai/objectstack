@@ -21,8 +21,8 @@
  *
  * The header is the object the block saves the lines under: `parentObject`, or
  * the object the block inherits, for `record:line_items`; `objectName` for the
- * form. A header this stack does not declare has unknown fields, so only the
- * root is judged.
+ * form. [#47896] The line is the block's or the entry's `childObject`. An object
+ * this stack does not declare has unknown fields, so only the root is judged.
  *
  * Not judged: a `grid` field of an `object-form`. The form hands that grid no
  * header, so no `parent` read works there and the sentences here would send
@@ -30,7 +30,7 @@
  */
 
 import { validateExpression } from '@objectstack/formula';
-import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, GRID_COLUMN_CELL_SLOTS } from './grid-column-condition-reads.js';
+import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, gridLineFields, GRID_COLUMN_CELL_SLOTS } from './grid-column-condition-reads.js';
 import { recordsOf } from './object-graph.js';
 import { walkPageComponents, type AnyRec, type WalkedComponent } from './page-walk.js';
 import { celSourceOf, gridColumnHeadersOf } from './validate-expressions.js';
@@ -67,6 +67,8 @@ interface ColumnList {
   /** Empty, or the detail entry the list is written in. */
   within: string;
   header: string | undefined;
+  /** The object its lines are records of. */
+  child: string | undefined;
 }
 
 function columnListsOf({ component, path, inheritedObject }: WalkedComponent): ColumnList[] {
@@ -75,7 +77,7 @@ function columnListsOf({ component, path, inheritedObject }: WalkedComponent): C
   if (component.type === 'record:line_items') {
     return [{
       columns: props.columns, path: `${path}.properties.columns`, within: '',
-      header: strName(props.parentObject) ?? inheritedObject,
+      header: strName(props.parentObject) ?? inheritedObject, child: strName(props.childObject),
     }];
   }
   if (component.type !== 'object-master-detail-form' || !Array.isArray(props.details)) return [];
@@ -84,7 +86,7 @@ function columnListsOf({ component, path, inheritedObject }: WalkedComponent): C
   return props.details.flatMap((detail: unknown, i: number) => (isRec(detail)
     ? [{
       columns: detail.columns, path: `${path}.properties.details[${i}].columns`,
-      within: ` · detail '${strName(detail.childObject) ?? i}'`, header,
+      within: ` · detail '${strName(detail.childObject) ?? i}'`, header, child: strName(detail.childObject),
     }]
     : []));
 }
@@ -113,9 +115,13 @@ export function validatePageGridColumnConditions(stack: AnyRec): PageGridColumnC
             if (raw == null) continue;
             const source = celSourceOf(raw);
             headerOf ??= gridColumnHeadersOf(stack);
+            const header = headerOf(list.header);
             const message = (source && (slot === 'visibleWhen'
-              ? gridColumnVisibleWhenIssue(source, headerOf(list.header))
-              : gridColumnCellWhenIssue(slot, source))) || otherRefusal(raw);
+              ? gridColumnVisibleWhenIssue(source, header)
+              : gridColumnCellWhenIssue(slot, source, {
+                line: { name: list.child, fields: gridLineFields(headerOf(list.child).fields, recordsOf(list.columns)) },
+                header,
+              }))) || otherRefusal(raw);
             if (!message) continue;
             findings.push({
               severity: 'error',
