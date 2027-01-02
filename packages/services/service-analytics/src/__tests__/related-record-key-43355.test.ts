@@ -134,13 +134,7 @@ for (const { label, config } of CELLS) {
 
     it('a record hidden by a read rule stays hidden, and its line is still counted', async () => {
       expect((await report(withoutA, 'title')).sort()).toEqual([['(restricted)', 1], ['B', 1], ['C', 2]]);
-      const byLookup = await report(withoutA, 'parent');
-      const shown = byLookup.filter(([name]) => name === 'B' || name === 'C').sort();
-      expect(shown).toEqual([['B', 1], ['C', 2]]);
-      // The hidden record's group keeps its stored id, in whichever form the client answers it.
-      const [hidden, ...rest] = byLookup.filter(([name]) => name !== 'B' && name !== 'C');
-      expect(rest).toEqual([]);
-      expect(idType === 'text' ? hidden : [Number(hidden![0]), hidden![1]]).toEqual([idType === 'text' ? ids[0] : 7, 1]);
+      expect((await report(withoutA, 'parent')).sort()).toEqual([['(restricted)', 1], ['B', 1], ['C', 2]]);
     });
   });
 }

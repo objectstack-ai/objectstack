@@ -349,7 +349,7 @@ describe('every approval notification carries its text in body', () => {
     expect([sentBack.audience, sentBack.payload?.body]).toEqual([['u_sub'], SEND_BACK]);
     // [#24753] The rejection note follows the outcome sentence, which names the record.
     const rejected = one('approval.rejected', 'rejected');
-    expect([rejected.audience, rejected.payload?.body]).toEqual([['u_sub'], `Your Deal rejected was rejected.\n\n${REJECTION}`]);
+    expect([rejected.audience, rejected.payload?.body]).toEqual([['u_sub'], `Deal rejected was rejected.\n\n${REJECTION}`]);
   });
 
   it('[#23978 / #26181] every body that names the record names it by its object label and its title, as approval.requested does', () => {

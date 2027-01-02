@@ -817,30 +817,35 @@ describe('[#48227] a reference to a record the caller cannot read', () => {
     return rows.map((r) => r.account);
   };
 
-  it('declared: the name the engine serves, and the id where it serves none', async () => {
-    expect(await shown(hidden(true), scoped)).toEqual(['Zebra', 'Name of b2', 'gone', null]);
+  it('undeclared: an unreadable record and one that does not exist are told apart to nobody', async () => {
+    expect(await shown(hidden(false), scoped)).toEqual(['Zebra', '(restricted)', '(restricted)', null]);
   });
 
-  it('undeclared: the id stays, and no declared name is asked for', async () => {
+  it('declared: the name the engine serves, and `(restricted)` where it serves none', async () => {
+    expect(await shown(hidden(true), scoped)).toEqual(['Zebra', 'Name of b2', '(restricted)', null]);
+  });
+
+  it('a caller no read rule restricts keeps the id, and no declaration is asked', async () => {
     const fetchDeclaredReferenceNames = vi.fn(async () => new Map<unknown, string>());
-    expect(await shown(hidden(false, { fetchDeclaredReferenceNames }), scoped)).toEqual(['Zebra', 'b2', 'gone', null]);
+    expect(await shown(hidden(true, { fetchDeclaredReferenceNames }), () => undefined)).toEqual(['Zebra', 'b2', 'gone', null]);
+    expect(await shown(hidden(true, { fetchDeclaredReferenceNames }))).toEqual(['Zebra', 'b2', 'gone', null]);
     expect(fetchDeclaredReferenceNames).not.toHaveBeenCalled();
   });
 
   it('a caller refused the whole object is answered the same two ways, and a failure is no refusal', async () => {
     const refuse = { fetchRecordLabels: async () => { throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 }); } };
-    expect(await shown(hidden(false, refuse), scoped)).toEqual(['a1', 'b2', 'gone', null]);
-    expect(await shown(hidden(true, refuse), scoped)).toEqual(['Name of a1', 'Name of b2', 'gone', null]);
+    expect(await shown(hidden(false, refuse))).toEqual(['(restricted)', '(restricted)', '(restricted)', null]);
+    expect(await shown(hidden(true, refuse), scoped)).toEqual(['Name of a1', 'Name of b2', '(restricted)', null]);
     const fail = { fetchRecordLabels: async () => { throw new Error('the database is away'); } };
     await expect(shown(hidden(true, fail), scoped)).rejects.toThrow('the database is away');
   });
 
   it('no name is read where the source object\'s scope cannot be resolved', async () => {
     const scopeOf = (object: string) => { if (object === 'task') throw new Error('no scope'); return SCOPE; };
-    expect(await shown(hidden(true), scopeOf as never)).toEqual(['Zebra', 'b2', 'gone', null]);
+    expect(await shown(hidden(true), scopeOf as never)).toEqual(['Zebra', '(restricted)', '(restricted)', null]);
   });
 
-  it('a target the API does not serve is not named, whatever the field declares', async () => {
+  it('a target the API does not serve keeps the id, as `$expand` leaves it, whatever the field declares', async () => {
     const d = withServedLabelTargets(hidden(true), () => false);
     expect(await shown(d, scoped)).toEqual(['a1', 'b2', 'gone', null]);
   });

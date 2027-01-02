@@ -961,6 +961,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Moneda predeterminada",
         helpText: "La única moneda de un campo en modo fixed, como código ISO 4217 de tres caracteres (p. ej., USD, EUR). Obligatorio en modo fixed; no se rellena automáticamente. No se lee en modo dynamic; se rechaza en modo record."
       },
+      "currencyConfig.maxDecimals": {
+        label: "Más decimales que la moneda",
+        helpText: "Qué ocurre con un importe que tiene más decimales que su moneda (2 en USD, 0 en JPY, 3 en KWD). Sin declarar: el servidor lo guarda tal como llega y la consola pide uno más corto. Se rechaza en una fórmula y en un campo calculado.",
+        options: {
+          currency: "Rechazar: en toda escritura",
+          any: "Permitir: p. ej., un precio unitario"
+        }
+      },
       step: {
         label: "Incremento",
         helpText: "Incremento del control deslizante (1 por defecto). Solo lo usa el renderizador: la ruta de escritura no rechaza un valor fuera de la cuadrícula."

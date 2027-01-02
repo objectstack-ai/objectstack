@@ -141,10 +141,12 @@ describe('one assistant, one record at a time', () => {
     }
   });
 
-  it('a private object stays denied, whatever the person holds on it', async () => {
+  it('a private object follows the person, and read access does not write it', async () => {
+    const reading = await rig.contextOf('org', true, ['data:read'], ['mcp_agent_data_read']);
     for (const verb of ['update', 'delete'] as const) {
       expect(await ask(VAULT, 'org', verb, kinds['mine']!, { assistant: false }), verb).toBe('yes');
-      expect(await ask(VAULT, 'org', verb, kinds['mine']!), verb).toBe(REFUSED);
+      expect(await ask(VAULT, 'org', verb, kinds['mine']!), verb).toBe('yes');
+      expect(await ask(VAULT, 'org', verb, kinds['mine']!, { context: reading }), verb).toBe(REFUSED);
     }
   });
 

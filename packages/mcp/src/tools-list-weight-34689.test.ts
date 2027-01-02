@@ -105,10 +105,11 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
  * to 41,310 when `query_dataset`, `query_records` and `aggregate_records` said
  * that a "my" question needs a filter with the caller (#47771) and
  * `describe_object` that what is missing may be hidden (#47686; 40,380 bytes
- * before them, 41,301 with them). It leaves no room for another tool:
- * a PR that needs more raises it beside its own before/after table.
+ * before them, 41,301 with them), and to 41,420 when `query_dataset` said where
+ * the id behind a `(restricted)` row is (#48227; 41,301 bytes before it, 41,406
+ * with it). It leaves no room for another tool: a PR that needs more raises it beside its own before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 41_310;
+const TOOLS_LIST_BYTE_CEILING = 41_420;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {

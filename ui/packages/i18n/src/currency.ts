@@ -25,6 +25,11 @@ export interface FieldCurrencyConfig {
    * lookup, the rate is the one the named record stored, not the document date's.
    */
   homeAmount?: { field?: string; rateDate?: string; rateField?: string; rateFrom?: string };
+  /**
+   * An amount with more decimals than its currency has: refused (`currency`) or
+   * meant (`any`). Absent, the server stores it as sent.
+   */
+  maxDecimals?: 'currency' | 'any';
 }
 
 /**

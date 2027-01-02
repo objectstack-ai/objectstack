@@ -961,6 +961,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "默认货币",
         helpText: "fixed 模式字段的唯一货币，使用三个字符的 ISO 4217 代码（例如 USD、EUR）。fixed 模式下必填，不会自动填入。dynamic 模式下不读取；record 模式下不允许设置。"
       },
+      "currencyConfig.maxDecimals": {
+        label: "超出币种的小数位",
+        helpText: "当金额的小数位多于其币种允许的位数时如何处理（USD 2 位，JPY 0 位，KWD 3 位）。未声明时：服务器按原样保存，控制台会要求改短。公式字段和计算字段不能设置。",
+        options: {
+          currency: "拒绝 — 对所有写入",
+          any: "允许 — 例如单价"
+        }
+      },
       step: {
         label: "步进值",
         helpText: "滑块的步进增量（默认 1）。仅渲染端使用：写入路径不会拒绝偏离步进网格的值。"

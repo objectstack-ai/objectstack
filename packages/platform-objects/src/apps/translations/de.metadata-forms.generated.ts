@@ -961,6 +961,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Standardwährung",
         helpText: "Die eine Währung eines Felds im Modus fixed, als dreistelliger ISO-4217-Code (z. B. USD, EUR). Im Modus fixed erforderlich; nichts füllt sie aus. Im Modus dynamic nicht gelesen; im Modus record abgelehnt."
       },
+      "currencyConfig.maxDecimals": {
+        label: "Mehr Nachkommastellen als die Währung",
+        helpText: "Was mit einem Betrag geschieht, der mehr Nachkommastellen hat als seine Währung (2 bei USD, 0 bei JPY, 3 bei KWD). Nicht deklariert: Der Server speichert ihn wie gesendet, die Konsole verlangt einen kürzeren. Abgelehnt bei einer Formel und einem berechneten Feld.",
+        options: {
+          currency: "Ablehnen – bei jedem Schreibvorgang",
+          any: "Zulassen – z. B. ein Stückpreis"
+        }
+      },
       step: {
         label: "Schrittweite",
         helpText: "Schrittweite für den Schieberegler (Standard 1). Nur für den Renderer: Der Schreibpfad lehnt einen Wert außerhalb des Schrittrasters nicht ab."
