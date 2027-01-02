@@ -73,7 +73,7 @@ interface QueryAST {
   top?: number;                            // Alias for limit (OData compat)
   aggregations?: AggregationNode[];        // Aggregation functions
   groupBy?: GroupByNode[];                 // GROUP BY targets (string | object)
-  having?: FilterCondition;                // HAVING — engine-enforced after aggregation
+  having?: FilterCondition;                // HAVING — which groups the answer keeps
   expand?: Record<string, QueryAST>;       // Recursive relation loading
 }
 ```
@@ -1065,7 +1065,7 @@ const query: QueryAST = {
   fields: ['name', 'account', 'owner'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
-    owner: { object: 'user', fields: ['name', 'email'] },
+    owner: { object: 'sys_user', fields: ['name', 'email'] },
   },
 };
 ```
@@ -1077,7 +1077,7 @@ const query: QueryAST = {
   object: 'task',
   fields: ['title', 'assignee', 'project'],
   expand: {
-    assignee: { object: 'user', fields: ['name', 'email'] },
+    assignee: { object: 'sys_user', fields: ['name', 'email'] },
     project: {
       object: 'project',
       expand: {
@@ -1104,10 +1104,10 @@ const query: QueryAST = {
   object: 'task',
   fields: ['title', 'assignee'],
   expand: {
-    // assignee is a lookup → user; only resolve assignees that are still active.
+    // assignee is a lookup → sys_user; only resolve assignees who are not banned.
     assignee: {
-      object: 'user',
-      where: { active: { $eq: true } },
+      object: 'sys_user',
+      where: { banned: { $ne: true } },
       fields: ['name', 'email'],
     },
   },
@@ -1249,12 +1249,11 @@ const query: QueryAST = {
 
 ### HAVING Clause
 
-**Enforced.** The engine applies `having`
-itself, AFTER aggregation, identically on the native-driver path and the in-memory
-fallback (`packages/objectql/src/having-filter.ts`) — the same correct-first /
-optimize-later two-tier shape date bucketing uses; native SQL `HAVING` pushdown can come
-later behind a driver capability flag without changing these semantics. The REST
-`findData()` aggregate branch forwards the clause.
+**Enforced.** `having` keeps or drops whole groups, after they are aggregated. Where the
+groups are also ordered or cut, the database applies it in the same statement, before the
+order and the cut. In every other aggregate the engine applies it to the aggregated rows
+(`packages/objectql/src/having-filter.ts`), whether the driver or the engine's in-memory
+fallback computed them. Both keep the same groups.
 
 `having` references the **aggregated row's own columns** — aggregation aliases and
 groupBy projections — with the ordinary FilterCondition operators and
@@ -1279,6 +1278,13 @@ groups it keeps, and `total` counts those. A SQL database does all of it in one 
 number) with numbers, or tests any column for a value (`null`, `$null`, `$exists`), under `$and`,
 `$or` and `$not`. Beside any other condition, such as one on text or a date, `orderBy` and
 `offset` are refused with `400 INVALID_QUERY`. Put a condition on a grouped field in `where`.
+
+With or without a `having`, a `limit` alone answers the first groups by the grouped fields,
+ascending, so it agrees with the pages an `offset` reads after it. This needs a driver that
+orders groups in its own statement. A driver that does not refuses `orderBy` and `offset` on
+every grouped read, with `400 INVALID_QUERY`, and so does a read whose groups the engine
+computes in memory. A `limit` alone is then still answered, with the groups in no promised
+order. The same holds for a `limit` beside a `having` the database does not apply.
 
 ```json
 {

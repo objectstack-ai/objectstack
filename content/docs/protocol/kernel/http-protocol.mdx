@@ -1550,7 +1550,7 @@ GET /api/data/account?select=id,name,status
 const res = await fetch('/api/data/task');
 const { records } = await res.json();
 for (const task of records) {
-  task.assignee = await fetch(`/api/data/user/${task.assignee_id}`);
+  task.assignee = await fetch(`/api/data/sys_user/${task.assignee_id}`);
 }
 ```
 

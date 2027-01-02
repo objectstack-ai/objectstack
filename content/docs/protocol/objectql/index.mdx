@@ -136,7 +136,7 @@ const query: QueryAST = {
   // `expand`, which resolves THROUGH the foreign key, so `owner_id` has to stay
   // in the projection.
   fields: ['company_name', 'industry', 'owner_id'],
-  expand: { owner_id: { object: 'user', fields: ['name'] } },
+  expand: { owner_id: { object: 'sys_user', fields: ['name'] } },
   orderBy: [{ field: 'created_at', order: 'desc' }],
   limit: 10
 };

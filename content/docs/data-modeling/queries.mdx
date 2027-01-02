@@ -383,7 +383,7 @@ configurable).
   object: 'task',
   fields: ['title', 'assignee', 'project'],
   expand: {
-    assignee: { object: 'user', fields: ['name', 'email'] },
+    assignee: { object: 'sys_user', fields: ['name', 'email'] },
     project: {
       object: 'project',
       where: { is_active: { $eq: true } },     // AND-merged with the batch lookup
@@ -810,7 +810,7 @@ a `having` on the field name is refused, because the row has no such column.
   object: 'activity',
   fields: ['id', 'type', 'description', 'user', 'created_at'],
   expand: {
-    user: { object: 'user', fields: ['name'] }
+    user: { object: 'sys_user', fields: ['name'] }
   },
   where: {
     created_at: { $gte: '2026-01-01T00:00:00Z' }   // canonicalised to '…T00:00:00.000Z'

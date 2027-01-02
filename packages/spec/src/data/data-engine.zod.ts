@@ -133,7 +133,7 @@ const PROJECTION_ACCEPT_SET = 'at least one field name; a value naming no field 
  *   orderBy: [{ field: 'name', order: 'asc' }],
  *   limit: 10,
  *   offset: 20,
- *   expand: { owner: { object: 'user', fields: ['name'] } },
+ *   expand: { owner: { object: 'sys_user', fields: ['name'] } },
  * });
  * ```
  */
