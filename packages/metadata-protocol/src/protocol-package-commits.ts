@@ -39,6 +39,7 @@ import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import {
     ConflictError,
+    assertPlatformRelease,
     assertProtocolCompat,
     isInstalledOrganizationCustomizationPackage,
     organizationCustomizationRefusalError,
@@ -1155,6 +1156,7 @@ export class ProtocolPackageCommitsFacet {
         // 5. The handshake `installPackage` asks too — asked here so a refusal
         //    precedes the base.
         assertProtocolCompat(declared.data.manifest);
+        assertPlatformRelease(declared.data.manifest);
 
         // 6. A NEW base, under a namespace nobody owns.
         const registry: any = (host.engine as any).registry;

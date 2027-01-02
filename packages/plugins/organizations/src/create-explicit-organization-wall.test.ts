@@ -70,7 +70,7 @@ import { OrganizationsPlugin } from './organizations-plugin.js';
 const OWN_ORG = 'org_alpha';
 /** Another tenant — the caller holds no membership in it. */
 const FOREIGN_ORG = 'org_north';
-/** A sister organization the caller ALSO holds under `group` only. */
+/** A sister organization the caller ALSO holds a membership in. */
 const SISTER_ORG = 'org_south';
 
 const DECLARED = 'qa_assignment';
@@ -174,7 +174,7 @@ const ADMIN_CTX = {
   posture: 'PLATFORM_ADMIN',
 };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -409,35 +409,6 @@ describe('[#21666] a create naming an organization meets the Layer 0 write wall,
     expect(outcome.ok, outcome.message).toBe(true);
     expect(await b.table(DECLARED)).toEqual([...SEEDED, { id: 'r2', organization_id: FOREIGN_ORG }]);
   });
-
-  describe('under the `group` posture the wall is the membership set, for the create as for the PATCH', () => {
-    const GROUP_MEMBER_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
-
-    it('a create naming a sister organization the caller holds is admitted and stored THERE, as the PATCH moves the row there', async () => {
-      const b = await boot('group');
-
-      const created = await attempt(() => create(b, DECLARED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, GROUP_MEMBER_CTX));
-      const patched = await attempt(() => repoint(b, DECLARED, SISTER_ORG, GROUP_MEMBER_CTX));
-
-      expect(created.ok, created.message).toBe(true);
-      expect(patched.ok, patched.message).toBe(true);
-      expect(await b.table(DECLARED)).toEqual([
-        { id: 'r1', organization_id: SISTER_ORG },
-        { id: 'r2', organization_id: SISTER_ORG },
-      ]);
-    });
-
-    it('a create naming an organization outside the membership set is refused with the PATCH\'s code', async () => {
-      const b = await boot('group');
-
-      const created = await attempt(() => create(b, DECLARED, { id: 'r2', name: 'new', organization_id: FOREIGN_ORG }, GROUP_MEMBER_CTX));
-      const patched = await attempt(() => repoint(b, DECLARED, FOREIGN_ORG, GROUP_MEMBER_CTX));
-
-      expectWallRefusal(created, 'insert', DECLARED);
-      expectWallRefusal(patched, 'update', DECLARED);
-      expect(await b.table(DECLARED)).toEqual(SEEDED);
-    });
-  });
 });
 
 /**
@@ -549,15 +520,14 @@ describe('[#21682] droppedFields names only keys the caller sent, so the organiz
  * The negative half is the larger one. Every path where no wall judged the
  * column keeps the strip, the WARN and the `droppedFields` report it had,
  * cell for cell: a `single` boot with and without a business `check` seam,
- * `group` and `isolated` without the security plugin, a tenancy-disabled
+ * `isolated` without the security plugin, a tenancy-disabled
  * object with an authored read-only column, a platform operator crossing the
  * wall, and a system context, which the strip never judged. Honouring the
  * value on any of them would store a caller's organization with no wall
  * verdict at all.
  */
 describe('[#24822] an explicit organization_id the wall judges is stored as sent; nowhere else is it honoured', () => {
-  const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
-  const GROUP_ADMIN_CTX = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+  const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
   /** A platform operator with NO active organization (ADR-0123 D2 / #24821). */
   const ADMIN_NO_ORG_CTX = { userId: 'usr_admin', positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
   const READONLY_DROP = (object: string) => [{ object, fields: ['organization_id'], reason: 'readonly' }];
@@ -580,127 +550,35 @@ describe('[#24822] an explicit organization_id the wall judges is stored as sent
     expect(thrown?.operation).toBe('insert');
   };
 
-  describe('`group`: the wall is the membership set', () => {
-    it('a member\'s create naming a sister organization is stored THERE, with nothing reported', async () => {
-      const b = await boot('group');
-
-      const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, GROUP_CTX);
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(dropped, 'a value stored as sent is not a dropped field').toEqual([]);
-      expect(organizationWarnings(b)).toEqual([]);
-      expect(b.seenByHooks, 'the beforeInsert chain sees the value that will be stored').toEqual([SISTER_ORG]);
-      expect(b.seams, 'the wall declared that it judges the organization').toEqual(WALL_JUDGES);
-      expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: SISTER_ORG }]);
-    });
-
-    it('the array insert answers the same, row by row, beside a row the stamp fills', async () => {
-      const b = await boot('group');
-
-      const { outcome, dropped } = await createReporting(b, INJECTED, [
-        { id: 'r2', name: 'named', organization_id: SISTER_ORG },
-        { id: 'r3', name: 'left to the stamp' },
-      ], GROUP_CTX);
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(dropped).toEqual([]);
-      expect(organizationWarnings(b)).toEqual([]);
-      expect(b.seams).toEqual(WALL_JUDGES);
-      expect(await b.table(INJECTED)).toEqual([
-        ...SEEDED,
-        { id: 'r2', organization_id: SISTER_ORG },
-        { id: 'r3', organization_id: OWN_ORG },
-      ]);
-    });
-
-    it('a create naming an organization outside the membership set is still refused, single and array, and nothing is stored', async () => {
-      const b = await boot('group');
-
-      const single = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new', organization_id: FOREIGN_ORG }, GROUP_CTX));
-      const bulk = await attempt(() => create(b, INJECTED, [{ id: 'r3', name: 'new', organization_id: FOREIGN_ORG }], GROUP_CTX));
-
-      expectWallRefusal(single, 'insert', INJECTED);
-      expectWallRefusal(bulk, 'insert', INJECTED);
-      expect(await b.table(INJECTED)).toEqual(SEEDED);
-    });
-
-    it('a create naming no organization is stamped with the active one and reports nothing', async () => {
-      const b = await boot('group');
-
-      const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new' }, GROUP_CTX);
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(dropped).toEqual([]);
-      expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: OWN_ORG }]);
-    });
-
-    it('an in-process strictReadonlyWrites create naming a sister organization is stored, not refused: strict refuses only what the strip takes', async () => {
-      const b = await boot('group');
-
-      const outcome = await createStrict(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, GROUP_CTX);
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: SISTER_ORG }]);
-    });
-  });
-
   describe('an AUTHORED read-only organization_id on a walled object (F4)', () => {
     // [#24822] F4: the wall judges this column too (the object stays walled on
     // an authored `organization_id`), and the seam declares it. But the
     // author declared the column read-only, and declaration is enforcement:
     // only the platform's injected column is spared.
     it('an AUTHORED read-only organization_id on a walled object keeps the strip: taken, reported, the active organization stored, and refused under strict', async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
 
-      const { outcome, dropped } = await createReporting(b, AUTHORED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, GROUP_CTX);
+      const { outcome, dropped } = await createReporting(b, AUTHORED, { id: 'r2', name: 'new', organization_id: OWN_ORG }, MEMBER_CTX);
       expect(outcome.ok, outcome.message).toBe(true);
       expect(await b.table(AUTHORED), 'the author\'s read-only column is not written by the caller').toEqual([{ id: 'r2', organization_id: OWN_ORG }]);
       expect(dropped).toEqual(READONLY_DROP(AUTHORED));
       expect(organizationWarnings(b)).toHaveLength(1);
 
-      await expectStrictRefusal(b, AUTHORED, { id: 'r3', name: 'strict', organization_id: SISTER_ORG }, GROUP_CTX);
+      await expectStrictRefusal(b, AUTHORED, { id: 'r3', name: 'strict', organization_id: OWN_ORG }, MEMBER_CTX);
       expect(await b.table(AUTHORED)).toEqual([{ id: 'r2', organization_id: OWN_ORG }]);
       expect(b.seams, 'the wall still judges an authored column and declares it').toEqual([...WALL_JUDGES, ...WALL_JUDGES]);
     });
   });
 
-  // [#24822 · ADR-0123 D2] F1: a member with a membership set and NO active
-  // organization. Before this change the strip took the named organization, the
-  // stored row named none, and the D2 arm refused it. The arm's scope is a row
-  // that names no organization, and this row names one the wall admits.
-  describe('`group`, a member with NO active organization', () => {
+  // [ADR-0123 D2] A member with a membership set and NO active organization:
+  // the wall is the active organization, and there is none.
+  describe('a member of two organizations with NO active organization', () => {
     const NO_ACTIVE_ORG_CTX = { userId: 'usr_member', positions: [], permissions: [], posture: 'MEMBER', accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 
-    it('a create naming a member organization is stored THERE, single and array, with nothing reported', async () => {
-      const b = await boot('group');
+    it.each([['naming a member organization', { organization_id: SISTER_ORG }], ['naming none', {}]])('a create %s is refused, and nothing is stored', async (_label, named) => {
+      const b = await boot('isolated');
 
-      const single = await createReporting(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, NO_ACTIVE_ORG_CTX);
-      const bulk = await createReporting(b, INJECTED, [{ id: 'r3', name: 'new', organization_id: SISTER_ORG }], NO_ACTIVE_ORG_CTX);
-
-      expect(single.outcome.ok, single.outcome.message).toBe(true);
-      expect(bulk.outcome.ok, bulk.outcome.message).toBe(true);
-      expect(await b.table(INJECTED)).toEqual([
-        ...SEEDED,
-        { id: 'r2', organization_id: SISTER_ORG },
-        { id: 'r3', organization_id: SISTER_ORG },
-      ]);
-      expect([...single.dropped, ...bulk.dropped]).toEqual([]);
-      expect(b.seams).toEqual([...WALL_JUDGES, ...WALL_JUDGES]);
-    });
-
-    it('a create naming an organization outside the membership set is still refused by the wall, and nothing is stored', async () => {
-      const b = await boot('group');
-
-      const outcome = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new', organization_id: FOREIGN_ORG }, NO_ACTIVE_ORG_CTX));
-
-      expectWallRefusal(outcome, 'insert', INJECTED);
-      expect(await b.table(INJECTED)).toEqual(SEEDED);
-    });
-
-    it('a create naming no organization still gets the ADR-0123 D2 refusal: it has nowhere to land', async () => {
-      const b = await boot('group');
-
-      const outcome = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new' }, NO_ACTIVE_ORG_CTX));
+      const outcome = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new', ...named }, NO_ACTIVE_ORG_CTX));
 
       expect(outcome.ok, 'expected the no-active-organization refusal').toBe(false);
       expect(outcome.code).toBe('PERMISSION_DENIED');
@@ -751,8 +629,8 @@ describe('[#24822] an explicit organization_id the wall judges is stored as sent
     it('a create naming any other organization is still refused, single and array, and nothing is stored', async () => {
       const b = await boot('isolated');
 
-      const single = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, MEMBER_CTX));
-      const bulk = await attempt(() => create(b, INJECTED, [{ id: 'r3', name: 'new', organization_id: SISTER_ORG }], MEMBER_CTX));
+      const single = await attempt(() => create(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, MEMBER_OF_BOTH));
+      const bulk = await attempt(() => create(b, INJECTED, [{ id: 'r3', name: 'new', organization_id: SISTER_ORG }], MEMBER_OF_BOTH));
 
       expectWallRefusal(single, 'insert', INJECTED);
       expectWallRefusal(bulk, 'insert', INJECTED);
@@ -794,44 +672,39 @@ describe('[#24822] an explicit organization_id the wall judges is stored as sent
       expect(await b.table(INJECTED)).toEqual(SEEDED);
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
-      it(`\`${posture}\` without the security plugin: no wall, so the value is taken and reported, and the stamp's organization is stored`, async () => {
-        const b = await boot(posture, { security: false });
-        const context = posture === 'group' ? GROUP_CTX : MEMBER_CTX;
+    it('`isolated` without the security plugin: no wall, so the value is taken and reported, and the stamp\'s organization is stored', async () => {
+      const b = await boot('isolated', { security: false });
 
-        const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, context);
+      const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, MEMBER_CTX);
 
-        expect(outcome.ok, outcome.message).toBe(true);
-        expect(dropped).toEqual(READONLY_DROP(INJECTED));
-        expect(organizationWarnings(b)).toHaveLength(1);
-        expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: OWN_ORG }]);
-        expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined }]);
-      });
+      expect(outcome.ok, outcome.message).toBe(true);
+      expect(dropped).toEqual(READONLY_DROP(INJECTED));
+      expect(organizationWarnings(b)).toHaveLength(1);
+      expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: OWN_ORG }]);
+      expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined }]);
+    });
 
-      it(`\`${posture}\` without the security plugin: a create naming no organization is stamped, and the stamp is still not reported (#21682)`, async () => {
-        const b = await boot(posture, { security: false });
-        const context = posture === 'group' ? GROUP_CTX : MEMBER_CTX;
+    it('`isolated` without the security plugin: a create naming no organization is stamped, and the stamp is still not reported (#21682)', async () => {
+      const b = await boot('isolated', { security: false });
 
-        const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new' }, context);
+      const { outcome, dropped } = await createReporting(b, INJECTED, { id: 'r2', name: 'new' }, MEMBER_CTX);
 
-        expect(outcome.ok, outcome.message).toBe(true);
-        expect(dropped, 'the stamp is the platform\'s write, here where no wall spares the column').toEqual([]);
-        expect(organizationWarnings(b)).toEqual([]);
-        expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: OWN_ORG }]);
-      });
+      expect(outcome.ok, outcome.message).toBe(true);
+      expect(dropped, 'the stamp is the platform\'s write, here where no wall spares the column').toEqual([]);
+      expect(organizationWarnings(b)).toEqual([]);
+      expect(await b.table(INJECTED)).toEqual([...SEEDED, { id: 'r2', organization_id: OWN_ORG }]);
+    });
 
-      it(`\`${posture}\`: a platform operator crossing the wall on a private object has the value taken and reported; no seam`, async () => {
-        const b = await boot(posture);
-        const context = posture === 'group' ? GROUP_ADMIN_CTX : ADMIN_CTX;
+    it('`isolated`: a platform operator crossing the wall on a private object has the value taken and reported; no seam', async () => {
+      const b = await boot('isolated');
 
-        const { outcome, dropped } = await createReporting(b, PRIVATE, { id: 'r2', name: 'new', organization_id: FOREIGN_ORG }, context);
+      const { outcome, dropped } = await createReporting(b, PRIVATE, { id: 'r2', name: 'new', organization_id: FOREIGN_ORG }, ADMIN_CTX);
 
-        expect(outcome.ok, outcome.message).toBe(true);
-        expect(dropped).toEqual(READONLY_DROP(PRIVATE));
-        expect(await b.table(PRIVATE)).toEqual([{ id: 'r2', organization_id: OWN_ORG }]);
-        expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined }]);
-      });
-    }
+      expect(outcome.ok, outcome.message).toBe(true);
+      expect(dropped).toEqual(READONLY_DROP(PRIVATE));
+      expect(await b.table(PRIVATE)).toEqual([{ id: 'r2', organization_id: OWN_ORG }]);
+      expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined }]);
+    });
 
     it('a platform operator with NO active organization crossing on a private object: its seam does not declare the organization judged, so a named organization is taken and the insert is still refused', async () => {
       const b = await boot('isolated');
@@ -849,9 +722,9 @@ describe('[#24822] an explicit organization_id the wall judges is stored as sent
     });
 
     it('a tenancy-disabled object with an authored read-only organization_id: no wall, so the value is taken and NULL is stored', async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
 
-      const { outcome, dropped } = await createReporting(b, UNWALLED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, GROUP_CTX);
+      const { outcome, dropped } = await createReporting(b, UNWALLED, { id: 'r2', name: 'new', organization_id: SISTER_ORG }, MEMBER_OF_BOTH);
 
       expect(outcome.ok, outcome.message).toBe(true);
       expect(dropped).toEqual(READONLY_DROP(UNWALLED));
@@ -860,7 +733,7 @@ describe('[#24822] an explicit organization_id the wall judges is stored as sent
     });
 
     it('a system context stores what it sends on the injected column, as before; it meets neither the stamp, the wall nor the strip', async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
 
       const { outcome, dropped } = await createReporting(b, INJECTED, [
         { id: 'r2', name: 'replayed', organization_id: SISTER_ORG },

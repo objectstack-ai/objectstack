@@ -21,6 +21,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveInstalledSpecVersion } from '@objectstack/metadata-core';
 import { PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { retiredCategoryGuidance } from '@objectstack/spec/marketplace';
 import { MarketplaceProxyPlugin } from './marketplace-proxy-plugin.js';
@@ -348,6 +349,7 @@ describe('catalog list — the verdict on each row (`latest_version.protocol_che
     const MAJOR = Number(PROTOCOL_VERSION.split('.')[0]);
     const REFUSED = { compatible: false, code: 'OS_PROTOCOL_INCOMPATIBLE' };
     const FITS = { compatible: true };
+    const RELEASE = resolveInstalledSpecVersion();
     const version = (engines?: unknown) => ({ id: 'v1', version: '1.0.0', ...(engines === undefined ? {} : { engines }) });
 
     /** Each row, and what the install door answers for the range it carries. */
@@ -363,6 +365,15 @@ describe('catalog list — the verdict on each row (`latest_version.protocol_che
         ['notatext', version({ protocol: 19 }), undefined],
         ['listrange', version(['^1']), undefined],
         ['upstream', { ...version(), protocol_check: REFUSED }, undefined],
+        ['older', version({ protocol: `^${MAJOR}`, platform: '>=999.1' }), {
+            compatible: false, code: 'OS_PLATFORM_INCOMPATIBLE', platformVersion: RELEASE, requiredRange: '>=999.1', minimumVersion: '999.1.0',
+        }],
+        ['newer', version({ protocol: `^${MAJOR}`, platform: '<1' }), {
+            compatible: false, code: 'OS_PLATFORM_INCOMPATIBLE', platformVersion: RELEASE, requiredRange: '<1',
+        }],
+        ['bothrefuse', version({ protocol: `^${MAJOR - 1}`, platform: '>=999.1' }), REFUSED],
+        ['release', version({ protocol: `^${MAJOR}`, platform: `>=${RELEASE}` }), FITS],
+        ['releaseunreadable', version({ protocol: `^${MAJOR}`, platform: 'latest' }), FITS],
         ['noversion', null, undefined],
         ['textversion', '1.0.0', undefined],
     ];

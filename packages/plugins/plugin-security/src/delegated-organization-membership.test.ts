@@ -32,7 +32,7 @@
  * D10 grant intersection never answers for it: every refusal below is this
  * rule's, and with the rule removed each cell is admitted (ablation-verified).
  *
- * - REFUSED, under `group` and `isolated`: an insert (single and array, on a
+ * - REFUSED, under `isolated`: an insert (single and array, on a
  *   public and on a private object), a read, an update and a delete by a
  *   delegated context whose active organization is `org_d`. Nothing is stored
  *   or changed.
@@ -184,7 +184,7 @@ function agent(activeOrganization: string) {
   };
 }
 
-type Posture = 'group' | 'isolated' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -299,7 +299,7 @@ async function boot(posture: Posture, options: { sharing?: Record<string, unknow
 // [#23181] The first boot's first loads (the driver's and the plugin's cold
 // paths) are paid here, at module scope, outside every case's clock: clocked
 // windows measure behaviour, never loading. Nothing this stack does is read.
-await (await boot('group', { lifetime: 'describe' })).engine.destroy();
+await (await boot('isolated', { lifetime: 'describe' })).engine.destroy();
 
 /**
  * [#23181] One stack per posture (and per `seedForReads` or not), booted by
@@ -354,7 +354,7 @@ describe('[#25063 · ADR-0090 D10] a delegated operation in an organization the 
   // [ADR-0093 D8.1, as amended] `single` answers the same rule in this context
   // shape: a delegated operation needs the delegator's current membership in
   // the organization under every posture.
-  for (const posture of ['group', 'isolated', 'single'] as const) {
+  for (const posture of ['isolated', 'single'] as const) {
     describe(`\`${posture}\``, () => {
       for (const object of ['qa_account', 'qa_vault']) {
         it(`${object}: a single insert is refused, and nothing is stored`, async () => {
@@ -387,7 +387,7 @@ describe('[#25063 · ADR-0090 D10] a delegated operation in an organization the 
 });
 
 describe('[#25063] what the rule leaves alone', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`\`${posture}\`: a delegated insert in an organization the delegator belongs to is stored there, and read back`, async () => {
       const b = await boot(posture);
       for (const object of ['qa_account', 'qa_vault']) {
@@ -516,7 +516,7 @@ const idsAdmittedBy = async (engine: ObjectQL, object: string, scope: Record<str
   sortedIds(await engine.find(object, { where: scope ?? {}, context: { isSystem: true } } as never));
 
 describe('[#25106 · ADR-0021 D-C] getReadFilter answers the deny sentinel where the prologue refuses', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     for (const object of PROVIDER_OBJECTS) {
       it(`\`${posture}\` · ${object}: a delegated context in an organization the delegator is not a member of answers RLS_DENY_FILTER itself`, async () => {
         const b = await shared(posture, true);
@@ -536,14 +536,11 @@ describe('[#25106] what the rule leaves alone in the read scope', () => {
     return idsAdmittedBy(b.engine, object, scope);
   };
 
-  const IN_SET: Record<'group' | 'isolated', Record<string, string[]>> = {
-    // `group` walls the delegator's leg by its own memberships (`org_a`, `org_c`);
-    // the operator crosses on the private object, so its rows come from both.
-    group: { qa_account: ['qa_account_in_a'], qa_vault: ['qa_vault_in_a', 'qa_vault_in_c'], qa_catalog: ['qa_catalog_1', 'qa_catalog_2'] },
+  const IN_SET: Record<'isolated', Record<string, string[]>> = {
     isolated: { qa_account: ['qa_account_in_a'], qa_vault: ['qa_vault_in_a'], qa_catalog: ['qa_catalog_1', 'qa_catalog_2'] },
   };
 
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`\`${posture}\`: a delegated context in an organization the delegator belongs to keeps its scope`, async () => {
       const b = await shared(posture, true);
       for (const object of PROVIDER_OBJECTS) {
@@ -587,7 +584,7 @@ describe('[#25106] what the rule leaves alone in the read scope', () => {
 });
 
 describe('[#25106 · ADR-0021 D-C] parity: the read scope agrees with the engine find on the same contexts', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`\`${posture}\`: refused by find ⇔ the deny sentinel; admitted ⇒ the scope admits exactly the rows find returns`, async () => {
       const b = await shared(posture, true);
       const contexts: Record<string, Record<string, unknown>> = {
@@ -647,7 +644,7 @@ async function probeAnswers(b: Booted, object: string, context: Record<string, u
 const MEMBERSHIP_DETAIL = (organization: string) => `not a member of organization '${organization}'`;
 
 describe('[#25107 · ADR-0090 D10] the probes answer the refusal where the prologue refuses', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     for (const object of PROVIDER_OBJECTS) {
       it(`\`${posture}\` · ${object}: every admission probe is false, every field projection is empty, and the explanation denies`, async () => {
         const b = await shared(posture);
@@ -700,7 +697,7 @@ describe('[#25107] what the rule leaves alone in the probes', () => {
     expect(answers.explained.layers.find((l) => l.layer === 'principal')?.verdict, `${cell}: principal layer`).toBe('neutral');
   };
 
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`\`${posture}\`: a delegated context in an organization the delegator belongs to is admitted by every probe`, async () => {
       const b = await shared(posture);
       for (const object of PROVIDER_OBJECTS) expectAdmitted(await probeAnswers(b, object, operator(ORG_A)), object);
@@ -778,7 +775,7 @@ describe('[#25107 · ADR-0090 D10] parity: each probe agrees with the engine ope
     'undelegated in org_d': operator(ORG_D, false),
   });
 
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     describe(`\`${posture}\`: refused by the engine ⇔ the probe refuses`, () => {
       let b: Booted;
       beforeAll(async () => {

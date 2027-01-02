@@ -31,7 +31,7 @@ import { ObjectQL } from './engine.js';
 const ORG_A = 'org_a';
 const ORG_B = 'org_b';
 const MEMBER: ExecutionContext = { userId: 'u_member', tenantId: ORG_A };
-const GROUP_MEMBER = { ...MEMBER, accessible_org_ids: [ORG_A, ORG_B] } as ExecutionContext;
+const MEMBER_OF_BOTH = { ...MEMBER, accessible_org_ids: [ORG_A, ORG_B] } as ExecutionContext;
 
 interface ObservedCall {
   method: string;
@@ -115,19 +115,6 @@ describe('[ADR-0131 D8] the driver read scope over the engine\'s own facts (no w
     await engine.find('ds_task', {}, { context: { isSystem: true } as ExecutionContext });
     expect(last('find')?.tenantId).toBeUndefined();
   });
-
-  it('`group`: the read reaches the membership union, keyed on the active organization', async () => {
-    const { engine, last } = await makeEngine({ posture: 'group' });
-    await engine.find('ds_task', {}, { context: GROUP_MEMBER });
-    expect(last('find')).toMatchObject({ tenantId: ORG_A, tenantIds: [ORG_A, ORG_B] });
-  });
-
-  it('`group` with no membership set: the active organization, never wider', async () => {
-    const { engine, last } = await makeEngine({ posture: 'group' });
-    await engine.find('ds_task', {}, { context: MEMBER });
-    expect(last('find')).toMatchObject({ tenantId: ORG_A });
-    expect(last('find')?.tenantIds).toBeUndefined();
-  });
 });
 
 describe('[ADR-0131 D8] the driver read scope is the verdict the wall RECORDED on the operation', () => {
@@ -141,12 +128,12 @@ describe('[ADR-0131 D8] the driver read scope is the verdict the wall RECORDED o
 
   it('a recorded `organizations` set is the driver\'s union, deduplicated by the wall', async () => {
     const { engine, last } = await makeEngine({
-      posture: 'group',
+      posture: 'isolated',
       recordedVerdict: { kind: 'organizations', organizationIds: [ORG_B] },
     });
-    await engine.find('ds_task', {}, { context: GROUP_MEMBER });
-    // The recorded verdict (e.g. a delegator intersection) wins over the
-    // caller's own membership list, and the `tenantId` beside the union is a
+    await engine.find('ds_task', {}, { context: MEMBER_OF_BOTH });
+    // The recorded verdict wins over the caller's own active organization,
+    // and the `tenantId` beside the union is a
     // member of it, never the active organization the union does not hold.
     expect(last('find')).toMatchObject({ tenantId: ORG_B, tenantIds: [ORG_B] });
   });

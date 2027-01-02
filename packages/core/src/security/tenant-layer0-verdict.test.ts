@@ -26,13 +26,6 @@ describe('computeTenantLayer0Verdict — an external object that states no organ
       .toEqual({ kind: 'deny' });
   });
 
-  it('under `group` the wall denies too — the union predicate has no column to name', () => {
-    expect(computeTenantLayer0Verdict(member({
-      tenancyPosture: 'group', accessibleOrgIds: ['org-1', 'org-2'],
-      externalOrganizationScopeUndeclared: true, objectHasOrgIdField: false,
-    }))).toEqual({ kind: 'deny' });
-  });
-
   it('the denial precedes the platform-admin crossing: an undeclared object is a configuration defect, not a posture', () => {
     expect(computeTenantLayer0Verdict(member({
       externalOrganizationScopeUndeclared: true, objectHasOrgIdField: false,
@@ -85,20 +78,18 @@ describe('computeTenantLayer0Verdict — a person outside every organization (AD
     expect(computeTenantLayer0Verdict(single({ outsideEveryOrganization: true, objectHasOrgIdField: false }))).toEqual({ kind: 'none' });
   });
 
-  it('an external object that states no organization scope is denied ahead of the column question, as `isolated` and `group` deny it', () => {
+  it('an external object that states no organization scope is denied ahead of the column question, as `isolated` denies it', () => {
     const undeclared = { externalOrganizationScopeUndeclared: true, objectHasOrgIdField: false };
-    const outside = { organizationId: undefined, accessibleOrgIds: [], outsideEveryOrganization: true };
+    const outside = { organizationId: undefined, outsideEveryOrganization: true };
     expect(computeTenantLayer0Verdict(single({ ...outside, ...undeclared }))).toEqual({ kind: 'deny' });
     expect(computeTenantLayer0Verdict(member({ ...outside, ...undeclared }))).toEqual({ kind: 'deny' });
-    expect(computeTenantLayer0Verdict(member({ tenancyPosture: 'group', ...outside, ...undeclared }))).toEqual({ kind: 'deny' });
     // CONTROL — an object outside tenancy is asked first, under every posture.
     expect(computeTenantLayer0Verdict(single({ ...outside, ...undeclared, tenancyDisabled: true }))).toEqual({ kind: 'none' });
     expect(computeTenantLayer0Verdict(member({ ...outside, ...undeclared, tenancyDisabled: true }))).toEqual({ kind: 'none' });
   });
 
-  it('the posture matrix answers the same: `isolated` and `group` deny the same person', () => {
-    expect(computeTenantLayer0Verdict(member({ organizationId: undefined, accessibleOrgIds: [], outsideEveryOrganization: true }))).toEqual({ kind: 'deny' });
-    expect(computeTenantLayer0Verdict(member({ tenancyPosture: 'group', organizationId: undefined, accessibleOrgIds: [], outsideEveryOrganization: true }))).toEqual({ kind: 'deny' });
+  it('`isolated` denies the same person', () => {
+    expect(computeTenantLayer0Verdict(member({ organizationId: undefined, outsideEveryOrganization: true }))).toEqual({ kind: 'deny' });
   });
 });
 

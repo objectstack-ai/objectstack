@@ -50,6 +50,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 // is paid here, at module top, never inside a clocked `it`. The parity case
 // also drives the packages door's real dispatcher from it.
 import { HttpDispatcher } from '@objectstack/runtime';
+import { resolveInstalledSpecVersion } from '@objectstack/metadata-core';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
@@ -593,5 +594,94 @@ describe('[#30326] an install the handshake admitted UNCHECKED says so in its an
         const res = await h.install({ manifest: { ...UNDECLARED, engines: { protocol: CURRENT_RANGE } } });
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
         expect(Object.keys(res.payload.data)).not.toContain('protocolCheckSkipped');
+    });
+});
+
+// ── `engines.platform` against the running release (#47767) ─────────────────
+
+const RELEASE = resolveInstalledSpecVersion()!;
+const [RELEASE_MAJOR, RELEASE_MINOR] = RELEASE.split('.').map(Number) as [number, number];
+/** The next minor: a release this system does not run yet. */
+const NEWER = `${RELEASE_MAJOR}.${RELEASE_MINOR + 1}.0`;
+
+describe('[#47767] POST install-local: `engines.platform` is checked against the running release', () => {
+    const asking = (platform: string, more: Record<string, unknown> = {}) => (
+        { ...COMPATIBLE, engines: { protocol: CURRENT_RANGE, platform }, ...more }
+    );
+    const platformLines = (h: { logger: { warn: { mock: { calls: unknown[][] } } } }) =>
+        h.logger.warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes('[platform]'));
+
+    it('refuses an app that needs a newer minor, with both versions, and installs nothing', async () => {
+        const h = await mount(dir);
+        // The content is one this runtime refuses too: the release is said first.
+        const res = await h.install({ manifest: asking(`>=${NEWER}`, { notAKeyOfThisRelease: true }) });
+        expect(res.status, JSON.stringify(res.payload)).toBe(422);
+        expect(envelopeViolations(res.payload)).toEqual([]);
+        expect(ApiErrorSchema.safeParse(res.payload.error).success).toBe(true);
+        expect(res.payload.error.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(res.payload.error.details).toEqual({
+            platformVersion: RELEASE,
+            unmet: [{ packageId: COMPATIBLE.id, requiredRange: `>=${NEWER}` }],
+            minimumVersion: NEWER,
+        });
+        expect(res.payload.error.message).toContain(`${NEWER} or later`);
+        expect(res.payload.error.message).toContain(RELEASE);
+        expectNothingWritten(h);
+    });
+
+    it('answers the same to the dry run the app page asks, and to a compiled artifact', async () => {
+        const h = await mount(dir);
+        const plain = await h.install({ manifest: asking(`>=${NEWER}`) });
+        const dry = await h.install({ manifest: asking(`>=${NEWER}`), dryRun: true });
+        const compiled = await h.install(cliInstallBody(compiledArtifact(asking(`>=${NEWER}`))));
+        expect(dry).toEqual(plain);
+        expect(compiled).toEqual(plain);
+        expectNothingWritten(h);
+    });
+
+    it('refuses an app of several packages for a range only an inner package declares, and names it', async () => {
+        const h = await mount(dir);
+        const inner = { ...COMPATIBLE, id: 'com.example.inner', engines: { protocol: CURRENT_RANGE, platform: `>=${NEWER}` } };
+        const res = await h.install({ manifest: { ...COMPATIBLE, packages: [{ manifest: inner }] } });
+        expect(res.payload.error?.code, JSON.stringify(res.payload)).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(res.payload.error.details.unmet).toEqual([{ packageId: 'com.example.inner', requiredRange: `>=${NEWER}` }]);
+        expectNothingWritten(h);
+    });
+
+    it('a refused update leaves the installed version as it was', async () => {
+        seedEntry(COMPATIBLE);
+        const file = join(dir, `${COMPATIBLE.id}.json`);
+        const before = readFileSync(file, 'utf8');
+        const h = await mount(dir);
+        const res = await h.install({ manifest: asking(`>=${NEWER}`, { version: '2.0.0' }) });
+        expect(res.payload.error.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expectNothingWritten(h, [`${COMPATIBLE.id}.json`]);
+        expect(readFileSync(file, 'utf8')).toBe(before);
+    });
+
+    it('the protocol refusal still comes first, unchanged', async () => {
+        const h = await mount(dir);
+        expectProtocolRefusal(await h.install({ manifest: { ...INCOMPATIBLE, engines: { protocol: OLD_RANGE, platform: `>=${NEWER}` } } }));
+    });
+
+    it.each([
+        ['a range it meets', `>=${RELEASE}`, 0],
+        ['a range that cannot be read', 'latest', 1],
+    ])('installs under %s', async (_name, platform, warnings) => {
+        const h = await mount(dir);
+        const res = await h.install({ manifest: asking(platform) });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(platformLines(h)).toHaveLength(warnings);
+    });
+
+    it('at a start an installed app it no longer fits is loaded, with one line', async () => {
+        seedEntry(asking(`>=${NEWER}`));
+        const h = await mount(dir);
+        expect(h.bootRegistrations().map((m) => m.id)).toContain(COMPATIBLE.id);
+        const lines = platformLines(h);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(COMPATIBLE.id);
+        expect(lines[0]).toContain(NEWER);
+        expect(lines[0]).toContain(RELEASE);
     });
 });
