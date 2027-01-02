@@ -130,7 +130,10 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
         }
       });
 
-      it('an autonumber whose counter is lost to a deadlock inside the caller\'s transaction', async () => {
+      // [#48587, #48450] One holds a record and wants a number, the other took a
+      // number and wants the record. It was a deadlock while the counter stayed
+      // locked to the commit; the number is free at once now, so both are stored.
+      it('an autonumber is no part of a deadlock: both transactions are stored', async () => {
         const one = await driver.beginTransaction();
         const two = await driver.beginTransaction();
         await driver.update(T, 'a', { title: 'one' }, inTrx(one));
@@ -144,9 +147,7 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
           settle(one, () => driver.create(N, { title: 'one' }, inTrx(one))),
           settle(two, () => driver.update(T, 'a', { title: 'two' }, inTrx(two))),
         ]);
-        const lost = settled.filter((e) => e !== null);
-        expect(lost).toHaveLength(1);
-        expectConflict(lost[0]);
+        expect(settled).toEqual([null, null]);
       });
 
       it.runIf(isPg)('a row another transaction changed first, under REPEATABLE READ', async () => {

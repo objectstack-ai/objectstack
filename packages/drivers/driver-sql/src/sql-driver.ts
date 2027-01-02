@@ -2328,19 +2328,9 @@ export class SqlDriver implements IDataDriver {
    * rides the parent's connection and never asks the pool for a second one —
    * the deadlock #4250 exists to prevent).
    *
-   * Chosen over `INSERT … ON CONFLICT DO NOTHING` on two pieces of evidence:
-   *
-   *  1. It is the only form that covers BOTH speculative sites here — the other
-   *     one is a `SELECT … FOR UPDATE`, and there is no `ON CONFLICT` for a
-   *     read.
-   *  2. `ON CONFLICT (object, tenant_id, field)` — the columns the legacy key
-   *     shape uses when `sequencesHasKeyHash` is false — raises `42P10 there is
-   *     no unique or exclusion constraint matching the ON CONFLICT
-   *     specification` against an INTERIM table whose primary key is the FOUR
-   *     columns `(object, tenant_id, field, scope)`. That pairing is reachable:
-   *     it is exactly what a failed {@link ensureSequencesKeyHashShape}
-   *     migration leaves behind. It would have replaced this bug with a harder
-   *     one on the deployments least able to absorb it.
+   * The autonumber counter no longer asks for it: its seed is an idempotent
+   * INSERT and its statements run outside the caller's transaction on Postgres
+   * (`sql-driver-autonumber-pool.ts`). The presumed-timestamp update still does.
    *
    * Returns a discriminated result rather than rethrowing, so the caller keeps
    * the ORIGINAL error to inspect or rethrow — an `ON CONFLICT DO NOTHING` that
@@ -2355,17 +2345,23 @@ export class SqlDriver implements IDataDriver {
     return (SequenceSemanticsFacet.attemptWithoutPoisoning<T>)(trx, attempt);
   }
 
+  /** How long a save that holds a transaction waits for an autonumber counter before it is refused with a `LOCK_CONFLICT`. */
+  protected autonumberWaitMs = 10_000;
+
   /**
    * Atomically reserve and return the next sequence value for
    * `(object, tenantId, field)`. Bootstraps from the data-table MAX on
    * first call so existing seeded records continue monotonically.
    *
    * Concurrency:
-   *   - SQLite: a write transaction (`BEGIN IMMEDIATE` via knex) serializes
-   *     all writers; safe in-process. Cross-process SQLite is out of scope.
-   *   - Postgres/MySQL: `SELECT … FOR UPDATE` row lock ensures only one
-   *     transaction reads-modifies-writes at a time. A PK-violation race on
-   *     first insert is retried as an UPDATE.
+   *   - One `UPDATE … SET last_value = last_value + 1` answers the number, so
+   *     two callers cannot read the same value on any dialect.
+   *   - Postgres/MySQL: that statement commits by itself, on a pool of its own
+   *     (`sql-driver-autonumber-pool.ts`) when the caller holds a transaction
+   *     (`parentTrx`). Saves of one series no longer wait for each other's
+   *     commit (#48587).
+   *   - SQLite has one writer, so the statement stays on the caller's
+   *     transaction. Cross-process SQLite is out of scope.
    *
    * ## Which gaps are by design, and which one was a defect (#5495)
    *
@@ -2377,8 +2373,8 @@ export class SqlDriver implements IDataDriver {
    *    asked for a value, got one, and abandoned it. That is what every
    *    standard sequence does, and nothing here tries to reclaim it.
    *  - **A *persistently failing* insert used to burn one number per attempt —
-   *    that was the defect.** The bootstrap below runs exactly once, in the
-   *    `if (!existing)` branch: after it, the data table is never consulted
+   *    that was the defect.** The bootstrap runs exactly once, while
+   *    the counter row is missing: after it, the data table is never consulted
    *    again. Any row landing by a path that bypasses `fillAutoNumberFields`
    *    (an `isSystem` seed replay or a `preserveAudit` import — both
    *    strip-exempt under #5503 and keeping their explicit numbers — or direct
@@ -2414,8 +2410,9 @@ export class SqlDriver implements IDataDriver {
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
     const readIsMysql = () => this.isMysql;
+    const readAutonumberWaitMs = () => this.autonumberWaitMs;
     const host: ThisParameterType<typeof getNextSequenceValue> = {
-      attemptWithoutPoisoning: (...a) => this.attemptWithoutPoisoning(...a),
+      get autonumberWaitMs() { return readAutonumberWaitMs(); },
       ensureSequencesTable: (...a) => this.ensureSequencesTable(...a),
       get isMysql() { return readIsMysql(); },
       get knex() { return readKnex(); },
@@ -2607,7 +2604,9 @@ export class SqlDriver implements IDataDriver {
     // [#25521 cut 11] The body moved to `sql-driver-autonumber.ts` (see `AutonumberHost`).
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
+    const readAutonumberWaitMs = () => this.autonumberWaitMs;
     const host: ThisParameterType<typeof resyncSequenceToDataMax> = {
+      get autonumberWaitMs() { return readAutonumberWaitMs(); },
       ensureSequencesTable: (...a) => this.ensureSequencesTable(...a),
       get knex() { return readKnex(); },
       resolveSequenceTenantId: (...a) => this.resolveSequenceTenantId(...a),

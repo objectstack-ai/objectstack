@@ -190,12 +190,11 @@ describe('[#38236] bulkCreate on SQLite past one INSERT statement\'s bounds', ()
 
     expect(result).toHaveLength(500);
     expect(insertsInto(TICKET.name)).toHaveLength(1);
-    // Each row's reservation commits in its own transaction first; the INSERT
-    // follows the last of those COMMITs and is the last statement sent, so no
-    // transaction is opened around it.
+    // Each row's number is one statement of its own first (#48587); the INSERT
+    // is the last statement sent, and no transaction is opened anywhere.
     const at = sent.findIndex((sql) => sql.startsWith(`insert into \`${TICKET.name}\``));
-    expect(sent[at - 1]).toBe('commit;');
     expect(at).toBe(sent.length - 1);
+    expect(sent.filter((sql) => /^(begin|commit|savepoint)/i.test(sql))).toEqual([]);
   });
 
   it('one row past the bound is two statements', async () => {

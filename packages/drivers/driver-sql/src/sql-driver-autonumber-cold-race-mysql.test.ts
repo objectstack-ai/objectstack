@@ -45,7 +45,7 @@ const SHAPE = {
 /** The band a cold counter must issue: 1..n, each once. */
 const band = (n: number) => Array.from({ length: n }, (_, i) => `TK-${String(i + 1).padStart(4, '0')}`);
 
-/** A server-shaped MySQL deadlock: the two fields `rollsBackWholeTransaction` reads. */
+/** A server-shaped MySQL deadlock: the two fields `retryingDeadlocks` reads. */
 /** [#42843] What a lost lock surfaces as: the retryable conflict, over the server's own error. */
 const lost = (code: string) => ({ code: 'LOCK_CONFLICT', status: 409, cause: { code } });
 const deadlock = () => Object.assign(new Error('Deadlock found when trying to get lock; try restarting transaction'), { code: 'ER_LOCK_DEADLOCK', errno: 1213 });
@@ -112,59 +112,12 @@ declareDialectCell(MYSQL_CELL, 'autonumber cold concurrent race (#31608)', (cell
     it('issues 1..N once each when every writer runs in its own caller transaction', async () => {
       await burst((i) => drivers[i % 2], true);
     });
-
-    it('refuses with the conflict, and writes nothing, when a deadlock rolls back the caller transaction', async () => {
-      // A REAL deadlock, built deterministically: the caller holds a lock the
-      // other transaction wants, while the other holds the counter row the
-      // caller's issue wants. The other transaction is made the heavier one
-      // (it has written rows) so InnoDB picks the caller as the victim.
-      const [driver] = drivers;
-      const knex = (driver as any).knex;
-      await makeCold(driver);
-      await driver.create(TABLE, { organization_id: 'os31608_org', name: 'warm' }); // TK-0001, counter row exists
-      const LOCKS = 'os31608_lock_probe';
-      await knex.schema.dropTableIfExists(LOCKS);
-      await knex.schema.createTable(LOCKS, (t: any) => {
-        t.string('k').primary();
-      });
-      await knex(LOCKS).insert({ k: 'held-by-caller' });
-      try {
-        const other = await knex.transaction();
-        let caller: any;
-        try {
-          await other(LOCKS).insert(Array.from({ length: 20 }, (_, i) => ({ k: `weight-${i}` })));
-          await other(SEQUENCES_TABLE).where('object', TABLE).forUpdate().select('last_value');
-          caller = await knex.transaction();
-          await caller(LOCKS).where('k', 'held-by-caller').forUpdate().first();
-          // Blocks on the counter row the other transaction holds.
-          const issuing = driver.create(TABLE, { organization_id: 'os31608_org', name: 'victim' }, { transaction: caller } as any);
-          issuing.catch(() => {});
-          await new Promise((r) => setTimeout(r, 300));
-          // Closes the cycle; InnoDB rolls the caller back. (`.then` sends it:
-          // a knex builder is lazy until something awaits it.)
-          const closing = other(LOCKS).where('k', 'held-by-caller').forUpdate().first().then(() => 'granted', (e: any) => e?.code);
-          // The other side was not the victim: it got the lock once the
-          // caller's transaction was gone. Ending it frees the counter row, so
-          // nothing stops an issue that went on regardless from completing.
-          expect(await closing).toBe('granted');
-          await other.rollback();
-          // The conflict reaches the caller. Unfixed, the issue went
-          // on in autocommit instead and the create SUCCEEDED, outside the
-          // caller's rolled-back transaction.
-          await expect(issuing).rejects.toMatchObject(lost('ER_LOCK_DEADLOCK'));
-        } finally {
-          await other.rollback().catch(() => {});
-          await caller?.rollback().catch(() => {});
-        }
-        // Nothing autocommitted behind the caller's back: no row, no number.
-        expect((await knex(TABLE).select('code')).map((r: any) => r.code)).toEqual(['TK-0001']);
-        expect(await counterOf(driver)).toEqual([1]);
-      } finally {
-        await knex.schema.dropTableIfExists(LOCKS);
-      }
-    });
   });
 });
+
+// The counter is never inside a caller's transaction on a server (#48587), so the
+// server cannot make the caller the victim of a deadlock on it. What a held
+// counter does to a caller is in `sql-driver-44558-autonumber-in-transaction.test.ts`.
 
 // The retry contract, pinned on the embedded cell so it runs on every PR. A
 // SQLite server never raises `ER_LOCK_DEADLOCK`, so the server's answer is

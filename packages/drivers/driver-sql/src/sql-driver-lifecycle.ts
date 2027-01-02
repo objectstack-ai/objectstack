@@ -41,6 +41,7 @@ import { explainMysqlKeyRetrievalRefusal } from './mysql-key-retrieval-refusal.j
 import { readMysqlServer } from './mysql-server-identity.js';
 import { readPgZoneNames } from './pg-zone-names.js';
 import { SqliteDatabaseFileError } from './sqlite-database-file.js';
+import { closeAutonumberPool } from './sql-driver-autonumber-pool.js';
 import type { SqliteJournalMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
@@ -426,6 +427,10 @@ export class LifecycleFacet {
 
   /** The body of `SqlDriver#disconnect`; the method's docblock there is its contract. */
   static async disconnect(this: Pick<LifecycleHost, 'knex'>): Promise<void> {
-    await this.knex.destroy();
+    try {
+      await this.knex.destroy();
+    } finally {
+      await closeAutonumberPool(this.knex);
+    }
   }
 }

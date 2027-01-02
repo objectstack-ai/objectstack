@@ -66,7 +66,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
-import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
+import { autonumberConnection, boundedCounterWrite, counterWriteRefusal } from './sql-driver-autonumber-pool.js';
 import { AUTONUMBER_COLLISION_RETRIES } from './sql-driver-top-level.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
 import { SEQUENCES_TABLE } from './sql-driver.js';
@@ -80,7 +80,7 @@ import { SEQUENCES_TABLE } from './sql-driver.js';
  * for which members are getters.
  */
 export interface AutonumberHost {
-  attemptWithoutPoisoning: SqlDriver['attemptWithoutPoisoning'];
+  readonly autonumberWaitMs: SqlDriver['autonumberWaitMs'];
   autoNumberCounterKey: SqlDriver['autoNumberCounterKey'];
   readonly autoNumberFields: SqlDriver['autoNumberFields'];
   autoNumberValueExists: SqlDriver['autoNumberValueExists'];
@@ -101,7 +101,7 @@ export interface AutonumberHost {
 }
 
 /** The body of `SqlDriver#getNextSequenceValue`; the method's docblock there is its contract. */
-export async function getNextSequenceValue(this: Pick<AutonumberHost, 'attemptWithoutPoisoning' | 'ensureSequencesTable' | 'isMysql' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, object: string, tableName: string, field: string, prefix: string, tenantField: string | null, tenantId: string | null, parentTrx?: Knex.Transaction, scope = '', suffix = ''): Promise<number> {
+export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumberWaitMs' | 'ensureSequencesTable' | 'isMysql' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, object: string, tableName: string, field: string, prefix: string, tenantField: string | null, tenantId: string | null, parentTrx?: Knex.Transaction, scope = '', suffix = ''): Promise<number> {
   // Pass the caller's transaction so a cold-cache first write inside a batch
   // transaction ensures the table on the right connection instead of dead-
   // locking on a second one (SQLite pool max=1). `initObjects` normally warms
@@ -133,134 +133,109 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'attemptWi
     ? { ...key, object: tableName, tenant_id: resolvedTenantId, field, scope }
     : { ...key };
 
-  const runner: Knex | Knex.Transaction = parentTrx ?? this.knex;
+  // ## Two connections: the counter's, and the caller's (#48587)
+  //
+  // Every statement that WRITES the counter goes through `counter`, which on
+  // the server dialects is never the caller's transaction: the row it locks is
+  // the one every other save of this series needs, so a lock held to the
+  // caller's commit made those saves run one after another. The counter
+  // commits with its own statement instead. A caller that rolls back leaves a
+  // gap, which an autonumber has always been allowed (ADR-0034 §3).
+  //
+  // Every read of the DATA table stays on the caller's transaction, so the
+  // rows it has written and not committed are counted.
+  const counter = autonumberConnection(this.knex, parentTrx);
 
-  // ## The cold seed is idempotent and comes BEFORE the locking read (#31608)
-  //
-  // The seed used to be speculative: `SELECT … FOR UPDATE` on the missing
-  // row, then an INSERT, recovering from the loser's unique violation. On
-  // MySQL 8 (InnoDB, REPEATABLE READ) that order deadlocks by construction —
-  // measured: the locking read on a missing key takes a next-key lock on the
-  // gap (`lock_mode X` on the supremum), gap locks do not conflict with each
-  // other, so every cold writer holds one, and each INSERT then waits on the
-  // others' gap lock for its insert intention. InnoDB answers
-  // `ER_LOCK_DEADLOCK` and rolls back the victim's WHOLE transaction, not to
-  // the savepoint (`ROLLBACK TO SAVEPOINT` then answers
-  // `ER_SP_DOES_NOT_EXIST`, which knex's MySQL client swallows). The recovery
-  // statements ran on regardless, in autocommit: the `FOR UPDATE` lock ended
-  // with its own statement, and
-  // every victim read the winner's counter and wrote the same `last_value + 1`
-  // — a lost update, issued as duplicate numbers.
-  //
-  // So: a plain read decides whether the row exists; a missing row is seeded
-  // by an idempotent INSERT, which a concurrent seeder never turns into an
-  // error and which no gap lock precedes; and only THEN is the row locked, by
-  // which point it exists, so the cold path is the warm path.
-  //
-  //  - Postgres and SQLite: `ON CONFLICT DO NOTHING`. The conflict target is
-  //    left out on purpose: `ON CONFLICT (cols)` raises `42P10` against the
-  //    interim four-column key an incomplete `ensureSequencesKeyHashShape`
-  //    migration leaves (see `attemptWithoutPoisoning`); the bare form matches
-  //    whichever unique key the table has.
-  //  - MySQL: a no-op `ON DUPLICATE KEY UPDATE`, NOT `INSERT IGNORE`. Measured
-  //    on 8.0 at 16 cold writers: `INSERT IGNORE` takes a SHARED lock on the
-  //    duplicate, two losers holding it each wait to upgrade it for the
-  //    `FOR UPDATE` below, and InnoDB rolls one back (8 to 14 deadlocks a
-  //    burst). `ON DUPLICATE KEY UPDATE` takes the EXCLUSIVE lock at once, so
-  //    the losers queue behind the seeder: 0 deadlocks. It also leaves every
-  //    other error loud, where `IGNORE` downgrades them to warnings.
-  const issue = (): Promise<number> =>
-    runner.transaction(async (trx) => {
-      const present = await trx(SEQUENCES_TABLE).where(key).first();
-      if (!present) {
-        const seedMax = await this.scanMaxNumericTail(
-          trx,
-          tableName,
-          field,
-          prefix,
-          tenantField,
-          resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
-          suffix,
-        );
-        const seed = trx(SEQUENCES_TABLE).insert({ ...insertRow, last_value: seedMax }).onConflict();
-        await (this.isMysql ? seed.merge({ object: trx.ref('object') }) : seed.ignore());
-      }
+  // A wait for the row is bounded there, and then the save is refused with a conflict it can retry.
+  const bounded = <Q extends { timeout(ms: number, options: { cancel: boolean }): Q }>(statement: Q): Q =>
+    boundedCounterWrite(statement, counter, parentTrx, this.autonumberWaitMs);
 
-      // Lock the row (no-op on SQLite, real lock on Postgres/MySQL).
-      //
-      // Under a savepoint, so a lock-level failure on Postgres — deadlock
-      // (40P01), lock/statement timeout (55P03/57014) — does not turn into a
-      // `25P02` from the fallback SELECT and mask the real error. A failure
-      // that rolled back the whole transaction has no fallback: nothing the
-      // SELECT below reads would be locked any more, and its UPDATE would
-      // autocommit outside any transaction.
-      let existing: any;
-      const locked = await this.attemptWithoutPoisoning(trx, (scoped) =>
-        scoped(SEQUENCES_TABLE).where(key).forUpdate().first(),
+  /** One statement, so it needs no transaction of its own and holds its lock for one round trip. */
+  const advance = async (): Promise<number | undefined> => {
+    const step = { last_value: counter.raw('?? + 1', ['last_value']), updated_at: this.knex.fn.now() };
+    if (this.isMysql) {
+      // No `RETURNING` there; `LAST_INSERT_ID(expr)` hands the value back in the statement's own answer.
+      const sql = counter(SEQUENCES_TABLE)
+        .where(key)
+        .update({ ...step, last_value: counter.raw('LAST_INSERT_ID(?? + 1)', ['last_value']) })
+        .toSQL();
+      const [answer] = (await bounded(counter.raw(sql.sql, sql.bindings as Knex.RawBinding[]))) as [{ affectedRows: number; insertId: number }];
+      return answer.affectedRows > 0 ? Number(answer.insertId) : undefined;
+    }
+    const [row] = await bounded(counter(SEQUENCES_TABLE).where(key).update(step).returning('last_value'));
+    return row === undefined ? undefined : Number(row.last_value);
+  };
+
+  const issue = async (): Promise<number> => {
+    const warm = await advance();
+    if (warm !== undefined) return warm;
+
+    // ## A cold counter is seeded by an idempotent INSERT, then advanced (#31608)
+    //
+    // Concurrent seeders never turn it into an error, and the advance that
+    // follows is the warm path's, so the two cannot issue one number twice.
+    //
+    //  - Postgres and SQLite: `ON CONFLICT DO NOTHING`. The conflict target is
+    //    left out on purpose: `ON CONFLICT (cols)` raises `42P10` against the
+    //    interim four-column key an incomplete `ensureSequencesKeyHashShape`
+    //    migration leaves; the bare form matches whichever unique key the
+    //    table has.
+    //  - MySQL: a no-op `ON DUPLICATE KEY UPDATE`, NOT `INSERT IGNORE`, which
+    //    takes a SHARED lock on the duplicate that the losers then upgrade
+    //    against each other, and which downgrades every other error to a
+    //    warning.
+    const seedMax = await this.scanMaxNumericTail(
+      parentTrx ?? this.knex,
+      tableName,
+      field,
+      prefix,
+      tenantField,
+      resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
+      suffix,
+    );
+    const seed = counter(SEQUENCES_TABLE).insert({ ...insertRow, last_value: seedMax }).onConflict();
+    await bounded(this.isMysql ? seed.merge({ object: counter.ref('object') }) : seed.ignore());
+
+    const seeded = await advance();
+    if (seeded === undefined) {
+      throw new Error(
+        `Cannot issue autonumber "${object}.${field}": its counter row in ${SEQUENCES_TABLE} ` +
+          `was seeded but is gone (deleted while this number was being issued).`,
       );
-      if (locked.ok) {
-        existing = locked.value;
-      } else {
-        if (rollsBackWholeTransaction(locked.error)) throw locked.error;
-        // Fall back to a plain SELECT then rely on transaction isolation.
-        existing = await trx(SEQUENCES_TABLE).where(key).first();
-      }
-      if (!existing) {
-        throw new Error(
-          `Cannot issue autonumber "${object}.${field}": its counter row in ${SEQUENCES_TABLE} ` +
-            `was seeded but is gone (deleted while this number was being issued).`,
-        );
-      }
+    }
+    return seeded;
+  };
 
-      const next = Number(existing.last_value) + 1;
-      await trx(SEQUENCES_TABLE).where(key).update({ last_value: next, updated_at: this.knex.fn.now() });
-      return next;
-    });
-
-  // ⛔ Never retried inside a caller's transaction: the deadlock already rolled
-  // that transaction back, and the caller's earlier writes with it, so
-  // anything issued after it would autocommit outside the caller's unit of
-  // work. The caller retries its whole unit.
-  // [#42843] Here and past the last attempt below, a lost lock is a `LOCK_CONFLICT`.
+  // ⛔ Never retried on the caller's transaction: what a server rolled back there
+  // is the caller's work too, so the caller retries its whole unit.
+  // [#42843] There, and past the last attempt, a lost lock is a `LOCK_CONFLICT`.
   try {
-    return await (parentTrx ? issue() : issueOwningTransaction(issue));
+    return await (counter === parentTrx ? issue() : retryingDeadlocks(issue));
   } catch (error) {
-    throw lockConflictRefusal(error) ?? error;
+    throw counterWriteRefusal(error, parentTrx);
   }
 }
 
 /**
- * How many times an issue the driver owns the transaction of is attempted when
- * the server rolled that transaction back. Each retry starts from nothing, so
- * it cannot double-issue; the bound only keeps a pathological lock storm from
- * spinning forever, and then the server's own error is what surfaces.
+ * How many times an issue is attempted when MySQL answered one of its
+ * statements with a deadlock. Each statement commits alone, so the refused one
+ * changed nothing and the issue starts again; the bound only keeps a
+ * pathological lock storm from spinning forever, and then the server's own
+ * error is what surfaces.
  */
 const WHOLE_ISSUE_ATTEMPTS = 5;
 
-/** Run `issue` (a whole transaction the driver owns), again while the server rolls it back. */
-async function issueOwningTransaction(issue: () => Promise<number>): Promise<number> {
+/** Run `issue`, again while MySQL answers a deadlock (`ER_LOCK_DEADLOCK`, errno 1213). */
+async function retryingDeadlocks(issue: () => Promise<number>): Promise<number> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await issue();
     } catch (error) {
-      if (attempt >= WHOLE_ISSUE_ATTEMPTS || !rollsBackWholeTransaction(error)) throw error;
+      const e = error as { code?: unknown; errno?: unknown } | null;
+      const deadlock = !!e && (e.code === 'ER_LOCK_DEADLOCK' || e.errno === 1213);
+      if (attempt >= WHOLE_ISSUE_ATTEMPTS || !deadlock) throw error;
     }
   }
-}
-
-/**
- * Did the server roll back the WHOLE transaction, savepoints included?
- *
- * MySQL's `ER_LOCK_DEADLOCK` (errno 1213) does (measured on 8.0: a later
- * `ROLLBACK TO SAVEPOINT` answers `ER_SP_DOES_NOT_EXIST`, and later statements
- * autocommit). knex's MySQL client swallows that savepoint error and rejects
- * with the deadlock itself, so the deadlock is what reaches this check. Postgres's deadlock (`40P01`) and lock timeouts abort only the
- * current savepoint, which `attemptWithoutPoisoning` already recovers, so they
- * are not this class and keep their existing handling.
- */
-function rollsBackWholeTransaction(error: unknown): boolean {
-  const e = error as { code?: unknown; errno?: unknown } | null;
-  return !!e && (e.code === 'ER_LOCK_DEADLOCK' || e.errno === 1213);
 }
 
 /** The body of `SqlDriver#fillAutoNumberFields`; the method's docblock there is its contract. */
@@ -327,12 +302,12 @@ export async function fillAutoNumberFields(this: Pick<AutonumberHost, 'autoNumbe
     let reservation = await reserve();
     // [#44558] Inside a caller's transaction the write cannot re-seed and retry
     // after a refusal, as `create()` does outside one (#5495): on Postgres the
-    // refused INSERT has ended the transaction, and on every dialect the counter
-    // rolls back with it, so each further save drew the same taken number. So the
+    // refused INSERT has ended the transaction, and on SQLite the counter rolls
+    // back with it, so each further save drew the same taken number. So the
     // number is looked up BEFORE the write, and a taken one moves the counter to
-    // the stored maximum, on the same transaction. The counter row stays locked
-    // by that transaction to its end, so no other numbered write can take the new
-    // number in between; the unique index is still the last guard. Not asked of a
+    // the stored maximum. The counter only ever moves up, and each of its steps is
+    // handed out once, so no other numbered write can take the new number in
+    // between; the unique index is still the last guard. Not asked of a
     // field no unique key covers: the database refuses no duplicate there, and
     // without an index the look would read the whole table on every save.
     if (parentTrx && cfg.unique) {
@@ -460,7 +435,7 @@ export async function collidingAutoNumberReservations(this: Pick<AutonumberHost,
 }
 
 /** The body of `SqlDriver#resyncSequenceToDataMax`; the method's docblock there is its contract. */
-export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
+export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'autonumberWaitMs' | 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
   await this.ensureSequencesTable(parentTrx);
   const resolvedTenantId = this.resolveSequenceTenantId(
     reservation.tenantField,
@@ -472,18 +447,27 @@ export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensure
     ? { key_hash: this.sequenceKeyHash(reservation.tableName, resolvedTenantId, reservation.field, reservation.scope) }
     : { object: reservation.tableName, tenant_id: resolvedTenantId, field: reservation.field };
 
-  await (parentTrx ?? this.knex).transaction(async (trx) => {
-    const observedMax = await this.scanMaxNumericTail(
-      trx,
-      reservation.tableName,
-      reservation.field,
-      reservation.prefix,
-      reservation.tenantField,
-      resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
-      reservation.suffix,
-    );
-    const existing = await trx(SEQUENCES_TABLE).where(key).first();
-    if (!existing || Number(existing.last_value) >= observedMax) return;
-    await trx(SEQUENCES_TABLE).where(key).update({ last_value: observedMax, updated_at: this.knex.fn.now() });
-  });
+  // The stored maximum is read on the caller's transaction, which sees its own
+  // rows; the counter is written where every counter write is (#48587). One
+  // conditional statement, so a counter another save has moved past it meanwhile
+  // is never taken back.
+  const observedMax = await this.scanMaxNumericTail(
+    parentTrx ?? this.knex,
+    reservation.tableName,
+    reservation.field,
+    reservation.prefix,
+    reservation.tenantField,
+    resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
+    reservation.suffix,
+  );
+  const counter = autonumberConnection(this.knex, parentTrx);
+  const raise = counter(SEQUENCES_TABLE)
+    .where(key)
+    .where('last_value', '<', observedMax)
+    .update({ last_value: observedMax, updated_at: this.knex.fn.now() });
+  try {
+    await boundedCounterWrite(raise, counter, parentTrx, this.autonumberWaitMs);
+  } catch (error) {
+    throw counterWriteRefusal(error, parentTrx);
+  }
 }

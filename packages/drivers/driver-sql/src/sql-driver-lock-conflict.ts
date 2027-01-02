@@ -14,8 +14,8 @@
  *
  * A deadlock ends the whole transaction, so the unit of work has to be run
  * again and not the statement. Only the caller holds that unit, and hooks that
- * ran inside it may have acted outside the database. (The one transaction the
- * driver owns whole, the issue of an autonumber, is run again there.)
+ * ran inside it may have acted outside the database. (The issue of an autonumber,
+ * which the driver runs by itself, is run again there.)
  *
  * ## What the text says, and what it leaves out
  *
@@ -83,6 +83,11 @@ export function lockConflictRefusal(error: unknown): Error | undefined {
  */
 export function lostTransactionConflict(lost: unknown): Error | undefined {
   return lockConflictRefusal(lost) && conflict(NOTHING_STORED, lost);
+}
+
+/** [#48587] The same answer for a wait this driver ended itself: an autonumber counter not free within `SqlDriver.autonumberWaitMs`. */
+export function lockWaitConflict(cause: unknown): Error {
+  return conflict(LOCK_WAIT, cause);
 }
 
 function conflict(says: string, cause: unknown): Error {

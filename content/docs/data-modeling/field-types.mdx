@@ -915,8 +915,9 @@ Auto-incrementing number with format template.
 <Callout type="warn">
 **An autonumber is unique and monotonic per scope — it is not gapless.** Any
 write that gets rejected after the number was reserved — a unique violation on
-another field, a failed validation rule, a `beforeInsert` hook that throws —
-still consumes that number, and it is never reissued. `TKT-0001` succeeding and
+another field, a failed validation rule, a `beforeInsert` hook that throws, a
+batch or an import that is rolled back — can still consume that number, and it is
+never reissued. `TKT-0001` succeeding and
 `TKT-0002` failing means the next row is `TKT-0003`; `TKT-0002` will not exist.
 
 This is a decided property of the counter, not a bug to work around. If you are
