@@ -164,8 +164,8 @@ export function canRunInSavepoint(engine: unknown): boolean {
  * `write` must not name a transaction handle of its own: knex starts a second
  * savepoint of one handle only when the first has ended.
  *
- * With no ambient transaction open, or a handle with no nested form (the memory
- * driver, MongoDB), `write` runs as it is: {@link canRunInSavepoint} is the
+ * With no ambient transaction open, or a handle with no nested form,
+ * `write` runs as it is: {@link canRunInSavepoint} is the
  * test.
  */
 export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {

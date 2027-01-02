@@ -8130,3 +8130,141 @@ describe('RecordDetailView.claimVersion-47606', () => {
     expect(update).toHaveBeenCalledTimes(presses);
   });
 });
+
+/**
+ * RecordDetailView.lineGridSave-48468 — a save of one `record:line_items` may
+ * change rows of another object on the server, through a hook. Everything the
+ * page shows of the record is then read again, as after an action, and lines
+ * typed and not saved stay.
+ */
+describe('RecordDetailView.lineGridSave-48468', () => {
+  restoreAfterBlock();
+
+  const ORDER = 'order_48468';
+  const LINE = 'line_48468';
+  const CHARGE = 'charge_48468';
+  const NOTE = 'note_48468';
+  const child = (name: string, label: string) => ({
+    name, label, pluralLabel: `${label}s`, nameField: 'name',
+    fields: {
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Name' },
+      order: { type: 'master_detail', reference: ORDER, label: 'Order' },
+    },
+  });
+  const objects = [
+    { name: ORDER, label: 'Order', fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } } },
+    child(LINE, 'Line'), child(CHARGE, 'Charge'), child(NOTE, 'Note'),
+  ];
+  const grid = (childObject: string, label: string) => ({
+    type: 'record:line_items',
+    properties: { childObject, relationshipField: 'order', columns: [{ name: 'name', label, type: 'text' }] },
+  });
+  const page = {
+    name: 'order_48468_page', type: 'record', object: ORDER, kind: 'full', template: 'default', isDefault: true,
+    regions: [{
+      name: 'main', width: 'full',
+      components: [
+        { type: 'page:header' },
+        grid(LINE, 'Line name'),
+        grid(CHARGE, 'Charge name'),
+        { type: 'record:related_list', properties: { objectName: NOTE, relationshipField: 'order', columns: ['name'] } },
+      ],
+    }],
+  };
+
+  async function mount() {
+    const row = (id: string, name: string) => ({ id, name, order: 'O-1' });
+    const tables: Record<string, Array<{ id: string; name: string }>> = {
+      [LINE]: [row('l1', 'Anvil')],
+      [CHARGE]: [row('c1', 'Freight'), row('c2', 'Customs')],
+      [NOTE]: [row('n1', 'First note')],
+    };
+    const listeners = new Set<(e: DataSourceMutationEvent) => void>();
+    const dataSource = {
+      find: vi.fn(async (object: string) => {
+        const rows = tables[object] ?? [];
+        return { data: rows.map((r) => ({ ...r })), total: rows.length };
+      }),
+      findOne: vi.fn(async () => ({ id: 'O-1', name: 'SO-1' })),
+      create: vi.fn(async () => ({})), update: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      onMutation: (cb: (e: DataSourceMutationEvent) => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      // The save of a line; the line's hook rewrites the charges and the notes.
+      batchTransaction: vi.fn(async (ops: Array<{ object: string; id: string; data: { name: string } }>) => {
+        tables[LINE] = [row('l1', ops[0].data.name)];
+        tables[CHARGE] = [row('c1', 'Freight, by the hook'), row('c3', 'Insurance, by the hook')];
+        tables[NOTE] = [row('n1', 'First note'), row('n2', 'Note of the hook')];
+        for (const cb of listeners) cb({ type: 'update', resource: ops[0].object, id: ops[0].id } as DataSourceMutationEvent);
+        return { results: ops.map(() => ({})) };
+      }),
+    };
+    const metadata = {
+      objects, pages: [page], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? [page] : []), getItem: async () => null,
+      getItemsByType: (type: string) => (type === 'page' ? [page] : []),
+    } as never;
+    function Shell({ children }: { children: React.ReactNode }) {
+      useMutationInvalidationBridge(dataSource);
+      return <>{children}</>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <SchemaRendererProvider dataSource={dataSource as never}>
+            <Shell>
+              <MemoryRouter initialEntries={[`/apps/crm/${ORDER}/record/O-1`]}>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </Shell>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect([names('Line name'), names('Charge name')]).toEqual([['Anvil'], ['Freight', 'Customs']]), { timeout: 5000 });
+    await waitFor(() => expect(document.body.textContent).toContain('First note'), { timeout: 5000 });
+  }
+  const inputs = (label: string) => Array.from(document.querySelectorAll(`input[aria-label="${label}"]`)) as HTMLInputElement[];
+  const names = (label: string) => inputs(label).map((input) => input.value).filter(Boolean);
+  const type = (label: string, value: string) => fireEvent.change(inputs(label)[0], { target: { value } });
+  const saveFirstGrid = () =>
+    fireEvent.click(Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Save')[0]);
+
+  beforeEach(() => {
+    cleanup();
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('the other grid and a related list show the rows the hook made, changed and deleted', async () => {
+    await mount();
+    type('Line name', 'Anvil, heavy');
+    saveFirstGrid();
+    await waitFor(() => expect(names('Charge name')).toEqual(['Freight, by the hook', 'Insurance, by the hook']), { timeout: 5000 });
+    await waitFor(() => expect(names('Line name')).toEqual(['Anvil, heavy']), { timeout: 5000 });
+    await waitFor(() => expect(document.body.textContent).toContain('Note of the hook'), { timeout: 5000 });
+  });
+
+  it('lines typed and not saved in the other grid stay', async () => {
+    await mount();
+    type('Charge name', 'Typed, not saved');
+    type('Line name', 'Anvil, heavy');
+    saveFirstGrid();
+    await waitFor(() => expect(document.body.textContent).toContain('Note of the hook'), { timeout: 5000 });
+    expect(names('Charge name')).toEqual(['Typed, not saved', 'Customs']);
+  });
+});

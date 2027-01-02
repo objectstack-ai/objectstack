@@ -293,3 +293,8 @@ export {
   scanDeclarations,
 } from './body-source-reading.js';
 export type { ApiCallSite, DeclarationScan } from './body-source-reading.js';
+
+// Which apps a person is offered: the service slot `@objectstack/rest` fills
+// and `GET /me/apps` (`@objectstack/plugin-hono-server`) asks.
+export { APP_OFFER_SERVICE } from './app-offer.js';
+export type { AppOfferRequest, IAppOfferService } from './app-offer.js';

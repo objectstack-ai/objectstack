@@ -7,7 +7,8 @@
  *
  * ## Which company a new record gets
  *
- * The first line that answers wins, and the mark is read once, at insert:
+ * The first line that answers wins. The mark is read at insert, and once more
+ * only for a record that came out of it with none ("Which writes derive it"):
  *
  *  1. the company the write names;
  *  2. where the object declares its source documents
@@ -37,10 +38,13 @@
  * An action body's is the one system write that stands for a person's own create
  * (`isActionBodyElevation`), so line 4 is not asked for it. An organization with
  * no unit of kind company costs one read of the units, and nothing is written.
- * An update never derives a mark: changing the owner, the master or the source
- * document leaves it as it is. A record created before its organization had a
- * company, a seed loaded ahead of the units among them, therefore stays empty
- * until somebody names one.
+ * An update derives one only where it gives an owner to a record that has no
+ * company (`first-owner-company.ts`, [#47830]): a lead taken from a queue gets
+ * the company of who takes it. ⛔ A mark that is there never changes this way:
+ * changing the owner, the master or the source document leaves it as it is, and
+ * a master or a source that changes alone fills no empty one. A record created
+ * before its organization had a company, a seed loaded ahead of the units among
+ * them, stays empty until it gets another owner or somebody names one.
  *
  * ## Which values a write may name
  *
@@ -219,7 +223,7 @@ export function idOf(value: unknown): string | undefined {
  * where the two differ: a write in one organization's name, on another one's
  * record, has no unit to ask about in either.
  */
-function organizationOf(context: ExecutionContext | undefined, record: string | undefined): string | null | undefined {
+export function organizationOf(context: ExecutionContext | undefined, record: string | undefined): string | null | undefined {
   const named = idOf(context?.tenantId);
   if (named !== undefined && record !== undefined && named !== record) return undefined;
   return named ?? record ?? null;

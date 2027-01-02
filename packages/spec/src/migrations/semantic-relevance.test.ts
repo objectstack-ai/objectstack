@@ -264,6 +264,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:page-tab-condition-never-evaluates-refused': ['pages'],
   '19:public-form-section-group-refused': ['forms'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],
+  '19:owning-company-filled-at-first-owner': ['objects'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],
   '19:sort-by-a-dotted-path-refused': ['views', 'viewItems', 'objects', 'pages'],

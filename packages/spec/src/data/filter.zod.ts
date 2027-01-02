@@ -423,7 +423,7 @@ function nowAnchorIssueMessage(input: unknown): string | undefined {
  */
 const EQ_DESCRIPTION =
   'Equal to — the DEFAULT operator: a bare value written against a field key is the same '
-  + 'condition as this one. Lowered to `=` on the SQL family and to `$eq` on MongoDB. The '
+  + 'condition as this one. Lowered to `=` on the SQL family. The '
   + 'comparand is a literal, a { $field } reference to another column of the same table, or a '
   + '{ $now: true, addDays } anchor ($eq is one of the six scalar comparisons a reference or an '
   + 'anchor may be the whole comparand of). '
@@ -436,7 +436,7 @@ const EQ_DESCRIPTION =
  * (`FieldOperatorsSchema`). See {@link EQ_DESCRIPTION}.
  */
 const NE_DESCRIPTION =
-  'Not equal to. Lowered to `<>` / `!=` on the SQL family and to `$ne` on MongoDB. The '
+  'Not equal to. Lowered to `<>` / `!=` on the SQL family. The '
   + 'comparand is a literal, a { $field } reference to another column of the same table, or a '
   + '{ $now: true, addDays } anchor ($ne is one of the six scalar comparisons a reference or an '
   + 'anchor may be the whole comparand of). '
@@ -644,7 +644,7 @@ const ORDERING_COMPARAND_DESCRIPTION =
 function nullOrderingComparandMessage(op: string): string {
   return (
     `null is not a valid ${op} comparand. null is not ordered, and the evaluation faces do not `
-    + 'agree on what an ordering against it matches (driver-memory\'s query path reads a '
+    + 'agree on what an ordering against it matches (an in-process reading may take a '
     + 'stored null as equal to it, so {"$gte": null} admits that row; driver-sql compares '
     + 'against SQL NULL and admits no row). State absence '
     + 'with the null predicate instead: {"$eq": null} is "has no value", {"$ne": null} is '
@@ -1324,8 +1324,8 @@ const LIKE_DESCRIPTION =
     + 'Comparison is case-SENSITIVE, same contract '
     + 'as $contains (Q2 = A); $ilike is the case-insensitive twin. '
     + 'Answered by the SQL family (driver-sql, driver-sqlite-wasm, '
-    + 'driver-turso on both transports), by driver-memory and by '
-    + '@objectstack/formula. driver-mongodb, objectql `having` and '
+    + 'driver-turso on both transports) and by '
+    + '@objectstack/formula. objectql `having` and '
     + 'service-analytics REFUSE it in the INVALID_FILTER envelope rather than '
     + 'approximating it — see FILTER_OPERATORS for why it is staged out of that '
     + 'allowlist.';
@@ -1396,7 +1396,7 @@ export {
 const NULL_PREDICATE_DESCRIPTION =
   'Is-null check. `true` matches rows where the field is null, `false` matches rows '
   + 'where it is not null. Lowered to `IS NULL` (true) / `IS NOT NULL` (false) on the '
-  + 'SQL family and to `{ field: null }` (true) / `{ $ne: null }` (false) on MongoDB.';
+  + 'SQL family.';
 
 /**
  * The `describe()` `$exists` carries in both copies.
@@ -1411,8 +1411,7 @@ const EXISTS_PREDICATE_DESCRIPTION =
   'Has-a-value check — the exact inverse of `$null`. `true` matches rows where the '
   + 'field holds a value (`!= null`), `false` matches rows where it holds none. '
   + 'Portable across every backend the platform ships: lowered to `IS NOT NULL` (true) / '
-  + '`IS NULL` (false) on the SQL family and to `{ $ne: null }` (true) / '
-  + '`{ $eq: null }` (false) on MongoDB.';
+  + '`IS NULL` (false) on the SQL family.';
 
 /**
  * [#20311] The `describe()` `$empty` carries in both copies — and it IS the

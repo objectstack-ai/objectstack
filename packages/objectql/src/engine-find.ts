@@ -381,8 +381,7 @@ export class FindFacet {
    * - `orderBy[]` nodes through `SortNodeSchema` — fills `order: 'asc'`, the
    *   query path's one declared default. Measured before the flip: every
    *   driver already coalesces a missing `order` to `'asc'` (`sql-driver.ts`
-   *   `s.order || 'asc'`, `memory-driver.ts`, `mongodb-driver.ts`,
-   *   `remote-transport.ts` likewise), so the filled value changes no query's
+   *   `s.order || 'asc'`, `remote-transport.ts` likewise), so the filled value changes no query's
    *   answer — it makes the AST say what the drivers were already assuming.
    *   Parsing also applies the node's declared strictness to type-BYPASSING
    *   callers: an unknown sort key, or the retired `direction` spelling, is

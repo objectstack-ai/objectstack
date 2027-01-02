@@ -23,7 +23,7 @@
  *   (at the read committed every engine unit asks for, `begin-unit.ts`, and on
  *   MySQL at repeatable read too).
  *
- * Where no lock can be held (memory, MongoDB, remote libSQL, a federated
+ * Where no lock can be held (remote libSQL, a federated
  * object) the read is a plain one. That closes the time the hooks and the
  * validation take, and leaves the moment between it and the statement.
  *
