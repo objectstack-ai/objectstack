@@ -75,34 +75,45 @@ export async function detailCompanyPart(
   return own === undefined ? company : { $or: [company, own] };
 }
 
+type DetailChainHost = Pick<DetailCompanyHost, 'resolveCbpRelation'> & {
+  declaresControlledByParent: SecurityPlugin['declaresControlledByParent'];
+  detailCompanyPart: SecurityPlugin['detailCompanyPart'];
+};
+
 /**
- * Is this principal held to a company on `object`, or on a master above it, and
+ * Is this principal held to a company on `object`, or on a master above it? The
+ * masters above count because a detail of a detail is read through them: their
+ * company keeps its row back too.
+ */
+export async function heldToADetailCompany(
+  this: DetailChainHost,
+  object: string,
+  context: any,
+  permissionSets: PermissionSet[],
+): Promise<boolean> {
+  const walked = new Set<string>();
+  for (let at: string | undefined = object; at !== undefined && !walked.has(at) && this.declaresControlledByParent(at);) {
+    walked.add(at);
+    if ((await this.detailCompanyPart(at, context, permissionSets)) !== null) return true;
+    at = this.resolveCbpRelation(at)?.master;
+  }
+  return false;
+}
+
+/**
+ * Is this principal held to a company there ({@link heldToADetailCompany}), and
  * does their own read not return the row? Asked for a write, so a read given for
  * reading alone does not count. A row that does not exist is answered as one
- * they cannot read.
- *
- * The masters above count because a detail of a detail is read through them: its
- * row is kept back by their company, and is answered by its own id, never by
- * the id of the master that keeps it.
+ * they cannot read, by its own id, never by the id of the master that keeps it.
  */
 export async function detailWithheldFromWriter(
-  this: Pick<DetailCompanyHost, 'readRowById' | 'resolveCbpRelation'> & {
-    declaresControlledByParent: SecurityPlugin['declaresControlledByParent'];
-    detailCompanyPart: SecurityPlugin['detailCompanyPart'];
-  },
+  this: DetailChainHost & Pick<DetailCompanyHost, 'readRowById'>,
   object: string,
   id: unknown,
   context: any,
   permissionSets: PermissionSet[],
 ): Promise<boolean> {
-  const walked = new Set<string>();
-  let held = false;
-  for (let at: string | undefined = object; at !== undefined && !held && !walked.has(at) && this.declaresControlledByParent(at);) {
-    walked.add(at);
-    held = (await this.detailCompanyPart(at, context, permissionSets)) !== null;
-    at = this.resolveCbpRelation(at)?.master;
-  }
-  if (!held) return false;
+  if (!(await heldToADetailCompany.call(this, object, context, permissionSets))) return false;
   const read = await askedByAWrite(() => readUnlessRefused(() => this.readRowById(object, id, context)));
   return read.refused || read.value == null;
 }

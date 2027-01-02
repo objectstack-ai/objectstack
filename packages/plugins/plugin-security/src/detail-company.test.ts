@@ -75,6 +75,12 @@ const SETS = [
     objects: Object.fromEntries([CUSTOMER, ...DETAILS].map((object) => [object, { ...CRUD, ...(object === CUSTOMER ? { allowDeleteOwn: true } : {}) }])),
   }),
   setOf('dwc_full_delete', { allowDelete: true }, { allowDelete: true }),
+  // Carries a rule of its own on what is changed and deleted, which every row meets.
+  PermissionSetSchema.parse({
+    ...setOf('dwc_ruled'),
+    rowLevelSecurity: [CUSTOMER, ...DETAILS].flatMap((object) => (['update', 'delete'] as const).map((operation) => (
+      { name: `dwc_${operation}_${object}`, object, operation, using: object === CUSTOMER ? "name == 'Shared'" : 'amount >= 1' }))),
+  }),
 ];
 
 interface Person { posts?: Array<[string, string]>; direct?: string; unit?: string; noCustomer?: true }
@@ -99,11 +105,13 @@ const PEOPLE: Record<string, Person> = {
   amy: { posts: [['dwc_seller', 'dwc_east']], unit: 'dwc_east' },
   owen: { posts: [['dwc_own_delete', 'dwc_east']], unit: 'dwc_east' },
   fred: { posts: [['dwc_full_delete', 'dwc_east']], unit: 'dwc_east' },
+  rita: { posts: [['dwc_ruled', 'dwc_east']], unit: 'dwc_east' },
+  rolf: { posts: [['dwc_ruled', 'dwc_group']], unit: 'dwc_group' },
   // Reads every quote, and may explain anybody.
   admin: { posts: [['dwc_admin', 'dwc_group']], unit: 'dwc_group' },
   keeper: {},
 };
-const READERS = Object.keys(PEOPLE).filter((name) => !['keeper', 'owen', 'fred', 'admin'].includes(name));
+const READERS = Object.keys(PEOPLE).filter((name) => !['keeper', 'owen', 'fred', 'rita', 'rolf', 'admin'].includes(name));
 
 const detail = (name: string, master: string, controlledByParent?: Row, required = true) => ({
   name, label: name, sharingModel: 'controlled_by_parent',
@@ -334,6 +342,67 @@ describe('[#48183] two companies: what is not read is not written', () => {
     await ql.update(QUOTE, { name: 'bulk' } as never, { where: { amount: 1 }, multi: true, context } as never);
     expect(keysOf(await driver.find(QUOTE, { where: { name: 'bulk' } } as never))).toEqual(sorted(...READS.ann!));
     await ql.update(QUOTE, { name: 'seed' } as never, { where: { amount: 1 }, multi: true, context: SYS } as never);
+  });
+
+  describe('a write by a condition that runs inside another', () => {
+    /** Runs `write` from a hook of a change `context` makes to another record. */
+    const inside = async (context: Row, write: (context: Row) => Promise<unknown>) => {
+      const packageId = 'test.detail-company.inside';
+      let ran = 0;
+      ql.registerHook('beforeUpdate', (async () => { ran += 1; await write(context); }) as never, { object: MEMO, packageId } as never);
+      try {
+        await ql.update(MEMO, { id: `${MEMO}-east`, name: 'seed' } as never, { context } as never);
+      } finally {
+        ql.unregisterHooksByPackage(packageId);
+      }
+      expect(ran).toBe(1);
+    };
+    const parentOf: Record<string, string> = { [LINE]: `${QUOTE}-`, [LEAF]: `${MIDDLE}-` };
+    /** One row of each company, for one test. `created_by` is what the platform's own floor goes by. */
+    const scene = async (object: string, createdBy: string) => {
+      for (const key of KEYS) {
+        await store(object, {
+          id: `${object}-in-${key}`, name: 'seed', amount: 7, owner_id: 'keeper', created_by: createdBy, owning_company_id: MARK[key],
+          parent: parentOf[object] ? `${parentOf[object]}${key}` : 'shared',
+        });
+      }
+    };
+    const left = async (object: string, where: Row) => keysOf(await driver.find(object, { where: { amount: 7, ...where } } as never));
+    const clear = async (object: string) => {
+      for (const { id } of await driver.find(object, { where: { amount: 7 } } as never) as Row[]) await driver.delete(object, id);
+    };
+    const mine = sorted('east', 'group');
+    const others = sorted('south', 'none');
+
+    it.each([['rita', 'keeper'], ['ann', 'ann']])('takes the rows that are read, for %s', async (name, createdBy) => {
+      const context = await as(name);
+      for (const object of [QUOTE, LINE, LEAF]) {
+        await scene(object, createdBy);
+        await inside(context, (own) => ql.update(object, { name: 'bulk' } as never, { where: { amount: 7 }, multi: true, context: own } as never));
+        expect.soft(await left(object, { name: 'bulk' }), `${object} change`).toEqual(mine);
+        await inside(context, (own) => ql.delete(object, { where: { amount: 7 }, multi: true, context: own } as never));
+        expect.soft(await left(object, {}), `${object} deletion`).toEqual(others);
+        await clear(object);
+      }
+    });
+
+    it('for whoever acts for a person, those the person reads', async () => {
+      const context = { ...(await as('rolf')), onBehalfOf: { userId: 'rita' } };
+      await scene(QUOTE, 'keeper');
+      await inside(context, (own) => ql.update(QUOTE, { name: 'bulk' } as never, { where: { amount: 7 }, multi: true, context: own } as never));
+      expect(await left(QUOTE, { name: 'bulk' })).toEqual(mine);
+      await clear(QUOTE);
+    });
+
+    it.each([['rita', PLAIN], ['rolf', QUOTE]])('is as it was for %s on %s, which no company holds', async (name, object) => {
+      const context = await as(name);
+      await scene(object, 'keeper');
+      await inside(context, (own) => ql.update(object, { name: 'bulk' } as never, { where: { amount: 7 }, multi: true, context: own } as never));
+      expect(await left(object, { name: 'bulk' })).toEqual(sorted(...KEYS));
+      await inside(context, (own) => ql.delete(object, { where: { amount: 7 }, multi: true, context: own } as never));
+      expect(await left(object, {})).toEqual([]);
+      await clear(object);
+    });
   });
 
   it('a line under another company\'s quote is refused as one under a quote that does not exist', async () => {

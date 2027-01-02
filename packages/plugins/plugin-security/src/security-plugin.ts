@@ -20,7 +20,7 @@ import {
   resolveWriteEpochSource,
   type WriteEpochSource,
 } from './write-epoch-source.js';
-import { detailCompanyPart, detailWithheldFromWriter, type DetailCompanyHost } from './detail-company.js';
+import { detailCompanyPart, detailWithheldFromWriter, heldToADetailCompany, type DetailCompanyHost } from './detail-company.js';
 import { CompanyDepth, type CompanyDepthHost } from './company-depth.js';
 import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } from './permission-evaluator.js';
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
@@ -2541,7 +2541,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'heldToADetailCompany' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
@@ -2559,6 +2559,7 @@ export class SecurityPlugin implements Plugin {
         computeWriteCheckFilter: (...a) => this.computeWriteCheckFilter(...a),
         controlledByParentReadFilter: (...a) => this.controlledByParentReadFilter(...a),
         detailWithheldFromWriter: (...a) => this.detailWithheldFromWriter(...a),
+        heldToADetailCompany: (...a) => this.heldToADetailCompany(...a),
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         delegatorOwnWriteFloorOptions: (...a) => this.delegatorOwnWriteFloorOptions(...a),
         engineOperationScope: this.engineOperationScope,
@@ -5919,6 +5920,15 @@ export class SecurityPlugin implements Plugin {
   /** [#48183] What a detail held to its own company asks of a row beside its master (`detail-company.ts`). */
   private detailCompanyPart(object: string, context: any, permissionSets: PermissionSet[]): Promise<Record<string, unknown> | null> {
     return detailCompanyPart.call(this.detailCompanyHost(), object, context, permissionSets);
+  }
+
+  /** [#48183] Is this person held to a company on the object, or on a master above it (`detail-company.ts`)? */
+  private heldToADetailCompany(object: string, context: any, permissionSets: PermissionSet[]): Promise<boolean> {
+    return heldToADetailCompany.call({
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+      detailCompanyPart: (...a) => this.detailCompanyPart(...a),
+    }, object, context, permissionSets);
   }
 
   /** [#48183] Does that keep the row from this writer (`detail-company.ts`)? */

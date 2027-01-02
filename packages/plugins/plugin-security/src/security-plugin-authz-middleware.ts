@@ -688,6 +688,7 @@ export interface AuthzMiddlewareHost {
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   detailWithheldFromWriter: SecurityPlugin['detailWithheldFromWriter'];
+  heldToADetailCompany: SecurityPlugin['heldToADetailCompany'];
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
   computeTenantLayer0Only: SecurityPlugin['computeTenantLayer0Only'];
@@ -753,7 +754,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'heldToADetailCompany' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -3537,6 +3538,23 @@ export function registerAuthzMiddleware(
             predicateRecordAccessIds = relief.recordAccessIds;
           }
         }
+      }
+      // [#48183] A write by a condition that runs inside another operation, on
+      // a detail held to its own company or on a detail under one: it takes the
+      // rows the person reads, as the one they address does, on the gate's own
+      // row list where step 2.8 read one. Nothing else of the addressed write
+      // is asked, and a nested write on any other object is left as it was. The
+      // engine's own cascade takes the rows under the master it deletes.
+      else if (
+        nestedInOperation &&
+        !opCtx.cascadeDelete &&
+        this.addressedPredicateWrite(opCtx, false, engineReferentialWrite) &&
+        ((await this.heldToADetailCompany(opCtx.object, opCtx.context, permissionSets)) ||
+          (delegatorSets !== null && delegatorSets !== undefined &&
+            (await this.heldToADetailCompany(opCtx.object, delegatorContext, delegatorSets))))
+      ) {
+        const judged = predicateWriteRowIdsJudgedByMasterGate(opCtx);
+        extra.push(judged ? { id: { $in: [...judged] } } : await this.readableRowsScopeForPredicateWrite(opCtx));
       }
       // [#15813 / ADR-0131 D8] RECORD the Layer 0 verdict on the operation —
       // the seam ruled on #15706 (option (i)): the wall states what it
