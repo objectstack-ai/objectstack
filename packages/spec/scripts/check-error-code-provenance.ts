@@ -397,7 +397,7 @@ function run(report: boolean): number {
 // ⛔ AN EXIT CODE IS NOT A HANDSHAKE, and in this file that is worth spelling
 // out, because the code travels further than it does in the template this is
 // copied from: `selfTest()` RETURNS a number and the dispatch hands it straight
-// to `process.exit()`. A 0 rides that path just as happily when it comes from a
+// to `process.exitCode`. A 0 rides that path just as happily when it comes from a
 // `return` placed above the verdict — printing nothing, exiting 0, reporting a
 // self-test that never finished as one that passed. The flag is the thing an
 // early return cannot carry with it.
@@ -659,12 +659,13 @@ function selfTest(): number {
   return 0;
 }
 
+// `process.exitCode`, and no `process.exit()` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const args = process.argv.slice(2);
   if (args.includes('--self-test')) {
     const selfTestCode = selfTest();
     // The handshake. Without it a `return` above the verdict prints nothing and
-    // hands back a 0 that travels `selfTest()` → `process.exit()` unchanged,
+    // hands back a 0 that travels `selfTest()` → `process.exitCode` unchanged,
     // reporting a self-test that never finished as one that passed. The
     // self-test's own exit code stays load-bearing — this only refuses to
     // believe a SILENT one.
@@ -676,7 +677,8 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(
       );
       process.exit(1);
     }
-    process.exit(selfTestCode);
+    process.exitCode = selfTestCode;
+  } else {
+    process.exitCode = run(args.includes('--report'));
   }
-  process.exit(run(args.includes('--report')));
 }

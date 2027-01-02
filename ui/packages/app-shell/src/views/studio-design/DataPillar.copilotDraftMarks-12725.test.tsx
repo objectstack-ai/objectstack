@@ -89,7 +89,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 // The console's preview and authoring code loads `@objectstack/lint` lazily;
 // warmed here so its first load is paid at import, not inside a test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
@@ -241,6 +244,22 @@ describe('Data pillar field properties — a copilot write while the field is op
     expect(within(open).getByDisplayValue('Counts each renewal')).toBeInTheDocument();
     expect(await screen.findByText('Impact scope')).toBeInTheDocument();
     expect(draftReadsOf('showcase_task')).toBe(before + 1);
+  });
+
+  it('a second pulse before the first re-read has landed keeps the field properties open too (objectstack#48074)', async () => {
+    await openRail('Renewals', 'renewal_count');
+    serveCopilotDraft();
+    let land = (): void => {};
+    const read = mockClient.getDraft.getMockImplementation()!;
+    mockClient.getDraft.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return read();
+    });
+    await copilotPulse();
+    await copilotPulse();
+    expect(await screen.findByText('Impact scope')).toBeInTheDocument();
+    await act(async () => land());
+    expect(within(screen.getByTestId('data-field-inspector')).getByDisplayValue('renewal_count')).toBeInTheDocument();
   });
 
   it('a re-read that no longer has the open field closes its properties', async () => {

@@ -130,6 +130,7 @@ import { registerMetadataInspector } from '../metadata-admin/inspector-registry'
 import { FlowPreview } from '../metadata-admin/previews/FlowPreview';
 import { FlowInspector } from '../metadata-admin/inspectors/FlowInspector';
 import { t, tFormat } from '../metadata-admin/i18n';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The source under test reaches these dynamic imports (the command palette's
 // record preview, the drafts panel's lint, the code editor): their first load
@@ -363,4 +364,118 @@ describe('Flows — the AI assistant’s unpublished draft (objectstack#36511 it
     await waitFor(() => expect(mockClient.getDraft).toHaveBeenCalled());
     expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull();
   }, 40_000);
+});
+
+describe('Flows — what is published elsewhere shows on the open flow (objectstack#48074)', () => {
+  const canvas = (id: string) => document.querySelector(`[data-node-id="${id}"]`);
+  const select = (id: string) => fireEvent.click(canvas(id)!.querySelector('[role="button"]') as HTMLElement);
+  const labelBox = () => within(screen.getByTestId('auto-config-aside')).findByLabelText('Label', undefined, { timeout: 8000 });
+  const pulse = () => act(async () => emitMetadataRefresh());
+  /** Another writer publishes the flow with the steps `steps` names, each by its label. */
+  const publishElsewhere = (steps: Record<string, string>) =>
+    server.active.set(`flow/${FLOW.name}`, {
+      ...JSON.parse(JSON.stringify(FLOW)),
+      nodes: Object.entries(steps).map(([id, label]) => ({ id, type: id === 'start' ? 'start' : 'end', label })),
+      edges: 'end' in steps ? FLOW.edges : [],
+    });
+  /** The next layered read of the flow answers when the returned function is called. */
+  function holdNextRead(): () => void {
+    let land = (): void => {};
+    const read = mockClient.layered.getMockImplementation()!;
+    mockClient.layered.mockImplementationOnce(async (type: string, name: string) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return read(type, name);
+    });
+    return () => land();
+  }
+
+  it('the canvas and the open step follow, and the step stays open; one that is gone closes', async () => {
+    await openFlow();
+    select('end');
+    expect(await labelBox()).toHaveValue('End');
+
+    publishElsewhere({ start: 'Kick-off', end: 'Done' });
+    await pulse();
+    await waitFor(() => expect(canvas('start')).toHaveTextContent('Kick-off'));
+    expect(await labelBox()).toHaveValue('Done');
+    const close = () => within(screen.getByTestId('auto-config-aside')).queryByRole('button', { name: en('engine.studio.deselect') });
+    expect(close()).not.toBeNull();
+
+    publishElsewhere({ start: 'Kick-off' });
+    await pulse();
+    await waitFor(() => expect(canvas('end')).toBeNull());
+    expect(close(), 'the flow\'s own settings are open again').toBeNull();
+  }, 30_000);
+
+  it('the open connection stays open too, until it is gone', async () => {
+    await openFlow();
+    const line = await waitFor(() => {
+      const title = [...document.querySelectorAll('path > title')].find((el) => el.textContent === 'Start → End');
+      expect(title).toBeDefined();
+      return title!.parentElement!;
+    });
+    fireEvent.click(line);
+    await screen.findByTestId('flow-edge-condition', undefined, { timeout: 8000 });
+    publishElsewhere({ start: 'Kick-off', end: 'Done' });
+    await pulse();
+    await waitFor(() => expect(canvas('start')).toHaveTextContent('Kick-off'));
+    expect(screen.getByTestId('flow-edge-condition')).toBeInTheDocument();
+    publishElsewhere({ start: 'Kick-off' });
+    await pulse();
+    await waitFor(() => expect(canvas('end')).toBeNull());
+    expect(screen.queryByTestId('flow-edge-condition')).toBeNull();
+  }, 30_000);
+
+  it('a second signal before the first read has landed keeps the step open too', async () => {
+    await openFlow();
+    select('end');
+    await labelBox();
+    publishElsewhere({ start: 'Kick-off', end: 'Done' });
+    const land = holdNextRead();
+    await pulse();
+    await pulse();
+    await waitFor(() => expect(canvas('start')).toHaveTextContent('Kick-off'));
+    await act(async () => land());
+    expect(await labelBox()).toHaveValue('Done');
+  }, 30_000);
+
+  it('an unsaved edit stays, whether it was made before the signal or while the flow is read; after Cancel the flow is the published one', async () => {
+    await openFlow();
+    publishElsewhere({ start: 'Kick-off', end: 'Done' });
+    const land = holdNextRead();
+    await pulse();
+    await editStartLabel('Mine');
+    await act(async () => land());
+    await screen.findByTestId('studio-save');
+    expect(canvas('start')).toHaveTextContent('Mine');
+    expect(canvas('end')).toHaveTextContent('End');
+
+    const reads = mockClient.layered.mock.calls.length;
+    await pulse();
+    expect(mockClient.layered.mock.calls.length, 'nothing is read over an unsaved edit').toBe(reads);
+    await pressStudioCancel();
+    await waitFor(() => expect(canvas('start')).toHaveTextContent('Kick-off'));
+  }, 30_000);
+
+  it('a read that fails leaves the open flow as it was; the first read of a page still says that it failed, until one lands', async () => {
+    await openFlow();
+    mockClient.layered.mockRejectedValueOnce(new Error('offline'));
+    await pulse();
+    await waitFor(() => expect(mockClient.layered.mock.results.length).toBeGreaterThan(1));
+    expect(canvas('start')).toHaveTextContent('Start');
+    expect(screen.queryByText(/offline/)).toBeNull();
+    cleanup();
+
+    const land = holdNextRead();
+    mount();
+    await waitFor(() => expect(mockClient.listResponse).toHaveBeenCalled());
+    await waitFor(() => expect(mockClient.layered).toHaveBeenCalled());
+    mockClient.layered.mockRejectedValueOnce(new Error('offline'));
+    await pulse();
+    await act(async () => land());
+    expect(await screen.findByText(/offline/, undefined, { timeout: 8000 })).toBeInTheDocument();
+    await pulse();
+    await waitFor(() => expect(canvas('start')).toHaveTextContent('Start'));
+    expect(screen.queryByText(/offline/)).toBeNull();
+  }, 30_000);
 });

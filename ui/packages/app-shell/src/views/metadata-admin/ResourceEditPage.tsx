@@ -491,6 +491,17 @@ function holdsNoLayer(layered: MetadataLayered<unknown> | null): boolean {
 }
 
 /**
+ * Whether the published item is another one than the page loaded
+ * (objectstack#48074): the stored row by its version, and what the package's
+ * files hold by its text, which a development server takes over from a
+ * recompiled package. `null` for either (not loaded, not answered) says nothing.
+ */
+function publishedItemMoved(loaded: MetadataLayered<unknown> | null, served: MetadataLayered<unknown> | null): boolean {
+  if (!loaded || !served) return false;
+  return loaded.overlayVersion !== served.overlayVersion || JSON.stringify(loaded.code) !== JSON.stringify(served.code);
+}
+
+/**
  * Decide whether the validation-diagnostics banner should render at all.
  *
  * The gate has two reasons to stay hidden:
@@ -3328,7 +3339,10 @@ function MetadataResourceEditPageImpl({
   // `PENDING_DRAFTS_POLL_MS` poll finds the ledger moved (objectstack#32592
   // phase 1), and every publish path in this tab sends it too. On a pulse the
   // page reads the item's own draft once, at the address its saves write, and
-  // acts only when the draft's presence differs from what the page shows:
+  // acts only when the draft's presence differs from what the page shows, or,
+  // with no draft, the published item does (objectstack#48074: `os push`, which
+  // leaves no draft). A pulse sent while this page itself writes asks for the
+  // draft alone: that write reads the published item back where it changes it.
   //  - no unsaved edit: the page's own load re-runs, so the buffer, the layers,
   //    both pins and the marks are the server's again;
   //  - unsaved edits: ⛔ the buffer is never replaced. A draft that went away
@@ -3337,6 +3351,10 @@ function MetadataResourceEditPageImpl({
   //    a draft that appeared shows nothing yet. Either way the load re-runs
   //    once the page holds no unsaved edit (`outsideDraftBehind`, declared beside
   //    `hasDraft`: the load clears it).
+  // ⛔ A published change under a pending draft never re-runs the load: the
+  // load pins the draft's publish to the published version it reads, and the
+  // publish would then replace that change without a question. Left alone, it
+  // meets the conflict dialog.
   // A pulse that arrives while the page loads, saves, publishes or discards is
   // checked after that settles; an unchanged answer changes nothing.
   // objectstack#44285 — a page whose load got no answer runs that load again on
@@ -3344,14 +3362,20 @@ function MetadataResourceEditPageImpl({
   // (a re-read of the same item failed under them) hold it the same way. A
   // client that was never answered is replaced on the same pulse
   // (`useMetadataClient`), and that alone starts the load.
-  const [outsidePulse, setOutsidePulse] = React.useState(0);
-  const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
-  React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
-  const outsideCheckHeld = createMode || loading || saving || publishing || discardingAiDraft;
+  const [outsidePulse, setOutsidePulse] = React.useState({ sent: 0, byOthers: 0 });
+  const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(outsidePulse);
+  const ownWrite = saving || publishing || discardingAiDraft;
+  const ownWriteRef = React.useRef(ownWrite);
+  ownWriteRef.current = ownWrite;
+  React.useEffect(() => subscribeMetadataRefresh(() => {
+    const byOthers = ownWriteRef.current ? 0 : 1;
+    setOutsidePulse((prev) => ({ sent: prev.sent + 1, byOthers: prev.byOthers + byOthers }));
+  }), []);
+  const outsideCheckHeld = createMode || loading || ownWrite;
   // A change seen under unsaved edits, and the page now holds none.
   const outsideRelease = outsideDraftBehind && !isDirty;
   React.useEffect(() => {
-    if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
+    if ((outsidePulse.sent === outsidePulseChecked.sent && !outsideRelease) || outsideCheckHeld || !name) return;
     let cancelled = false;
     const pulse = outsidePulse;
     if (unloadedBy) {
@@ -3363,6 +3387,20 @@ function MetadataResourceEditPageImpl({
     }
     void (async () => {
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
+      // A refused read (403) and a failed one (no answer, no pin) say nothing
+      // about the draft: the page keeps what it shows. "No draft" is a `null`
+      // answer pinned `If-None-Match: *` (`draftPinOf`).
+      const unread = 'refused' in read || (read.answer === null && read.pin === null);
+      const pending = !('refused' in read) && !!extractDraftBody(read.answer);
+      // No draft, here or there: the page shows the published item, asked for
+      // at the address of its load. A failed read says nothing about it.
+      const ownPulse = pulse.byOthers === outsidePulseChecked.byOthers;
+      const served = cancelled || outsideRelease || ownPulse || unread || hasDraft || pending
+        ? null
+        : await client.layered<any>(type, name, {
+            ...(ownerPackageId ? { packageId: ownerPackageId } : {}),
+            ...(bundleMember ? { member: bundleMember } : {}),
+          }).catch(() => null);
       if (cancelled) return;
       setOutsidePulseChecked(pulse);
       // The load reads the item as it is now. The flag is cleared here, not by
@@ -3373,12 +3411,7 @@ function MetadataResourceEditPageImpl({
         setReloadKey((k) => k + 1);
         return;
       }
-      // A refused read (403) and a failed one (no answer, no pin) say nothing
-      // about the draft: the page keeps what it shows. "No draft" is a `null`
-      // answer pinned `If-None-Match: *` (`draftPinOf`).
-      if ('refused' in read || (read.answer === null && read.pin === null)) return;
-      const pending = !!extractDraftBody(read.answer);
-      if (pending === hasDraft) return;
+      if (unread || (pending === hasDraft && !publishedItemMoved(layered, served))) return;
       if (!isDirty) {
         setReloadKey((k) => k + 1);
         return;
@@ -3393,7 +3426,7 @@ function MetadataResourceEditPageImpl({
     return () => {
       cancelled = true;
     };
-  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty, unloadedBy]);
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, ownerPackageId, bundleMember, hasDraft, layered, isDirty, unloadedBy]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item
