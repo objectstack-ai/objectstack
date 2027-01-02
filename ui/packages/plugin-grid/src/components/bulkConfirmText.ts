@@ -6,10 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { fillTemplateHoles, hasTemplateHoles } from '@object-ui/core';
+import { fillTemplateHoles, hasTemplateHoles, replaceBulkConfirmSums } from '@object-ui/core';
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
-import { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '@objectstack/spec/browser-safe';
+import { BULK_CONFIRM_COUNT_ROOT, BULK_CONFIRM_SUM_ROOT, bulkConfirmTemplateRoots } from '@objectstack/spec/browser-safe';
 import { isLookupishParam } from './bulkParamToField';
+import { bulkConfirmSumText, type BulkConfirmSumSource } from './bulkConfirmSums';
 
 /**
  * The text a bulk action's `confirmText` carries: the string itself, or the
@@ -56,6 +57,8 @@ export interface BulkConfirmScope {
    * → record id → name. Filled lazily once the step opens.
    */
   lookupLabels?: Record<string, Record<string, string>>;
+  /** What a `{{ sum.<field> }}` hole totals: the run's records and the object's fields (objectstack#48142). */
+  sums?: BulkConfirmSumSource;
 }
 
 /**
@@ -137,6 +140,11 @@ export function bulkConfirmTemplateScope(scope: BulkConfirmScope): Record<string
  * that a `{{ amount | currency }}` hole with no argument formats in, on
  * `fillTemplateHoles`'s own currency channel. Absent, such a sentence is shown
  * as written.
+ *
+ * `{{ sum.<field> }}` is the total of that field over the run's records
+ * ({@link bulkConfirmSumText}), finished text already: a formatter on it is
+ * ignored, because one would read the text back as a number (`1.234` in German
+ * is 1,234) or stamp a second currency on it.
  */
 export function bulkConfirmText(
   confirmText: BulkActionDef['confirmText'] | null | undefined,
@@ -146,5 +154,11 @@ export function bulkConfirmText(
 ): string | undefined {
   const source = bulkConfirmTextSource(confirmText);
   if (source === undefined || !hasTemplateHoles(source)) return source;
-  return fillTemplateHoles(source, bulkConfirmTemplateScope(scope), locale, currency);
+  const sums: string[] = [];
+  const withSums = replaceBulkConfirmSums(source, scope.params, (field) => {
+    sums.push(bulkConfirmSumText(field, scope.sums ?? { rows: [] }, locale ?? 'en-US', currency));
+    return `{{ ${BULK_CONFIRM_SUM_ROOT}[${sums.length - 1}] }}`;
+  });
+  const roots = bulkConfirmTemplateScope(scope);
+  return fillTemplateHoles(withSums, sums.length > 0 ? { ...roots, [BULK_CONFIRM_SUM_ROOT]: sums } : roots, locale, currency);
 }

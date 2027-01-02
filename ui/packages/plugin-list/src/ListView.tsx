@@ -89,7 +89,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { bulkConfirmSumFields, type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -4290,6 +4290,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // `Cannot access 'perms' before initialization` — not a stale value, a crash.
   const perms = usePermissions();
 
+  // The fields a bulk confirm sentence totals, by content (objectstack#48142).
+  const bulkTotalledKey = bulkConfirmSumFields(schema.bulkActionDefs).join(',');
+
   // Auto-compute $expand fields from objectDef (lookup / master_detail).
   //
   // Important: include not only the user-declared `schema.columns` (table
@@ -4398,6 +4401,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       for (const f of [declaredNameField(objectDef), ...(Array.isArray(highlights) ? highlights : [])]) {
         if (typeof f === 'string' && f) collected.add(f);
       }
+      // objectstack#48142: an amount a bulk confirm sentence totals, the same.
+      for (const read of shownRecordCurrencyReads(bulkTotalledKey.split(','), objectDef?.fields)) {
+        if (read.expand) collected.add(read.field);
+      }
     }
     const augmented = collected.size > 0 ? Array.from(collected) : undefined;
     // objectstack#34807 — a draft-only lookup is not expanded: the data door
@@ -4448,6 +4455,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     schema.timeline,
     schema.gantt,
     schema.map,
+    bulkTotalledKey,
     perms,
     schema.objectName,
     draftOnlyFields,
@@ -5097,7 +5105,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // path's `master_detail` arrives with the expand roots above.
           // The amount a board totals on each lane (`summarizeField`) reads its
           // cards' codes too, whether or not a card shows it (objectstack#44733).
-          const laneTotalled = [schema.kanban?.summarizeField];
+          // So does a bulk confirm sentence its selected rows' (objectstack#48142).
+          const laneTotalled = [schema.kanban?.summarizeField, ...bulkConfirmSumFields(schema.bulkActionDefs)];
           for (const columns of [listColumns, laneTotalled]) {
             for (const read of shownRecordCurrencyReads(columns, objectDef?.fields)) {
               if (!read.expand) addSpeculative(read.field);

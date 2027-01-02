@@ -334,7 +334,7 @@ export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS, RECORD_QUICK_ACTIONS
 export { isBrowserTimeZoneName } from '../ui/action-target-context';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
-export { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';
+export { BULK_CONFIRM_COUNT_ROOT, BULK_CONFIRM_SUM_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
 export { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from '../ui/dashboard-date-range-default';
 export { defaultRecordPageObject } from '../ui/default-record-page';
