@@ -66,7 +66,7 @@ async function boot(active: AuthOrganization | null) {
     <MemoryRouter>
       <AuthProvider authUrl="/api/auth" client={createServer(active)}>
         <Probe />
-        <WorkspaceSwitcherMenu isGroupPosture={false} />
+        <WorkspaceSwitcherMenu />
       </AuthProvider>
     </MemoryRouter>,
   );

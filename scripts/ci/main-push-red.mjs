@@ -20,11 +20,21 @@
 //   red, attempt 1                     re-run the failed jobs ONCE, write nothing
 //   red, attempt 2 or later            file the card, or add a row to the open one
 //   attempt 1, but no re-run started   file at once, and the row says why
-//   a later attempt that was CANCELLED file at once, from the newest attempt that
-//                                      was not cancelled, when that one ended red:
+//   attempt 1 was STOPPED              nothing: the next push run tests its commits too
+//   a later attempt that was STOPPED   file at once, from the newest attempt that
+//                                      was not stopped, when that one ended red:
 //                                      the re-run never answered, and nobody else
 //                                      reads that red
 //   run in progress again              nothing: that attempt's own end is read
+//
+// An attempt that ends `cancelled` is one of two things, and only the annotations
+// of its cancelled jobs tell which. A person or a newer run STOPPED it: no answer.
+// Or a job met its own `timeout-minutes`: nobody stopped it, and a job of the two
+// suites that was cut off is as red as a failed one. `CI` run 52266300359 ended so
+// (`Test Core (8/14)`, attempt 1, 2026-12-28) and nobody was told. Jobs that name
+// neither cause turn this step red, unless an older attempt is red to file from.
+// Why a first try was cancelled is read only if a job of the two suites is red or
+// cancelled. If none is, the attempt counts as no answer, and nothing follows.
 //
 // The second reading is the same workflow, started by the `completed` event of
 // attempt 2. ⛔ The re-run must therefore not be asked for with the job's own
@@ -49,7 +59,7 @@ import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { cardCallbacks, fileCardStep } from './scheduled-full-run-card.mjs';
-import { cancelCauses, fileOrRefreshCard, firstParentLine, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase, unexplainedCancel } from './scheduled-full-run.mjs';
+import { cancelCauses, fileOrRefreshCard, firstParentLine, jobsOverTheirLimit, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase, unexplainedCancel } from './scheduled-full-run.mjs';
 
 /** The two suites this reader owns: an aggregate (`Test Core`) or a shard (`Test Core (3/14)`). */
 export const TEST_JOB = /^(Test Core|Test UI)(?: \(\d+\/\d+\))?$/;
@@ -95,33 +105,27 @@ export function redJobs(jobs, overLimit = []) {
 }
 
 /** The red jobs of the two suites this file's push half owns. */
-export function redTestJobs(jobs) {
-  return redJobs((jobs ?? []).filter((job) => TEST_JOB.test(String(job.name)))).map((job) => ({ ...job, suite: TEST_JOB.exec(job.name)[1] }));
+export function redTestJobs(jobs, overLimit = []) {
+  return redJobs((jobs ?? []).filter((job) => TEST_JOB.test(String(job.name))), overLimit).map((job) => ({ ...job, suite: TEST_JOB.exec(job.name)[1] }));
 }
 
-/** A re-run that ended without an answer. A cancelled FIRST attempt is a replaced or stopped run, and no red. */
-const cancelledRerun = (run) => run.run_attempt > 1 && run.status === 'completed' && run.conclusion === 'cancelled';
-
 /**
- * What to do about a run, from its live record and its latest attempt's jobs.
- * `answered` is the newest attempt that was not cancelled, `{ run, jobs }`, read
- * only for a re-run that was; null when somebody stopped every attempt. A
- * stopped attempt is never the red: its `Test Core` can be red over cancelled
- * shards with no test failed (run 51243131757, attempt 1).
+ * What to do about a run, from its live record and the red jobs of its latest
+ * attempt: `reds`, or null when that attempt gave no answer (`readReds`).
+ * `answered` is the newest attempt before it that gave one, `{ attempt, reds }`,
+ * read only for a re-run without an answer; null when there is none. `noAnswer`
+ * on the verdict says that its reds are the older attempt's.
  */
-export function judgePushRed({ run, jobs, answered = null }) {
+export function judgePushRed({ run, reds, answered = null }) {
   if (run.status !== 'completed') return { act: 'none', why: `attempt ${run.run_attempt} is ${run.status}; its own end is read`, reds: [] };
-  if (cancelledRerun(run)) {
+  if (reds === null) {
+    if (run.run_attempt === 1) return { act: 'none', why: 'the run was cancelled, and neither suite was cut off at its time limit', reds: [] };
     if (!answered) return { act: 'none', why: `all ${run.run_attempt} attempts were cancelled; none answered`, reds: [] };
-    const { run_attempt: attempt, conclusion } = answered.run;
-    const reds = RED_CONCLUSIONS.includes(conclusion) ? redTestJobs(answered.jobs) : [];
-    return reds.length === 0
-      ? { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and neither suite was red on attempt ${attempt}, the last to answer`, reds }
-      : { act: 'file', why: `red on attempt ${attempt}, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds };
+    return answered.reds.length === 0
+      ? { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and neither suite was red on attempt ${answered.attempt}, the last to answer`, reds: [] }
+      : { act: 'file', why: `red on attempt ${answered.attempt}, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds: answered.reds, noAnswer: true };
   }
-  if (!RED_CONCLUSIONS.includes(run.conclusion)) return { act: 'none', why: `the run now concludes ${run.conclusion}`, reds: [] };
-  const reds = redTestJobs(jobs);
-  if (reds.length === 0) return { act: 'none', why: 'neither Test Core nor Test UI is red', reds };
+  if (reds.length === 0) return { act: 'none', why: `the run concludes ${run.conclusion}; neither Test Core nor Test UI is red`, reds };
   return run.run_attempt === 1
     ? { act: 'rerun', why: 'first red of this run', reds }
     : { act: 'file', why: `red again on attempt ${run.run_attempt}`, reds };
@@ -216,7 +220,7 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
     '- Fix or revert within 2 hours.',
     '- ⛔ Never skip, narrow or delete the failing test to make the push run green.',
-    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
+    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. A job for which a row names no file closes on a green 4-hourly full run alone. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
     '- A red after the card is closed files a new card.',
     '',
     ROWS_HEADING,
@@ -250,13 +254,51 @@ async function readJobs({ github, owner, repo, runId, attempt = null }) {
   throw new Error(`run ${runId} lists ${JOB_PAGES * 100} jobs or more; its reds were not all read`);
 }
 
-/** The newest attempt before a cancelled re-run that was not cancelled itself, with its jobs; null when there is none. */
+/**
+ * The red jobs of the two suites on one ended attempt; null when it gave no
+ * answer. That is an attempt that a person or a newer run stopped; one whose
+ * limit was met by a job outside the two suites while a job of theirs was
+ * stopped and none is red; and a first try on which no job of the two suites is
+ * red or cancelled, whose cause is not read. Throws when a cancelled attempt's
+ * cause is read and no job says why (`jobsOverTheirLimit`).
+ */
+async function readReds({ github, owner, repo, run, jobs }) {
+  if (run.conclusion !== 'cancelled') return RED_CONCLUSIONS.includes(run.conclusion) ? redTestJobs(jobs) : [];
+  // A push run that a newer one replaced while it waited has no job at all.
+  if (jobs.length === 0) return null;
+  // No job of the two suites was cancelled or is red: why the run ended is another reader's question.
+  const open = (job) => TEST_JOB.test(String(job.name)) && [...RED_CONCLUSIONS, 'cancelled'].includes(job.conclusion);
+  if (run.run_attempt === 1 && !jobs.some(open)) return null;
+  const over = await jobsOverTheirLimit({ github, owner, repo, run, jobs });
+  if (over.length === 0) return null;
+  // `Test Core` reds over shards that somebody stopped with no test failed (run
+  // 51243131757, attempt 1), so here an aggregate alone is no red if a shard was.
+  const stopped = (job) => jobs.some((leg) => leg.conclusion === 'cancelled' && leg.name.startsWith(`${job.name} (`));
+  const reds = redTestJobs(jobs, over).filter((job) => !stopped(job));
+  // "Nothing red" is an answer only if no job of the two suites was stopped.
+  const unanswered = jobs.some((job) => TEST_JOB.test(String(job.name)) && job.conclusion === 'cancelled' && !over.some((cut) => cut.id === job.id));
+  return reds.length === 0 && unanswered ? null : reds;
+}
+
+/**
+ * The newest attempt before a re-run without an answer that gave one; `answered`
+ * is null when there is none. `riddle` is why a cancelled attempt on the way there
+ * could not be read: it must not hide a red that is older still.
+ */
 async function lastAnswered({ github, owner, repo, run }) {
+  let riddle = null;
   for (let attempt = run.run_attempt - 1; attempt >= 1; attempt -= 1) {
     const { data } = await github.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: run.id, attempt_number: attempt });
-    if (data.conclusion !== 'cancelled') return { run: data, jobs: await readJobs({ github, owner, repo, runId: run.id, attempt }) };
+    try {
+      const jobs = await readJobs({ github, owner, repo, runId: run.id, attempt });
+      const reds = await readReds({ github, owner, repo, run: data, jobs });
+      if (reds) return { answered: { attempt, reds }, riddle };
+    } catch (error) {
+      if (data.conclusion !== 'cancelled') throw error;
+      riddle ??= error;
+    }
   }
-  return null;
+  return { answered: null, riddle };
 }
 
 /** Step 1, on the job's own token: read the run and its jobs, and set the output `act`. */
@@ -265,8 +307,22 @@ export async function judgeStep({ github, context, core }) {
   const runId = context.payload.workflow_run.id;
   const run = await readRun({ github, owner, repo, runId });
   const jobs = await readJobs({ github, owner, repo, runId });
-  const answered = cancelledRerun(run) ? await lastAnswered({ github, owner, repo, run }) : null;
-  const verdict = judgePushRed({ run, jobs, answered });
+  let [reds, answered, riddle] = [null, null, null];
+  if (run.status === 'completed') {
+    try {
+      reds = await readReds({ github, owner, repo, run, jobs });
+    } catch (error) {
+      riddle = error;
+    }
+    if (reds === null && run.run_attempt > 1) {
+      const older = await lastAnswered({ github, owner, repo, run });
+      answered = older.answered;
+      riddle ??= older.riddle;
+    }
+  }
+  const verdict = judgePushRed({ run, reds, answered });
+  // Nothing red to file, and an attempt that nobody can explain: "nothing" would be a guess.
+  if (riddle && verdict.act === 'none') throw riddle;
   core.info(`run ${runId} attempt ${run.run_attempt}: ${verdict.act} -- ${verdict.why}`);
   core.setOutput('act', verdict.act);
   core.setOutput('why', verdict.why);
@@ -375,7 +431,9 @@ export async function fileStep({ github, context, core, env = process.env, now =
   const push = await readPush({ github, owner, repo, run });
   const files = await readFailures({ github, owner, repo, reds: verdict.reds });
   const readAt = now().toISOString();
-  const cancelled = cancelledRerun(run) ? 'the re-run was cancelled before it answered' : null;
+  // The limit is the cause wherever the log of a job that was cut off names no file.
+  for (const job of verdict.reds.filter((j) => j.limit)) files.set(job.id, { ...files.get(job.id), cause: causeOf(job) });
+  const cancelled = verdict.noAnswer ? 'the re-run was cancelled before it answered' : null;
   const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : cancelled;
   const row = renderRow({ run, reds: verdict.reds, push, files, notRerun, readAt });
   const outcome = await fileOrRefreshCard({
@@ -790,6 +848,8 @@ const CORE_RED = [
 const ALL_GREEN = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'success'), job(3, 'Test Core', 'success')];
 // Stopped by hand: the shards are cancelled, and the aggregate reds over them.
 const STOPPED = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'cancelled'), job(3, 'Test Core', 'failure')];
+// Cut off at its own limit, with the aggregate red over it: run 52266300359, attempt 1.
+const CUT_CORE = [job(1, 'Test Core (1/14)', 'success'), job(8, 'Test Core (8/14)', 'cancelled', [{ name: 'Run tests', conclusion: 'cancelled' }]), job(3, 'Test Core', 'failure'), job(4, 'Test UI', 'success')];
 const DOGFOOD_RED = [job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
 
 /** One board and the doubles over it. `attempts[k]` is attempt k+1's job list; `ended[k]` its conclusion, when the jobs do not say it. */
@@ -969,14 +1029,70 @@ const SELF_TEST_CASES = {
   },
   '⭐ attempts that were all cancelled file nothing, red aggregate or not': async () => {
     for (const n of [1, 2, 3]) {
-      const b = board({ attempts: Array(n).fill(STOPPED), attempt: n, ended: Array(n).fill('cancelled') });
+      for (const cause of [BY_HAND, REPLACED]) {
+        const b = board({ attempts: Array(n).fill(STOPPED), attempt: n, ended: Array(n).fill('cancelled'), said: { 2: [cause] } });
+        await runWorkflow(b);
+        expect(b.state.reruns === 0 && b.state.writes.length === 0, `${n} attempt(s), ${cause}: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      }
+    }
+  },
+  '⭐ a shard cut off at its time limit is re-run once, and a second cut-off files the card with the limit': async () => {
+    const said = { 8: [LIMIT, 'The operation was canceled.'] };
+    const passed = board({ attempts: [CUT_CORE, ALL_GREEN], ended: ['cancelled'], said });
+    await runWorkflow(passed);
+    await runWorkflow(passed);
+    expect(passed.state.reruns === 1 && passed.state.writes.length === 0, `green second try: ${passed.state.reruns} re-run(s), writes ${passed.state.writes}`);
+    const b = board({ attempts: [CUT_CORE, CUT_CORE], ended: ['cancelled', 'cancelled'], said, logs: {} });
+    await runWorkflow(b);
+    expect(b.state.reruns === 1 && b.state.writes.length === 0, `after attempt 1: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    await runWorkflow(b);
+    expect(b.state.reruns === 1 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    says(cardOf(b), ['A job for which a row names no file closes on a green 4-hourly full run alone.', 'attempt 2', `[Test Core (8/14)](https://github.com/o/r/job/8): cut off at its time limit: \`${LIMIT}\`; failed step \`Run tests\``], ['[Test Core](', 'Not re-run']);
+  },
+  'a cut-off first try is the red behind a re-run that was stopped': async () => {
+    const b = board({ attempts: [CUT_CORE, STOPPED], attempt: 2, ended: ['cancelled', 'cancelled'], said: { 2: [BY_HAND], 8: [LIMIT] }, logs: {} });
+    await runWorkflow(b);
+    expect(b.state.writes.join() === 'create', `writes ${b.state.writes}`);
+    says(cardOf(b), ['the re-run was cancelled before it answered', '[Test Core (8/14)]', LIMIT]);
+  },
+  '⭐ a suite stopped beside another job at its time limit gives no answer, and never hides an older red': async () => {
+    const both = [...STOPPED, CUT_SHARD];
+    for (const attempts of [[CORE_RED, both], [CORE_RED, both, STOPPED]]) {
+      const b = board({ attempts, attempt: attempts.length, ended: [null, 'cancelled', 'cancelled'], said: { 2: [BY_HAND], 8: [LIMIT] } });
       await runWorkflow(b);
-      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${n} attempt(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${attempts.length} attempts: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      says(cardOf(b), ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`']);
+    }
+  },
+  'a failed shard of a run that another job cut off is red, and a suite somebody stopped is not': async () => {
+    for (const [suite, reruns] of [[CORE_RED, 1], [STOPPED, 0], [ALL_GREEN, 0]]) {
+      const b = board({ attempts: [[...suite, CUT_SHARD]], ended: ['cancelled'], said: { 2: [BY_HAND], 8: [LIMIT] } });
+      await runWorkflow(b);
+      expect(b.state.reruns === reruns && b.state.writes.length === 0, `${b.state.reruns} re-run(s), not ${reruns}; writes ${b.state.writes}`);
+    }
+  },
+  'a run replaced while it waited, or cancelled with both suites green, is left without reading a cause': async () => {
+    for (const jobs of [[], [...ALL_GREEN, CUT_SHARD]]) {
+      const b = board({ attempts: [jobs], ended: ['cancelled'], broken: ['annotations'] });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${jobs.length} job(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+  },
+  '⭐ a cancel nobody explains fails the step, and never hides an older red': async () => {
+    for (const broken of [[], ['annotations']]) {
+      for (const n of [1, 2]) {
+        const b = board({ attempts: Array(n).fill(STOPPED), attempt: n, ended: Array(n).fill('cancelled'), broken });
+        const said = await runWorkflow(b).then(() => 'nothing', (error) => error.message);
+        expect(/no job says why|HTTP 500 on annotations/.test(said), `${n} attempt(s): the step said ${said}`);
+      }
+      const b = board({ attempts: [CORE_RED, STOPPED, STOPPED], attempt: 3, ended: [null, 'cancelled', 'cancelled'], broken });
+      await runWorkflow(b);
+      expect(b.state.writes.join() === 'create', `writes ${b.state.writes}`);
     }
   },
   'a cancelled re-run of another job, or of an attempt that did not end red, files nothing': async () => {
     for (const [first, ended] of [[DOGFOOD_RED, 'failure'], [ALL_GREEN, 'success'], [CORE_RED, 'success']]) {
-      const b = board({ attempts: [first, STOPPED], attempt: 2, ended: [ended, 'cancelled'] });
+      const b = board({ attempts: [first, STOPPED], attempt: 2, ended: [ended, 'cancelled'], said: { 2: [BY_HAND] } });
       await runWorkflow(b);
       expect(b.state.reruns === 0 && b.state.writes.length === 0, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
     }
@@ -1061,7 +1177,8 @@ const SELF_TEST_CASES = {
     // Its own job alone: `scheduled-red` holds the same steps, and one copy must not answer for the other.
     const yml = workflowJob('push-red');
     for (const want of [
-      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))",
+      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled')",
+      'checks: read',
       "id: fleet if: steps.judge.outputs.act == 'rerun' continue-on-error: true",
       "id: rerun if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success' continue-on-error: true",
       'github-token: ${{ steps.fleet.outputs.token }}',
@@ -1373,7 +1490,7 @@ const SELF_TEST_CASES = {
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 45;
+const SELF_TEST_FLOOR = 51;
 
 async function selfTest() {
   const failures = [];

@@ -69,6 +69,11 @@ const HOOK_GATED_DOORS = new Map<string, readonly string[]>([
     ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
   ],
   [
+    join(MARKETPLACE_DIR, 'UniqueRulesNote.tsx'),
+    // The same page's import result names the unique rules the import left off (objectstack#47640).
+    ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
+  ],
+  [
     join(MARKETPLACE_DIR, 'MissingCapabilitiesNote.tsx'),
     // The same page's import result names the services this server does not run (objectstack#48202).
     ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],

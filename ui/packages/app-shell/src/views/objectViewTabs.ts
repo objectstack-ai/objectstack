@@ -39,42 +39,23 @@ import { viewRowId, viewEntry } from '../utils/viewIdentity.js';
  * so the same role needs the opposite treatment here. Applied to BOTH branches:
  * the fallback walk is declaration-ordered, so an object whose name field is
  * declared late lost it off the end of the `limit` slice.
- *
- * `opts.orgAttribution` (ADR-0105 group posture): reads span every
- * organization the member belongs to, so cross-org rows need attribution —
- * append `organization_id` as a TRAILING column when the object carries the
- * field. Trailing keeps business fields leading; render-time only, never
- * persisted into saved view metadata (a saved view must not fossilize a
- * posture-dependent column set).
  */
-export function defaultListColumnsFromObject(
-    objectDef: any,
-    limit = 5,
-    opts?: { orgAttribution?: boolean },
-): string[] {
-    const withOrgAttribution = (cols: string[]): string[] =>
-        opts?.orgAttribution && objectDef?.fields?.organization_id && !cols.includes('organization_id')
-            ? [...cols, 'organization_id']
-            : cols;
+export function defaultListColumnsFromObject(objectDef: any, limit = 5): string[] {
     const curated = objectDef?.highlightFields;
     if (Array.isArray(curated) && curated.length > 0) {
-        return withOrgAttribution(
-            leadWithNameField(objectDef, curated.filter((n: string) => objectDef?.fields?.[n])),
-        );
+        return leadWithNameField(objectDef, curated.filter((n: string) => objectDef?.fields?.[n]));
     }
     const fields = objectDef?.fields;
     if (fields && typeof fields === 'object') {
-        return withOrgAttribution(
-            // Lead BEFORE the slice: slicing first could drop the very column
-            // the lead exists to guarantee, on an object that declares its name
-            // field after `limit` others.
-            leadWithNameField(
-                objectDef,
-                Object.entries(fields)
-                    .filter(([name, f]: [string, any]) => f && !f.hidden && !isSystemManagedField(name, f))
-                    .map(([name]) => name),
-            ).slice(0, limit),
-        );
+        // Lead BEFORE the slice: slicing first could drop the very column
+        // the lead exists to guarantee, on an object that declares its name
+        // field after `limit` others.
+        return leadWithNameField(
+            objectDef,
+            Object.entries(fields)
+                .filter(([name, f]: [string, any]) => f && !f.hidden && !isSystemManagedField(name, f))
+                .map(([name]) => name),
+        ).slice(0, limit);
     }
     return [];
 }
