@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-// The command reaches these through a dynamic import: their first load is paid
+// The commands reach these through a dynamic import: their first load is paid
 // here, during collection (`pnpm check:test-source-alias`).
 import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
 import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import PackagePublish from '../src/commands/package/publish.js';
 import Validate from '../src/commands/validate.js';
 import { defineStackSourceFromLiteral, linkSpec } from './helpers/define-stack-fixture.js';

@@ -62,19 +62,28 @@ export async function readDeclaredReleaseNotes(
 ): Promise<{ text?: string; diagnostics: ReleaseNotesDiagnostic[] }> {
   const declared = manifest.releaseNotesPath;
   if (declared === undefined) return { diagnostics: [] };
-  const refuse = (code: string, message: string, path = 'releaseNotesPath') =>
-    ({ diagnostics: [{ code, severity: 'error' as const, path, message }] });
   if (typeof declared !== 'string' || !declared.trim()) {
-    return refuse('invalid-path', '`releaseNotesPath` in objectstack.manifest.json must be the path of a Markdown file.');
+    return {
+      diagnostics: [{
+        code: 'invalid-path', severity: 'error', path: 'releaseNotesPath',
+        message: '`releaseNotesPath` in objectstack.manifest.json must be the path of a Markdown file.',
+      }],
+    };
   }
   const path = `releaseNotesPath (${declared})`;
   let text: string;
   try {
     text = await readFile(resolve(baseDir, declared), 'utf-8');
   } catch (err) {
-    return refuse('unreadable-file', `Cannot read the file: ${(err as Error).message}`, path);
+    return {
+      diagnostics: [{ code: 'unreadable-file', severity: 'error', path, message: `Cannot read the file: ${(err as Error).message}` }],
+    };
   }
-  if (!text.trim()) return refuse('empty-file', 'The file is empty. Write the release notes, or delete the key.', path);
+  if (!text.trim()) {
+    return {
+      diagnostics: [{ code: 'empty-file', severity: 'error', path, message: 'The file is empty. Write the release notes, or delete the key.' }],
+    };
+  }
   return { text, diagnostics: checkReleaseNotes(text, path) };
 }
 

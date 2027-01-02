@@ -33,7 +33,9 @@ function PartOfNotes({ blocks }: { blocks: ReleaseNotesBlock[] }) {
   const chosen = own ?? matchingLocales(languages, 'en')[0] ?? languages[0];
   const block = blocks.find((candidate) => candidate.language === chosen);
   if (!block) return null;
-  const title = t(`marketplace.detail.notes.${block.part}`);
+  const title = block.part === 'administrators'
+    ? t('marketplace.detail.notes.administrators')
+    : t('marketplace.detail.notes.developers');
   return (
     <section className="space-y-1" data-testid={`release-notes-${block.part}`}>
       <h4 className="text-sm font-medium">{title}</h4>

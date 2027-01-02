@@ -80,7 +80,7 @@ const END_MARK = '-->';
 /** What an administrator has no terminal for. */
 const COMMAND = /^`[ \t]*(?:\$[ \t]+)?(?:os|npx|npm|pnpm)[ \t`]/;
 
-type Report = (code: ReleaseNotesProblem['code'], line: number, message: string, severity?: ReleaseNotesProblem['severity']) => void;
+type Report = (problem: Omit<ReleaseNotesProblem, 'severity'> & { severity?: ReleaseNotesProblem['severity'] }) => void;
 
 const isPart = (word: string): word is ReleaseNotesPart => (RELEASE_NOTES_PARTS as readonly string[]).includes(word);
 
@@ -122,10 +122,10 @@ function closeHidden(body: string[], first: number, report: Report): { inside: s
   const after = close === -1 ? [] : body.slice(close + 1);
   const early = inside.findIndex((line) => line.includes(END_MARK));
   if (early !== -1) {
-    report('early-end', first + early, `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it. Write the arrow another way, for example "→".`);
+    report({ code: 'early-end', line: first + early, message: `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it. Write the arrow another way, for example "→".` });
   }
   if (close === -1) {
-    report('unclosed-block', first - 1, `This hidden text is never closed. Write "${END_MARK}" on a line of its own after it.`);
+    report({ code: 'unclosed-block', line: first - 1, message: `This hidden text is never closed. Write "${END_MARK}" on a line of its own after it.` });
   }
   return { inside, after };
 }
@@ -136,7 +136,7 @@ function reportCommands(body: string[], first: number, report: Report): void {
   for (let i = 0; i < body.length; i++) {
     const end = regions.get(i);
     if (end !== undefined || (body[i].match(/`[^`]*`/g) ?? []).some((code) => COMMAND.test(code))) {
-      report('command-for-administrators', first + i, 'The administrators part holds a command. An administrator works in the Console: move the step to the developers part.', 'warning');
+      report({ code: 'command-for-administrators', line: first + i, message: 'The administrators part holds a command. An administrator works in the Console: move the step to the developers part.', severity: 'warning' });
     }
     i = end ?? i;
   }
@@ -146,8 +146,8 @@ function reportCommands(body: string[], first: number, report: Report): void {
 export function readReleaseNotes(text: string): ReleaseNotes {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const problems: ReleaseNotesProblem[] = [];
-  const report: Report = (code, line, message, severity = 'error') => {
-    problems.push({ code, severity, line: line + 1, message });
+  const report: Report = (problem) => {
+    problems.push({ severity: 'error', ...problem, line: problem.line + 1 });
   };
 
   const regions = fencedRegions(lines);
@@ -157,7 +157,7 @@ export function readReleaseNotes(text: string): ReleaseNotes {
     if (end !== undefined) {
       for (let at = i; at < end; at++) {
         if (MARKER.test(lines[at])) {
-          report('marker-in-code', at, 'This marker stands in a code block, so it is shown as code and starts no part.', 'warning');
+          report({ code: 'marker-in-code', line: at, message: 'This marker stands in a code block, so it is shown as code and starts no part.', severity: 'warning' });
         }
       }
       i = end;
@@ -188,22 +188,22 @@ export function readReleaseNotes(text: string): ReleaseNotes {
     const content = [stray, body.join('\n')].join('\n').trim();
 
     if (!knownPart) {
-      report('unknown-part', at, `"${word}" is not a part of a release note. Write one of: ${RELEASE_NOTES_PARTS.join(', ')}.`);
+      report({ code: 'unknown-part', line: at, message: `"${word}" is not a part of a release note. Write one of: ${RELEASE_NOTES_PARTS.join(', ')}.` });
     } else if (!language) {
-      report('malformed-marker', at, `The marker names no language. Write "notes:${word} en", for example.`);
+      report({ code: 'malformed-marker', line: at, message: `The marker names no language. Write "notes:${word} en", for example.` });
     } else if (!knownLanguage) {
-      report('unknown-language', at, `"${language}" is not a language tag. ${PackageLocaleSchema.safeParse(language).error!.issues[0].message}.`);
+      report({ code: 'unknown-language', line: at, message: `"${language}" is not a language tag. ${PackageLocaleSchema.safeParse(language).error!.issues[0].message}.` });
     } else if (stray) {
-      report('malformed-marker', at, 'The marker line holds more than the part and the language. Start the text on the next line.');
+      report({ code: 'malformed-marker', line: at, message: 'The marker line holds more than the part and the language. Start the text on the next line.' });
     }
 
     if (content === '') {
-      report('empty-part', at, `The part "${[word, language].filter(Boolean).join(' ')}" is empty. Write its text or delete the marker.`);
+      report({ code: 'empty-part', line: at, message: `The part "${[word, language].filter(Boolean).join(' ')}" is empty. Write its text or delete the marker.` });
     } else if (knownPart && knownLanguage) {
       if (word === 'administrators') reportCommands(body, at + 1, report);
       const same = blocks.find((other) => other.part === word && other.language === language);
       if (same) {
-        report('duplicate-part', at, `The part "${word} ${language}" is written twice. Put the text under one marker.`);
+        report({ code: 'duplicate-part', line: at, message: `The part "${word} ${language}" is written twice. Put the text under one marker.` });
         same.text += `\n\n${content}`;
       } else {
         blocks.push({ part: word, language, text: content });
