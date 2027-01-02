@@ -48,11 +48,26 @@ export function decimalDigits(row: {
   return { numericPrecision: Number(row.numeric_precision), numericScale: Number(row.numeric_scale) };
 }
 
-const FACTS = `SELECT column_name AS column_name, data_type AS data_type, is_nullable AS is_nullable,
+const FACT_COLUMNS = `column_name AS column_name, data_type AS data_type, is_nullable AS is_nullable,
         column_default AS column_default, character_maximum_length AS max_length,
-        numeric_precision AS numeric_precision, numeric_scale AS numeric_scale
+        numeric_precision AS numeric_precision, numeric_scale AS numeric_scale`;
+
+const FACTS = `SELECT ${FACT_COLUMNS}
    FROM information_schema.columns
   WHERE table_name = ?`;
+
+/** One catalog row as `columnInfo()` would report it. */
+function factsOf(dialect: 'postgres' | 'mysql', row: any): ColumnFacts {
+  return {
+    type: row.data_type,
+    nullable: row.is_nullable === 'YES',
+    maxLength: row.max_length,
+    defaultValue: dialect === 'mysql' && row.column_default === 'NULL' ? null : row.column_default,
+    ...decimalDigits(row),
+    // PostgreSQL counts a `bit` as it counts a text, MySQL as it counts a number.
+    ...(/^bit$/i.test(row.data_type) && { bits: Number(row.max_length ?? row.numeric_precision ?? 1) }),
+  };
+}
 
 /** The table's columns by name, inserted in declared order; empty when there is no such table. */
 export async function orderedColumnFacts(
@@ -80,18 +95,35 @@ export async function orderedColumnFacts(
     );
     rows = result[0];
   }
-  return new Map(
-    rows.map((row): [string, ColumnFacts] => [
-      row.column_name,
-      {
-        type: row.data_type,
-        nullable: row.is_nullable === 'YES',
-        maxLength: row.max_length,
-        defaultValue: dialect === 'mysql' && row.column_default === 'NULL' ? null : row.column_default,
-        ...decimalDigits(row),
-        // PostgreSQL counts a `bit` as it counts a text, MySQL as it counts a number.
-        ...(/^bit$/i.test(row.data_type) && { bits: Number(row.max_length ?? row.numeric_precision ?? 1) }),
-      },
-    ]),
-  );
+  return new Map(rows.map((row): [string, ColumnFacts] => [row.column_name, factsOf(dialect, row)]));
+}
+
+/**
+ * [#48589] {@link orderedColumnFacts} of many tables in ONE catalog query, by
+ * table name. A table the database does not have is not in the answer.
+ */
+export async function orderedColumnFactsOf(
+  knex: Knex,
+  dialect: 'postgres' | 'mysql',
+  tables: readonly string[],
+): Promise<Map<string, Map<string, ColumnFacts>>> {
+  const read = (named: string, scope: string, bindings: unknown[]) =>
+    knex.raw(
+      `SELECT table_name AS table_name, ${FACT_COLUMNS}
+   FROM information_schema.columns
+  WHERE table_name ${named}
+    AND ${scope}
+  ORDER BY table_name, ordinal_position`,
+      bindings as any,
+    );
+  const rows: any[] = dialect === 'postgres'
+    ? (await read('= ANY (?::text[])', 'table_catalog = current_database() AND table_schema = current_schema()', [[...tables]])).rows
+    : (await read(`IN (${tables.map(() => '?').join(', ')})`, 'table_schema = DATABASE()', [...tables]))[0];
+  const byTable = new Map<string, Map<string, ColumnFacts>>();
+  for (const row of rows) {
+    let facts = byTable.get(row.table_name);
+    if (!facts) byTable.set(row.table_name, (facts = new Map()));
+    facts.set(row.column_name, factsOf(dialect, row));
+  }
+  return byTable;
 }

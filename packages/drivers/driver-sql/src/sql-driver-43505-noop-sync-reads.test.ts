@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Knex } from 'knex';
 import { SqlDriver } from '../src/index.js';
 import { isHashShadowColumn } from './schema-drift.js';
+import { readTablesTogether } from './schema-reading.js';
 import { declareDialectCell, dialectCell, MYSQL_CELL, PG_CELL, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os43505_task';
@@ -201,3 +202,184 @@ function declareCell(cell: DialectCell): void {
 declareDialectCell(dialectCell('sqlite'), 'one column read per unchanged table (#43505)', declareCell);
 declareDialectCell(PG_CELL, 'one column read per unchanged table (#43505)', declareCell);
 declareDialectCell(MYSQL_CELL, 'one column read per unchanged table (#43505)', declareCell);
+
+/**
+ * [#48589] `syncSchemasBatch` reads the catalog for all of its tables together.
+ *
+ * Again two halves. The COUNT of statements an unchanged batch sends is the same
+ * for two tables and for seven. And the read ahead decides nothing but "nothing
+ * to do": a table that changed, before the batch or during it, is altered and
+ * reported exactly as one sync at a time does it.
+ */
+function declareBatchCell(cell: DialectCell): void {
+  describe(`a batch reads the catalog once for all its tables — ${cell.label} (#48589)`, () => {
+    const B = (n: number) => `os48589_t${n}`;
+    const COUNT = 7;
+    let drivers: SqlDriver[];
+    let driver: SqlDriver;
+    let knex: Knex;
+    let sql: string[];
+    let warn: ReturnType<typeof vi.fn>;
+
+    /** A driver as a start has it: nothing reported yet, nothing remembered. */
+    const open = (extra: Record<string, unknown> = {}) => {
+      driver = new SqlDriver({ ...(cell.config() as any), ...extra });
+      drivers.push(driver);
+      warn = vi.fn();
+      (driver as any).logger = { warn, info: vi.fn(), debug: vi.fn(), error: warn };
+      knex = (driver as any).knex;
+      sql = [];
+      knex.on('query', (q: { sql: string }) => sql.push(q.sql));
+    };
+    const batchOf = (...objects: any[]) => objects.map((o) => ({ object: o.name, schema: o }));
+    const obj = (n: number, fields: Record<string, unknown> = FIELDS, indexes?: unknown[]) => ({ ...objectOf(fields, indexes), name: B(n) });
+    const complaints = () => warn.mock.calls.map((c) => String(c[0]));
+    const ddl = () => sql.filter((s) => /^\s*(alter|create|drop)\b/i.test(s));
+    const names = async (n: number) => Object.keys(await knex(B(n)).columnInfo());
+    const indexesOver = async (n: number, column: string) =>
+      (await (driver as any).introspectIndexes(B(n))).filter((i: { columns: string[] }) => i.columns.includes(column));
+    const clean = async () => {
+      for (let n = 1; n <= COUNT; n++) await knex.schema.dropTableIfExists(B(n));
+    };
+    /** What a start says and alters when it syncs `objects` one at a time, and when it syncs them as a batch. */
+    const bothWays = async (objects: any[], extra: Record<string, unknown> = {}) => {
+      open(extra);
+      for (const o of objects) await driver.syncSchema(o.name, o);
+      const single = { complaints: complaints(), ddl: ddl() };
+      open(extra);
+      await driver.syncSchemasBatch(batchOf(...objects));
+      return { single, batch: { complaints: complaints(), ddl: ddl() } };
+    };
+
+    beforeEach(async () => {
+      drivers = [];
+      open();
+      await clean();
+    });
+    afterEach(async () => {
+      await clean().catch(() => {});
+      for (const d of drivers) await d.disconnect();
+    });
+
+    it('an unchanged batch sends the same few statements for two tables and for seven', async () => {
+      const all = Array.from({ length: COUNT }, (_, i) => obj(i + 1, { ...FIELDS, at: { type: 'time' }, total: { type: 'formula' } }));
+      await driver.syncSchemasBatch(batchOf(...all));
+      // MySQL's collation check reads each table once per process; see READS above.
+      await driver.syncSchemasBatch(batchOf(...all));
+      for (const some of [all.slice(0, 2), all]) {
+        sql.length = 0;
+        await driver.syncSchemasBatch(batchOf(...some));
+        // `SELECT 1`, the columns, the indexes. The `time` column is the one
+        // MySQL's widening has to ask about, table by table.
+        const perTable = sql.filter((s) => /data_type = 'time'/.test(s));
+        expect(sql.length - perTable.length).toBe(3);
+        expect(perTable).toHaveLength(cell.id === 'mysql' ? some.length : 0);
+      }
+      expect(complaints()).toEqual([]);
+    });
+
+    it('the read ahead says of each table what its own reads say', async () => {
+      await driver.initObjects([obj(1), obj(2, { ...FIELDS, price: { type: 'number' }, notes: { type: 'textarea' } })]);
+      await knex.schema.createTable(B(3), (t) => {
+        t.string('zeta', 40).notNullable().defaultTo('NULL-ish');
+        t.string('id').primary();
+        t.decimal('price', 12, 3).defaultTo(1.5);
+        t.boolean('on').notNullable().defaultTo(false);
+        t.string('alpha').nullable().unique();
+      });
+      await knex.raw(cell.id === 'pg'
+        ? `create index ${B(3)}_expr on ${B(3)} (lower(alpha), zeta) where price > 0`
+        : `create index ${B(3)}_expr on ${B(3)} ((lower(alpha)), zeta)`);
+      await knex.schema.createTable(B(4), (t) => { t.string('id'); });
+      const reading = await readTablesTogether(knex, cell.id === 'pg' ? 'postgres' : 'mysql', [1, 2, 3, 4, 5].map(B));
+      expect([...reading.keys()].sort()).toEqual([1, 2, 3, 4].map(B));
+      for (const n of [1, 2, 3, 4]) {
+        expect(reading.get(B(n))).toEqual({
+          columns: await (driver as any).introspectColumns(B(n)),
+          indexes: await (driver as any).introspectIndexes(B(n)),
+        });
+      }
+    });
+
+    it('what changed since the last start is altered: a table, a column and an index', async () => {
+      await driver.initObjects([obj(1), obj(2), obj(3)]);
+      await knex.schema.dropTable(B(1));
+      await knex.schema.alterTable(B(3), (t) => t.dropIndex(['stage'], `idx_${B(3)}_stage`));
+      expect(await indexesOver(3, 'stage')).toHaveLength(0);
+      await driver.syncSchemasBatch(batchOf(
+        obj(1),
+        obj(2, { ...FIELDS, region: { type: 'text', maxLength: 50 } }, [{ fields: ['stage'] }, { fields: ['region'] }]),
+        obj(3),
+      ));
+      expect(await names(1)).toContain('stage');
+      expect(await names(2)).toContain('region');
+      expect(await indexesOver(2, 'region')).toHaveLength(1);
+      expect(await indexesOver(3, 'stage')).toHaveLength(1);
+      expect(complaints()).toEqual([]);
+    });
+
+    it('a table another replica changes after the read ahead is read again', async () => {
+      await driver.initObjects([obj(1), obj(2)]);
+      const other = new SqlDriver(cell.config() as any);
+      drivers.push(other);
+      const next = obj(2, { ...FIELDS, region: { type: 'text', maxLength: 50 } }, [{ fields: ['stage'] }, { fields: ['region'] }]);
+      const sync = driver.initObjects.bind(driver);
+      vi.spyOn(driver, 'initObjects').mockImplementation(async (objects, reading) => {
+        // The first table of the batch is being synced: the other replica gets to the second one first.
+        if (objects[0]!.name === B(1)) await other.initObjects([next]);
+        return sync(objects, reading);
+      });
+      sql.length = 0;
+      await driver.syncSchemasBatch(batchOf(obj(1), next));
+      expect(ddl()).toEqual([]);
+      expect(await indexesOver(2, 'region')).toHaveLength(1);
+      expect(complaints()).toEqual([]);
+    });
+
+    it('two objects over one table: the second reads the table as the first left it', async () => {
+      await driver.initObjects([obj(1)]);
+      const wider = obj(1, { ...FIELDS, region: { type: 'text', maxLength: 50 } });
+      await driver.syncSchemasBatch(batchOf(wider, wider));
+      expect(await names(1)).toContain('region');
+      expect(complaints()).toEqual([]);
+    });
+
+    it('a start reports the same drift, and alters as little, as one table at a time', async () => {
+      await driver.initObjects([obj(1), obj(2), obj(3)]);
+      await knex.schema.alterTable(B(1), (t) => { t.string('left_behind').notNullable().defaultTo('x'); });
+      await knex.schema.alterTable(B(2), (t) => { t.index(['amount'], `idx_${B(2)}_amount`); });
+      const { single, batch } = await bothWays([obj(1), obj(2), obj(3, { ...FIELDS, code: { ...FIELDS.code, maxLength: 200 } })]);
+      expect(single.complaints.length).toBeGreaterThanOrEqual(3);
+      expect(batch).toEqual(single);
+      expect(batch.ddl).toEqual([]);
+    });
+
+    it('an object that fails stops the batch with its own error', async () => {
+      await knex.schema.createTable(B(1), (t) => { t.string('_id').primary(); });
+      await knex(B(1)).insert({ _id: 'a' });
+      await expect(driver.syncSchemasBatch(batchOf(obj(1), obj(2)))).rejects.toThrow(/_id/);
+      expect(await knex.schema.hasTable(B(2))).toBe(false);
+    });
+
+    if (cell.id === 'pg') {
+      it('an INVALID index is reported and built as one table at a time does it', async () => {
+        await driver.initObjects([obj(1)]);
+        const unique = obj(1, { ...FIELDS, stage: { ...FIELDS.stage, unique: true } }, []);
+        await knex(B(1)).insert([{ id: 'a', code: 'a', stage: 'x' }, { id: 'b', code: 'b', stage: 'x' }]);
+        const { name } = (driver as any).uniqueIndexesFromFields(B(1), unique.fields, null).find((i: { fields: string[] }) => i.fields.includes('stage'));
+        await expect(knex.raw(`create unique index concurrently "${name}" on "${B(1)}" (stage)`)).rejects.toThrow();
+        expect((await readTablesTogether(knex, 'postgres', [B(1)])).size).toBe(0);
+        const { single, batch } = await bothWays([unique]);
+        expect(single.complaints.length).toBeGreaterThan(0);
+        expect(batch).toEqual(single);
+        await knex(B(1)).where({ id: 'b' }).update({ stage: 'y' });
+        await driver.syncSchemasBatch(batchOf(unique));
+        const built: any = await knex.raw('select indisvalid from pg_index where indexrelid = ?::regclass', [`"${name}"`]);
+        expect(built.rows).toEqual([{ indisvalid: true }]);
+      });
+    }
+  });
+}
+
+declareDialectCell(PG_CELL, 'a batch reads the catalog once for all its tables (#48589)', declareBatchCell);
+declareDialectCell(MYSQL_CELL, 'a batch reads the catalog once for all its tables (#48589)', declareBatchCell);

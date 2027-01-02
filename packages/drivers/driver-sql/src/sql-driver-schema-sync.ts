@@ -176,7 +176,8 @@ import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
 import { widenIntegerColumn } from './integer-column-widening.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn, type PhysicalIndex } from './schema-drift.js';
+import type { TableReading } from './schema-reading.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, lockWaitBoundMs, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { indexesBeingBuilt, readInvalidIndexes } from './pg-invalid-index.js';
@@ -1025,13 +1026,23 @@ export async function rebuildSqliteTablePatched(this: Pick<SchemaSyncHost, 'appl
 }
 
 /** The body of `SqlDriver#syncDeclaredIndexes`; the method's docblock there is its contract. */
-export async function syncDeclaredIndexes(this: Pick<SchemaSyncHost, 'concurrentIndexState' | 'createHashShadowUniqueIndex' | 'createNullSafeUniqueIndex' | 'explainUnkeyableTextColumn' | 'flushingDeferredDdl' | 'getExistingIndexNames' | 'isPostgres' | 'knex' | 'logDurabilityFailure' | 'logger' | 'probeNullSafeUniqueDuplicates' | 'resolveTenantField'>, tableName: string, indexes: DeclaredIndexInput[], physicalColumns: Set<string>, tenantField?: string | null, fields?: Record<string, any>, options: { existingTable?: boolean } = {}): Promise<void> {
-  const existing = await this.getExistingIndexNames(tableName);
+export async function syncDeclaredIndexes(this: Pick<SchemaSyncHost, 'concurrentIndexState' | 'createHashShadowUniqueIndex' | 'createNullSafeUniqueIndex' | 'explainUnkeyableTextColumn' | 'flushingDeferredDdl' | 'getExistingIndexNames' | 'isPostgres' | 'knex' | 'logDurabilityFailure' | 'logger' | 'probeNullSafeUniqueDuplicates' | 'resolveTenantField'>, tableName: string, indexes: DeclaredIndexInput[], physicalColumns: Set<string>, tenantField?: string | null, fields?: Record<string, any>, options: { existingTable?: boolean; kept?: TableReading } = {}): Promise<void> {
   // #31901: on PostgreSQL an index missing from a table that already existed is
   // built CONCURRENTLY, so writes are not blocked during the build. A table this
   // sync just created is empty and keeps the plain path; other dialects too.
   const concurrent = this.isPostgres && options.existingTable === true;
   const resolvedTenantField = tenantField !== undefined ? tenantField : this.resolveTenantField(tableName);
+
+  // [#48589] The index names a batch read ahead, for as long as every index
+  // this table should have is among them. One that is missing is looked for
+  // again before it is built, and the later steps read what the build left.
+  const keptNames = options.kept?.indexes && new Set(options.kept.indexes.map((i) => i.name));
+  const nothingToBuild = keptNames !== undefined && indexes.every((idx) => {
+    const norm = normalizeDeclaredIndex(tableName, idx, resolvedTenantField);
+    return !norm || keptNames.has(norm.name) || norm.columns.some((c) => !physicalColumns.has(c));
+  });
+  if (options.kept && !nothingToBuild) delete options.kept.indexes;
+  const existing = nothingToBuild ? keptNames : await this.getExistingIndexNames(tableName);
 
   for (const idx of indexes) {
     const norm = normalizeDeclaredIndex(tableName, idx, resolvedTenantField);
@@ -1590,7 +1601,7 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'crea
 }
 
 /** The body of `SqlDriver#detectTableDrift`; the method's docblock there is its contract. */
-export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<ManagedDriftEntry[]> {
+export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[], indexes?: PhysicalIndex[]): Promise<ManagedDriftEntry[]> {
   const cols = columns ?? (await this.introspectColumns(tableName));
   const physical: PhysicalColumn[] = cols.map((c) => ({
     name: c.name,
@@ -1640,20 +1651,21 @@ export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIn
       declaredIndexes,
       new Set(cols.map((c) => c.name)),
       tenantColumnNotNull,
+      indexes,
     )),
   );
   return out;
 }
 
 /** The body of `SqlDriver#detectTableIndexDrift`; the method's docblock there is its contract. */
-export async function detectTableIndexDrift(this: Pick<SchemaSyncHost, 'applyNullSafeUniquePreflight' | 'introspectIndexes' | 'isTenantKeyCertified' | 'logger' | 'resolveTenantField' | 'runtimeCreatedIndexes'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, physicalColumns: Set<string>, tenantColumnNotNull = false): Promise<ManagedDriftEntry[]> {
+export async function detectTableIndexDrift(this: Pick<SchemaSyncHost, 'applyNullSafeUniquePreflight' | 'introspectIndexes' | 'isTenantKeyCertified' | 'logger' | 'resolveTenantField' | 'runtimeCreatedIndexes'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, physicalColumns: Set<string>, tenantColumnNotNull = false, indexes?: PhysicalIndex[]): Promise<ManagedDriftEntry[]> {
   const tenantField = this.resolveTenantField(tableName);
   const expected = expectedIndexes({ table: tableName, fields, tenantField, declaredIndexes, physicalColumns });
   const runtimeCreated = this.runtimeCreatedIndexes.get(tableName);
   // #47036: on PostgreSQL an INVALID index a stopped build left is a missing
   // one, and one another session is building is nobody's to create or drop.
   const invalid = readInvalidIndexes(
-    tableName, await this.introspectIndexes(tableName), new Set(expected.map((i) => i.name)),
+    tableName, indexes ?? (await this.introspectIndexes(tableName)), new Set(expected.map((i) => i.name)),
     { created: runtimeCreated, tenantField }, this.logger,
   );
   const physical = invalid.physical;
@@ -1803,7 +1815,7 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[], indexes?: PhysicalIndex[]): Promise<void> {
   // [#45343] What no declaration explains waits while a host still registers
   // installed apps (`held-drift-report.ts`); every other entry is reported here.
   const reportNow = (entries: ManagedDriftEntry[]): Promise<void> => warnDrift.call(this, holdUndeclared(this.driftWarned, tableName, entries, {
@@ -1818,7 +1830,11 @@ export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMig
 
   let drift: ManagedDriftEntry[];
   try {
-    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
+    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns, indexes);
+    // [#48589] `indexes` come only from a batch's read-ahead, which can be older
+    // than the change that explains a finding: nothing is altered or reported
+    // on it before the table is read again.
+    if (drift.length > 0 && indexes !== undefined) drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return reportNow([]);
