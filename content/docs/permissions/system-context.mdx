@@ -233,6 +233,7 @@ One of the largest consumers of the flag;
 | 50c | `setup.write` bypassed on the unit code backfill door | rest | Get: `POST /meta/_migrate-unit-codes` without the capability, as the record-currency code backfill door is. The door still converts only the caller's current organization's rows: a system context with no organization is refused like any other caller | `registerMetaUnitCodeBackfillRoute` |
 | 51 | The shared metadata-write verdict itself returns `allowed` | metadata-core | Get: the one function all of row 50's doors consult answers yes before any capability is examined | `metaWriteCapabilityVerdict` |
 | 52 | Anonymous-deny seam satisfied on the domain dispatchers and the package/federation routes | runtime, rest | Get: passes with no `userId` | `handleActionsRequest`, `dispatchActionRequest`, `dispatchToolRecordRequest`, `resumeActionRunRequest`, `handleAIRequest`, `handleAutomationRequest`, `handleMetadataRequest`, `handleSecurityRequest`, `handlePackagesRequest`, `handleAnalyticsRequest`, `handleI18nRequest`, `registerExternalDatasourceRoutes`, `refusePackageRequest` |
+| 52b | **Running a record delete a person approved is refused** to a system context, as it is to an AI identity: the person who approved it runs it, and it deletes as them | runtime | Lose: the approval door itself; `403 PERMISSION_DENIED` (`401` with no user) and nothing is deleted | `dispatchRecordDeleteRequest` |
 | 53 | MCP principal check satisfied | runtime | Get: MCP surface reachable with no user | `handleMcpRequest` |
 | 54 | Package REST route capability gate bypassed | rest | Get: a marketplace publish over REST (`POST /packages/publish`, the one route the REST registrar mounts since #14503) without `manage_metadata`; the package read cohort (`studio.access` / `setup.access`) is enforced by the dispatcher `/packages` domain's own read gate, where the reads are served | `refusePackageRequest` |
 | 54b | A package answer keeps every item | rest | Get: each part of an installed package a door answers (`/packages`, its exports, `GET /meta/package`), an item its own door would refuse this caller included. Credentials stay withheld: the package redactor runs for the system too | `packageAnswerOf` |
@@ -791,6 +792,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/runtime/src/flow-start-admission.ts#flowStartRefusal` | 1 | 57 |
 | `packages/runtime/src/flow-start-admission.ts#systemStartMark` | 1 | 65c |
 | `packages/runtime/src/in-process-authoring.ts#inProcessAuthoringRegistryRequest` | 1 | 61c |
+| `packages/runtime/src/record-delete-door.ts#dispatchRecordDeleteRequest` | 1 | 52b |
 | `packages/runtime/src/run-read-organization-scope.ts#runOrganizationsServed` | 1 | 57 |
 | `packages/runtime/src/sandbox/body-doors.ts#callerScopeOf` | 1 | 65b |
 | `packages/runtime/src/sandbox/body-runner.ts#bodyLocalization` | 1 | 62c |

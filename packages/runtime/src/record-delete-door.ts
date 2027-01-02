@@ -23,6 +23,8 @@ import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, ANONYMOUS_DENY_STATUS, sho
 import {
     AI_ACTION_CONFIRMATION_MEMBER,
     type ActionConfirmationRequiredDetails,
+    type II18nService,
+    type ISecurityService,
     type AIActionConfirmation,
     type RecordDeleteConfirmationHandOff,
     type RecordDeleteTarget,
@@ -59,14 +61,14 @@ async function refuseUngrantedDelete(
 ): Promise<void> {
     const envId = context.environmentId;
     await actionExec.refuseUnexposedDataAction(deps, context, 'delete', object, envId, ec, 'refuse');
-    const security: any = await deps.resolveService(context, 'security', envId);
+    const security: Partial<ISecurityService> | undefined = await deps.resolveService(context, 'security', envId);
     if (typeof security?.explain !== 'function') return;
     // A throw is a denial, never read as a grant.
     const decision = await security.explain({ object, operation: 'delete' }, ec).catch(() => undefined);
     if (decision?.allowed === true) return;
-    const i18n: any = await deps.resolveService(context, 'i18n', envId).catch(() => undefined);
+    const i18n: II18nService | undefined = await deps.resolveService(context, 'i18n', envId).catch(() => undefined);
     const translate = typeof i18n?.t === 'function'
-        ? (key: string, locale: string, params?: Record<string, unknown>) => i18n.t(key, locale, params) as string
+        ? (key: string, locale: string, params?: Record<string, unknown>) => i18n.t(key, locale, params)
         : undefined;
     throw Object.assign(new Error(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: ec?.locale, translate })), {
         name: 'PermissionDeniedError',

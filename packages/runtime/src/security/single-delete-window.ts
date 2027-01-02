@@ -47,7 +47,7 @@ export function singleDeleteStore(
         store = createLazyCounterStore({
             resolveCache,
             ...(logger ? { logger } : {}),
-            subject: 'single deletes over MCP per person (#48181)',
+            subject: 'single deletes over MCP per person',
             degradedImpact: `Until then each node lets a person's AI client delete ${deletes} records in ${minutes} minutes before it asks them.`,
             logPrefix: '[mcp]',
         });

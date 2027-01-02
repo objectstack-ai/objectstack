@@ -1907,6 +1907,12 @@ export const ERROR_CODE_LEDGER = {
     // it as the tool's coded result. Third EMITTER, after `@objectstack/rest`
     // and `@objectstack/runtime`: provenance, not identity.
     'FIELD_VISIBILITY_UNRESOLVED',
+    // The stdio data bridge's delete at the version its caller read
+    // (`stdio-data-bridge.ts`, `versionPrecondition`): a record edited since a
+    // person was asked to confirm its delete stays, 409, as on the data door.
+    // `delete_record` answers it; `delete_records` lists the record in
+    // `changed`. A further EMITTER of the data door's code.
+    'CONCURRENT_UPDATE',
   ],
   '@objectstack/service-datasource': [
     'DATASOURCE_ADMIN_ERROR',      // lifecycle/validation refusal from the datasource-admin service
