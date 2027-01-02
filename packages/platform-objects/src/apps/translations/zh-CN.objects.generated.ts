@@ -1438,7 +1438,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "业务单元内职能",
-        help: "`lead` 表示日常负责人；`deputy` 可在审批路由中代替负责人。",
+        help: "此人在该业务单元中承担的职能。“负责人”负责日常管理，“副负责人”是第二负责人，其他人都是“成员”。",
         options: {
           member: "成员",
           lead: "负责人",
@@ -3651,7 +3651,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "错误",
-        help: "status=failed 时的传输错误信息"
+        help: "邮件发送失败的原因：传输错误，或投递前未通过的校验。"
       },
       attempt_count: {
         label: "尝试次数",
@@ -3659,7 +3659,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "发送时间",
-        help: "当状态切换为 `sent` 时设置"
+        help: "邮件的发送时间。发出之前为空。"
       },
       related_object: {
         label: "关联对象",
@@ -3737,7 +3737,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "错误",
-        help: "status=failed 时的传输错误信息"
+        help: "邮件发送失败的原因：传输错误，或投递前未通过的校验。"
       },
       attempt_count: {
         label: "尝试次数",
@@ -3745,7 +3745,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "发送时间",
-        help: "当状态切换为 `sent` 时设置"
+        help: "邮件的发送时间。发出之前为空。"
       },
       related_object: {
         label: "关联对象",
@@ -4513,7 +4513,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "用户",
-        help: "当 scope=user 时对应所属用户；否则为 null。"
+        help: "“范围”为“用户”时，这项设置所属的用户；否则为空。"
       },
       value: {
         label: "值",
@@ -4977,7 +4977,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "状态",
-        help: "启用（`active`）的密钥用于验证插件签名；已撤销（`revoked`）的密钥会被按名拒绝，且不会重新启用。",
+        help: "“启用”的密钥用于验证插件签名。“已撤销”的密钥会被按名拒绝，且不会重新启用。",
         options: {
           active: "启用",
           revoked: "已撤销"
