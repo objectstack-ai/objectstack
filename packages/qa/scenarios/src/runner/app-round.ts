@@ -188,12 +188,8 @@ export function renderAppScorecard(meta: AppRoundMeta, results: readonly AppTurn
 /** The round's record: read by `summary`, and safe to publish (the header says what it never holds). */
 export function appRecord(meta: AppRoundMeta, results: readonly AppTurnResult[]): Record<string, unknown> {
   const { card, fileSha256 } = meta.loaded;
-  // What a session printed or died of is free text: the details keep it, the record does not.
-  const turns = results.flatMap(({ turn }) => {
-    if (!turn) return [];
-    const { stderrTail: _tail, processError: _error, ...shown } = turn;
-    return [shown];
-  });
+  // Only their models, costs and times are summed below: what a session printed or died of stays in the details.
+  const turns = results.flatMap((r) => r.turn ?? []);
   const models = servedTally(turns);
   const spend = askSpend(turns);
   const scorecard: CardScorecard = {
