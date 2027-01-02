@@ -57,7 +57,8 @@ export function dialogParamDefault(name: string, defaultValue: unknown, scope: D
   if (isNow && scope.type === 'datetime') return now.toISOString();
 
   const expression = isNow && scope.type === 'date' ? TODAY : defaultValue;
-  const facts = { fieldType: scope.type, record: {}, scope: scope.scope, now };
+  // No record is bound: a read of one is unknown, never an empty record's answer.
+  const facts = { fieldType: scope.type, record: {}, unknownField: () => true, scope: scope.scope, now };
   const answer = evaluateExpressionDefault(expression, { ...facts, timeZone: scope.timeZone });
   if (answer.status === 'value') return answer.value ?? undefined;
   // Waiting for the zone is no fault of the declaration.

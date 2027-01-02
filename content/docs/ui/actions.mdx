@@ -674,7 +674,9 @@ dispatch then hands it that row as `ctx.record`.
   `defaultFromRow` prefills from the current record. `defaultValue` is a literal
   in the param's own value shape, or, on a `date` param, a CEL expression worked
   out each time the dialog opens: `{ dialect: 'cel', source: 'today()' }` opens it
-  on today in the organization's time zone (`daysFromNow(7)` a week later). No
+  on today in the organization's time zone (`daysFromNow(7)` a week later). A field's default that a field-backed param
+  takes over is worked out the same way, `NOW()` as that day on a `date`. Where
+  the organization's time zone is not known, the param opens empty. No
   record is bound in it, and the server fills in no default: a call that leaves
   the param out sends no value. The console renders each
   param through the **same field widgets as the record form**,

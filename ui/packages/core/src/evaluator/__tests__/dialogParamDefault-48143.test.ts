@@ -49,6 +49,7 @@ describe('dialogParamDefault', () => {
 
   it.each([
     ['a record it has not', cel('record.due_date')],
+    ['a guarded read of a record', cel("has(record.due_date) ? record.due_date : today()")],
     ['an expression that does not parse', cel('today(')],
     ['another dialect', { dialect: 'template', source: '{{ today }}' }],
   ])('starts empty and says so once for %s', (_what, value) => {
