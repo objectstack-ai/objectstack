@@ -11,6 +11,8 @@ import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-o
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
+  withServedLabelTargets,
+  withLabelFetchCache,
   pickDisplayField,
   formatDateBucket,
   organizationUnitLabelsOf,
@@ -791,5 +793,63 @@ describe('unit code dimensions render the unit label', () => {
       { code: 'JAR_1', label: 'Jar', retired: 0 },
       { code: 'JAR_1', label: 'Jar', retired: 1 },
     ])).toEqual(new Map([['BAG_1', 'Bag']]));
+  });
+});
+
+// ── #48227 — what a caller who may not read the record is shown ──────────────
+describe('[#48227] a reference to a record the caller cannot read', () => {
+  const SCOPE = { organization_id: 'org_A' };
+  const scoped = () => SCOPE;
+  const NAMES: Record<string, string> = { a1: 'Zebra' };
+  const hidden = (declared: boolean, overrides: Partial<DimensionLabelDeps> = {}) => deps({
+    getObjectFields: () => ({ account: { type: 'lookup', reference: 'crm_account', ...(declared ? { referenceNameVisible: true } : {}) } }),
+    fetchRecordLabels: async (_t, ids) => new Map(ids.flatMap((id) => (NAMES[String(id)] ? [[id, NAMES[String(id)]] as const] : []))),
+    fetchDeclaredReferenceNames: async (_s, _f, _t, ids) => new Map(ids.filter((id) => id !== 'gone').map((id) => [id, `Name of ${id}`])),
+    ...overrides,
+  });
+  const shown = async (d: DimensionLabelDeps, scope?: () => unknown, ids: unknown[] = ['a1', 'b2', 'gone', null]) => {
+    const rows = ids.map((account) => ({ account }));
+    await resolveDimensionLabels('task', [{ name: 'account', field: 'account' }], rows, d, scope as never);
+    const order = createOrderLabelResolver('task', [{ name: 'account', field: 'account' }], d, scope as never);
+    const keys = await order.resolveLabels('account', ids.filter((id) => id != null));
+    // The sort keys are what the rows show.
+    expect(ids.map((id) => keys?.get(id) ?? id)).toEqual(rows.map((r) => r.account));
+    return rows.map((r) => r.account);
+  };
+
+  it('declared: the name the engine serves, and the id where it serves none', async () => {
+    expect(await shown(hidden(true), scoped)).toEqual(['Zebra', 'Name of b2', 'gone', null]);
+  });
+
+  it('undeclared: the id stays, and no declared name is asked for', async () => {
+    const fetchDeclaredReferenceNames = vi.fn(async () => new Map<unknown, string>());
+    expect(await shown(hidden(false, { fetchDeclaredReferenceNames }), scoped)).toEqual(['Zebra', 'b2', 'gone', null]);
+    expect(fetchDeclaredReferenceNames).not.toHaveBeenCalled();
+  });
+
+  it('a caller refused the whole object is answered the same two ways, and a failure is no refusal', async () => {
+    const refuse = { fetchRecordLabels: async () => { throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 }); } };
+    expect(await shown(hidden(false, refuse), scoped)).toEqual(['a1', 'b2', 'gone', null]);
+    expect(await shown(hidden(true, refuse), scoped)).toEqual(['Name of a1', 'Name of b2', 'gone', null]);
+    const fail = { fetchRecordLabels: async () => { throw new Error('the database is away'); } };
+    await expect(shown(hidden(true, fail), scoped)).rejects.toThrow('the database is away');
+  });
+
+  it('no name is read where the source object\'s scope cannot be resolved', async () => {
+    const scopeOf = (object: string) => { if (object === 'task') throw new Error('no scope'); return SCOPE; };
+    expect(await shown(hidden(true), scopeOf as never)).toEqual(['Zebra', 'b2', 'gone', null]);
+  });
+
+  it('a target the API does not serve is not named, whatever the field declares', async () => {
+    const d = withServedLabelTargets(hidden(true), () => false);
+    expect(await shown(d, scoped)).toEqual(['a1', 'b2', 'gone', null]);
+  });
+
+  it('the names are read inside the source object\'s scope, once for both passes', async () => {
+    const fetchDeclaredReferenceNames = vi.fn(async (_s: string, _f: string, _t: string, ids: readonly unknown[]) => new Map(ids.map((id) => [id, 'N'] as const)));
+    const d = withLabelFetchCache(hidden(true, { fetchDeclaredReferenceNames }));
+    const scopeOf = (object: string) => ({ of: object });
+    expect(await shown(d, scopeOf as never, ['b2', 'c3'])).toEqual(['N', 'N']);
+    expect(fetchDeclaredReferenceNames.mock.calls).toEqual([['task', 'account', 'crm_account', ['b2', 'c3'], { of: 'task' }, undefined]]);
   });
 });
