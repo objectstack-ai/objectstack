@@ -3049,23 +3049,28 @@ export function selfTest({ tier = 'full' } = {}) {
       'scripts/pm/fleet-write/ops.mjs',
     ),
   );
-  // ⭐ LIVE RECOVERY (#16744): the site the card named, both ends. The `.mjs`
+  // ⭐ RECOVERY (#16744): the site the card named, both ends. Its script is gone
+  // from the tree, so its two telling lines are kept here as text. The `.mjs`
   // control is what makes it a recovery rather than an ordinary arrival — the
   // JS-only path STILL cannot read this line, because the phantom comment the
   // header's `@objectstack/*` opens is what hid it, and that is precisely what
   // masking `#` first removes.
-  const liveDownstream = 'scripts/downstream-smoke.sh';
-  const liveDownstreamSrc = readFileSync(nodePath.join(ROOT, liveDownstream), 'utf8');
+  const phantomPath = 'scripts/fixture.sh';
+  const phantomSrc = [
+    '#!/usr/bin/env bash',
+    '# installs it (pulling the published @objectstack/* packages), then checks',
+    'DEST="node_modules/@objectstack/spec/dist"',
+  ].join('\n');
   t(
-    '⭐ LIVE RECOVERY: a path spelled in real shell CODE under a `#` comment carrying a block-comment opener is read again',
-    extractWatchHints(liveDownstreamSrc, liveDownstream, { tree: hintTree }).includes(
+    '⭐ RECOVERY: a path spelled in real shell CODE under a `#` comment carrying a block-comment opener is read again',
+    extractWatchHints(phantomSrc, phantomPath, { tree: hintTree }).includes(
       'node_modules/@objectstack/spec/dist',
     ),
-    extractWatchHints(liveDownstreamSrc, liveDownstream, { tree: hintTree }),
+    extractWatchHints(phantomSrc, phantomPath, { tree: hintTree }),
   );
   t(
     '…non-vacuously: the JS-kind control on the same bytes still cannot see it, so a phantom comment is what was hiding it',
-    !extractWatchHints(liveDownstreamSrc, `${liveDownstream}.mjs`, { tree: hintTree }).includes(
+    !extractWatchHints(phantomSrc, `${phantomPath}.mjs`, { tree: hintTree }).includes(
       'node_modules/@objectstack/spec/dist',
     ),
   );
