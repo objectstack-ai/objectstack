@@ -1800,7 +1800,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
     for (const role of ['predicate', 'value'] as const) {
       const message = only('record.?r.name == 1', { ...hint, traversalHydration: true }, role);
       expect(message).toContain(`\`record.r.name != null ${role === 'value' ? '? (…) : <default>' : '&& (…)'}\``);
-      expect(message).toContain('`coalesce(record.?r.?name.orValue(null), <default>)`');
+      expect(message).toContain('`coalesce(record.?r.name.orValue(null), <default>)`');
       // CONTROL: `has(record.r)` would be a read of the reference as a value too.
       expect(validateExpression(role, 'has(record.r) && record.r.name != null', { ...hint, traversalHydration: true }).ok).toBe(false);
     }

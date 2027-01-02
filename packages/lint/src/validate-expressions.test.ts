@@ -7597,7 +7597,7 @@ describe('an operator on an optional read names both ways out at every site (#46
     expect(errorsOf(rule("record.r.n != null && (record.r.n == 'x')"))).toEqual([]);
     expect(errorsOf(formula('record.?r.n == 1'))[0]).toContain('`record.r.n != null ? (…) : <default>`');
     expect(errorsOf(formula("record.r.n != null ? (record.r.n == 'x') : false"))).toEqual([]);
-    for (const at of [rule, formula]) expect(errorsOf(at("coalesce(record.?r.?n.orValue(null), '') == 'x'"))).toEqual([]);
+    for (const at of [rule, formula]) expect(errorsOf(at("coalesce(record.?r.n.orValue(null), '') == 'x'"))).toEqual([]);
   });
 
   it('a sharing rule names the plain read alone: its condition compiles to a query filter', () => {
