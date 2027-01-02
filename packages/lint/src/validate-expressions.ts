@@ -134,6 +134,7 @@ import {
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
 import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, type GridColumnHeader } from './grid-column-condition-reads.js';
+import { actionParamConditionIssues } from './action-param-conditions.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -5325,6 +5326,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         check(`${where} · action '${name}' notice '${notice}' visible`, visible, obj, 'record', undefined, undefined, 'action notice visible');
       }
     }
+    // [#47671] What each param's own conditions read.
+    issues.push(...actionParamConditionIssues(`${where} · action '${name}'`, action, obj, { types: fieldTypeIndex, multiValued: multiValueFieldIndex }));
     // No `checkNullGuards` here, and the reason is measured rather than assumed
     // (#4811). These predicates DO reach real CEL — a bare authored string is
     // normalized to a `{dialect:'cel'}` envelope by `ExpressionInputSchema` and

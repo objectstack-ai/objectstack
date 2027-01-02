@@ -72,9 +72,9 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'has no stored column. Nor may the related object be closed to the data API: with `enable.apiEnabled: false`, ' +
       'or an `enable.apiMethods` that lacks `list`, the server refuses the condition and the whole list with it, so ' +
       'open the object or filter on the bound object itself (not judged when that object is not in this stack). The list sends it as a condition on the related record, never as a dotted name, ' +
-      'so it holds in a board, a gallery, a map or a timeline as in a grid: it chooses records, and nothing ' +
+      'so it holds in a board, a gallery, a calendar, a map or a timeline as in a grid: it chooses records, and nothing ' +
       'draws it. Still refused where another reader sends the stored filter as it is written: in `userFilters`, ' +
-      'in a `calendar` view (its subscription feed), in a view of `sys_audit_log` (the audit log page), and in a ' +
+      'in a view of `sys_audit_log` (the audit log page), and in a ' +
       'view that a page of the same stack names, in the `dataSource.view` of a block other than `list-view`, in ' +
       'a related list\'s `parentDataSource` or in the page\'s `record`. The platform version to require is the ' +
       'one of a related column.',

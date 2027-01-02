@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { withServedLabelTargets, type DimensionLabelDeps, type NotAnOptionRequest } from '../dimension-labels.js';
-import { answerReferenceValues, createReferenceValueReader, REFERENCE_VALUES_MAX } from '../filter-reference-values.js';
+import { REFERENCE_VALUES_MAX } from '@objectstack/core';
+import { answerReferenceValues, createReferenceValueReader } from '../filter-reference-values.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { AnalyticsService } from '../analytics-service.js';
 

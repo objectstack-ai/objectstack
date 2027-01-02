@@ -831,7 +831,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // `onDirtyChange` channel; nothing new is declared on any schema.
   const readsRecord = !!schema.recordId && schema.mode !== 'create' && !hasInlineFields;
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
-    useRecordInvalidation(schema.objectName, schema.recordId, readsRecord);
+    useRecordInvalidation(schema.objectName, schema.recordId, readsRecord, { dataSource, setObjectSchema });
   // The same verdict reaches a hosting master-detail form, when one provides a
   // reporter (`formDirtyReport.ts`): its close guard counts the header's input.
   const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
@@ -849,7 +849,11 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
 
   // Fetch initial data for edit/view modes (skip if using inline data)
   useEffect(() => {
-    const inPlace = recordRefetch !== appliedRecordRefetchRef.current;
+    // So is any run for the record already on screen, as in the other layouts:
+    // its object got a new definition, say (objectstack#48074).
+    const onScreen = loadedRecordRef.current;
+    const inPlace = recordRefetch !== appliedRecordRefetchRef.current
+      || (!!onScreen && onScreen.objectName === schema.objectName && onScreen.recordId === String(schema.recordId));
     appliedRecordRefetchRef.current = recordRefetch;
     // objectui#10712 — a read a newer run has superseded (another `recordId`,
     // say, while it was in flight) commits nothing: not the values, not the

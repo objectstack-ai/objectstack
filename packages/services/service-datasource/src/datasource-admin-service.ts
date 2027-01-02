@@ -57,6 +57,7 @@ import type { ConnectionFailure } from './connection-failure.js';
 import { connectionTestFailureOf, connectionTestSentence } from './connection-test-copy.js';
 import type { TestConnectionOptions } from './contracts/datasource-admin-service.js';
 import { sqliteDatabaseFilenameIssue } from './sqlite-database-filename.js';
+import { retiredDatasourceDriverMessage, retiredDriverLine } from './retired-database-driver.js';
 import type {
   IDatasourceAdminService,
   DatasourceDraft,
@@ -198,6 +199,16 @@ function inlineSslKeyRefusal(heading: string, body: object): DatasourceRefusalPa
 function assertNoInlineSslKey(heading: string, body: object): void {
   const refusal = inlineSslKeyRefusal(heading, body);
   if (refusal) throw datasourceAdminRefusal(refusal);
+}
+
+/**
+ * Refuse a datasource about to be written or tested on a driver the platform no
+ * longer opens (`retired-database-driver.ts`), naming what replaces it.
+ */
+function assertDriverNotRetired(ds: { name?: string; driver?: string }): void {
+  const message = retiredDatasourceDriverMessage({ ...(ds.name ? { name: ds.name } : {}), driver: ds.driver });
+  if (message === undefined) return;
+  throw datasourceAdminRefusal({ reason: 'driver_retired', message: retiredDriverLine(ds.driver) ?? message, hint: message });
 }
 
 /**
@@ -1032,6 +1043,11 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     if (!input?.driver) {
       return { ok: false, error: 'A driver is required to test a connection.' };
     }
+    try {
+      assertDriverNotRetired(input);
+    } catch (err) {
+      return { ok: false, error: thrownRefusalText(err) };
+    }
     // Checked BEFORE the probe: a misspelled key makes the driver fall back to
     // its own defaults, so the probe would open a connection to localhost and
     // report a green "Connection successful" for a datasource that points
@@ -1041,11 +1057,9 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     } catch (err) {
       return { ok: false, error: thrownRefusalText(err) };
     }
-    // [#21058] And the pairing, by the same reasoning one level up: a mongo
-    // `url` that names no user (or a composed config with no `username`)
-    // drops a supplied secret on the factory's floor — `buildMongoAuth` /
-    // `buildMongoUrl` never read it — so the probe connects anonymously and
-    // reports green for a pairing `createDatasource` refuses. Judged on the
+    // [#21058] And the whole record, by the same reasoning one level up: a
+    // refinement that reads two fields at once is not seen by the config check,
+    // so the probe would report green for a pairing `createDatasource` refuses. Judged on the
     // record a Save would persist, as create judges it, minus the identity the
     // probe does not have.
     //
@@ -1090,6 +1104,8 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     if (!input.driver) {
       throw datasourceAdminRefusal({ reason: 'driver_required', message: 'A driver is required to create a datasource.' });
     }
+    // Before its config is read: no correction of the config would connect it.
+    assertDriverNotRetired(input);
     await this.assertValidConfig(input.driver, input.config, input.name);
     // The wizard is a publish door for `pool` too (#5714). Rejected BEFORE the
     // record is persisted: `tryRegisterPool` swallows its failures into a
@@ -1200,6 +1216,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // both halves, so the pool keeps the credential the row keeps.
     const driverUnchanged =
       (resolveDriverId(merged.driver) ?? merged.driver) === (resolveDriverId(existing.driver) ?? existing.driver);
+    // A row moves OFF a retired driver here, never onto one. One that is on it
+    // already stays editable, its config sent back by the form included: it is
+    // never connected, and it must stay possible to rename it or switch it off.
+    if (!driverUnchanged) assertDriverNotRetired(merged);
     // [#39737 · #40166] A driver change that omits `config` takes the stored
     // config as the read SERVED it under the old driver, exactly as an edit
     // that sends the served config back: the author never saw the old

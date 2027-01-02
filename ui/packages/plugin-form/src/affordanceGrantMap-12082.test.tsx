@@ -638,6 +638,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
   updateAsSeen: 'update',
+  writeActionFields: 'update',
 };
 
 type WriteSite =
@@ -719,6 +720,9 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily("the language switcher changes the session's language locally and persists the caller's OWN sys_user.locale best-effort, a refusal surfacing as a toast"),
   'packages/app-shell/src/hooks/useUserLocale.ts :: saveSignInLanguagePick :: update':
     outOfFamily("the sign-in page saves the language picked on it as the caller's OWN sys_user.locale, only while that column is unset; a refusal leaves the pick on this device and does not hold the sign-in (no CRUD visibility door)"),
+  // What an authored action's two executors, `useConsoleActionRuntime` and
+  // `RecordDetailView`, write through (objectstack#46838); each is its own entry.
+  'packages/app-shell/src/utils/writeActionFields.ts :: writeActionFields :: update': helper('writeActionFields'),
   // The draft-preview record form's data source (objectstack#34807): a proxy
   // over the adapter that forwards the create / update its form hands it,
   // minus the draft-only field names. The affordance is the form's own write

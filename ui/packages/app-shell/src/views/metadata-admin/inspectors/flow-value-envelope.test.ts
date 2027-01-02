@@ -91,10 +91,16 @@ describe('isValueEnvelopeSlot — read off the spec expression ledger (objectui#
     // the ones a key/value cell serves; the rest are single values (a filter,
     // a collection, a recipient list, a record id) or a nested path, which this
     // editor does not render per entry. The list grew at #27968 / #28150 with
-    // the one entry rooted in `connectorConfig` (`connector_action:input.*`).
+    // the one entry rooted in `connectorConfig` (`connector_action:input.*`),
+    // and at objectstack#47724 with the four single values of
+    // `approval_reassign`, which `flowValueSlots-12372.test.tsx` renders.
     expect(
       FLOW_NODE_EXPRESSION_PATHS.filter((e) => e.role === 'value').map((e) => `${e.nodeType}:${e.path}`).sort(),
     ).toEqual([
+      'approval_reassign:comment',
+      'approval_reassign:from',
+      'approval_reassign:recordId',
+      'approval_reassign:to',
       'assignment:assignments.*',
       'connector_action:input.*',
       'create_record:collection',

@@ -117,7 +117,7 @@ import {
 /**
  * Semantic near-misses — a different **word** for the same intent, usually
  * borrowed from a neighbouring schema where that word is correct. Edit distance
- * cannot reach these (`visibleWhen` → `visible` is 4 apart), so they are named
+ * cannot reach these (`description` → `helpText`), so they are named
  * explicitly; plain case/underscore slips (`help_text` → `helpText`) are left to
  * the factory's edit-distance fallback. Mirrors the `FIELD_TYPE_ALIASES`
  * pattern in `shared/suggestions.zod.ts`.
@@ -133,10 +133,8 @@ const ACTION_PARAM_KEY_ALIASES: Readonly<Record<string, string>> = {
   referenceobject: 'reference',
   referencedobject: 'reference',
   targetobject: 'reference',
-  // ADR-0089 made `visibleWhen` the canonical predicate on view/page schemas.
-  // An author who learned it there would silently lose a param's capability
-  // gate here — the param would render unconditionally.
-  visiblewhen: 'visible',
+  // `visibleWhen` is a declared key of its own (objectstack#47671): a condition
+  // on what is entered in the dialog. `visible` is who is offered the param.
   visibleon: 'visible',
   visibility: 'visible',
   description: 'helpText',
@@ -248,6 +246,34 @@ const actionCopy = (key: 'confirmText' | 'successMessage' | 'description' | 'out
  * the same `pickLocalized` order as `label`.
  */
 const actionParamHelpText = () => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals('helpText', { localeMap: true })), 'helpText', { localeMap: true });
+
+/**
+ * Per-option visibility predicate (CEL) — the option is offered only when
+ * this evaluates TRUE. Omit = always available (#5016).
+ *
+ * Same key, same engine and same binding environment as
+ * `SelectOptionSchema.visibleWhen` one layer down, so one vocabulary covers
+ * both surfaces: it expresses dependent options (`record.country == 'cn'`)
+ * AND role/context gating (`'admin' in current_user.positions`). In a
+ * dialog `record` is what is entered in the dialog and nothing else, as it
+ * is for the param's own `visibleWhen` in `ActionParamSchema`, so a param can gate its
+ * options on a SIBLING param the user has already filled. The record the
+ * action runs on is not bound: to read one of its fields, declare a param
+ * that takes it over (`defaultFromRow`).
+ *
+ * ⚠️ Client-side hiding is UX, not authorization. `enforceActionParams`
+ * validates the submitted value against this param's option VALUES
+ * (ADR-0104 D2) — it does not evaluate per-option `visibleWhen` — so an
+ * option gated for access-control reasons must also be refused by the
+ * action's own body or a permission check. Hiding it in the dropdown is
+ * bypassable.
+ *
+ * A declaration of its own, so the expression ledger can tell this slot from the
+ * param's `visibleWhen`: it keys a slot by its top-level declaration and name.
+ */
+const actionParamOptionCondition = () => ({
+  visibleWhen: EvaluatedExpressionInputSchema.optional().describe("Per-option visibility predicate (CEL) — option is offered only when TRUE (else omitted). Same env as the field-level per-option visibleWhen (record + current_user). e.g. P`record.tier == 'gold'`"),
+});
 
 /**
  * Action Parameter Schema
@@ -463,25 +489,7 @@ export const ActionParamSchema = lazySchema(() => strictObject(
   }, {
     label: I18nLabelSchema,
     value: z.string(),
-    /**
-     * Per-option visibility predicate (CEL) — the option is offered only when
-     * this evaluates TRUE. Omit = always available (#5016).
-     *
-     * Same key, same engine and same binding environment as
-     * `SelectOptionSchema.visibleWhen` one layer down, so one vocabulary covers
-     * both surfaces: it expresses dependent options (`record.country == 'cn'`)
-     * AND role/context gating (`'admin' in current_user.positions`). In a
-     * dialog `record` is the live param bag overlaid on the row, so a param can
-     * gate its options on a SIBLING param the user has already filled.
-     *
-     * ⚠️ Client-side hiding is UX, not authorization. `enforceActionParams`
-     * validates the submitted value against this param's option VALUES
-     * (ADR-0104 D2) — it does not evaluate per-option `visibleWhen` — so an
-     * option gated for access-control reasons must also be refused by the
-     * action's own body or a permission check. Hiding it in the dropdown is
-     * bypassable.
-     */
-    visibleWhen: EvaluatedExpressionInputSchema.optional().describe("Per-option visibility predicate (CEL) — option is offered only when TRUE (else omitted). Same env as the field-level per-option visibleWhen (record + current_user). e.g. P`record.tier == 'gold'`"),
+    ...actionParamOptionCondition(),
   })).optional().meta({ title: 'Options' }),
   /** Placeholder override. */
   placeholder: z.string().optional().meta({ title: 'Placeholder' }),
@@ -661,8 +669,53 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * param a `${param.NAME}` hole of the read names is judged without it, since
    * hiding that param would withdraw the read it asks about. The server never
    * evaluates this predicate, so a param the answer may hide is not `required`.
+   *
+   * It does not read what is entered in the dialog. That is {@link visibleWhen},
+   * whose `record` is the entered values; here `record` names nothing, and
+   * `@objectstack/lint` warns about a read of it and names `visibleWhen`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Who is offered this param: a predicate (CEL) over the page (`current_user`, `features`); omits the param when false. For a condition on what is entered in another param, use `visibleWhen`. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Who Sees It' }),
+  /**
+   * Ask for this param only while the condition holds over what is entered in
+   * the dialog (objectstack#47671): the key and the meaning of a form field's
+   * `visibleWhen`, with the dialog as the form.
+   *
+   * `record` is the entered values by param name, a param with no value reading
+   * as `null`; `current_user` is the person running the action (`id`,
+   * `positions`, `isPlatformAdmin`, `organizationId`). Nothing else is bound.
+   *
+   * One rule, judged by the console's dialogs and by the server before the
+   * action runs (`judgeActionParamConditions`, `@objectstack/formula`):
+   *
+   * - A param that is not asked for is not required, and reads as `null` in
+   *   every other condition.
+   * - Its value is not submitted. The dialog keeps what was typed while it is
+   *   open, so choosing back shows it again. A caller that sends a value for it
+   *   is refused with `400`.
+   * - `required: true` beside this key means required while asked for.
+   * - Beside `visible`, both must hold.
+   * - A condition that cannot be evaluated asks for the param (ADR-0137 D3).
+   *
+   * The server judges what was submitted and fills in no default: a call that
+   * leaves out a param with a `defaultValue` is judged with that param empty.
+   *
+   * A param with a `field` does not take over the field's own `visibleWhen`.
+   */
+  visibleWhen: EvaluatedExpressionInputSchema.optional().describe('Predicate (CEL): ask for this param only while TRUE, judged over what is entered in the dialog. `record` is the entered values by param name (a param with no value is `null`), e.g. P`record.reason == \'duplicate\'`; `current_user` is the person running the action. The dialog and the server judge it alike: a param not asked for is not required, its value is not submitted, and a call that sends one is refused. `required: true` beside it means required while asked for. Params must not read each other in a circle. For who is offered the param, use `visible`.').meta({ title: 'Visible When' }),
+  /**
+   * Require a value for this param while the condition holds over what is
+   * entered in the dialog (objectstack#47671): the key and the meaning of a form
+   * field's `requiredWhen`, in the scope of {@link visibleWhen}.
+   *
+   * Judged only while the param is asked for, by the console's dialogs and by
+   * the server alike. A static `required: true`, the param's own or the one it
+   * takes over from its `field`, holds whatever this condition says. A condition
+   * that cannot be evaluated refuses the submit and names the param (ADR-0137
+   * D2).
+   *
+   * A param with a `field` does not take over the field's own `requiredWhen`.
+   */
+  requiredWhen: EvaluatedExpressionInputSchema.optional().describe('Predicate (CEL): this param must have a value while TRUE, judged over what is entered in the dialog, in the scope of `visibleWhen` (`record` is the entered values, `current_user` the person running the action), e.g. P`record.reason == \'duplicate\'`. Judged only while the param is asked for, by the dialog and the server alike. A condition that cannot be evaluated refuses the submit and names the param.').meta({ title: 'Required When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema
@@ -702,6 +755,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       + 'seed it would render an empty locked control and submit nothing. Declare '
       + '`defaultFromRow: true`, or (for a fixed value the user should not see) use the action\'s '
       + '`bodyExtra` instead.',
+  },
+).refine(
+  // A carried-over value is always sent; a param not asked for is never sent.
+  (p) => !(p.carryOver === true && p.visibleWhen !== undefined),
+  {
+    path: ['visibleWhen'],
+    message:
+      'ActionParam "visibleWhen" cannot stand beside "carryOver": a carried-over value is always sent, and a param '
+      + 'that is not asked for is never sent. Drop `visibleWhen`, or drop `carryOver` and let the person fill the param.',
   },
 ).refine(
   // A param's `lookupFilters` narrow a record PICKER: a param that draws none
@@ -789,7 +851,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       + 'user never touched — so the 400 names the param but not this default, which is the real '
       + "cause. Write the default in the param's declared value shape, or drop `defaultValue`.",
   });
-}).transform((p, ctx) => lowerRequiresFeature(p, ctx)));
+}).transform((p, ctx) => {
+  // `requiresFeature` lowers into `visible`, who is offered the param. A param
+  // is the one surface that also has a `visibleWhen`, which the lowering leaves
+  // alone: it is set aside so the call keeps refusing the other slot elsewhere.
+  const { visibleWhen, ...offered } = p;
+  const lowered = lowerRequiresFeature(offered, ctx);
+  // One shape on both paths, so the parsed type keeps the key as optional.
+  return { ...lowered, ...(visibleWhen === undefined ? {} : { visibleWhen }) };
+}));
 
 /**
  * Action type enum values — the DISPATCH ROUTE of an action.
@@ -3542,6 +3612,59 @@ function refusePreflightContradictions(
   });
 }
 
+/**
+ * [#47671] What `visibleWhen` / `requiredWhen` of a param cannot stand beside,
+ * judged over the whole list, which one param's own refinements do not see:
+ *
+ * - a second declaration of the same name: a condition reads a param by its
+ *   name, and the submitted value has one declaration to be judged by;
+ * - `visibleWhen` on a param a hole of `preflight.read.url` names: the read waits
+ *   for that value, and the values it seeds can decide whether the param is
+ *   asked for, so each would wait for the other.
+ */
+function refuseConditionalParamContradictions(
+  data: { params?: unknown; preflight?: { read: { url: string } } },
+  ctx: z.RefinementCtx,
+): void {
+  const params = Array.isArray(data.params) ? (data.params as ReadonlyArray<Record<string, unknown>>) : [];
+  const conditionOf = (p: Record<string, unknown>) =>
+    (p.visibleWhen !== undefined ? 'visibleWhen' : p.requiredWhen !== undefined ? 'requiredWhen' : undefined);
+  if (!params.some((p) => conditionOf(p) !== undefined)) return;
+
+  const declarations = new Map<string, number[]>();
+  params.forEach((p, i) => {
+    const name = actionParamName(p);
+    if (name !== undefined) declarations.set(name, [...(declarations.get(name) ?? []), i]);
+  });
+  for (const [name, indexes] of declarations) {
+    const at = indexes.length > 1 ? indexes.find((i) => conditionOf(params[i]!) !== undefined) : undefined;
+    if (at === undefined) continue;
+    const key = conditionOf(params[at]!)!;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['params', at, key],
+      message: 'The param `' + name + '` is declared ' + indexes.length + ' times and one declaration has `' + key
+        + '`. A condition reads a param by its name, and the value sent is judged by one declaration. Declare `'
+        + name + '` once.',
+    });
+  }
+
+  const url = data.preflight?.read.url;
+  if (url === undefined || !SAME_ORIGIN_API_PATH_RE.test(url)) return;
+  for (const match of url.matchAll(PREFLIGHT_HOLE_RE)) {
+    const hole = preflightHoleParam(match[1]!);
+    if (hole === null || !('param' in hole)) continue;
+    const at = params.findIndex((p) => actionParamName(p) === hole.param && p.visibleWhen !== undefined);
+    if (at < 0) continue;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['params', at, 'visibleWhen'],
+      message: '`preflight.read.url` reads `${param.' + hole.param + '}`, so the read waits for that value and the '
+        + 'param has to be asked for. Drop its `visibleWhen`, or read another param.',
+    });
+  }
+}
+
 export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   // Require `target` for types that reference an external resource
   if (TARGET_REQUIRED_TYPES.has(data.type) && !data.target) {
@@ -3826,6 +3949,7 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   .superRefine(refuseUndeclaredLiteralActionRefusalCode)
   .superRefine(refuseUndeclaredLiteralActionTextKey)
   .superRefine(refusePreflightContradictions)
+  .superRefine(refuseConditionalParamContradictions)
   // [#13718] The function form of the script: what may stand beside it.
   .superRefine(refuseHandlerFunctionContradictions('action'))
   .superRefine(refuseHandlerOffScriptRoute)
@@ -4012,7 +4136,7 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
           });
         }
       });
-    }),
+    }).superRefine(refuseConditionalParamContradictions),
 ));
 
 /** [#40212 L2 S3] The refusal of `checkAsCaller` on an inline action's param. */

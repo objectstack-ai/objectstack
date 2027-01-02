@@ -30,6 +30,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveStandaloneDatabase } from './standalone-stack.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/metadata';
 
 // Placeholders only: nothing here is, or looks like, a real secret.
 const USER = 'PLACEHOLDER-USER';
@@ -201,7 +203,7 @@ describe('CONTROL: a drive letter, a file: URL and a plain path open the file th
     expect(resolved.sqliteFile).toBe(file);
   });
 
-  it.each(['postgres', 'mysql', 'mongodb'])(
+  it.each(['postgres', 'mysql'])(
     'a credential-bearing %s:// URL still resolves, credential intact',
     (scheme) => {
       const url = `${scheme}://${CREDENTIALED_TAIL}`;

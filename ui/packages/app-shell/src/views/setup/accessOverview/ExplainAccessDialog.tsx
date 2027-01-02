@@ -26,6 +26,11 @@
  * (objectstack#44101) About one record, the report also names the record's
  * company and the reason (`companies`), and one sentence says both.
  *
+ * (objectstack#47959, objectstack#47971) In every other organization the report
+ * names the reason alone (`reason`), and one sentence says it. Only that field
+ * is read: the layers do not tell a pending approval from a share by hand. It
+ * is said for a record the person reaches; a refused record keeps its answer.
+ *
  * (objectstack#47959) The record is picked by its title among the records the
  * administrator can read, or its id is pasted. Whether the chosen PERSON
  * reaches it is the answer's to say, never the list's. A record belongs to one
@@ -68,6 +73,8 @@ export interface ExplainObjectOption {
 export interface ExplainWording {
   c: AccessOverviewC;
   person: string;
+  /** The reader asks about themselves: the record's reason says "you". */
+  self?: boolean;
   objectLabel: string;
   operation: ExplainDialogOperation;
   positionLabel: (name: string) => string;
@@ -322,6 +329,55 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
   }
 }
 
+type Reason = NonNullable<ExplainDecision['reason']>;
+type ReasonSay = (key: string, more?: Record<string, string>) => string;
+
+const quotedNames = (names: readonly string[], w: ExplainWording): string => names.map((name) => w.c('list.quoted', { name })).join(w.c('list.sep'));
+
+/** What opens a record opens viewing it: the right to export is granted by itself. */
+const recordVerb = (w: ExplainWording): string => w.c(`explain.verb.${w.operation === 'export' ? 'read' : w.operation}` as AccessOverviewCopyKey);
+
+/** The clauses of `explain.co`, filled from one reason. */
+function reasonWords(reason: Reason, w: ExplainWording, group: 'co' | 'you' = 'co'): ReasonSay {
+  return (key, more = {}) => w.c(`explain.${group}.${key}` as AccessOverviewCopyKey, {
+    person: w.person, op: recordVerb(w),
+    sets: quotedNames((reason.permissionSets ?? []).map(w.setLabel), w), rule: quotedNames(reason.rule?.label ? [reason.rule.label] : [], w), ...more,
+  });
+}
+
+/**
+ * What lets the person reach the record. `named` says the clauses that name
+ * the person. `null` for a refusal, and for a kind this page does not know
+ * beside one: only a record that opens can be said to be opened by something.
+ */
+function openingClause(d: ExplainDecision, reason: Reason, w: ExplainWording, named: ReasonSay): string | null {
+  const say = reasonWords(reason, w);
+  switch (reason.kind) {
+    case 'default_everyone': return say('everyone');
+    case 'default_own_company': return named('own');
+    case 'scope': return say(reason.oneOf ? 'scopeOne' : reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
+    case 'view_all': return say(w.operation === 'read' || w.operation === 'export' ? 'viewAll' : 'modifyAll');
+    // A rule the reader may not read, or one without a label, has only its API name.
+    case 'sharing_rule': return named(!reason.rule?.label ? 'ruleUnnamed' : reason.rule.withinRecordCompany ? 'ruleWithin' : 'rule');
+    case 'parent': return say('parent');
+    case 'owner': case 'share': case 'approval': case 'queue': return named(reason.kind);
+    case 'read_missing': case 'none': return null;
+    default: return d.record?.visible ? named('other') : null;
+  }
+}
+
+/**
+ * "Why they can view this record: sharing rule "Deals" opens it to Ola."
+ * (objectstack#47959): the report's own reason, for a record the person
+ * reaches. `null` where the report carries none.
+ */
+function reasonSentence(d: ExplainDecision, w: ExplainWording): string | null {
+  const { reason } = d;
+  if (!reason) return null;
+  const clause = openingClause(d, reason, w, reasonWords(reason, w, w.self ? 'you' : 'co'));
+  return clause === null ? null : w.c(w.self ? 'explain.you.why' : 'explain.whyRecord', { op: recordVerb(w), reason: clause });
+}
+
 /**
  * "The record belongs to East; its people may view it by default, Li among
  * them." (objectstack#44101): the record's company and the one reason, from the
@@ -333,33 +389,18 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
 function companySentence(d: ExplainDecision, w: ExplainWording): string | null {
   const { record, counted, reason } = d.companies ?? {};
   if (record === undefined || !counted || !reason || record?.name === null) return null;
-  const quoted = (names: readonly string[]) => names.map((name) => w.c('list.quoted', { name })).join(w.c('list.sep'));
-  // What opens a record opens viewing it: the right to export is granted by itself.
-  const op = w.c(`explain.verb.${w.operation === 'export' ? 'read' : w.operation}` as AccessOverviewCopyKey);
-  const say = (key: string, more: Record<string, string> = {}) => w.c(`explain.co.${key}` as AccessOverviewCopyKey, {
-    person: w.person, op,
-    sets: quoted((reason.permissionSets ?? []).map(w.setLabel)), rule: quoted(reason.rule ? [reason.rule.label ?? reason.rule.name] : []), ...more,
-  });
+  const say = reasonWords(reason, w);
   const why = (): string | null => {
-    switch (reason.kind) {
-      case 'default_everyone': return say('everyone');
-      case 'default_own_company': return say('own');
-      case 'scope': return say(reason.oneOf ? 'scopeOne' : reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
-      case 'view_all': return say(w.operation === 'read' || w.operation === 'export' ? 'viewAll' : 'modifyAll');
-      case 'sharing_rule': return say(reason.rule?.withinRecordCompany ? 'ruleWithin' : 'rule');
-      case 'read_missing': return say('readMissing');
-      case 'none': {
-        // The person's own companies count only where the default goes by company for this operation.
-        const owd = layerOf(d, 'owd_baseline')?.owd;
-        const ways = counted.filter((way) => way.through === 'scope' || (owd !== undefined && opensToOwnCompany(d, owd)));
-        if (record === null || ways.length === 0 || ways.some((way) => way.coversRecord)) return say('nothing');
-        const names = new Map(ways.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
-        if (names.size === 0) return say('noCompany');
-        const readable = [...names.values()].filter((name): name is string => name !== null);
-        return readable.length === names.size ? say('others', { companies: quoted(readable) }) : null;
-      }
-      default: return say(reason.kind);
-    }
+    if (reason.kind === 'read_missing') return say('readMissing');
+    if (reason.kind !== 'none') return openingClause(d, reason, w, say);
+    // The person's own companies count only where the default goes by company for this operation.
+    const owd = layerOf(d, 'owd_baseline')?.owd;
+    const ways = counted.filter((way) => way.through === 'scope' || (owd !== undefined && opensToOwnCompany(d, owd)));
+    if (record === null || ways.length === 0 || ways.some((way) => way.coversRecord)) return say('nothing');
+    const names = new Map(ways.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
+    if (names.size === 0) return say('noCompany');
+    const readable = [...names.values()].filter((name): name is string => name !== null);
+    return readable.length === names.size ? say('others', { companies: quotedNames(readable, w) }) : null;
   };
   const because = why();
   return because === null ? null : `${say(record ? 'of' : 'none', { company: record?.name ?? '' })}${w.c('list.clause')}${because}${w.c('list.end')}`;
@@ -397,8 +438,9 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
     lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
   }
-  const company = record ? companySentence(d, w) : null;
-  if (company) lines.push(company);
+  // The company sentence carries the same reason, so only one of the two is said.
+  const why = record ? companySentence(d, w) ?? reasonSentence(d, w) : null;
+  if (why) lines.push(why);
   if (!record) {
     const reach = reachSentence(d, w);
     if (reach) {
@@ -548,6 +590,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
       c,
       // The inputs the answer was asked for: any change starts a new question first.
       person: personText,
+      self: personId === selfId,
       objectLabel,
       operation: answer.operation,
       positionLabel,

@@ -49,7 +49,9 @@
  *    rows, each cell judged against the app as this boot installed it, and
  *    the fields its objects carry beside it (`fieldsBesideApp`), by the
  *    rule the upgrade plan read before the upgrade (`classifyAccessAdjustments`,
- *    `@objectstack/core`). The plan's information class (`vendor_added_set`,
+ *    `@objectstack/core`). A permission cell on an object the pair itself
+ *    created adjusts nothing of the app and is not listed
+ *    (`objectsOwnedByPair`). The plan's information class (`vendor_added_set`,
  *    a set the app added to an adjusted position, S32) needs the previous
  *    version, which a boot lacks: it is replayed from what the marketplace
  *    door recorded at the app's last install ({@link AccessUpgradeRecordReader},
@@ -151,6 +153,7 @@ import {
   fieldsBesideApp,
   isOwedAccessAdjustment,
   METADATA_ACTIVATION_TABLE,
+  objectsOwnedByPair,
   positionGrantedSets,
   readAccessAdjustmentRows,
   readAccessAdjustmentStanding,
@@ -743,7 +746,10 @@ function readBootAdjustments(
     // A pair whose app is not registered at all has no upgrade to report: nothing ships its targets.
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)) });
+    const findings = classifyAccessAdjustments(rows, {
+      current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)),
+      ownedByPair: objectsOwnedByPair(registry),
+    });
     const installedVersion = (base: string): unknown => (manifestOf(base) as { version?: unknown } | undefined)?.version;
     const kept = findings.flatMap((f) => keptDefaultVisibilityOf(registry, rows, f));
     if (kept.length > 0) report.keptDefaultVisibility = kept;

@@ -129,6 +129,7 @@ import {
   UpdateRecordConfigSchema,
 } from './builtin-node-config.zod';
 import { HttpConfigSchema, NotifyConfigSchema } from './io-node-config.zod';
+import { ApprovalReassignNodeConfigSchema } from './approval-reassign.zod';
 
 /**
  * What a rejected key on these contracts silently did before #4001 批 9 — and
@@ -190,6 +191,9 @@ const FLOW_STEP_INSTEAD: Readonly<Record<string, string>> = {
   'api.transaction': 'Return the values, and write them with `create_record` or `update_record` steps.',
   'email.send': 'Send the message with a `notify` step.',
   'activity.append': 'Return the text, and store or send it with a step of the flow.',
+  'calendar.read':
+    'For one date, give the record a field whose formula calls `addWorkingDays` or `workingDaysBetween`, and pass its '
+    + 'value in `inputs`. To plan many dates, read the working days in an action or a job.',
 };
 
 /** The refusal for a capability that a `script` step's `body` may not name. */
@@ -714,7 +718,9 @@ export type SchemalessNodeType = keyof typeof SCHEMALESS_NODE_CONFIG_SCHEMAS;
  * from {@link SCHEMALESS_NODE_CONFIG_SCHEMAS} on purpose: that map means
  * "publishes no descriptor", its other readers (`metadata-protocol`'s
  * reference-site attribution) walk it for that reason, and none of these
- * nine is a member of that class.
+ * ten is a member of that class. `approval_reassign` is a plugin's type: its
+ * descriptor (`plugin-approvals`) offers its value slots as unmarked texts, so
+ * their markers ride the contract the spec declares.
  */
 export const LEDGER_DECLARED_NODE_CONFIG_SCHEMAS = {
   assignment: AssignmentConfigSchema,
@@ -726,6 +732,7 @@ export const LEDGER_DECLARED_NODE_CONFIG_SCHEMAS = {
   http: HttpConfigSchema,
   get_record: GetRecordConfigSchema,
   delete_record: DeleteRecordConfigSchema,
+  approval_reassign: ApprovalReassignNodeConfigSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 /** Node types whose expression slots reach the ledger through {@link LEDGER_DECLARED_NODE_CONFIG_SCHEMAS}. */

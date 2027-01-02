@@ -50,7 +50,7 @@ import {
   SuggestedFieldChangesContext,
   SuggestedFieldsContext,
 } from '@object-ui/components';
-import { ArrowLeft, Building2, Database, Info, Sparkles } from 'lucide-react';
+import { ArrowLeft, Database, Info, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -113,7 +113,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   const objects = routeObjects ?? metadata.objects;
   const { t, language } = useObjectTranslation();
   const { objectLabel, objectPluralLabel } = useObjectLabel();
-  const { user, session, getAuthConfig, activeOrganization } = useAuth();
+  const { user, session, getAuthConfig } = useAuth();
 
   // Pull deployment-level feature flags so action visibility predicates
   // (e.g. `features.multiOrgEnabled != false` on sys_organization's create
@@ -423,22 +423,6 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
               className="ms-1"
             />
           </nav>
-          {/* ADR-0105 group posture: reads span all the user's organizations
-              but a new record lands in the ACTIVE one (engine-stamped), so
-              create mode names the write target where the user commits. Only
-              rendered for org-walled objects (they carry organization_id). */}
-          {mode === 'create' &&
-            features?.tenancyPosture === 'group' &&
-            activeOrganization &&
-            (objectDef as any)?.fields?.organization_id && (
-              <span
-                className="ms-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
-                data-testid="record-form-write-target-org"
-              >
-                <Building2 className="h-3.5 w-3.5 shrink-0" />
-                {t('form.createTargetOrg', { org: activeOrganization.name })}
-              </span>
-            )}
         </header>
 
         <div className="flex-1 overflow-auto p-4 sm:p-6">
