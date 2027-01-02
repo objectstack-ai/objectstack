@@ -12,6 +12,7 @@
     "BUILTIN_MEMBERSHIP_ROLES": "src/identity/membership-role.ts#BUILTIN_MEMBERSHIP_ROLES (const)",
     "BUILTIN_MEMBERSHIP_ROLE_OPTIONS": "src/identity/membership-role.ts#BUILTIN_MEMBERSHIP_ROLE_OPTIONS (const)",
     "BULK_CONFIRM_COUNT_ROOT": "src/ui/bulk-confirm-roots.ts#BULK_CONFIRM_COUNT_ROOT (const)",
+    "BULK_CONFIRM_SUM_ROOT": "src/ui/bulk-confirm-roots.ts#BULK_CONFIRM_SUM_ROOT (const)",
     "BULK_DATA_EVENT_TYPES": "src/api/data-event-types.ts#BULK_DATA_EVENT_TYPES (const)",
     "BodyHeading": "src/ai/record-body-anchor.ts#BodyHeading (interface)",
     "BucketGranularity": "src/data/date-bucket.ts#BucketGranularity (type)",
