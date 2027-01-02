@@ -7,12 +7,12 @@
  * one string.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { platformLocaleNamedBy } from '@objectstack/core';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
-import { CALENDAR_FEED_OPEN_LABELS } from './calendar-feed-words.js';
+import { calendarFeedObject, CALENDAR_FEED_OPEN_LABELS } from './calendar-feed-words.js';
 
 /** The address field's help text, by platform language. */
 const HELP_TEXTS = new Map(Object.entries(SetupAppTranslations).map(([code, bundle]) => [
@@ -27,5 +27,19 @@ describe('the calendar feed\'s line and the help text name one link the same way
     expect(CALENDAR_FEED_OPEN_LABELS[tag]).not.toBe(words);
     expect(HELP_TEXTS.get(tag)).toMatch(/[«„「“"]/);
     expect(HELP_TEXTS.get(tag)).toContain(words);
+  });
+});
+
+describe('[#48388] the object an event\'s option labels are read from', () => {
+  it('is as declared, and logged, when its translations cannot be asked for', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const object = { name: 'cfw_event', fields: { stage: { type: 'select', options: [{ value: 'done', label: 'Done' }] } } };
+    const services = { getI18n: () => undefined, getServedRead: () => { throw new Error('kernel is stopping'); } };
+    try {
+      expect(await calendarFeedObject(object, 'zh-CN', services)).toBe(object);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/option labels.*kernel is stopping/));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
