@@ -3720,7 +3720,7 @@
         "confirm the branded favicon: the #favicon link's href/type follow the runtime config's faviconUrl",
         "emulate offline: the banner over the content reads 'Offline' (data-testid console-connection-banner, gated on useOffline().isOnline; below 768 px the top bar draws an Offline pill instead); screenshot; restore connectivity: it clears",
         "connection status: on an app surface with the server up, confirm nothing is drawn for it; then stop the backend briefly (or emulate request failure) and confirm the banner reads Reconnecting…, Disconnected or Connection Error and stays while that is true",
-        "service worker: in page context run navigator.serviceWorker.getRegistrations() → exactly one, scope /_console/, script /_console/service-worker.js (#29155; a production build only, and none inside the mobile shell: ui/apps/console/src/main.tsx#syncServiceWorker). List the keys of every cache (caches.keys(), then cache.keys()): no URL under /api/. Then emulate offline and reload: the Console shell is drawn, not the browser's error page, and a data call fails. ETag caching stays an opt-in hook, useETagCache, which no stock surface arms"
+        "service worker: in page context run navigator.serviceWorker.getRegistrations() → exactly one, scope /_console/, script /_console/service-worker.js (#29155; a production build only, and none inside the mobile shell: ui/apps/console/src/main.tsx#syncServiceWorker). List the keys of every cache (caches.keys(), then cache.keys()): no URL under /api/. Then emulate offline and reload, once signed out and once signed in on an app page (an object list), and watch each for a minute: the Console shell is drawn, not the browser's error page, a data call fails, and the page says that the server cannot be reached. ETag caching stays an opt-in hook, useETagCache, which no stock surface arms"
       ],
       "acceptance": [
         {
@@ -3742,10 +3742,10 @@
           "evidence": "the state screenshots (or the explicit skip note)"
         },
         {
-          "clause": "one service worker on stock, the Console's own, scoped to /_console/: it serves the app shell when the network is gone and never stores an API answer — the honesty assertion that keeps offline claims scoped to what ships (the shell starts offline, the data does not)",
+          "clause": "one service worker on stock, the Console's own, scoped to /_console/: it serves the app shell when the network is gone, the page then says that the server cannot be reached, signed in or not, and no API answer is ever stored — the honesty assertion that keeps offline claims scoped to what ships (the shell starts offline, the data does not)",
           "oracle": "dom",
-          "verify": "the in-page getRegistrations() result on a settled stock console (one entry, the scope and script of steps[4]), the cache listing with 0 URLs under /api/, and the offline reload showing the Console shell while an API request rejects",
-          "evidence": "the registrations read, the cache counts and the offline screenshot"
+          "verify": "the in-page getRegistrations() result on a settled stock console (one entry, the scope and script of steps[4]), the cache listing with 0 URLs under /api/, and, for the signed-out and the signed-in reload each, the Console shell, an API request that rejects, and a text that names the lost connection (signed out: 'Cannot connect to server' with Retry). A start-up text that stays, a generic error, or a sign-in page that does not name the connection is a FAIL of that reading",
+          "evidence": "the registrations read, the cache counts and one offline screenshot per reading"
         }
       ],
       "negative": [
@@ -3759,7 +3759,7 @@
         "objectui apps/console/src/main.tsx (branded favicon swap; generatePWAManifest from runtime branding → blob URL; the static manifest link removed and replaced)",
         "objectui packages/app-shell/src/layout/AppHeader.tsx (useOffline), (the Offline pill + the ConnectionStatus mount)",
         "objectui packages/app-shell/src/layout/ConnectionStatus.tsx (the five states; connected auto-hides after 2s; error/reconnecting prominent)",
-        "ui/apps/console/src/main.tsx#syncServiceWorker (the Console's app-shell worker, #29155), pinned by ui/e2e/console-service-worker.spec.ts; objectui packages/react/src/hooks/useETagCache.ts (the OPT-IN caching hook — serviceWorkerUrl config exists but nothing stock arms it; not the Console's worker)",
+        "ui/apps/console/src/main.tsx#syncServiceWorker (the Console's app-shell worker, #29155), pinned by ui/e2e/console-service-worker.spec.ts for a signed-out reader; objectui packages/react/src/hooks/useETagCache.ts (the OPT-IN caching hook — serviceWorkerUrl config exists but nothing stock arms it; not the Console's worker)",
         "platform-core.runtime-config-boot-read (the branding source these indicators consume)"
       ],
       "history": [
@@ -3778,7 +3778,7 @@
         {
           "revision": 3,
           "date": "2027-01-02",
-          "change": "title, steps[4], acceptance[3], negative[2] and source: the Console registers its own service worker by design since #29155 (2026-11-02), so 'getRegistrations() is empty' failed on a correct product, and QA records #42801 and #46574 skipped the clause. It now asks for what #29155 promises: one worker under /_console/, no API answer cached, an offline start that draws the shell. steps[0]: the blob manifest is read through CDP. Read live on a showcase booted from main 85d19209, 2027-01-02.",
+          "change": "title, steps[4], acceptance[3], negative[2] and source: the Console registers its own service worker by design since #29155 (2026-11-02), so 'getRegistrations() is empty' failed on a correct product, and QA records #42801 and #46574 skipped the clause. It now asks for what #29155 promises: one worker under /_console/, no API answer cached, an offline start that draws the shell and fails visibly as offline. The signed-in reading does not hold on main yet: the review of this revision read 'Waking up your system' and then 'Something went wrong' on the sign-in page, with no word of the connection (#48244). The pin covers the signed-out one only. steps[0]: the blob manifest is read through CDP. Read live on a showcase booted from main 85d19209, 2027-01-02.",
           "ref": "#46637"
         }
       ]
