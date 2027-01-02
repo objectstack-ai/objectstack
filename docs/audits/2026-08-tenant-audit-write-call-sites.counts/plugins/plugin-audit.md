@@ -22,7 +22,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-audit/src/app-activity-door.ts`
 
-- `insert` · `sys_activity` · enabled · options unreadable
+- `insert` · `sys_activity` · enabled · options unreadable · in `appendAppActivity`
 
 ### `packages/plugins/plugin-audit/src/audit-seal/amendment-writer.ts`
 
@@ -39,7 +39,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/plugins/plugin-audit/src/audit-seal/signer.ts`
 
 - `insert` · `AUDIT_SIGNING_KEY_OBJECT` · undecidable · elevated
-- `delete` · `sys_secret` · enabled · options unreadable
+- `delete` · `sys_secret` · enabled · options unreadable · in `dropAuditSealSecret`
 
 ### `packages/plugins/plugin-audit/src/audit-signing-key-audit.ts`
 
@@ -47,7 +47,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-audit/src/auth-event-audit.ts`
 
-- `insert` · `sys_audit_log` · enabled · options unreadable
+- `insert` · `sys_audit_log` · enabled · options unreadable · in `persistAuthEventAuditRow`
 
 ### `packages/plugins/plugin-audit/src/comment-parent-pair-backfill.ts`
 
@@ -84,7 +84,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/plugins/plugin-audit/src/mail-log-body-migration.ts`
 
 - `update` · `object` · undecidable · elevated
-- `update` · `object` · undecidable · options unreadable
+- `update` · `object` · undecidable · options unreadable · in `write`
 
 ### `packages/plugins/plugin-audit/src/package-lifecycle-audit.ts`
 
@@ -92,7 +92,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-audit/src/read-audit.ts`
 
-- `insert` · `sys_audit_log` · enabled · options unreadable
+- `insert` · `sys_audit_log` · enabled · options unreadable · in `persistReadAuditRows`
 
 ### `packages/plugins/plugin-audit/src/recycle-bin-removal-audit.ts`
 

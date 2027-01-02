@@ -14,7 +14,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-webhooks/src/migrate-webhook-secrets.ts`
 
-- `update` · `subscriptionsObject` · undecidable · options unreadable
+- `update` · `subscriptionsObject` · undecidable · options unreadable · in `migrateLegacyWebhookSecrets`
 
 ### `packages/plugins/plugin-webhooks/src/webhook-save-permission-gate.ts`
 

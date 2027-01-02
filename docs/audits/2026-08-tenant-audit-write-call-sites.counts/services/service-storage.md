@@ -33,7 +33,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/services/service-storage/src/backfill-file-references.ts`
 
 - `update` · `object` · undecidable · elevated
-- `update` · `object` · undecidable · options unreadable
+- `update` · `object` · undecidable · options unreadable · in `update`
 - `insert` · `sys_file` · enabled · context, elevation undecidable
 
 ### `packages/services/service-storage/src/backfill-sys-file-organizations.ts`
@@ -56,12 +56,14 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/services/service-storage/src/metadata-store.ts`
 
-- `delete` · `sys_file` · enabled · options unreadable
-- `insert` · `sys_file` · enabled · options unreadable
-- `update` · `sys_file` · enabled · options unreadable
-- `delete` · `sys_upload_session` · enabled · options unreadable
-- `insert` · `sys_upload_session` · enabled · options unreadable
-- `update` · `sys_upload_session` · enabled · options unreadable
+- `delete` · `sys_file` · enabled · options unreadable · in `StorageMetadataStore.deleteFile`
+- `insert` · `sys_file` · enabled · options unreadable · in `StorageMetadataStore.createFile`
+- `update` · `sys_file` · enabled · options unreadable · in `StorageMetadataStore.updateFile`
+- `update` · `sys_file` · enabled · options unreadable · in `StorageMetadataStore.updateFileIfUnchanged`
+- `delete` · `sys_upload_session` · enabled · options unreadable · in `StorageMetadataStore.deleteSession`
+- `insert` · `sys_upload_session` · enabled · options unreadable · in `StorageMetadataStore.createSession`
+- `update` · `sys_upload_session` · enabled · options unreadable · in `StorageMetadataStore.updateSession`
+- `update` · `sys_upload_session` · enabled · options unreadable · in `StorageMetadataStore.updateSessionProgressIfUnchanged`
 
 ### `packages/services/service-storage/src/record-file-access.ts`
 

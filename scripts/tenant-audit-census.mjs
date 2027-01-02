@@ -1978,6 +1978,7 @@ export function runCensus({ root = ROOT, roots = SURFACE_ROOTS } = {}) {
             carriesTenantContext: ctx.carries,
             contextHow: ctx.how,
             elevatedContext: ctx.system,
+            enclosing: enclosingFunctionOf(node),
           });
         }
       }
@@ -2035,8 +2036,10 @@ export const COUNTS = 'docs/audits/2026-08-tenant-audit-write-call-sites.counts.
  *   `node scripts/check-tenant-audit-census.mjs` prints every total on every run.
  *
  * ⚠️ What that gives up, on purpose: a site that repeats a row its file already has
- * -- the same verb, object, tenancy and posture -- moves the printed totals and no
- * committed line. A site with any NEW fact is still a missing row, and still fails.
+ * moves the printed totals and no committed line. A site with any NEW fact is still
+ * a missing row, and still fails. For the sites this audit is about -- no tenant
+ * context shown, on an object nothing declares outside tenancy -- the enclosing
+ * function is one of the facts, so only a repeat inside ONE function is unseen.
  *
  * ⚠️ Two cases still conflict, loudly and on the pull request: two branches that add
  * neighbouring rows for ONE source file, and two that each add the first site of a
@@ -2111,8 +2114,36 @@ function siteRows(sites) {
         : 'context, elevation undecidable')
       : site.carriesTenantContext === false ? 'PROVABLY NONE'
       : 'options unreadable';
-    return [site.file, site.objectName, site.verb, site.tenancy, posture];
+    // The rows the audit exists for also say WHERE, so a further one in another
+    // function is a new row. Every other row leaves the cell empty.
+    const where = contextUnproven(site) ? `in \`${site.enclosing ?? 'module scope'}\`` : '';
+    return [site.file, site.objectName, site.verb, site.tenancy, posture, where];
   }));
+}
+
+/** No tenant context was shown here, and nothing says the object is outside tenancy. */
+function contextUnproven(site) {
+  return site.carriesTenantContext !== true && site.tenancy !== 'disabled';
+}
+
+/**
+ * The innermost NAMED function around a call, as `name` or `Class.name`, or null at
+ * module scope. A name and never a line, so a displacement cannot move it.
+ */
+export function enclosingFunctionOf(node) {
+  for (let n = node.parent; n; n = n.parent) {
+    if (!ts.isFunctionLike(n)) continue;
+    const holder = n.parent;
+    const named = n.name ? n
+      : holder && holder.initializer === n
+        && (ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder) || ts.isPropertyDeclaration(holder)) ? holder
+      : null;
+    const name = ts.isConstructorDeclaration(n) ? 'constructor' : named?.name?.getText();
+    if (!name) continue;
+    const owner = (named ?? n).parent;
+    return owner && ts.isClassLike(owner) && owner.name ? `${owner.name.text}.${name}` : name;
+  }
+  return null;
 }
 
 /**
@@ -2399,8 +2430,11 @@ export function renderCountsFile(census) {
   out.push('');
   out.push('A row is a distinct (file, verb, object, tenancy, context posture) and carries no');
   out.push('line number, so a pure displacement cannot move it, and a second site with all');
-  out.push('five the same adds no row: only the printed totals move. Run the generator with');
-  out.push('`--json` for every site\'s `file:line`.');
+  out.push('five the same adds no row: only the printed totals move. Where no tenant context was');
+  out.push('shown and the object is not declared outside tenancy, the row also names the');
+  out.push('enclosing function, so the same write in another function is a new row.');
+  out.push('');
+  out.push('Run the generator with `--json` for every site\'s `file:line`.');
   out.push('');
   out.push('⚠️ **On a merge conflict in a shard, regenerate — never resolve by hand.** Two');
   out.push('branches still meet when they add neighbouring rows for the SAME source file, or');
@@ -2460,8 +2494,8 @@ export function renderShard(shard) {
   const sites = siteRows(shard.sites);
   if (sites.length > 0) {
     out.push('', '## Every kind of write, by source file');
-    out.push(...sectionsByFile(sites, ([object, verb, tenancy, context]) =>
-      `\`${verb}\` · \`${oneLine(object)}\` · ${tenancy} · ${context}`));
+    out.push(...sectionsByFile(sites, ([object, verb, tenancy, context, where]) =>
+      `\`${verb}\` · \`${oneLine(object)}\` · ${tenancy} · ${context}${where && ` · ${where}`}`));
   }
   out.push('');
   return out.join('\n');
@@ -3256,6 +3290,25 @@ export function selfTest() {
       + "export function a() {\n  const CTX = { isSystem: true } as const;\n  e.insert('o', {}, { context: CTX });\n}\n"
       + "export function b() {\n  const CTX = { isSystem: false } as const;\n  e.insert('o', {}, { context: CTX });\n}\n"),
     'true | false');
+
+  /** The enclosing function named for every write call, in source order. */
+  const enclosingIn = (source) => {
+    const out = [];
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && WRITE_VERBS.includes(node.expression.name.text)) out.push(String(enclosingFunctionOf(node)));
+      ts.forEachChild(node, visit);
+    };
+    visit(parseSourceFile('selftest.ts', source));
+    return out.join(' | ');
+  };
+  t('the enclosing function is the innermost NAMED one, with its class, and null at module scope',
+    enclosingIn("declare const e: any;\ne.insert('o', {});\n"
+      + "function a() { [1].forEach(() => e.insert('o', {})); }\n"
+      + "const b = async () => { e.insert('o', {}); };\n"
+      + "class C {\n  constructor() { e.insert('o', {}); }\n  m() { e.insert('o', {}); }\n"
+      + "  p = () => e.insert('o', {});\n}\n"),
+    'null | a | b | C.constructor | C.m | C.p');
 
   const failed = cases.filter((c) => !c.ok);
   for (const c of failed) console.error(`  ✗ ${c.name} -- ${c.detail}`);

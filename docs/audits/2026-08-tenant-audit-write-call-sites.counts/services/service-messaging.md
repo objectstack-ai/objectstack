@@ -26,7 +26,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/services/service-messaging/src/messaging-service.ts`
 
 - `insert` · `RECEIPT_OBJECT` · undecidable · context, elevation undecidable
-- `update` · `RECEIPT_OBJECT` · undecidable · options unreadable
+- `update` · `RECEIPT_OBJECT` · undecidable · options unreadable · in `flipToRead`
 - `insert` · `sys_notification` · enabled · context, elevation undecidable
 
 ### `packages/services/service-messaging/src/preference-digest-conversion.ts`
@@ -43,10 +43,10 @@ a row here — fix the code, or the census, and regenerate.
 
 - `insert` · `this.objectName` · undecidable · context, elevation undecidable
 - `update` · `this.objectName` · undecidable · context, elevation undecidable
-- `update` · `this.objectName` · undecidable · options unreadable
+- `update` · `this.objectName` · undecidable · options unreadable · in `SqlHttpOutbox.redeliver`
 
 ### `packages/services/service-messaging/src/sql-outbox.ts`
 
 - `insert` · `this.objectName` · undecidable · context, elevation undecidable
 - `update` · `this.objectName` · undecidable · context, elevation undecidable
-- `update` · `this.objectName` · undecidable · options unreadable
+- `update` · `this.objectName` · undecidable · options unreadable · in `SqlNotificationOutbox.ack`

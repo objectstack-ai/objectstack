@@ -41,7 +41,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-sharing/src/record-orphan-cleanup.ts`
 
-- `delete` · `table` · undecidable · options unreadable
+- `delete` · `table` · undecidable · options unreadable · in `deleteRowsByIds`
 
 ### `packages/plugins/plugin-sharing/src/repeated-manual-grants.ts`
 
@@ -65,7 +65,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/plugins/plugin-sharing/src/sharing-rule-service.ts`
 
 - `update` · `sys_record_share` · enabled · elevated
-- `delete` · `sys_sharing_rule` · enabled · options unreadable
+- `delete` · `sys_sharing_rule` · enabled · options unreadable · in `SharingRuleService.deleteRule`
 - `insert` · `sys_sharing_rule` · enabled · elevated
 - `update` · `sys_sharing_rule` · enabled · elevated
 

@@ -61,7 +61,8 @@
  *                  count: two changes that each move one number merge into a wrong
  *                  one, green apart and red in the merge queue (`SHARD_DIR`). So a
  *                  site that repeats a row its file already has moves only the
- *                  totals this gate PRINTS. ⛔ The CORPUS-SCALE rows and their
+ *                  totals this gate PRINTS -- where no tenant context was shown,
+ *                  only inside the same function, which such a row names. ⛔ The CORPUS-SCALE rows and their
  *                  dated marker are masked out of the comparison -- they must be
  *                  PRESENT and DATED, never equal. See the split at
  *                  `UNENFORCED_SCALE_ROWS`.
@@ -152,7 +153,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ THE SPLIT': 9,
   'census refusals': 7,
   'refusals': 1,
-  'MERGE': 7,
+  'MERGE': 9,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -1043,6 +1044,13 @@ export function selfTest() {
     t(`two changes in one package merge clean and right: ${name}`, m.conflicts === 0 && m.right,
       `${m.conflicts} conflict(s), merged text ${m.right ? 'right' : 'WRONG'}`);
   }
+  // ⭐ The rows the audit exists for: no context shown, tenancy not declared off.
+  const bare = (fn) => ({ ...inFile('a', 'sys_user'), carriesTenantContext: false, enclosing: fn });
+  t('a second write with no tenant context in ANOTHER function is a new row',
+    shardText([bare('seed'), bare('repair')]) !== shardText([bare('seed')]));
+  const twoBare = mergeOf([bare('seed')], [{ ...bare('repair'), file: inFile('b', '').file }]);
+  t('two changes that each add such a write in one package merge clean and right',
+    twoBare.conflicts === 0 && twoBare.right);
   // ⛔ The two controls, without which every case above is equally passed by a
   // harness that cannot see a conflict, or by one that cannot see a wrong merge.
   t('⭐ CONTROL: two different rows at one place of one file DO conflict',

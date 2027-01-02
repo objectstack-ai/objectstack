@@ -22,8 +22,9 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/admin-import-users.ts`
 
-- `insert` · `sys_audit_log` · enabled · options unreadable
-- `update` · `sys_user` · enabled · options unreadable
+- `insert` · `sys_audit_log` · enabled · options unreadable · in `runAdminImportUsers`
+- `update` · `sys_user` · enabled · options unreadable · in `createData`
+- `update` · `sys_user` · enabled · options unreadable · in `updateData`
 - `insert` · `sys_user_position` · enabled · context, elevation undecidable
 
 ### `packages/plugins/plugin-auth/src/admin-set-user-manager.ts`
@@ -39,7 +40,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/adopt-membership.ts`
 
-- `update` · `SystemObjectName.MEMBER` · undecidable · PROVABLY NONE
+- `update` · `SystemObjectName.MEMBER` · undecidable · PROVABLY NONE · in `adoptExistingMembership`
 
 ### `packages/plugins/plugin-auth/src/audience-gate-test-support.ts`
 
@@ -47,7 +48,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/auth-manager-database-hooks.ts`
 
-- `update` · `sys_user` · enabled · options unreadable
+- `update` · `sys_user` · enabled · options unreadable · in `stampIdentitySource`
 
 ### `packages/plugins/plugin-auth/src/auth-manager-membership-admission.ts`
 
@@ -55,14 +56,19 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/auth-manager-password-session-policy.ts`
 
-- `update` · `sys_account` · enabled · options unreadable
-- `update` · `sys_session` · enabled · options unreadable
-- `update` · `sys_two_factor` · enabled · options unreadable
-- `update` · `sys_user` · enabled · options unreadable
+- `update` · `sys_account` · enabled · options unreadable · in `recordPasswordHistory`
+- `update` · `sys_session` · enabled · options unreadable · in `enforceConcurrentCap`
+- `update` · `sys_session` · enabled · options unreadable · in `enforceSessionControls`
+- `update` · `sys_two_factor` · enabled · options unreadable · in `unlockUser`
+- `update` · `sys_user` · enabled · options unreadable · in `resolveUserAuthGates`
+- `update` · `sys_user` · enabled · options unreadable · in `stampPasswordChangedAt`
+- `update` · `sys_user` · enabled · options unreadable · in `unlockUser`
 
 ### `packages/plugins/plugin-auth/src/auth-manager-sign-in-lockout.ts`
 
-- `update` · `sys_user` · enabled · options unreadable
+- `update` · `sys_user` · enabled · options unreadable · in `stampLastLogin`
+- `update` · `sys_user` · enabled · options unreadable · in `writeCounterIfUnchanged`
+- `update` · `sys_user` · enabled · options unreadable · in `writeLockoutCleared`
 
 ### `packages/plugins/plugin-auth/src/auth-manager.ts`
 
@@ -72,7 +78,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/auth-plugin.ts`
 
-- `update` · `sys_oauth_application` · enabled · PROVABLY NONE
+- `update` · `sys_oauth_application` · enabled · PROVABLY NONE · in `AuthPlugin.mountAuthRoutes`
 - `update` · `sys_user` · enabled · elevated
 - `update` · `SystemObjectName.USER` · undecidable · elevated
 
@@ -88,7 +94,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.ts`
 
-- `delete` · `VERIFICATION` · undecidable · PROVABLY NONE
+- `delete` · `VERIFICATION` · undecidable · PROVABLY NONE · in `endOutstandingResetTokens`
 
 ### `packages/plugins/plugin-auth/src/default-organization-invariant.ts`
 
@@ -110,9 +116,12 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/directory-remembered-ids.ts`
 
-- `insert` · `sys_audit_log` · enabled · options unreadable
-- `delete` · `VERIFICATION` · undecidable · options unreadable
-- `insert` · `VERIFICATION` · undecidable · options unreadable
+- `insert` · `sys_audit_log` · enabled · options unreadable · in `write`
+- `delete` · `VERIFICATION` · undecidable · options unreadable · in `forgetId`
+- `delete` · `VERIFICATION` · undecidable · options unreadable · in `forgetProvidersIds`
+- `delete` · `VERIFICATION` · undecidable · options unreadable · in `forgetUnreadableIds`
+- `delete` · `VERIFICATION` · undecidable · options unreadable · in `settleList`
+- `insert` · `VERIFICATION` · undecidable · options unreadable · in `writeRecord`
 
 ### `packages/plugins/plugin-auth/src/ensure-default-organization.ts`
 
@@ -121,21 +130,21 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/forced-reset-revocation.ts`
 
-- `update` · `object` · undecidable · options unreadable
+- `update` · `object` · undecidable · options unreadable · in `update`
 - `delete` · `SystemObjectName.ACCOUNT` · undecidable · elevated
 - `update` · `SystemObjectName.API_KEY` · undecidable · elevated
 - `update` · `SystemObjectName.SESSION` · undecidable · elevated
 
 ### `packages/plugins/plugin-auth/src/idp-group-mapping-admin.ts`
 
-- `delete` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE
-- `insert` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · options unreadable
+- `delete` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE · in `runDeleteIdpGroupMapping`
+- `insert` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · options unreadable · in `runSetIdpGroupMapping`
 - `insert` · `sys_audit_log` · enabled · elevated
 - `delete` · `sys_user_permission_set` · enabled · elevated
 
 ### `packages/plugins/plugin-auth/src/idp-group-mapping-match.ts`
 
-- `update` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE
+- `update` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE · in `settle`
 
 ### `packages/plugins/plugin-auth/src/idp-locale-claim.ts`
 
@@ -164,16 +173,21 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/oauth-grant-engine-store.ts`
 
-- `delete` · `mapping.object` · undecidable · PROVABLY NONE
+- `delete` · `mapping.object` · undecidable · PROVABLY NONE · in `delete`
+- `delete` · `mapping.object` · undecidable · PROVABLY NONE · in `deleteMany`
 
 ### `packages/plugins/plugin-auth/src/objectql-adapter.ts`
 
-- `delete` · `m` · undecidable · options unreadable
-- `insert` · `m` · undecidable · options unreadable
-- `update` · `m` · undecidable · options unreadable
-- `delete` · `objectName` · undecidable · PROVABLY NONE
-- `insert` · `objectName` · undecidable · options unreadable
-- `update` · `objectName` · undecidable · options unreadable
+- `delete` · `m` · undecidable · options unreadable · in `delete`
+- `insert` · `m` · undecidable · options unreadable · in `insert`
+- `update` · `m` · undecidable · options unreadable · in `update`
+- `delete` · `objectName` · undecidable · PROVABLY NONE · in `consumeOne`
+- `delete` · `objectName` · undecidable · PROVABLY NONE · in `delete`
+- `delete` · `objectName` · undecidable · PROVABLY NONE · in `deleteMany`
+- `insert` · `objectName` · undecidable · options unreadable · in `create`
+- `update` · `objectName` · undecidable · options unreadable · in `incrementOne`
+- `update` · `objectName` · undecidable · options unreadable · in `update`
+- `update` · `objectName` · undecidable · options unreadable · in `updateMany`
 
 ### `packages/plugins/plugin-auth/src/operator-password-reset.ts`
 
@@ -208,7 +222,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/scim-connection-service.ts`
 
-- `insert` · `sys_scim_connection_credential` · enabled · PROVABLY NONE
+- `insert` · `sys_scim_connection_credential` · enabled · PROVABLY NONE · in `mintScimConnectionCredential`
 - `update` · `sys_scim_connection_credential` · enabled · elevated
 
 ### `packages/plugins/plugin-auth/src/scim-deactivation-key-revocation.ts`
@@ -222,7 +236,7 @@ a row here — fix the code, or the census, and regenerate.
 ### `packages/plugins/plugin-auth/src/scim-group-projection.ts`
 
 - `update` · `sys_scim_projection_grant` · enabled · elevated
-- `delete` · `sys_user_permission_set` · enabled · PROVABLY NONE
+- `delete` · `sys_user_permission_set` · enabled · PROVABLY NONE · in `reconcileMappedGrants`
 - `insert` · `sys_user_permission_set` · enabled · elevated
 
 ### `packages/plugins/plugin-auth/src/scim-identity-source.ts`
@@ -255,7 +269,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/session-tombstone.ts`
 
-- `update` · `objectName` · undecidable · options unreadable
+- `update` · `objectName` · undecidable · options unreadable · in `reconcileSessionDelete`
 
 ### `packages/plugins/plugin-auth/src/sign-in-phone-number.ts`
 
@@ -267,7 +281,7 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/plugins/plugin-auth/src/sso-provider-lifecycle.ts`
 
-- `delete` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE
+- `delete` · `IDP_GROUP_MAPPING_OBJECT` · undecidable · PROVABLY NONE · in `removeSsoProviderDependents`
 - `update` · `sys_session` · enabled · elevated
 - `delete` · `sys_user_permission_set` · enabled · elevated
 

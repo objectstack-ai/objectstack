@@ -28,8 +28,11 @@ shard names a package the census finds nothing in.
 
 A row is a distinct (file, verb, object, tenancy, context posture) and carries no
 line number, so a pure displacement cannot move it, and a second site with all
-five the same adds no row: only the printed totals move. Run the generator with
-`--json` for every site's `file:line`.
+five the same adds no row: only the printed totals move. Where no tenant context was
+shown and the object is not declared outside tenancy, the row also names the
+enclosing function, so the same write in another function is a new row.
+
+Run the generator with `--json` for every site's `file:line`.
 
 ⚠️ **On a merge conflict in a shard, regenerate — never resolve by hand.** Two
 branches still meet when they add neighbouring rows for the SAME source file, or

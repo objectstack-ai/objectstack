@@ -22,8 +22,8 @@ a row here — fix the code, or the census, and regenerate.
 
 ### `packages/services/service-settings/src/settings-service-plugin.ts`
 
-- `insert` · `objectName` · undecidable · options unreadable
-- `update` · `objectName` · undecidable · options unreadable
+- `insert` · `objectName` · undecidable · options unreadable · in `insert`
+- `update` · `objectName` · undecidable · options unreadable · in `update`
 - `insert` · `sys_platform_setting_audit` · enabled · elevated
 - `delete` · `sys_secret` · enabled · elevated
 - `insert` · `sys_secret` · enabled · elevated
