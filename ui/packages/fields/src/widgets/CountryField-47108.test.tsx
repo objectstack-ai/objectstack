@@ -19,6 +19,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { isValueDomainMember } from '@objectstack/spec/browser-safe';
+import { getCellRenderer } from '../index';
 import { AddressField, type AddressValue } from './AddressField';
 import { TextField } from './TextField';
 import { GridAddressCell } from './grid-field/GridAddressCell';
@@ -236,5 +237,27 @@ describe('a text field whose value domain is the country code', () => {
     expect(draw('NO')).toBe('Norway (NO)');
     expect(draw('Norwayland')).toBe('Norwayland');
     expect(draw('')).toBe('—');
+  });
+});
+
+describe('the cell of a country code field (objectstack#48012)', () => {
+  const cellText = (language: string, value: unknown, field: unknown = code) => {
+    const Cell = getCellRenderer('text');
+    const { container, unmount } = inLanguage(language, <Cell value={value} field={field as never} />);
+    const text = container.textContent;
+    unmount();
+    return text;
+  };
+
+  it("shows the country's name in the reader's language, the one the form shows", () => {
+    expect(cellText('en', 'FR')).toBe('France');
+    expect(cellText('zh-Hans', 'FR')).toBe('法国');
+    expect(cellText('zh-Hans', 'TW')).toBe(countryName('TW', 'zh-Hans'));
+  });
+
+  it('a value that is no code is shown as stored, and another text field keeps its text', () => {
+    expect(cellText('en', 'ZZ')).toBe('ZZ');
+    expect(cellText('en', 'France')).toBe('France');
+    expect(cellText('en', 'FR', { name: 'note', type: 'text' })).toBe('FR');
   });
 });
