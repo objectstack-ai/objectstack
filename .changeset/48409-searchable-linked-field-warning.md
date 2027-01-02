@@ -1,5 +1,5 @@
 ---
-"@objectstack/lint": minor
+"@objectstack/lint": patch
 ---
 
 feat(lint): listing a linked field in `searchableFields` warns that search matches only its stored ID
