@@ -5104,6 +5104,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Werkzeuge",
         helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "Optionale Werkzeuge",
+        helpText: "Werkzeuge aus der Liste oben, ohne die diese Fähigkeit auskommt. Eine MCP-Verbindung, der eines fehlt, erhält die Fähigkeit trotzdem, daher sollten die Anweisungen sagen, was ohne das Werkzeug zu tun ist"
+      },
       context: {
         label: "Kontextpaket",
         helpText: "Kontextpaket, mit dem dieser Skill arbeitet (sein Name). Erfordert get_record_context unter Tools. Über MCP nimmt der Prompt dann eine optionale Datensatz-ID an"

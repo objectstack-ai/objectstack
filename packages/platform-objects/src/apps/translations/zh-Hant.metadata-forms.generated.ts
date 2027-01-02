@@ -5104,6 +5104,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "工具",
         helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
       },
+      optionalTools: {
+        label: "選用工具",
+        helpText: "「工具」中此技能沒有也能運作的工具。透過 MCP 連線時，缺少這些工具仍會提供此技能，因此指令中應寫明沒有該工具時怎麼做"
+      },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名稱）。工具中須包含 get_record_context。透過 MCP 呼叫時，提示詞可額外接收一個可選的記錄 ID"

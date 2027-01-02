@@ -5104,6 +5104,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ツール",
         helpText: "ツール名（1 項目に 1 つ。オブジェクトのアクションは action_<object>__<action>）"
       },
+      optionalTools: {
+        label: "任意のツール",
+        helpText: "「ツール」のうち、このスキルがなくても動作できるツール。MCP 接続にそのツールがなくてもスキルは提供されるため、ツールがない場合の手順を指示に書いてください"
+      },
       context: {
         label: "コンテキストパック",
         helpText: "このスキルが参照するコンテキストパック（名前）。ツールに get_record_context が必要です。MCP 経由では、プロンプトが任意のレコード ID を受け取ります"

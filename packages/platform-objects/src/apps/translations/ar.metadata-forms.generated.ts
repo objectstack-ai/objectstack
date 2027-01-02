@@ -5104,6 +5104,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الأدوات",
         helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "أدوات اختيارية",
+        helpText: "أدوات من القائمة أعلاه يمكن لهذه المهارة العمل بدونها. يظل اتصال MCP الذي تنقصه إحداها يحصل على المهارة، لذا ينبغي أن توضح التعليمات ما يجب فعله بدونها"
+      },
       context: {
         label: "حزمة السياق",
         helpText: "حزمة السياق التي تعمل منها هذه المهارة (اسمها). تتطلب get_record_context في الأدوات. عبر MCP تأخذ المطالبة عندئذٍ معرّف سجل اختياريًا"

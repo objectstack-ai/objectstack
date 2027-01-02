@@ -5104,6 +5104,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "도구",
         helpText: "도구 이름, 항목당 하나(객체의 작업은 action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "선택 도구",
+        helpText: "\"도구\" 중에서 이 스킬이 없어도 동작할 수 있는 도구입니다. MCP 연결에 해당 도구가 없어도 스킬은 제공되므로, 도구가 없을 때 할 일을 지침에 적어 주세요"
+      },
       context: {
         label: "컨텍스트 팩",
         helpText: "이 스킬이 사용하는 컨텍스트 팩(이름). 도구에 get_record_context가 필요합니다. MCP에서는 프롬프트가 선택적 레코드 ID를 받습니다"

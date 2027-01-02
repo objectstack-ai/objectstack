@@ -5104,6 +5104,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Tools",
         helpText: "Tool names, one per entry (an action on an object as action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "Optional Tools",
+        helpText: "Entries of the list above that this skill can do without. An MCP connection that lacks one is still offered the skill, so the instructions should say what to do without it"
+      },
       context: {
         label: "Context",
         helpText: "Context pack this skill works from (its name). Requires get_record_context in Tools. Over MCP the prompt then takes an optional record id"
