@@ -55,7 +55,6 @@
 // where the gate can differ from what CI runs.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,10 +63,9 @@ import {
   assertRefsResolve,
   assertNoDegradedSchemas,
 } from './lib/openapi-self-consistency';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const PKG_ROOT = path.resolve(__dirname, '..');
-/** The package's own tsx — the binary `npx tsx` resolved to here, without npx's own start-up per spawn. */
-const TSX = path.join(PKG_ROOT, 'node_modules', '.bin', 'tsx');
 
 describe('findDanglingRefs', () => {
   it('reports nothing for a document whose refs all resolve', () => {
@@ -186,9 +184,8 @@ function runGenerator(
     fs.writeFileSync(scriptPath, mutated);
   }
 
-  const res = spawnSync(TSX, [scriptPath], {
+  const res = spawnScript(scriptPath, [], {
     cwd: dir,
-    encoding: 'utf-8',
     env: { ...process.env, NODE_OPTIONS: '--max-old-space-size=4096' },
   });
   return {

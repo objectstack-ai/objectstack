@@ -176,6 +176,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "金額欄位",
         helpText: "這張表在各列下方合計的子物件欄位（數字或貨幣欄位），用於父記錄的表單和記錄頁的編輯狀態。未設定：不顯示合計。只能與「相關清單」一起使用。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "核准期間可改的理由",
+        helpText: "核准會鎖定記錄和它的主從子表列，但不鎖定透過查找欄位關聯的表格列。如果這是有意的，請在這裡寫明理由：相應的檢查會把警告改成一則引用該理由的說明。它本身不鎖定任何內容。能讀取物件定義的人都能看到這段文字。只能與「相關清單」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "摺疊",
         helpText: "該分割區能否摺疊。輸入表單依設定執行；預設記錄頁面上讀者可以摺疊每個有標題的分組，因此那裡只決定初始狀態：collapsed 先收合，其餘先展開。未設定：none。",

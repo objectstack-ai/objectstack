@@ -9,8 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { explainRule } from './rule-explanations.js';
 import { FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
-import { LIST_VIEW_OBJECT_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
-import { PAGE_OBJECT_UNKNOWN, validatePageObjectBindings } from './validate-page-object-bindings.js';
+import { LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, LIST_VIEW_OBJECT_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
+import { PAGE_OBJECT_OUTSIDE_CLOSURE, PAGE_OBJECT_UNKNOWN, validatePageObjectBindings } from './validate-page-object-bindings.js';
 
 const objects = (...names: string[]) => names.map((name) => ({ name, label: name, fields: { title: { type: 'text', label: 'Title' } } }));
 const view = { name: 'crm_quote.all', object: 'crm_quote', viewKind: 'list', type: 'grid', data: { provider: 'object', object: 'crm_quote' }, columns: [{ field: 'title' }] };
@@ -44,5 +44,32 @@ describe('a name the published objects do not hold (#46735)', () => {
     const text = explainRule(rule)!.paragraphs.join(' ');
     expect(text).toMatch(/draft/);
     expect(text).not.toMatch(DENIES_A_DRAFT);
+  });
+});
+
+describe('a draft object of the written package itself (#47982)', () => {
+  const scope = (ownDraftObjects?: string[]) => ({
+    packageScope: { packageId: 'com.acme.crm', dependencies: [], ...(ownDraftObjects ? { ownDraftObjects } : {}) },
+  });
+  const stack = { objects: objects('crm_account') };
+  const CLOSURE_CASES = [
+    ['view', LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validateListViewFieldRefs({ ...stack, views: [view] }, scope(drafts))],
+    ['page', PAGE_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validatePageObjectBindings({ ...stack, pages: [page] }, scope(drafts))],
+  ] as const;
+
+  it.each(CLOSURE_CASES)('the %s refusal keeps its rule and severity, and says to publish the object', (type, rule, judge) => {
+    const findings = judge(['crm_quote']);
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[rule, 'error']]);
+    expect(findings[0]!.message).toContain('"crm_quote", which is not published yet: it is a draft of package "com.acme.crm"');
+    expect(findings[0]!.hint).toBe(`Publish the object "crm_quote" before the ${type} or together with it.`);
+  });
+
+  it.each(CLOSURE_CASES)('CONTROL: for the %s, a draft of another name changes no word', (_type, _rule, judge) => {
+    expect(judge(['crm_invoice'])).toEqual(judge());
+    expect(judge()[0]!.hint).toContain('Declare a dependency on the package that defines "crm_quote"');
+  });
+
+  it.each(CLOSURE_CASES)('`os explain` names the draft case of the %s', (_type, rule) => {
+    expect(explainRule(rule)!.paragraphs.join(' ')).toMatch(/still a draft.*publish the object before/);
   });
 });

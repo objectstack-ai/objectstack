@@ -90,8 +90,8 @@ Guard a flow that writes its own object, or it re-triggers itself.
 
 - `recipients` — REQUIRED: id, list, or envelope yielding USER ids. A non-user
   is `{ "emailField": "applicant_email" }` with `channels: 'email'` alone; an
-  audience is a selector string (`team:ID`, `owner_of:OBJECT:ID`,
-  `org:members`).
+  audience is a selector string (`team:ID`, `queue:NAME`,
+  `owner_of:OBJECT:ID`, `org:members`).
 - `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — text slot: while the key's notification is kept
@@ -101,8 +101,7 @@ Guard a flow that writes its own object, or it re-triggers itself.
   channel, with a step warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
-`template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
-fan-out.
+`template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated only once per run.
 
 ### Failure routing & `runAs`
 

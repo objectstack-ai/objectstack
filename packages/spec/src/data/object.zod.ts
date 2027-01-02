@@ -30,7 +30,7 @@ import { retiredValueLoadedAtRest } from '../shared/retired-value-at-rest';
 import { OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID } from '../automation/at-rest-tolerance';
 import { suggestRename } from '../shared/rename-guess';
 import { refuseRecordProtoKey } from '../shared/record-proto-key-guard';
-import { bannedKeys } from '../shared/refinement-projection';
+import { NON_BLANK_STRING, bannedKeys } from '../shared/refinement-projection';
 import { FIELD_GROUP_KEY_PATTERN } from './field-group-layout';
 import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemainder, relatedListEntryHidden, relatedListEntryName, relatedListNameCovers } from './related-list-entry';
 // [#23809] The stage-field option-kind rule, in its own module so the AI
@@ -1435,6 +1435,20 @@ export type RelatedListEntryParsed = z.infer<typeof RelatedListEntrySchema>;
 const PLACED_LIST_ONLY_GROUP_KEYS = ['tableColumns', 'formColumns', 'inlineEdit', 'amountField'] as const;
 
 /**
+ * [#48061] The two sentences an acknowledged approval-lock gap is refused with.
+ * Module-private, like the roll-up acknowledgement's pair (`permission.zod.ts`).
+ */
+const DETAIL_EDITABLE_REASON_BLANK =
+  'A blank `detailEditableWhilePendingReason` acknowledges nothing: write why the rows of the table this group places '
+  + 'need no lock of the approval while the record waits for approval, or remove the key so `os lint` keeps reporting '
+  + 'the `approval-detail-editable-while-pending` warning.';
+
+const detailEditableReasonWithoutList = (groupKey: string): string =>
+  `Field group '${groupKey}' places no related list (it has no \`relatedList\`), so it has no table whose rows an `
+  + 'approval could leave editable: `detailEditableWhilePendingReason` has nothing to acknowledge. Remove '
+  + '`detailEditableWhilePendingReason`, or set it on the group whose `relatedList` places the child.';
+
+/**
  * Object Field Group Schema — MVP (data-layer protocol)
  * 
  * Declares the set of logical field groups for an object. A group bundles
@@ -1711,6 +1725,35 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Absent: no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
 
   /**
+   * [#48061] Why the rows of the table this group places may stay editable
+   * while an approval locks the record. A locking approval covers the record
+   * and its `master_detail` children only; a `lookup` child the group draws in
+   * the record body is outside the lock, which `os lint` reports as
+   * `approval-detail-editable-while-pending`. Where that is meant (a hook locks
+   * the rows, or they may change), this key acknowledges it: that finding, for
+   * the table this group places, becomes an `info` note quoting the reason.
+   *
+   * Read at AUTHORING time only, as `rollupSourceUnreadableReason` is (#34664):
+   * the runtime reads no part of it and it locks nothing. On the placing group
+   * because the placement is what makes the rows part of the record body, and
+   * one entry answers for every approval of the object. It acknowledges nothing
+   * where no locking approval runs on the object or the child is a
+   * `master_detail`; that is silent, since the flow may live in another package.
+   */
+  detailEditableWhilePendingReason: z.string()
+    .refine(NON_BLANK_STRING, { message: DETAIL_EDITABLE_REASON_BLANK })
+    .optional()
+    .describe(
+      'Authoring-time acknowledgement, read only by `os lint` and the other authoring checks (the runtime does not '
+      + 'read it, and it locks nothing): why the rows of the table this group places (relatedList) need no lock of the '
+      + 'approval while the record waits for approval (e.g. \'A hook on the expense refuses changes while its report '
+      + 'waits\'). It turns the `approval-detail-editable-while-pending` warning for this table into an `info` note '
+      + 'quoting the reason, so `os lint --strict` passes; every other finding is unchanged. It is served with the '
+      + 'object\'s definition, so write nothing confidential. A blank reason is refused, and so is a reason on a group '
+      + 'without relatedList.',
+    ).meta({ title: 'Editable While Pending Reason' }),
+
+  /**
    * [ADR-0085 §5] Section visibility predicate — CEL, the ADR-0089 canonical
    * spelling shared with field/action predicates. Evaluated by the form
    * renderer's section-gating contract against the record in scope: FALSE (or
@@ -1824,6 +1867,14 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
           + `\`${key}\` has nothing to apply to. Remove \`${key}\`, or set it on the group whose \`relatedList\` places the child.`,
       });
     }
+  }
+  // [#48061] The acknowledgement is about a placed table's rows.
+  if (group.relatedList === undefined && group.detailEditableWhilePendingReason !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['detailEditableWhilePendingReason'],
+      message: detailEditableReasonWithoutList(group.key),
+    });
   }
   return lowerRequiresFeature(group, ctx, 'visibleWhen');
 }));

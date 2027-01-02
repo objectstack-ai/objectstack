@@ -73,6 +73,7 @@ Installed package row whose manifest is the assembled package body
 | **settings** | `Record<string, any>` | optional | User-provided configuration settings |
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
+| **defaultDatasourceNotFollowed** | `{ datasource: string; objects: string[]; message: string }` | optional | Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator |
 
 ### Nested Shape: `AssembledInstalledPackage.manifest`
 
@@ -154,6 +155,14 @@ Installed package row whose manifest is the assembled package body
 | **status** | `Enum<'success' \| 'failed' \| 'rolled_back'>` | ✅ | Upgrade outcome |
 | **migrationLog** | `string[]` | optional | Migration step logs |
 
+### Nested Shape: `AssembledInstalledPackage.defaultDatasourceNotFollowed`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **datasource** | `string` | ✅ | The datasource asked for and not used; empty when an install asked for none |
+| **objects** | `string[]` | ✅ | The objects whose records keep them in the default database; empty when the package keeps the datasource it had |
+| **message** | `string` | ✅ | What is the case and what to do, in one or two sentences |
+
 
 ---
 
@@ -213,6 +222,7 @@ Get installed package response
 | **settings** | `Record<string, any>` | optional | User-provided configuration settings |
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
+| **defaultDatasourceNotFollowed** | `{ datasource: string; objects: string[]; message: string }` | optional | Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server's own predicate, never stored |
@@ -236,6 +246,7 @@ Get installed package response
 | **settings** | `Record<string, any>` | optional | User-provided configuration settings |
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
+| **defaultDatasourceNotFollowed** | `{ datasource: string; objects: string[]; message: string }` | optional | Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server's own predicate, never stored |
@@ -272,6 +283,7 @@ This schema accepts one of the following structures:
 | **settings** | `Record<string, any>` | optional | User-provided configuration settings |
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
+| **defaultDatasourceNotFollowed** | `{ datasource: string; objects: string[]; message: string }` | optional | Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server's own predicate, never stored |
@@ -319,6 +331,14 @@ This schema accepts one of the following structures:
 | **status** | `Enum<'success' \| 'failed' \| 'rolled_back'>` | ✅ | Upgrade outcome |
 | **migrationLog** | `string[]` | optional | Migration step logs |
 
+### Nested Shape: `InstalledPackageAtEitherStage[option 1].defaultDatasourceNotFollowed`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **datasource** | `string` | ✅ | The datasource asked for and not used; empty when an install asked for none |
+| **objects** | `string[]` | ✅ | The objects whose records keep them in the default database; empty when the package keeps the datasource it had |
+| **message** | `string` | ✅ | What is the case and what to do, in one or two sentences |
+
 ---
 
 #### Option 2
@@ -340,6 +360,7 @@ This schema accepts one of the following structures:
 | **settings** | `Record<string, any>` | optional | User-provided configuration settings |
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
+| **defaultDatasourceNotFollowed** | `{ datasource: string; objects: string[]; message: string }` | optional | Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server's own predicate, never stored |
@@ -425,6 +446,14 @@ This schema accepts one of the following structures:
 | **upgradedAt** | `string` | ✅ | Upgrade timestamp |
 | **status** | `Enum<'success' \| 'failed' \| 'rolled_back'>` | ✅ | Upgrade outcome |
 | **migrationLog** | `string[]` | optional | Migration step logs |
+
+### Nested Shape: `InstalledPackageAtEitherStage[option 2].defaultDatasourceNotFollowed`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **datasource** | `string` | ✅ | The datasource asked for and not used; empty when an install asked for none |
+| **objects** | `string[]` | ✅ | The objects whose records keep them in the default database; empty when the package keeps the datasource it had |
+| **message** | `string` | ✅ | What is the case and what to do, in one or two sentences |
 
 ---
 

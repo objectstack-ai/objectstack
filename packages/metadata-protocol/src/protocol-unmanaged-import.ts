@@ -34,6 +34,7 @@
 import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { clientFacingFailureText } from './protocol.js';
+import { declaresClientRefusal } from './protocol-client-failures.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -95,6 +96,23 @@ export async function unmanagedImportCollisions(
     return [...found.values()];
 }
 
+/**
+ * Why the item was refused, for the rollback's one sentence: what the refusal
+ * says, and its first issue where it only counts them. The install door answers
+ * no `issues`, so the sentence is all the installer reads. A fault's issues are
+ * quoted no more than its message is ({@link clientFacingFailureText}).
+ */
+function itemRefusalReason(cause: any): string {
+    const said = clientFacingFailureText(cause, 'write failed').replace(/\.+$/, '');
+    const issues: unknown[] = declaresClientRefusal(cause) && Array.isArray(cause?.issues) ? cause.issues : [];
+    const first = issues[0] as { path?: unknown; message?: unknown } | undefined;
+    const reason = typeof first?.message === 'string' ? first.message.replace(/\.+$/, '') : '';
+    if (first === undefined || reason === '' || said.includes(reason)) return said;
+    const at = typeof first.path === 'string' && first.path !== '' ? `${first.path}: ` : '';
+    const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
+    return `${said}: ${at}${reason}${more}`;
+}
+
 /** The body of `ObjectStackProtocolImplementation#rollBackUnmanagedImport`; the method's docblock there is its contract. */
 export async function rollBackUnmanagedImport(
     this: Pick<UnmanagedImportHost, 'deletePackage'>,
@@ -153,13 +171,13 @@ export async function rollBackUnmanagedImport(
     return Object.assign(
         new Error(
             `The unmanaged install of '${sourcePackageId}' was rolled back: ${failed.type} '${failed.name}' could not `
-            + `be written — ${clientFacingFailureText(cause, 'write failed')}. ${rolledBack}.`,
+            + `be written — ${itemRefusalReason(cause)}. ${rolledBack}.`,
         ),
         {
             ...(typeof cause?.code === 'string' ? { code: cause.code } : {}),
             ...(typeof cause?.status === 'number' ? { status: cause.status } : {}),
             ...(typeof cause?.statusCode === 'number' ? { statusCode: cause.statusCode } : {}),
-            ...(Array.isArray(cause?.issues) ? { issues: cause.issues } : {}),
+            ...(declaresClientRefusal(cause) && Array.isArray(cause?.issues) ? { issues: cause.issues } : {}),
             details: {
                 failedItem: { type: failed.type, name: failed.name },
                 copiedBeforeFailure: copiedCount,

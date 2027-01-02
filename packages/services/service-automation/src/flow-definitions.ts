@@ -187,9 +187,9 @@ export interface FlowRegistrationOptions {
      *
      * A trigger left armed keeps what its `start()` read. For the schedule and
      * time-relative triggers that includes the scheduled-work policy's
-     * `requiresActingOrganization` and `runOwnership`: a host whose policy
-     * resolver changes either on a running kernel reaches an unchanged flow
-     * the next time that flow is armed, not at the next reload.
+     * `requiresActingOrganization`: a host whose policy resolver changes it
+     * on a running kernel reaches an unchanged flow the next time that flow is
+     * armed, not at the next reload.
      */
     readonly keepUnchanged?: boolean;
 }

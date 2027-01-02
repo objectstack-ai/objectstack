@@ -173,6 +173,7 @@ export const objectForm = defineMetadataForm({
               { label: 'Form — open each line in the child\'s form', value: 'form' },
             ] },
             { field: 'amountField', label: 'Amount Field', type: 'text', helpText: 'The child field (a number or currency field) the table totals under its lines, on the parent\'s forms and the record page\'s edit state. Unset: no total. Only allowed with Related List.' },
+            { field: 'detailEditableWhilePendingReason', label: 'Editable While Pending Reason', type: 'textarea', helpText: 'An approval locks the record and its master-detail rows, not the rows of a table linked by a lookup. If that is meant here, write why: the check for it then shows your reason as a note instead of a warning. It locks nothing itself. Anyone who can read the object\'s definition can read it. Only allowed with Related List.' },
             { field: 'collapse', label: 'Collapse', type: 'select', helpText: 'Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.', options: [
               { label: 'None — always open on the entry form, no toggle', value: 'none' },
               { label: 'Expanded — collapsible, starts open', value: 'expanded' },

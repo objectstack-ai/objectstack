@@ -30,7 +30,6 @@ packages:
 onlyBuiltDependencies:
   - better-sqlite3
   - esbuild
-  - mongodb-memory-server
   - msw
   - sharp
 
@@ -645,8 +644,8 @@ overrides:
   #     cross-check against a declared range, which is correct for this shape.
   #     ^3.3.17 sits INSIDE postcss's own ^3.3.16 range, so this is a dedupe
   #     onto the patched line, not a forced upgrade past what postcss supports.
-  #     ⚠️ The four drivers that declare nanoid ^6.0.0 (driver-mongodb,
-  #     driver-sql, driver-sqlite-wasm, driver-turso) are deliberately OUT of
+  #     ⚠️ The three drivers that declare nanoid ^6.0.0 (driver-sql,
+  #     driver-sqlite-wasm, driver-turso) are deliberately OUT of
   #     this selector: 6.0.0 is above the advisory's second fixed line (5.1.6)
   #     and is not affected, and the <4.0.0 bound is what keeps it that way —
   #     a bound written at the package ceiling would have dragged that whole

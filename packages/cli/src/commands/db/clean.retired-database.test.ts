@@ -49,11 +49,21 @@ describe('os db clean on a retired engine', () => {
 });
 
 describe('os db clean names the database without its credentials', () => {
+  const NOT_SHOWN = 'Not a SQLite database path: the value is not a file path';
   it.each([
     ['postgres://svc:s3cret@db.internal/app', 'Not a SQLite database path: a postgres: address'],
     ['mysql://svc:s3/cr@et@db.internal/app.db', 'Database file not found: a mysql: address'],
     ['libsql://db.internal/app?authToken=s3cret', 'Not a SQLite database path: a libsql: address'],
+    ['"postgres://svc:s3cret@db.internal/app"', NOT_SHOWN],
+    ['svc:s3cret@db.internal/app', NOT_SHOWN],
+    ['svc:s3cret', NOT_SHOWN],
+    ['//svc:s3cret@db.internal/app', NOT_SHOWN],
+    ['sqlite://svc:s3cret@db.internal/app', NOT_SHOWN],
+    ['DATABASE_URL=postgres://svc:s3cret@db.internal/app', NOT_SHOWN],
+    ['db.internal/app?authToken=s3cret', NOT_SHOWN],
+    ['//svc:s3cret@db.internal/app.db', 'Database file not found: the value is not a file path'],
     ['./absent-47614.db', 'Database file not found: ./absent-47614.db'],
+    ['./absent-47614', 'Not a SQLite database path: ./absent-47614'],
   ])('%s', async (url, line) => {
     vi.stubEnv('OS_DATABASE_URL', undefined);
     const out = await clean(['--database', url]);

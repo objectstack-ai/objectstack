@@ -127,6 +127,14 @@ export interface ObjectFieldEditsPart {
  */
 export type ObjectTabsPart = Omit<RecordTabsChange, 'initial'> & { readonly initial?: RecordTabsDraft };
 
+/** What was published of an object when its change was started. */
+export interface ObjectPublishedRead {
+  /** The pin the write's publish is sent with. */
+  readonly pin: DraftPin;
+  /** The document itself, of an object that is written in its own package. */
+  readonly body?: Record<string, unknown>;
+}
+
 /** What the mode holds for one object: the parts changed, and where the object is kept. */
 export interface ObjectChange {
   readonly objectName: string;
@@ -141,11 +149,11 @@ export interface ObjectChange {
   /**
    * objectstack#39372 — the read of the object's published row where its
    * write publishes (its own package, or its extension in the pair), started
-   * when the change was first staged, or its form opened, and kept by every later part: the pin
-   * the write's publish is sent with, so a publish another admin landed since
-   * is refused. Absent, or answering `null`, the publish is not pinned.
+   * when the change was first staged, or its form opened, and kept by every later part. What
+   * another admin published since is kept beside this change, or the write's
+   * publish is refused. Absent, or answering `null`, the publish is not pinned.
    */
-  readonly publishedRead?: Promise<DraftPin | null>;
+  readonly publishedRead?: Promise<ObjectPublishedRead | null>;
 }
 
 /** The parts of an {@link ObjectChange}, in the order a save composes them. */

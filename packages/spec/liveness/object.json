@@ -399,6 +399,13 @@
           "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's amountField becomes the collection's amountField); ui/packages/plugin-form/src/deriveMasterDetail.ts#deriveDetail via placingGroupOverrides (RecordBodyTableEditor's totals line on the record page's edit state; MasterDetailForm's detail entries)",
           "note": "#41414 (ruling 7732150933 Q5; ruling 7720512413: only a declared total is drawn). The child column the placed grid totals; absent, no total. Refused on a group without `relatedList`. The only carrier since 19.1.0 retired the FK's inlineAmountField."
         },
+        "detailEditableWhilePendingReason": {
+          "status": "live",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/lint/src/validate-approval-approvers.ts#acknowledgingGroupOf (read on the parent's served field group that places the lookup child; a non-blank reason turns the `approval-detail-editable-while-pending` finding for that table from `warning` into `info`, quoting the reason, inside validateApprovalApprovers)",
+          "note": "[#48061] Build-time only, and that IS its contract: the key acknowledges a meant gap in the approval lock, so the lint reading it is the whole feature (the same posture as the permission set's `rollupSourceUnreadableReason`, #34664). The runtime reads no part of it and it locks nothing; `ObjectFieldGroupSchema` refuses a blank reason and a reason on a group without `relatedList`. Pinned by packages/lint/src/validate-approval-detail-acknowledged-48061.test.ts."
+        },
         "visibleWhen": {
           "status": "live",
           "verifiedAt": "2026-10-28",

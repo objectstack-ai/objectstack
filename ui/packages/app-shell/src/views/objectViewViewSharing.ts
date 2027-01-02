@@ -35,6 +35,7 @@ import { announceStagedViewSaved, reportViewNotSaved } from './objectViewViewCru
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
+import type { AskClash } from './metadata-admin/liveMerge.js';
 import { loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { openItemInPlace, type InPlaceItemReader, type InPlaceItemRefusal } from './inPlaceItemOpening.js';
 import { sameStoredView, sharedViewBody, type SharedViewSource } from './sharedViewInPlaceEdit.js';
@@ -276,7 +277,7 @@ export function useSharedViewStaging({
      * published row read when it was first staged, objectstack#39372, the body
      * to store and where); throws, with the reason, when it is not saved.
      */
-    commit: (view: Record<string, any>, source: SharedViewSource) => Promise<void>;
+    commit: (view: Record<string, any>, source: SharedViewSource, askClash: AskClash) => Promise<void>;
     texts: SharedViewRefusalTexts;
 }): SharedViewStaging {
     const item = mayChange && itemKey && viewId ? itemKey : null;
@@ -348,8 +349,8 @@ export function useSharedViewStaging({
             return;
         }
         STAGED_VIEW_SOURCES.set(view, source);
-        changeStage(view, async (value) => {
-            await commit(value, source);
+        changeStage(view, async (value, askClash) => {
+            await commit(value, source, askClash);
             setGeneration((n) => n + 1);
         }, {
             label,

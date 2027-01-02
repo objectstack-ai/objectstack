@@ -290,11 +290,17 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     // `findReferencesToMeta` raised: neither
                     // `resolveProtocol` nor the `resolveExecCtx` seam above
                     // can reach it, whatever they declare.
+                    //
+                    // The caller goes with the question: an item of a stored
+                    // type they may not read is answered without its name.
+                    const caller = await this.resolveExecCtx(environmentId, req)
+                        .catch(rethrowAuthzStoreUnavailable);
                     let result: unknown;
                     try {
                         result = await (p as any).findReferencesToMeta({
                             type: req.params.type,
                             name: req.params.name,
+                            caller,
                             ...(environmentId ? { environmentId } : {}),
                         });
                     } catch (raised: any) {

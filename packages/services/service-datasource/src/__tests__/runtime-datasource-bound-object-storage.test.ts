@@ -53,6 +53,7 @@ import { startAndConnect } from './outside-connects.fixture.js';
 // Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
 // clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 const teardowns: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -119,6 +120,7 @@ async function boot(opts: { objects: Array<Record<string, unknown>>; stored?: Ar
       return services.get(n);
     },
     registerService: (n: string, s: unknown) => void services.set(n, s),
+    hook: () => undefined,
     trigger: async () => {},
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };
