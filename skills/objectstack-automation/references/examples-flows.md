@@ -81,11 +81,19 @@ a `{token}` in one is refused.
   `actionUrl` overrides the pair:
   `"sourceObject": "task", "sourceId": { "dialect": "cel", "source": "record.id" }, "actionUrl": "/tasks/{{ record.id }}"`.
 
-A recipient string, written or evaluated, may be an audience selector:
+A recipient string may be an audience selector:
 
 - `team:ID` — that team's members.
 - `owner_of:OBJECT:ID` — that record's owner; a computed id: `source: "'owner_of:crm_case:' + record.case_id"`.
-- `org:members` — every member of the run's organization, else that of the record the notification is about, else nobody (`single` posture: a `schedule` flow declaring no `organization`, no record). Any other `org:` value reaches nobody too. Each warns in the server log only; the node succeeds.
+- `queue:NAME` — a queue's members. A packaged flow reaches the
+  organization's own queues and those of its package or `dependencies`.
+- `queue_of:OBJECT:ID` — the members of that record's queue, nobody once it has
+  an owner: `source: "'queue_of:crm_case:' + record.id"`.
+- `org:members` — every member; any other `org:` value reaches nobody.
+
+`queue:`, `queue_of:` and `org:members` read the run's organization, else that of the record
+the notification is about, else nobody (`single` posture: a `schedule` flow declaring
+no `organization`, no record). Reaching nobody warns in the server log; the node succeeds.
 
 ## Failure routing & `runAs` — the rest
 
@@ -237,7 +245,7 @@ token implies the other:
 | `triggers` + `automation` | `record-*` / schedule / `api` start bindings | auto-launched flow refused: `STACK_TRIGGER_CAPABILITY_REQUIRED` |
 | `job`° | cron cadence + the `timeRelative` sweep | scheduled flows never launch |
 | `queue`° | the inbound-webhook consumer | inbound POST answers **503** |
-| `approvals` | `approval` / `approval_revise` (`plugin-approvals`) | no executor for the node type |
+| `approvals` | `approval` / `approval_revise` / `approval_reassign` | no executor for the node type |
 | `messaging`° | `notify` delivery to inbox (`sys_inbox_message`) | **silent:** success with `skipped: true` |
 | `webhooks` + `realtime` | `defineStack({ webhooks })` outbound dispatch | declared webhook refused: `STACK_WEBHOOK_CAPABILITY_REQUIRED` |
 
@@ -256,8 +264,6 @@ and the update hooks.
 
 > **Prefer `record-after-*`.** A `record-before-*` flow that throws silently
 > blocks the write — give it a user-facing message.
-
-An inbound webhook: [integration-recipes.md](./integration-recipes.md#inbound-webhook-api-triggers-adr-0041-tier-1).
 
 ## Assignment rules
 
@@ -288,12 +294,12 @@ names one owner, who holds the row only while an active member of its organizati
 (else ownerless). Queues are declared in `queues` (objectstack-data).
 
 **A rule tells nobody**: it writes `owner_id` and `queue`, and no rule key
-notifies. The person it picked is told by a flow on creation, which runs after
-the write and sees that owner. Start `config`
+notifies. Tell the person it picked from a flow on creation: it
+sees that owner. Start `config`
 `{ objectName: 'crm_case', triggerType: 'record-after-create', condition: '!isBlank(record.owner_id) && record.owner_id != record.created_by' }`,
-then the `notify` of `SKILL.md` § `notify`, whose `recipients` already reads
-`record.owner_id`. `!isBlank(…)`: a parked record (no `strategy`, or a queue
-nobody staffs) has no owner, so nobody is told. A signed-in creator owns what
+then the `notify` of `SKILL.md`. `!isBlank(…)`: a parked record (no
+`strategy`, or an empty queue) has no owner; tell its queue (`queue_of:`) from a second flow on
+`isBlank(record.owner_id)`. A signed-in creator owns what
 they file: the rule leaves it alone and they are not told. Whole flow:
 https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
 
@@ -416,7 +422,7 @@ defineFlow({
 });
 ```
 
-As JSON, that literal without `defineFlow(...)`; its start node:
+Its start node as JSON:
 
 ```json
 { "id": "start", "type": "start", "label": "Daily Sweep", "config": { "timeRelative": {
@@ -440,6 +446,3 @@ Abutting windows give each record exactly one tier: it fires once, no guard fiel
 query; any `{…}` token but a
 query placeholder (`{today}`) is refused there (`expression-invalid`).
 For "days remaining" in a message: `daysBetween(today(), record.end_date)`.
-
-`timeRelative` ships in `@objectstack/trigger-schedule` (`requires` tokens:
-§ Prerequisite above).

@@ -1003,6 +1003,8 @@ export type { PageVariableFinding } from './validate-page-variables.js';
 export {
   validatePagePredicateBounds,
   PAGE_PREDICATE_OVER_BUDGET,
+  // #47847 — and one the engine refuses on every evaluation.
+  PAGE_PREDICATE_NEVER_EVALUATES,
 } from './validate-page-predicate-bounds.js';
 export type { PagePredicateBoundsFinding } from './validate-page-predicate-bounds.js';
 

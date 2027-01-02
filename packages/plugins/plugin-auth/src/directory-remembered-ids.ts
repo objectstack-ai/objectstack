@@ -55,7 +55,7 @@
  * does, a provider entry that is missing included. What is dropped is forgotten,
  * so the drop leaves a mark that the sync's list is owed: it creates nobody
  * unasked until a platform administrator has confirmed a list
- * ({@link isListOwed}).
+ * ({@link owedList}).
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -76,8 +76,7 @@ const TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /**
  * The mark a drop leaves. This identifier and that of a record under no key say
- * nothing secret, so each ends in random characters: the vendor's routes look a
- * row up, and delete it, by an identifier a visitor sends.
+ * nothing secret, so each ends in random characters.
  */
 const LIST_OWED = 'directory-list-owed';
 
@@ -104,7 +103,11 @@ const NO_CRYPTO_PROVIDER =
   '[auth] the ids of removed sign-in methods can be neither recorded nor compared: no crypto provider is wired on the data engine '
   + '(engine.setCryptoProvider), so there is no key to digest them with';
 
-/** The crypto provider's digest, which counts as not answering after {@link DIGEST_TIME_LIMIT_MS}. */
+/**
+ * The crypto provider's digest, which counts as not answering after
+ * {@link DIGEST_TIME_LIMIT_MS}. An error is said in this module's words: the
+ * provider's own could repeat the id.
+ */
 function digestOf(engine: RememberedIdEngine): ((plain: string) => Promise<string>) | undefined {
   const digest = engine.getKeyedDigest?.();
   if (!digest) return undefined;
@@ -114,7 +117,12 @@ function digestOf(engine: RememberedIdEngine): ((plain: string) => Promise<strin
       timer = setTimeout(() => reject(new Error('the crypto provider did not answer in time')), DIGEST_TIME_LIMIT_MS);
     });
     try {
-      return await Promise.race([digest(plain), late]);
+      return await Promise.race([
+        Promise.resolve().then(() => digest(plain)).catch((error: unknown) => {
+          throw new Error(`the crypto provider could not make a digest (${(error as Error)?.name ?? 'error'})`);
+        }),
+        late,
+      ]);
     } finally {
       clearTimeout(timer);
     }
@@ -214,8 +222,7 @@ async function rememberId(engine: RememberedIdEngine, providerId: string, accoun
     const named = encodeURIComponent(providerId);
     logger?.warn(
       `[auth] a sign-in method of '${named}' was removed and its id could not be recorded: there is no crypto key to digest it with, or the crypto provider did not answer. A directory sync of '${named}' creates nobody until a platform administrator drops the records it cannot read.`,
-      // The kind alone: a provider's own words could repeat the id.
-      { providerId, error: (error as Error)?.name },
+      { providerId, error: (error as Error)?.message },
     );
   }
   if ((await writeRecord(engine, providerId, identifier)) && unreadable) await auditUnreadable(engine, providerId, logger);
@@ -282,14 +289,20 @@ export async function forgetId(engine: RememberedIdEngine, providerId: string, a
 
 const listOwed = (providerId: string): string => `${LIST_OWED}:${encodeURIComponent(providerId)}:`;
 
-/** Whether records of this provider were dropped and no platform administrator has confirmed a list since. */
-export async function isListOwed(engine: RememberedIdEngine, providerId: string): Promise<boolean> {
-  return rows(await engine.find(VERIFICATION, { where: { identifier: { $startsWith: listOwed(providerId) } }, fields: ['id'], limit: 1 }, SYSTEM)).length > 0;
+/**
+ * The name of the last drop of this provider's records, when no platform
+ * administrator has confirmed a list since; `null` when no list is owed.
+ */
+export async function owedList(engine: RememberedIdEngine, providerId: string): Promise<string | null> {
+  const [row] = rows(await engine.find(VERIFICATION, { where: { identifier: { $startsWith: listOwed(providerId) } }, fields: ['id'], limit: 1 }, SYSTEM));
+  return row ? String(row.id) : null;
 }
 
-/** Part of a drop, in its unit of work. */
-export async function oweList(engine: RememberedIdEngine, providerId: string): Promise<void> {
+/** Part of a drop, in its unit of work. A later drop takes the place of an earlier one. */
+export async function oweList(engine: RememberedIdEngine, providerId: string): Promise<string | null> {
+  await settleList(engine, providerId);
   await writeRecord(engine, providerId, listOwed(providerId));
+  return owedList(engine, providerId);
 }
 
 /** A platform administrator confirmed a list. */

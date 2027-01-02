@@ -80,17 +80,21 @@ export async function publishDetailSave(
   const draftMoved = (error: unknown): boolean =>
     isPublishDraftMoved(error) || (!pinned && !!draftVersion && isDraftVersionConflict(error));
   let draftDiscarded = false;
+  let written = draftVersion;
   const takeBack = async (): Promise<void> => {
     await client.reset(target.type, target.name, {
       state: 'draft',
       ...scope,
-      ...(draftVersion ? { ifMatch: draftVersion } : {}),
+      ...(written ? { ifMatch: written } : {}),
     });
     draftDiscarded = true;
   };
   try {
     if (pinned) {
-      const outcome = await pinned(client, target.type, target.name, publishScope, hadDraft ? undefined : takeBack);
+      const outcome = await pinned(client, target.type, target.name, publishScope, hadDraft ? undefined : takeBack, (version) => {
+        // ADR-0171 D5 — the guard wrote the draft anew, with what had gone live meanwhile.
+        written = version;
+      });
       if (outcome === 'reloaded') {
         emitMetadataRefresh();
         return { kind: 'reloaded', draftDiscarded };

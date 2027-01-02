@@ -2864,8 +2864,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // commands and its next save is refused at the page door. It first shipped
   // as an advisory; the amended standing ruling for post-GA narrowings
   // (「甲」, record 6303865025) ships a narrowing no ADR-0087 conversion can
-  // carry now, as a BREAKING minor. Page-local, so the per-write snapshot is
-  // the whole input.
+  // carry now, as a BREAKING minor. #47847 added the second finding: a source
+  // the engine refuses on every evaluation. Page-local, so the per-write
+  // snapshot is the whole input.
   {
     name: 'validatePagePredicateBounds',
     tier: 'gating',

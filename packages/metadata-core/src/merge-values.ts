@@ -7,14 +7,29 @@
  * a field whose label was changed is a conflict to git, though each side
  * changed a value of its own. Here a place is a value, so only what both sides
  * changed, or what cannot be said to be apart, is a conflict.
+ *
+ * `os pull` and `os sync` put the files and the environment together with it,
+ * and Studio an edit and what went live since the editor was opened.
  */
-
-import { isOrderedMap, sameValue } from './documents.js';
 
 type Path = ReadonlyArray<string | number>;
 type Entries = ReadonlyMap<string, unknown>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const sortedKeys = (_key: string, v: unknown): unknown => (isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+
+/** A value as text, which is the same for the same value, whatever order its keys are written in. */
+export const valueText = (value: unknown): string | undefined => JSON.stringify(value, sortedKeys);
+
+/** Whether two values are the same, whatever order their keys are written in. */
+export const sameValue = (a: unknown, b: unknown): boolean => valueText(a) === valueText(b);
+
+/** The maps whose order people see: an object's fields, and the list views of an object. */
+export const ORDERED_MAPS: ReadonlySet<string> = new Set(['fields', 'listViews']);
+
+/** Whether the order of the keys counts in the record at `path` of a definition. */
+export const isOrderedMap = (path: ReadonlyArray<string | number>): boolean => path.length === 1 && ORDERED_MAPS.has(String(path[0]));
 
 /** The keys that say what the others beside them mean: with one of them changed, the record is another thing. */
 const DECIDING_KEYS = ['type', 'kind', 'language', 'operator', 'reference'];

@@ -21,7 +21,7 @@ const READY = { op: 'pr_ready', pull: PULL };
 
 export async function ciHoldBattery({ t, main, packRequest, send, exitForResult, EXIT_CI_HELD, EXIT_OK, SESSION, SESSION_ENV, TOKEN, paceFor, writeActions }) {
   /** `waits`: minutes a job waited, per slot, newest first; the last one stands for every older slot, `null` for no run. */
-  const github = ({ waits = [0.1], pull = {}, cardLabels = [], cardStatus = 200, files = ['packages/core/src/a.ts'], down = () => false, service = false, takes = 'comment, labels_add, labels_remove' } = {}) => {
+  const github = ({ waits = [0.1], pull = {}, cardLabels = [], cardState = 'open', cardStatus = 200, files = ['packages/core/src/a.ts'], down = () => false, service = false, takes = 'comment, labels_add, labels_remove' } = {}) => {
     const it = { dispatched: [], reads: [] };
     const runs = new Map();
     const waitIn = (from) => { const i = Math.round((slotAt(0, NOW).from - from) / SLOT_MS); return waits[Math.min(i, waits.length - 1)]; };
@@ -35,7 +35,7 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
       if (path === `/issues/${CARD}` && cardStatus === 0) throw new Error('no answer');
       if (path === `/issues/${CARD}` && cardStatus !== 200) return answer(cardStatus, { message: 'no card' });
       if (path === `/issues/${URGENT}`) return answer(200, { labels: [{ name: 'priority:p1' }] });
-      if (path === `/issues/${CARD}`) return answer(200, { labels: cardLabels.map((name) => ({ name })) });
+      if (path === `/issues/${CARD}`) return answer(200, { state: cardState, labels: cardLabels.map((name) => ({ name })) });
       if (path.endsWith('/files')) { const from = (Number(u.searchParams.get('page')) - 1) * 100; return answer(200, files.slice(from, from + 100).map((filename) => ({ filename }))); }
       if (path.startsWith('/pulls/')) return answer(200, { number: Number(path.slice(7)), draft: true, labels: [], body: `Fixes #${CARD}`, head: { ref: 'claude/x', repo: { full_name: RELAY_REPO } }, ...pull });
       if (path === '/actions/workflows/lint.yml/runs') {
@@ -109,6 +109,13 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
   t('⭐ a card that is not there (404, 410) is no urgent card: the pull is held', await cardAnswers(404, 410), ['held', 'held']);
   t('…while no answer, a 5xx, and an answer that refuses the reader (401, 403, 429) say nothing about the card: the pull goes', await cardAnswers(0, 500, 503, 401, 403, 429), Array(6).fill('success'));
   t('…and beside a card that is not there, a p1 card and a change to CI still let the pull go', [await passes({ cardStatus: 404, pull: { body: `Fixes #${CARD}\nFixes #${URGENT}` } }), await passes({ cardStatus: 404, files: ['scripts/ci/x.mjs'] })], ['success', 'success']);
+  const IN_WORK = ['priority:p1', 'pm:dispatched'];
+  const names = async (body, script = {}) => passes({ cardLabels: IN_WORK, pull: { body }, ...script });
+  const linesOf = async (...bodies) => Promise.all(bodies.map((body) => names(body)));
+  t('⭐ exempt as well: a pull that names its p1 card on a line of its own, `Refs` or `Part of`, a note in brackets allowed, beside another card too', await linesOf(`Refs #${CARD}`, `Text.\r\n\r\nRefs: #${CARD}\r\n\r\nMore.`, `Part of #${CARD} (run 3, the card stays open)`, `Fixes #90\nPart of #${CARD}`, `Refs #90\nRefs #${CARD}.`), Array(5).fill('success'));
+  t('⛔ …a mention in a sentence, in code or under another word does not count: the pull is held', await linesOf(`This Refs #${CARD} only in passing`, `Refs #${CARD} and more`, `- see Refs #${CARD}`, `\`\`\`\nRefs #${CARD}\n\`\`\``, `\`Refs #${CARD}\``, `See #${CARD}`, `#${CARD}`), Array(7).fill('held'));
+  t('⛔ …nor does a named card that is closed, that nobody works on, or that is not urgent', [await names(`Refs #${CARD}`, { cardState: 'closed' }), await names(`Refs #${CARD}`, { cardLabels: ['priority:p1', 'pm:queue'] }), await names(`Refs #${CARD}`, { cardLabels: ['priority:p2', 'pm:dispatched'] })], Array(3).fill('held'));
+  t('…while a named card answers as a delivered one where it cannot be read, or is not there', [await names(`Refs #${CARD}`, { cardStatus: 503 }), await names(`Refs #${CARD}`, { cardStatus: 404 }), await passes({ cardLabels: ['priority:p1'], cardState: 'closed' })], ['success', 'held', 'success']);
   const many = Array(100).fill('a.ts');
   t('…and a change to CI is found past the first 100 files; 101 files without one are held', [await passes({ files: [...many, 'scripts/ci/x.mjs'] }), await passes({ files: [...many, 'b.ts'] })], ['success', 'held']);
   t('another repository and another op wait for nothing', [(await stroke(BUSY, { repo: 'objectstack-ai/cloud' })).state, (await stroke(BUSY, { actions: [{ op: 'pr_draft', pull: PULL }] })).state], ['success', 'success']);

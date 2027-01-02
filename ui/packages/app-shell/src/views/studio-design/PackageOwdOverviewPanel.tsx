@@ -91,6 +91,8 @@ import { toast } from 'sonner';
 import {
   type DraftPin,
   type DraftReadForSave,
+  type PublishedBasis,
+  publishedBasis,
   readDraftForSave,
   useDraftSaveGuard,
   loadDraftPinSchemas,
@@ -158,6 +160,8 @@ interface RowBasis {
    * failed pins nothing.
    */
   published: DraftPin | null;
+  /** [ADR-0171 D5] The published object this row was loaded from, for what went live since; absent, it has none. */
+  source?: PublishedBasis;
   /**
    * The pin its draft save sends (`readDraftForSave` at the package the save
    * writes): `If-Match` the draft read, `If-None-Match: *` when the load read
@@ -178,7 +182,7 @@ interface RowBasis {
 }
 
 /** One draft read, as the basis of an edit made over it. */
-function draftBasisOf(read: DraftReadForSave<Record<string, unknown>>): Omit<RowBasis, 'published'> {
+function draftBasisOf(read: DraftReadForSave<Record<string, unknown>>): Omit<RowBasis, 'published' | 'source'> {
   const draftBody = extractDraftBody(read.answer) ?? null;
   return {
     draft: read.pin,
@@ -500,7 +504,19 @@ export function PackageOwdOverviewPanel({
             hasDraft: !!draftBody,
             aiDraft: !!draftBody && (readDraftChanges(draftRead.answer) ?? []).some((change) => isAgentDraftSurface(change.by)),
             saved,
-            basis: { ...draftBasis, published: publishedPinOfRow(pinSchemas, layRaw, saved) },
+            basis: {
+              ...draftBasis,
+              published: publishedPinOfRow(pinSchemas, layRaw, saved),
+              ...(layRaw
+                ? {
+                    source: publishedBasis(
+                      layRaw,
+                      (layers) => dropServedPicklistOptions(baselineOf(layers)),
+                      () => client.layered<Record<string, unknown>>('object', name, { packageId }),
+                    ),
+                  }
+                : {}),
+            },
           };
         }),
       );
@@ -520,7 +536,7 @@ export function PackageOwdOverviewPanel({
         const basis = prior ?? r.basis;
         bases.set(key, basis);
         recordRead('object', r.name, packageId, basis.draft);
-        recordPublished('object', r.name, packageId, basis.published);
+        recordPublished('object', r.name, packageId, basis.published, basis.source);
       }
       editPinsRef.current = bases;
       setLoadError(null);
@@ -641,16 +657,17 @@ export function PackageOwdOverviewPanel({
       for (const s of changed) {
         const key = basisKey(packageId, s.row.name);
         const held = editPinsRef.current.get(key);
-        let basis: Omit<RowBasis, 'published'>;
+        let basis: Omit<RowBasis, 'published' | 'source'>;
         let baseline: Record<string, unknown> = {};
         if (held && !held.draftUnread) {
           // objectstack#37515 — the draft the load read is the body the edit
           // was made over, and its version pins the save: a draft another
           // writer saved since, or one that appeared after the load (`If-None-
-          // Match: *`), is refused at the door and asked about. With no draft
-          // read, the published baseline is read now; its publish pin holds it.
+          // Match: *`), is refused at the door and asked about. With no draft,
+          // it is the published document the load read, held by its version;
+          // one served without a version is read again now.
           basis = held;
-          if (!held.draftBody) baseline = baselineOf(await readLayeredAt(client, packageId, s.row.name));
+          if (!held.draftBody) baseline = held.published && held.source ? held.source.body : baselineOf(await readLayeredAt(client, packageId, s.row.name));
         } else {
           // No load read says what the draft is: the load's draft read failed,
           // or this row went live earlier and has not been read back since.
@@ -698,6 +715,12 @@ export function PackageOwdOverviewPanel({
         // Sent to the guard again before each row's save: an earlier row's
         // reload in this pass cleared the guard's pins.
         recordRead('object', s.row.name, packageId, basis.draft);
+        // objectstack#36962 — and so its publish stays pinned to the published
+        // row this row was loaded at, or to the one this save puts its edit
+        // together with (ADR-0171 D5). A row with no entry went live earlier in
+        // this session: the guard holds that publish's receipt, and nothing is
+        // re-sent.
+        if (held) recordPublished('object', s.row.name, packageId, held.published, held.source);
         try {
           const wrote = await saveDraftGuarded('object', s.row.name, body, {
             mode: 'draft',
@@ -744,6 +767,7 @@ export function PackageOwdOverviewPanel({
         const written: RowBasis = {
           ...basis,
           published: held?.published ?? null,
+          ...(held?.source ? { source: held.source } : {}),
           draft: token ? { ifMatch: token } : null,
           draftBody: body,
           draftUnread: false,
@@ -752,11 +776,6 @@ export function PackageOwdOverviewPanel({
         // A draft that was pending when the edit was made over it is published
         // with it, the author having seen it; a refused publish takes back only
         // the draft this save wrote.
-        // objectstack#36962 — pinned to the published row this row was loaded at,
-        // sent again here because an earlier row's reload in this pass cleared
-        // the guard's pins. A row with no entry went live earlier in this
-        // session: the guard holds that publish's receipt, and nothing is re-sent.
-        if (held) recordPublished('object', s.row.name, packageId, held.published);
         const live = await publishSavedItem(
           client,
           // objectstack#37440 — and to the draft this save wrote (`token`, its
