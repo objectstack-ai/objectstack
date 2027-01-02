@@ -183,8 +183,8 @@ describe('[#44082] a record the system creates names its company', () => {
   afterAll(async () => { await stack?.stop?.(); });
 
   it('sample data loaded before the organization has a company: empty, and a company that is not there is reported', async () => {
-    await seed([{ name: 'seed:early' }]);
-    expect(await companyOf(TASK, 'seed:early')).toBeNull();
+    await seed([{ name: 'seed:early' }, { name: 'seed:early, no owner' }]);
+    for (const name of ['seed:early', 'seed:early, no owner']) expect(await companyOf(TASK, name)).toBeNull();
     const reported = await seed([{ name: 'seed:too early', [COLUMN]: 'South' }]);
     expect(reported.success).toBe(false);
     expect(reported.errors).toEqual([expect.objectContaining({ field: COLUMN, attemptedValue: 'South' })]);
@@ -243,18 +243,21 @@ describe('[#44082] a record the system creates names its company', () => {
       expect(await named(TASK, 'hook:c4')).toMatchObject({ owner_id: userId.chen, [COLUMN]: 'ocw_east' });
     });
 
-    it('sample data: the company a row names, by its name or id, else its owner\'s; a replay does not fill an empty one', async () => {
+    it('sample data: the company a row names, by its name or id, else its owner\'s; a replay fills an empty one only where it gives the first owner', async () => {
       const result = await seed([
         { name: 'seed:named', [COLUMN]: 'South' },
         { name: 'seed:by id', [COLUMN]: 'ocw_south' },
         { name: 'seed:owned', owner_id: userId.zhang },
         { name: 'seed:early', status: 'replayed', owner_id: userId.zhang },
+        { name: 'seed:early, no owner', status: 'replayed' },
       ]);
       expect(result.success, JSON.stringify(result.errors)).toBe(true);
       expect(await companyOf(TASK, 'seed:named')).toBe('ocw_south');
       expect(await companyOf(TASK, 'seed:by id')).toBe('ocw_south');
       expect(await companyOf(TASK, 'seed:owned')).toBe('ocw_east');
-      expect(await named(TASK, 'seed:early')).toMatchObject({ status: 'replayed', [COLUMN]: null });
+      // [#47830] The first owner brings the company, on a replay as in any update.
+      expect(await named(TASK, 'seed:early')).toMatchObject({ status: 'replayed', [COLUMN]: 'ocw_east' });
+      expect(await named(TASK, 'seed:early, no owner')).toMatchObject({ status: 'replayed', [COLUMN]: null });
       expect((await seed([{ name: 'seed:top', [COLUMN]: 'Group' }])).success).toBe(false);
     });
 
