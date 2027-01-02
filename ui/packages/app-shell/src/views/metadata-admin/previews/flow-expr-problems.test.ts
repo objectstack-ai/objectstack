@@ -24,6 +24,18 @@ describe('flowExpressionProblems', () => {
     expect(brace!.message).toMatch(/Big:.*map literal/);
   });
 
+  it('reads a bracket inside quoted text as text, on a start condition and on an edge', () => {
+    const problems = (condition: string) => flowExpressionProblems({
+      nodes: [{ ...startUpdate, config: { ...startUpdate.config, condition } }, { id: 'end', type: 'end' }],
+      edges: [{ source: 'start', target: 'end', condition }],
+    });
+    expect(problems("notes == '('")).toEqual([]);
+    expect(problems("(notes == '('").map((p) => p.target)).toEqual([
+      { kind: 'node', nodeId: 'start' },
+      { kind: 'edge', source: 'start', target: 'end' },
+    ]);
+  });
+
   it('flags an unknown reference (warning) on a downstream decision condition', () => {
     const draft = {
       variables: [{ name: 'lead_score' }],

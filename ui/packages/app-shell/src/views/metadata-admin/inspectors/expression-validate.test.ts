@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { tFormat } from '../i18n';
-import { flowExpressionProblems } from '../previews/flow-expr-problems';
 import { validateExpressionClient } from './expression-validate';
 
 describe('validateExpressionClient (ADR-0032 author-time)', () => {
@@ -62,18 +61,6 @@ describe('validateExpressionClient (ADR-0032 author-time)', () => {
 
   it('a text that is never closed is the parser\'s refusal, not a bracket', () => {
     expect(validateExpressionClient('predicate', "notes == '(")!.message).toMatch(/^invalid CEL predicate: /);
-  });
-
-  it('the Problems panel agrees, for a start condition and an edge', () => {
-    const problems = (condition: string) => flowExpressionProblems({
-      nodes: [
-        { id: 'start', type: 'start', config: { condition } },
-        { id: 'end', type: 'end' },
-      ],
-      edges: [{ id: 'e', source: 'start', target: 'end', condition }],
-    });
-    expect(problems("notes == '('")).toEqual([]);
-    expect(problems("(notes == '('").map((p) => p.target.kind)).toEqual(['node', 'edge']);
   });
 
   it('flags a predicate that is not CEL: a dangling operator, in the words the publish refusal uses', () => {
