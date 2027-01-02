@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/service-settings': patch
 '@object-ui/fields': patch
 ---
