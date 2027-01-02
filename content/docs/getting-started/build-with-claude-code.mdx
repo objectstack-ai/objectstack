@@ -416,6 +416,10 @@ Once it's clean:
 same gate `os build` runs, so anything that validates will also compile.
 </Callout>
 
+If a new object, hook or permission set does not show up in the app, run
+`os validate` and read its warnings: it names any metadata file under `src` that the
+config does not load, usually because the folder's `index.ts` does not export it.
+
 ## 5. Verify in the visual UI — your job in the loop
 
 Validation proves the metadata is *well-formed*. It can't prove the app does what
