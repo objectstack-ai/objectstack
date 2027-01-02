@@ -262,7 +262,7 @@ async function ruleOf(host: ExplainStoryHost, { rule = '', ruleId }: OpeningShar
   const row: Row | null = stored ?? (ruleId === undefined ? null : await ruleInList(host, ruleId));
   const authored = text(row?.label);
   // An organization's own rule has a minted id, and its label is data.
-  const label = authored !== null && !stored && ruleId === row?.name ? declaredRuleLabel(host, ruleId, authored) : authored;
+  const label = authored !== null && !stored && ruleId !== undefined && ruleId === row?.name ? declaredRuleLabel(host, ruleId, authored) : authored;
   // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
   const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
   return { name: rule, ...(label ? { label } : {}), ...(within ? { withinRecordCompany: true } : {}) };
