@@ -81,19 +81,19 @@ a `{token}` in one is refused.
   `actionUrl` overrides the pair:
   `"sourceObject": "task", "sourceId": { "dialect": "cel", "source": "record.id" }, "actionUrl": "/tasks/{{ record.id }}"`.
 
-A recipient string, written or evaluated, may be an audience selector:
+A recipient string may be an audience selector:
 
 - `team:ID` — that team's members.
 - `owner_of:OBJECT:ID` — that record's owner; a computed id: `source: "'owner_of:crm_case:' + record.case_id"`.
-- `queue:NAME` — a work queue's members. A packaged flow reaches the
+- `queue:NAME` — a queue's members. A packaged flow reaches the
   organization's own queues and those of its package or `dependencies`.
 - `queue_of:OBJECT:ID` — the members of that record's queue, nobody once it has
   an owner: `source: "'queue_of:crm_case:' + record.id"`.
 - `org:members` — every member; any other `org:` value reaches nobody.
 
-`queue:NAME` and `org:members` read the run's organization, else that of the record
+`queue:`, `queue_of:` and `org:members` read the run's organization, else that of the record
 the notification is about, else nobody (`single` posture: a `schedule` flow declaring
-no `organization`, no record). Reaching nobody is a server-log warning; the node succeeds.
+no `organization`, no record). Reaching nobody warns in the server log; the node succeeds.
 
 ## Failure routing & `runAs` — the rest
 
@@ -298,7 +298,7 @@ notifies. Tell the person it picked from a flow on creation: it
 sees that owner. Start `config`
 `{ objectName: 'crm_case', triggerType: 'record-after-create', condition: '!isBlank(record.owner_id) && record.owner_id != record.created_by' }`,
 then the `notify` of `SKILL.md`. `!isBlank(…)`: a parked record (no
-`strategy`) has no owner; tell its queue (`queue_of:`) from a second flow on
+`strategy`, or an empty queue) has no owner; tell its queue (`queue_of:`) from a second flow on
 `isBlank(record.owner_id)`. A signed-in creator owns what
 they file: the rule leaves it alone and they are not told. Whole flow:
 https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it

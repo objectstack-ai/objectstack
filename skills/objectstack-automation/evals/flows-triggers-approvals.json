@@ -820,7 +820,7 @@
     {
       "id": 37,
       "prompt": "Each `expense_report` names its approver in the user field `approver`, and our flow sends the report to that person for approval. When somebody puts another approver on a report that is already waiting, the request must move to the new person. And when the submitter is on leave, a colleague who may edit the report must be able to take the request back. Write the approval node's `config` and the flow that moves the request.",
-      "expected_output": "The approval node names its approver by the record's field (`approvers: [{ type: 'field', value: 'approver' }]`) and sets `recallBy: 'record_editors'`, which adds everyone who may edit the record to the submitter and the administrators. It also sets `lockRecord: false`: a waiting record is locked by default, so nobody could change its `approver` field by hand. A second flow moves the request: `type: 'record_change'`, `runAs: 'system'`, its `start` node bound to `expense_report` on `record-after-update` with the condition `record.approver != previous.approver`, then an `approval_reassign` node with `to: { dialect: 'cel', source: 'record.approver' }` and `from: { dialect: 'cel', source: 'previous.approver' }`. The step does what the Reassign action does: the old approver can no longer decide, the new one is notified, and the history keeps the move. Where the old approver no longer waits nothing moves and the run goes on. Not a write to `pending_approvers`, not a recall followed by a second submission, and not a second approval node.",
+      "expected_output": "The approval node names its approver by the record's field (`approvers: [{ type: 'field', value: 'approver' }]`) and sets `recallBy: 'record_editors'`, which adds everyone who may edit the record to the submitter and the administrators. A waiting record is locked by default, so nobody can change its `approver` field by hand: either the lock stays and an action or a flow that runs as the system writes the field, or the node sets `lockRecord: false`, which opens every field of the record while it waits. The answer says which. A second flow moves the request: `type: 'record_change'`, `runAs: 'system'`, its `start` node bound to `expense_report` on `record-after-update` with the condition `record.approver != previous.approver`, then an `approval_reassign` node with `to: { dialect: 'cel', source: 'record.approver' }` and `from: { dialect: 'cel', source: 'previous.approver' }`. The step does what the Reassign action does: the old approver can no longer decide, the new one is notified, and the history keeps the move. Where the old approver no longer waits nothing moves and the run goes on. Not a write to `pending_approvers`, not a recall followed by a second submission, and not a second approval node.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -828,17 +828,13 @@
           "record.approver",
           "previous.approver",
           "record_editors",
-          "lockRecord"
+          "lock"
         ],
         "must_contain_any": [
           [
             "recallBy: 'record_editors'",
             "recallBy: \"record_editors\"",
             "\"recallBy\": \"record_editors\""
-          ],
-          [
-            "lockRecord: false",
-            "\"lockRecord\": false"
           ]
         ],
         "must_not_contain_in_code": [
