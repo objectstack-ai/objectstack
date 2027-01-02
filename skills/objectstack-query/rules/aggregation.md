@@ -163,10 +163,10 @@ const query: QueryInput = {
 import type { IDataEngine } from '@objectstack/spec/contracts';
 declare const engine: IDataEngine;
 // ✅ Total and conditional count in one call
-const [row] = await engine.aggregate('user', {
+const [row] = await engine.aggregate('deal', {
   aggregations: [
     { function: 'count', alias: 'total' },
-    { function: 'count', alias: 'active_count', filter: { status: 'active' } },
+    { function: 'count', alias: 'won_count', filter: { stage: 'closed_won' } },
   ],
 });
 // An unknown operator inside `filter` refuses INVALID_FILTER/400 — it never
