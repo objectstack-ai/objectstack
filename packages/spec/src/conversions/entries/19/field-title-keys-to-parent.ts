@@ -323,7 +323,7 @@ function moveTitles(
                 : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
                   + (key === 'relatedListTitle'
                     ? `{ list: '${listNameOf(next, collection, child, name, parent)}', label } on the relatedLists of '${parent}'`
-                    : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
+                    : `the label of the field group of '${parent}' whose relatedList names '${child}.${name}'`)
                   + `, where '${parent}' is defined.`,
             });
           }

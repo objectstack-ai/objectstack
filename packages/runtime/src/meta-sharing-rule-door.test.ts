@@ -193,7 +193,7 @@ function makeStack(environmentId?: string) {
         getService: (name: string) => services[name] ?? null,
         context: { getService: (name: string) => services[name] ?? null },
     } as any;
-    return { engine, dispatcher: new HttpDispatcher(kernel) };
+    return { engine, protocol, dispatcher: new HttpDispatcher(kernel) };
 }
 
 /** An authorized caller: `manage_metadata` held, so a 403 below is the type's, never the capability gate. */
@@ -285,4 +285,26 @@ describe('[ADR-0131 D6] the dispatcher /meta door authors no sharing rule', () =
             expect(rowsOf(engine, 'position', 'crm_new_position')).toHaveLength(1);
         });
     }
+
+    // [#48176] The way out the start-up line `[metadata_spec_invalid]` names for a stored row of such a type.
+    it('the delete of a stored sharing_rule row (the protocol, which the REST door calls) — 403 NOT_CREATABLE on an environment kernel; OS_METADATA_WRITABLE=sharing_rule lets it through, and the row is gone', async () => {
+        const remove = async () => {
+            const { engine, protocol } = makeStack('env_1');
+            await engine.insert('sys_metadata', {
+                type: 'sharing_rule', name: PROBE_RULE.name, organization_id: null, package_id: null, state: 'active', version: 1,
+                metadata: JSON.stringify(PROBE_RULE),
+            });
+            const refusal = await protocol.deleteMetaItem({ type: 'sharing_rule', name: PROBE_RULE.name }).then(() => undefined, (error: any) => error);
+            return { refusal, rows: rowsOf(engine, 'sharing_rule', PROBE_RULE.name) };
+        };
+        const closed = await remove();
+        expect(closed.refusal).toMatchObject({ status: 403, code: 'NOT_CREATABLE' });
+        expect(closed.rows).toHaveLength(1);
+
+        resetHatch();
+        process.env.OS_METADATA_WRITABLE = 'sharing_rule';
+        const open = await remove();
+        expect(open.refusal).toBeUndefined();
+        expect(open.rows).toEqual([]);
+    });
 });
