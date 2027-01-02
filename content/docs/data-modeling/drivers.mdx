@@ -148,6 +148,9 @@ Two things live **outside** `config`, because they are not driver-specific:
 - **Pool sizing** — the `pool` block on the datasource (`min`, `max`,
   `idleTimeoutMillis`, `connectionTimeoutMillis`), honoured by the pooled
   drivers: `postgres`, `mysql` and `oracle` pass all four to Knex.
+  On `postgres` and `mysql` the driver opens up to two connections beyond `max`
+  while it numbers records (`autonumber`) inside a transaction. Count them
+  against the server's connection limit.
   Everywhere else the block is an **authoring error**, rejected by
   the Setup wizard when you save and by the boot when a declared datasource
   carries one, rather than dropped:
