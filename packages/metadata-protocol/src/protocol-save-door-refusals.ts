@@ -62,7 +62,7 @@ import {
 } from '@objectstack/spec/api';
 import { resolveItemLock, withItemLockFamily } from './item-lock.js';
 import type { ItemAddress } from './item-lock.js';
-import { describeCallerlessPermissionSetUses, isFederatedObject, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
+import { describeCallerlessPermissionSetUses, isFederatedObject, packagelessRowStandsAgainst, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
 import type { CallerlessPermissionSetUse } from '@objectstack/core';
 import { isPairOf, itemDiscriminator } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -407,14 +407,14 @@ export function registryPackageHoldersOf(registry: unknown, name: string, catalo
  *    a package ships in code, or names in its install claim, read through the
  *    registry's own reading and never re-derived (ruling letter B on #22371).
  *
- * A package-less row stored beside the rows of exactly ONE package is that
- * package's, not a second owner — #23165's rule for the write address ("a
- * package-less row beside the package's row is not a second package", which
- * `packagelessAddress` resolves), applied to ownership: the direct save that
- * minted such a row was re-addressed into the package. It is read as that
- * package's on both sides, so it makes no foreign holder of the package's own
- * edit, and a write that lands in it is the package's write. Beside two or
- * more packages' rows, or none, a package-less row is the environment's.
+ * [#46475] A package-less row is the environment's own, whatever packages have
+ * stored, as the reading of a grant takes it: the ONE rule is
+ * {@link packagelessRowStandsAgainst} (`@objectstack/core`). It never stands
+ * against a package's save of a set that package has stored already, so the row
+ * a save naming no package once left beside the package's own (#23165) makes no
+ * second owner of the package's edit. A save that still names no package beside
+ * exactly ONE package's row is that package's write, which is the address
+ * `packagelessAddress` resolves for it.
  *
  * An UNPROVISIONED store counts as "no stored sets"; any other read failure
  * propagates — answering "no other owner" from a read that never happened
@@ -503,18 +503,21 @@ export async function permissionSetNameCollisionRefusal(
         if (typeof entry.packageId === 'string' && entry.packageId !== '') storedPackages.add(entry.packageId);
         else storedUnbound = true;
     }
-    // [#23165] A package-less row beside exactly one package's row is that package's.
+    // [#23165] A save naming no package, beside exactly one package's row, writes that row.
     // Not for a position: each stored row is a definition of its own (docblock).
-    const residueOf = !position && storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
+    const addressed = !position && storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
+    const written = typeof owner === 'string' && owner !== '' ? owner : addressed ?? null;
 
     const holders = new Set<string | null>(storedPackages);
-    for (const packageId of registryPackageHoldersOf(this.engine?.registry, name, singularType)) holders.add(packageId);
+    const shippers = registryPackageHoldersOf(this.engine?.registry, name, singularType);
+    for (const packageId of shippers) holders.add(packageId);
     // The package that ships a position holds its name, whichever names the
     // registry's reading lists.
     if (typeof shippedBy === 'string' && shippedBy !== '') holders.add(shippedBy);
-    if (storedUnbound && residueOf === undefined) holders.add(null);
+    // [#46475] The environment's own row, by the one rule (docblock).
+    if (storedUnbound && (position || written === null
+        || packagelessRowStandsAgainst(written, { shippedBy: shippers, storedBy: storedPackages }))) holders.add(null);
 
-    const written = typeof owner === 'string' && owner !== '' ? owner : residueOf ?? null;
     // [ADR-0150 D2/D9, #31698] A set is one name per namespace: a package
     // holder the writing package does not meet under the ONE predicate the
     // install gate asks ({@link permissionSetHoldersMeet}) holds its own set of
@@ -554,7 +557,9 @@ export async function permissionSetNameCollisionRefusal(
     // environment or another package STORES (a stored set is deleted through
     // the metadata door); never an edit inside another package. A set a
     // package ships leaves the writer only the rename.
-    const deletable = foreign.filter((holder) => holder === null || storedPackages.has(holder));
+    // [#46475] Nor the environment's beside a package's: a delete naming no
+    // package removes the package's row before it, so it is not that step.
+    const deletable = foreign.filter((holder) => (holder === null ? position || storedPackages.size === 0 : storedPackages.has(holder)));
     const noun = oneName ? singularType : 'set';
     const releases = deletable
         .map((holder) => (holder === null ? `delete the environment catalog's ${noun}` : `delete the ${noun} package "${holder}" stores`))
