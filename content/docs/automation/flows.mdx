@@ -404,7 +404,10 @@ under `single`, `org:members` reaches nobody, with a warning in the server log,
 and the step succeeds; under `isolated`, such a flow is never armed. Declare the flow's
 [acting organization](#the-acting-organization) to reach its members. A
 selector that names a group of members (`org:members`, `team:ID`) reads
-every member, however many there are. An
+every member, however many there are. A record waiting in an
+[ownership queue](/docs/automation/queues-and-assignment-rules#tell-the-people-who-staff-the-queue)
+has no owner to notify: `queue:NAME` names that queue's members, and
+`queue_of:OBJECT:ID` the members of the queue the record sits in. An
 envelope may evaluate to a recipient; to a list of them — a multi-user field, a
 list variable — whose every recipient is added; or to `null` or a blank string,
 which adds none, as the template dropped a token that resolved to nothing. A
@@ -463,6 +466,8 @@ flow is saved.** An approval node's `position` or `queue` names runtime data
 an administrator adds and removes, so a name nobody holds yet saves, and it is
 resolved when the run reaches the node
 ([who an entry that resolves to nobody leaves on the slate](/docs/automation/approvals)).
+A `notify` node's `queue:NAME` recipient is the same: a name no queue has
+reaches nobody, and the server log names it.
 
 **A `notify` node's `topic` is what its notification is chosen by.** In Setup, a
 notification template and a notification preference each pick a topic, so a

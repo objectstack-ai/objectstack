@@ -1104,7 +1104,11 @@ export const ShowcaseTranslationBundle = {
       },
       showcase_field_zoo: {
         label: '字段动物园', pluralLabel: '字段动物园',
-        fields: { f_lookups: { label: '查找 → 客户（多值）' } },
+        fields: {
+          f_lookups: { label: '查找 → 客户（多值）' },
+          f_address_country: { label: '地址国家' },
+          f_address_city: { label: '地址城市' },
+        },
         // 三个视图共用一套门控动作，差别只在「被门控的字段是否也作为列显示」——
         // 即客户端是否展开它、投影是否本来就会带上它。见 ui/views/field-zoo.view.ts。
         // `_views.default` —— 容器的默认列表：它声明时不带 `name`，composer 把它
