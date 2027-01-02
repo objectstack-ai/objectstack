@@ -103,6 +103,8 @@ export * from './utils/retired-field-types.js';
 // `expression` is computed, whatever its type, so no write surface offers it a
 // value. Read by the form, grid, detail and import gates.
 export * from './utils/expression-computed-field.js';
+// A save refused only because a roll-up total moved (objectstack#48347).
+export { onlyTotalsMoved, versionPastMovedTotals, writePastMovedTotals, type PastMovedTotals } from './utils/computed-only-change.js';
 export * from './utils/unmaterialized-fields.js';
 // [#5729] The consumer half of objectstack#10235's ruling: the SERVED
 // per-column sortability projection, and the one spelling of its contract
