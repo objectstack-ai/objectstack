@@ -3701,9 +3701,9 @@ const de = {
       emailLabel: "E-Mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Passwort",
-      passwordPlaceholder: "Passwort erstellen (mind. {min} Zeichen)",
+      passwordPlaceholder: "Mindestens {min} Zeichen",
       confirmPasswordLabel: "Passwort bestätigen",
-      confirmPasswordPlaceholder: "Passwort bestätigen",
+      confirmPasswordPlaceholder: "Wiederholen",
       passwordMismatchError: "Passwörter stimmen nicht überein",
       passwordTooShortError: "Das Passwort muss mindestens {min} Zeichen lang sein",
       nameRequiredError: 'Geben Sie Ihren Namen ein',
@@ -3878,6 +3878,7 @@ const de = {
     shell: {
       tenantHostHint: "Sie melden sich bei diesem System an",
       poweredBy: "Bereitgestellt von ObjectStack",
+      poweredByProduct: "Bereitgestellt von {{product}}",
     },
     layout: {
       headline: "Leistungsstarke Geschäftsanwendungen schneller entwickeln.",

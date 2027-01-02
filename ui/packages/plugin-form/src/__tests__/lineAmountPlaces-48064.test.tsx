@@ -140,6 +140,33 @@ describe.each(HOSTS)('an amount typed in a line of %s', (_name, open, saveButton
     expect(ds.batchTransaction).not.toHaveBeenCalled();
   });
 
+  // objectstack#48129: in a line's own currency, and in its document's.
+  it.each([['currency_code', {}], ['customer.currency', { currency: 'USD' }]])(
+    'is meant where its field declares `maxDecimals: any` (`%s`)',
+    async (currencyField, customer) => {
+      const total = { ...BILL.fields.total, currencyConfig: { currencyMode: 'record', currencyField, maxDecimals: 'any' } };
+      const ds = source({ ...BILL, fields: { ...BILL.fields, total } }, customer);
+      open(ds);
+      await ready();
+      type(0, 1, '0.0125');
+      expect(cell(0, 1).getAttribute('aria-invalid')).not.toBe('true');
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(1));
+      expect(written(ds)).toEqual([['b1', { total: 0.0125 }]]);
+    },
+  );
+
+  it('is refused where its field declares `maxDecimals: currency` and follows its document (objectstack#48129)', async () => {
+    const total = { ...BILL.fields.total, currencyConfig: { currencyMode: 'record', currencyField: 'customer.currency', maxDecimals: 'currency' } };
+    const ds = source({ ...BILL, fields: { ...BILL.fields, total } }, { currency: 'KWD' });
+    open(ds);
+    await ready();
+    type(0, 1, '1.2345');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(told()).toBe('Row 1: Decimal places allowed in Total: 3'));
+    expect(ds.batchTransaction).not.toHaveBeenCalled();
+  });
+
   it('stored with too many, or in a line that names no currency, holds up nothing', async () => {
     const ds = source();
     open(ds);

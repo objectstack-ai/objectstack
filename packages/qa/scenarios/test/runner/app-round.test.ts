@@ -129,7 +129,7 @@ describe('what may be published', () => {
 
 describe('the round is refused, and writes nothing,', () => {
   it.each<[string, string[], RegExp]>([
-    ['with a live driver', ['--cards', LAB, '--template', FIRST, '--driver', 'claude-code'], /not in it yet/],
+    ['live, with its recording in a repository', ['--cards', LAB, '--template', FIRST, '--driver', 'claude-code', '--record', join(LAB, 'rec.json')], /inside the git checkout/],
     ['in another mode', ['--cards', LAB, '--driver', `recorded:${FIRST}`, '--modes', 'scratch'], /--modes ask/],
     ['with a flag that starts an app', ['--cards', LAB, '--driver', `recorded:${FIRST}`, '--schema-masking', 'off'], /--schema-masking/],
   ])('%s', async (_what, flags, why) => {

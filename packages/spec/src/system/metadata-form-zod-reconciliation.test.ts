@@ -592,16 +592,6 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'homeAmount',
     why: "planned, not yet written — the `{ field, rateDate, rateField }` pointers are validated at parse (all three required, each judged against the object's field map), but no engine converts the amount or stores the home amount and the rate until the write-time home-currency projection lands, which ADR-0144 D9 releases with this key. A form control offered today would let an author declare a home amount nothing writes",
   },
-  // #48129 (record 8296609929) — read by the server from the day it ships. The
-  // designer's control and its words come with the Console half, where the
-  // amount input reads the key too.
-  {
-    kind: 'omit',
-    type: 'field',
-    path: 'currencyConfig',
-    key: 'maxDecimals',
-    why: "authored in the package source until the Console reads it: the server refuses an amount with more decimals than its currency from the day the key ships, but the amount input still judges every field the same way, so a control offered today would let an author choose `any` and meet an input that does not follow it",
-  },
   // #27946 — an action's pressed-state predicate lands spec-first the same
   // way: `planned` in the liveness ledger, drawn by no action surface until
   // the console card that draws `aria-pressed` on the header buttons.

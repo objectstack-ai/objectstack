@@ -3795,9 +3795,9 @@ const pt = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Senha",
-      passwordPlaceholder: "Criar uma senha (mín. {min} caracteres)",
+      passwordPlaceholder: "Mínimo de {min} caracteres",
       confirmPasswordLabel: "Confirmar senha",
-      confirmPasswordPlaceholder: "Confirme sua senha",
+      confirmPasswordPlaceholder: "Repita a senha",
       passwordMismatchError: "As senhas não coincidem",
       passwordTooShortError: "A senha deve ter pelo menos {min} caracteres",
       nameRequiredError: 'Informe seu nome',
@@ -3972,6 +3972,7 @@ const pt = {
     shell: {
       tenantHostHint: "Você está fazendo login neste sistema",
       poweredBy: "Desenvolvido por ObjectStack",
+      poweredByProduct: "Desenvolvido por {{product}}",
     },
     layout: {
       headline: "Crie aplicativos de negócios poderosos, com mais rapidez.",

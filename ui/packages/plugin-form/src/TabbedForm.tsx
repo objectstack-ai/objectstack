@@ -42,7 +42,7 @@ import {
 } from './loadFailure';
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
-import { useReportedDirtyChange } from './formDirtyReport';
+import { useReportedDirtyChange, useReportedSave } from './formDirtyReport';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
@@ -414,6 +414,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create', { dataSource, setObjectSchema });
   // Also reported to a hosting master-detail form (`formDirtyReport.ts`).
   const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const { underWay: saveUnderWay, landed: saveLanded } = useReportedSave();
   // objectstack#43891 — a create form that sits in a page is empty again after
   // a save, on its first tab, and says what it created. This layout reads
   // neither `submitBehavior` nor `navigateOnSuccess`, so a form that declares
@@ -625,6 +626,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
       // bus change held while it was dirty (its own write's echo included) is
       // replayed now rather than behind input that is no longer unsaved.
       recordSaved();
+      saveLanded();
 
       if (schema.onSuccess) {
         await schema.onSuccess(result);
@@ -641,13 +643,16 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
       }
       throw err;
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, pageCreate, recordCreated]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, saveLanded, loadStoredRecord, pageCreate, recordCreated]);
 
   // On a page's create form, one write per entry however often the button is
   // pressed (`usePageCreate`).
   const submitEntry = useCallback(
-    (data: Record<string, unknown>) => (pageCreate ? once(() => handleSubmit(data)) : handleSubmit(data)),
-    [pageCreate, once, handleSubmit],
+    (data: Record<string, unknown>) => {
+      const save = () => saveUnderWay(() => handleSubmit(data));
+      return pageCreate ? once(save) : save();
+    },
+    [pageCreate, once, handleSubmit, saveUnderWay],
   );
 
   // Handle cancel

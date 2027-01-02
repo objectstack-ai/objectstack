@@ -4470,9 +4470,9 @@ const en = {
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
       // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
-      passwordPlaceholder: 'Create a password (min. {min} characters)',
+      passwordPlaceholder: 'At least {min} characters',
       confirmPasswordLabel: 'Confirm Password',
-      confirmPasswordPlaceholder: 'Confirm your password',
+      confirmPasswordPlaceholder: 'Repeat it',
       passwordMismatchError: 'Passwords do not match',
       passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
@@ -4656,6 +4656,7 @@ const en = {
     shell: {
       tenantHostHint: 'You are signing in to this system',
       poweredBy: 'Powered by ObjectStack',
+      poweredByProduct: 'Powered by {{product}}',
     },
     // These were previously supplied only as inline `defaultValue:` args at the
     // SetPasswordPage call sites, so `zh` was the only pack that could carry a

@@ -80,8 +80,8 @@ export const AppCardSchema = z.strictObject({
     namespace: z.string().regex(NAMESPACE_PATTERN, 'must be the namespace the app declares: 2–20 characters, lowercase letters, digits and underscores'),
     /**
      * The app's own setup: a command run in the card's directory that creates
-     * the records and the people and hands back a key for each. Read by the
-     * half that starts the app, which is not in the runner yet.
+     * the records and the people and hands back a key for each
+     * (`runner/app-setup.ts`). A live round needs it; a replay does not.
      */
     setup: z.strictObject({ command: z.array(z.string().min(1)).min(1), timeoutMinutes: z.number().gt(0).max(60).optional() }).optional(),
   }),
