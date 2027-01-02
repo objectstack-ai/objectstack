@@ -105,7 +105,7 @@ export const zhHant: PlatformTranslationData = {
         contact: { title: '聯絡方式' },
       },
       keys: {
-        legal_name: { label: '法定名稱', help: '組織的登記法定名稱，用於合約和發票。沒有儲存過時，與組織名稱相同。' },
+        legal_name: { label: '法定名稱', help: '組織的登記法定名稱，用於合約和發票。儲存之前，與組織名稱相同。' },
         registration_number: { label: '登記號碼', help: '公司登記／設立登記號碼（例如 EIN）。' },
         tax_id: { label: '稅籍編號／VAT', help: '顯示在發票上（例如 VAT、GST、ABN）。' },
         address_line1: { label: '地址第 1 行' },
