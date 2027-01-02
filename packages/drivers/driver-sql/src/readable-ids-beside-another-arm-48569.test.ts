@@ -78,9 +78,10 @@ describe('[#48569] where the subquery carries the planner predicate', () => {
   }
 
   it('a subquery is a statement of its own: a leaf under AND inside it carries none, one beside an arm does', () => {
+    // Closed first (`offset 0`), so the predicate does not lower the estimate the inner join is chosen by.
     const inner = (scope: unknown) => sqlOf('pg', { $or: [{ subject: 'x' }, { contact: related('p', scope) }] });
     expect(inner({ company: related('c', { name: 'y' }) })).toContain(
-      '"contact" in (select "id" from "p" where "company" in (select "id" from "c" where "name" = ?) and COALESCE("id", "id") = "id")',
+      '"contact" in (select "id" from (select "id" from "p" where "company" in (select "id" from "c" where "name" = ?) offset 0) as "readable" where COALESCE("id", "id") = "id")',
     );
     expect(inner({ $or: [{ name: 'x' }, { company: related('c', { name: 'y' }) }] }).match(GUARD)).toHaveLength(2);
   });
@@ -135,11 +136,11 @@ function declareBesideAnotherArm(cell: DialectCell): void {
         await driver.execute(`create table ${table} (id ${type} primary key, name text, company text, organization_id text)`);
         driver.registerExternalObject({ name: table, fields: { name: text, company: text, organization_id: text } } as any);
         // One in ten does not hold the word; one in seven belongs to another tenant.
-        await knex.raw(`insert into ${table} select ${idSql(type, 'i')}, case when i % 10 = 0 then 'Jonas' else 'Clara' end, 'c' || i % 5, case when i % 7 = 0 then 'org_b' else 'org_a' end from generate_series(1, ${MANY}) i`);
+        await knex.raw(`insert into ${table} select ${idSql(type, 'i')}, case when i % 10 = 0 then 'Jonas' else 'Clara' end, 'c' || i, case when i % 7 = 0 then 'org_b' else 'org_a' end from generate_series(1, ${MANY}) i`);
       }
       driver.registerExternalObject({ name: COMPANY, fields: { name: text, organization_id: text } } as any);
       driver.registerExternalObject({ name: TICKET, fields: { subject: text, organization_id: text, ...Object.fromEntries(Object.keys(PERSON).map((t) => [`${t}_id`, text])) } } as any);
-      await knex.raw(`insert into ${COMPANY} select 'c' || i, 'Company ' || i, 'org_a' from generate_series(0, 4) i`);
+      await knex.raw(`insert into ${COMPANY} select 'c' || i, 'Company ' || i % 5 || ' Ltd', 'org_a' from generate_series(1, ${MANY}) i`);
       // Ticket i names person i, but every eleventh names nobody.
       await knex.raw(`insert into ${TICKET} select 't' || lpad(i::text, 5, '0'), case when i % 50 = 0 then 'solar' else 'noise' end, 'org_a', ${Object.values(PERSON).map((type) => `case when i % 11 = 0 then null else ${idSql(type, 'i')} end`).join(', ')} from generate_series(1, ${TICKETS}) i`);
       for (const table of tables) await knex.raw(`analyze ${table}`);
@@ -183,8 +184,26 @@ function declareBesideAnotherArm(cell: DialectCell): void {
       });
     }
 
+    it('two relations deep: the inner join is the one chosen without the predicate, and the ids are still hashed', async () => {
+      const where = { $or: [{ subject: { $icontains: 'l' } }, { arm_person_text_id: related('arm_person_text', { company: related(COMPANY, { name: { $icontains: 'l' } }) }) }] };
+      const { sql, bindings } = await statementOf('arm_person_text', () => count(where));
+      const CLOSED = /\(select "id" from (\(select "id" from "arm_person_text" .*) offset 0\) as "readable" where COALESCE\("id", "id"\) = "id"\)/;
+      expect(sql).toMatch(CLOSED);
+      /** The inner join's kind, and how the ticket's own level tests the ids. */
+      const planOf = async (text: string) => {
+        const { rows } = await knex.raw(`explain ${text.replace(/\$\d+/g, '?')}`, bindings as any[]);
+        const plan = rows.map((r: Record<string, string>) => r['QUERY PLAN']).join('\n');
+        return { join: /Nested Loop|Hash Join|Hash Semi Join|Merge Join/.exec(plan)?.[0], hashed: plan.includes('hashed SubPlan') };
+      };
+      const plain = await planOf(sql.replace(CLOSED, '$1)'));
+      expect(plain.join).toMatch(/^Hash/);
+      expect(await planOf(sql)).toEqual({ join: plain.join, hashed: true });
+      // The control: the predicate beside the inner leaf turns the join into one probe per person, or this data proves nothing.
+      expect((await planOf(sql.replace(CLOSED, '$1 and COALESCE("id", "id") = "id")'))).join).toBe('Nested Loop');
+    });
+
     it('a row scope on the related object narrows the arm: two levels, each walled', async () => {
-      const scoped = related('arm_person_text', { $and: [{ name: { $icontains: 'l' } }, { company: related(COMPANY, { name: 'Company 1' }) }] });
+      const scoped = related('arm_person_text', { $and: [{ name: { $icontains: 'l' } }, { company: related(COMPANY, { name: 'Company 1 Ltd' }) }] });
       const where = { $or: [{ subject: { $icontains: 'l' } }, { arm_person_text_id: scoped }] };
       expect(await count(where)).toBe(numbers.filter((i) => i % 50 === 0 || (holds(i) && i % 5 === 1)).length);
     });

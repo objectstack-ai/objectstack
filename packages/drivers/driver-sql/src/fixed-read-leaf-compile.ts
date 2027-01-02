@@ -330,3 +330,23 @@ export function isAskedPerRecord(options: DriverOptions | undefined): boolean {
 export function insideSubquery(options: DriverOptions | undefined): DriverOptions | undefined {
   return isAskedPerRecord(options) ? { ...options, [ASKED_PER_RECORD]: false } as DriverOptions : options;
 }
+
+/**
+ * [#48569] Can a leaf in the condition `scope` be a join of the subquery `scope`
+ * belongs to? One that stands alone or under `$and` can, a `ReadableIds` or a
+ * fixed-read one. One beside another arm of an `$or`, or under `$not`, is asked
+ * of each record ({@link askedPerRecord}), and so is not looked for there: the
+ * scope record sharing writes (`owner = ? OR id IN (…)`) is the common case.
+ *
+ * It decides the shape of the statement, never its records.
+ */
+export function holdsJoinableLeaf(scope: unknown): boolean {
+  if (!isPlainContainer(scope) || Array.isArray(scope)) return false;
+  return Object.entries(scope).some(([key, value]) => {
+    if (key === '$and' || key === '$or') {
+      return Array.isArray(value) && (key === '$and' || value.length === 1) && value.some(holdsJoinableLeaf);
+    }
+    if (key.startsWith('$') || !isPlainContainer(value) || Array.isArray(value)) return false;
+    return isComposedReadableIds(value.$in) || isFixedReadLeaf(value.$in);
+  });
+}
