@@ -499,6 +499,29 @@
     },
     {
       "id": 49,
+      "prompt": "Approvers open a 'Waiting for me' list of `travel_request` records. Put an Approve button on each row, so that one click approves without ticking the row first. Reject may be one step further away. The actions `travel_approve` and `travel_reject` exist already; show what changes.",
+      "expected_output": "Two edits. The view's `list` sets `selection: { type: 'none' }`, and the `travel_approve` action sets `variant: 'primary'`. Naming the two actions in the view's `rowActions` as well is right and not required: an action placed at `record` or `record_row` is a row action already. While rows can be ticked an object's list page draws no action on the row: they show once a row is ticked. It says the cost: rows of this list cannot be ticked, so it offers no bulk action. `rowActions` alone, or `selection: { type: 'none' }` without a `primary` action, is wrong: the row shows no Approve button.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "travel_approve"
+        ],
+        "must_contain_any": [
+          [
+            "type: 'none'",
+            "type: \"none\"",
+            "\"type\": \"none\""
+          ],
+          [
+            "variant: 'primary'",
+            "variant: \"primary\"",
+            "\"variant\": \"primary\""
+          ]
+        ]
+      }
+    },
+    {
+      "id": 50,
       "prompt": "`crm_lead` declares the field group `contact_info`, which holds `name`, `email` and `phone`. Publish a web form that anonymous visitors fill in at `/forms/get-in-touch`, with that group's fields in one section. Write the metadata and say why the section is written the way it is.",
       "expected_output": "One `form` item in the stack's `forms:`: `defineForm({ name: 'crm_lead.get_in_touch', object: 'crm_lead', sections: [{ label: 'Contact', fields: ['name', 'email', 'phone'] }], sharing: { enabled: true, allowAnonymous: true, publicLink: 'get-in-touch' } })`. The section lists its fields one by one. The answer says a public form never names a field group: a `{ group: 'contact_info' }` section there is refused by `os validate` and by the publish (`public-form-section-group`), so what a stranger may fill in stays written out in the form, and a field added to the group later does not open to visitors by itself. A named form that an action opens may still name the group. Not a `{ group: 'contact_info' }` section, and not a form authored inside a `defineView` container.",
       "files": [],

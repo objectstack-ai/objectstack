@@ -42,15 +42,17 @@ view / page / dashboard / report metadata.
   navigation, `defineAction` surfaces, record / interface pages, package
   docs, the New and Edit form built from the object (field groups,
   `showOnCreate`, line items), a `form` item an action opens and its section
-  `columns`, a public `form` item on an address another form holds, a view added
+  `columns`, a public `form` item on an address another form holds, a public form
+  that lists a group's fields (never `{ group }`), a view added
   beside the list (and the empty board over a field added with it), a write
   button whose body writes, the view kind the request names, an AI-exposed
   delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
   warning a param dialog draws before submit (`notices`), a gated call given
   the capability token its refusal names, an identity-assignment write
   kept out of an action body, a navigation `url` kept to its admitted
-  set (a `tel:` entry not written), and a result table whose cell opens the
-  record the action created (`recordLink`).
+  set (a `tel:` entry not written), a result table whose cell opens the
+  record the action created (`recordLink`), and a work queue whose rows each
+  draw an Approve button (`selection: { type: 'none' }` with a `primary` action).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.

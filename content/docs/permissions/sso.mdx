@@ -1342,6 +1342,44 @@ provider at once: a configuration that sets it, to any value, refuses to start. 
 declare it: a built-in social provider or an SSO connection has no way to link an identity whose
 email differs from the account's.
 
+#### A directory sync behind such a provider
+
+A package that reads the directory of a workplace service can create the people who sign in
+through its `linkByIdentity` provider, and follow those who leave. It does so in the server
+process, through `directoryDoor()` of the `auth` service; the door is on no HTTP route, and no
+sync ships with the platform. What an administrator sees of it:
+
+- **A person is created with their link, and nothing else**: no password, position or
+  permission set. An email from the directory is stored as not verified; a person without one
+  gets a placeholder address.
+- **A link may be put on hold** when the directory no longer finds the person. Signing in through
+  that provider is refused with `error=SIGN_IN_METHOD_HELD` and the person is told to ask an
+  administrator. Their account, password and other ways in keep working. A link on hold does not
+  count as a way to sign in when another one is unlinked.
+- **A person who has left is disabled**, as a ban with the cause "Disabled by the directory sync".
+  The sync never disables a platform administrator or the last person with a local password, never
+  changes a ban an administrator placed, and restores a person by itself only within 30 days.
+- **A removed link stays removed.** After an unlink, a password reset that removes sign-in methods
+  or a deletion, the sync creates nobody for that directory id until a platform administrator allows
+  it. The record holds no id, only a digest made with the crypto provider of the data engine, which
+  `os serve` supplies; a host that composes the kernel in code calls
+  `engine.setCryptoProvider(provider)`. A link is removed without a key too. The sync then creates
+  nobody for that provider, and so it does after the key was replaced, and after
+  `os user set-password` ran where it did not find the server's key. To go on, a platform
+  administrator drops the records the server cannot read, in the package that carries the sync; the
+  server needs a crypto provider for that. The ids recorded under the server's own key stay removed.
+  The dropped ones are forgotten, so after a drop the door refuses what the sync would create by
+  itself until a platform administrator has confirmed a new list. Putting a former key back instead
+  helps only where every record was made under it: one made without a key, or under the newer key,
+  goes on stopping the creations, and secrets sealed under the newer key cannot be opened. ⛔ Never
+  put back a key that was replaced because it leaked.
+- **One source creates people.** The door creates nobody while SCIM is switched on and one of its
+  credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
+  while a sync is on (`409 RESOURCE_CONFLICT`).
+
+Its writes carry the audit actor `svc:directory-sync:<providerId>`, or the platform administrator
+who decided them.
+
 Every link a person gains and every unlink they make is recorded in the audit log as
 `identity_linked` or `identity_unlinked`, naming the person and the provider, never an email or
 a token.

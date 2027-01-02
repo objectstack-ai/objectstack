@@ -37,7 +37,8 @@
  * seed (`none`), and a boot that deliberately ran no inline seed (`suppressed`
  * — a multi-tenant boot replays the rows per organization instead; this run
  * does not judge that replay, and the report says so rather than reading as a
- * clean seed).
+ * clean seed). A source the server setting `OS_SKIP_SEED_DATA` kept from loading
+ * is one of these too: its outcome names the setting, and it loaded nothing.
  */
 
 import { readSeedSettlement, type SeedSourceOutcome } from '@objectstack/runtime';
@@ -84,7 +85,11 @@ export interface SeedSourceReport {
 /** The boot's seed, judged. Part of `os verify --json` as `seed`. */
 export interface SeedReport {
   status: SeedStatus;
-  /** One reason per source this boot deliberately did not run inline (`multi-tenant-replay`, `skip-seed-data`). */
+  /**
+   * One reason per source this boot deliberately did not run inline
+   * (`multi-tenant-replay`, `skip-seed-data`, or the server setting that kept it
+   * from loading, `OS_SKIP_SEED_DATA`).
+   */
   suppressed: string[];
   /** Sources still writing when the wait ended (non-zero only when `status` is `unsettled`). */
   inFlight: number;
@@ -117,7 +122,10 @@ export function judgeSeedOutcome(
   settlement: SeedSettlementSnapshot | undefined,
   outcomes: readonly SeedSourceOutcome[] | undefined,
 ): SeedReport {
-  const sources: SeedSourceReport[] = (outcomes ?? []).map((o) => ({
+  // A seed a server setting kept from loading settles and records an outcome
+  // with no rows in it: it did not run, so it is not among the loaded sources.
+  const notLoadedBy = (outcomes ?? []).flatMap((o) => (o.notLoadedBy ? [o.notLoadedBy] : []));
+  const sources: SeedSourceReport[] = (outcomes ?? []).filter((o) => !o.notLoadedBy).map((o) => ({
     source: String(o.source),
     marketplace: Boolean(o.marketplace),
     inserted: count(o.inserted),
@@ -136,7 +144,7 @@ export function judgeSeedOutcome(
     totals.droppedRefs += s.droppedRefs;
   }
   const inFlight = settlement?.inFlight ?? 0;
-  const suppressed = [...(settlement?.suppressed ?? [])];
+  const suppressed = [...(settlement?.suppressed ?? []), ...notLoadedBy];
 
   let status: SeedStatus;
   if (inFlight > 0) status = 'unsettled';
@@ -208,15 +216,16 @@ export function formatSeedReport(report: SeedReport): string {
   const t = report.totals;
   const landed = t.inserted + t.updated + t.skipped;
   const lines: string[] = [];
+  // Said beside the sources that did load too, so their rows do not read as the whole seed.
+  if (report.suppressed.length > 0) {
+    lines.push(
+      `  – seed: not run at boot (${[...new Set(report.suppressed)].join(', ')}) — ` +
+        'this run does not judge the rows it describes',
+    );
+  }
   switch (report.status) {
     case 'none':
       lines.push('  – seed: the app declares none');
-      break;
-    case 'suppressed':
-      lines.push(
-        `  – seed: not run at boot (${[...new Set(report.suppressed)].join(', ')}) — ` +
-          'this run does not judge the rows it describes',
-      );
       break;
     case 'unsettled':
       lines.push(
@@ -230,6 +239,7 @@ export function formatSeedReport(report: SeedReport): string {
           "this run cannot say whether the app's seed rows landed",
       );
       break;
+    case 'suppressed':
     case 'loaded':
       break;
   }

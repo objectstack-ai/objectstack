@@ -87,6 +87,7 @@ import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environment
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { storedSpecInvalidRemedy } from './protocol-stored-spec-invalid-remedy.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
@@ -1938,8 +1939,8 @@ export class ProtocolDiffDeleteLoadFacet {
                                 `[Protocol] [metadata_spec_invalid] stored ${normalizedType}/${record.name} fails the ` +
                                 `current spec schema even after conversion` +
                                 (first ? ` (${first.path || '<root>'}: ${first.message})` : '') +
-                                `. Registered anyway so it stays serveable and fixable — correct it in Studio ` +
-                                `(the read carries the full _diagnostics), or delete the sys_metadata row.`,
+                                `. Registered anyway so it stays serveable and fixable. ` +
+                                storedSpecInvalidRemedy(normalizedType, record),
                             );
                         }
                     }
