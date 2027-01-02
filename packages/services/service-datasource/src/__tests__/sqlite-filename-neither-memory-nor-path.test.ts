@@ -15,6 +15,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // load, not inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/spec/kernel';
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 /**
