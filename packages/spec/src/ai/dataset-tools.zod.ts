@@ -318,15 +318,16 @@ export const DatasetToolCatalogMeasureSchema = lazySchema(() => z.object({
  * One dataset the caller may query, with the members the caller may read.
  *
  * When `terms` were sent (an empty list counts as none), a dataset with no
- * match, no entry in the answer's `candidates` and no measure `nextStep.note`
- * names beside a field comes back SHORT: an entry with `short`. The answer's
- * own lists decide, so a dataset whose possible reading fell past the cap of
- * candidates per term is short too. It has to stay in the answer, because a
- * client names it, its base object and its measures when it falls back to the
- * records of that object (ADR-0149 D3 rule 4), and reads it to see what else
- * the catalogue holds. Its member lists do not have to, and every question pays
- * for them. They are empty there, and `short` is what keeps an empty list, or
- * an absent `description`, from saying that the dataset has none.
+ * match, no entry in the answer's `candidates` and no measure left out of
+ * `candidates` because a term names the field it aggregates comes back SHORT:
+ * an entry with `short`. `candidates` counts as served, so a dataset whose
+ * possible reading fell past the cap of candidates per term is short too. It
+ * has to stay in the answer, because a client names it, its base object and its
+ * measures when it falls back to the records of that object (ADR-0149 D3 rule
+ * 4), and reads it to see what else the catalogue holds. Its member lists do
+ * not have to, and every question pays for them. They are empty there, and
+ * `short` is what keeps an empty list, or an absent `description`, from saying
+ * that the dataset has none.
  */
 export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
   name: z.string().describe('Dataset name — what `query_dataset` takes as `datasetName`'),
@@ -344,8 +345,8 @@ export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
     measures: z.array(z.string()).describe('The label of each measure this caller may read, at the caller\'s locale'),
   }).optional().describe(
     'Present when the entry is cut short: `terms` were sent (an empty list counts as none), and this '
-    + 'dataset has no match, no entry in the answer\'s `candidates` and no measure `nextStep.note` names beside a field. '
-    + 'A possible reading past the cap of candidates per term does not keep an entry whole. `dimensions` and '
+    + 'dataset has no match, no entry in the answer\'s `candidates` and no measure left out of `candidates` '
+    + 'because a term names the field it aggregates. A possible reading past the cap of candidates per term does not keep an entry whole. `dimensions` and '
     + '`measures` are then empty because they are left out, not because the dataset has none, and `description` is left out too. '
     + '`list_datasets` without `terms` lists every entry whole. Absent on a whole entry',
   ),

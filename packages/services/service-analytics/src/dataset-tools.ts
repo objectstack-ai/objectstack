@@ -956,8 +956,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
 
 /**
  * The catalogue for a caller who sent terms: the datasets the terms lead to
- * whole, the others short. Led to means a match, a candidate, or a measure the
- * note names beside the field a term names.
+ * whole, the others short. Led to means a match, a candidate, or a measure left
+ * out of `candidates` because a term names the field it aggregates.
  *
  * A client reads this answer out of its own context for every question, and the
  * other datasets were nearly all of it. What a short entry keeps is what a
