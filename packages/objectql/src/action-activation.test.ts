@@ -27,6 +27,7 @@
 //    `metadata:reloaded`, and a re-registered handler must stay switched off.
 
 import { describe, it, expect, vi } from 'vitest';
+import type { IPubSub } from '@objectstack/spec/contracts';
 // The engine's OWN update-dispatch predicate, so the fake below cannot be
 // looser than ObjectQL.update (`pnpm check:engine-double-contract`). Imported
 // from metadata-core rather than from `@objectstack/objectql`: this test lives
@@ -297,6 +298,40 @@ describe('ActionActivationProjection — absence means ACTIVE', () => {
 
         expect(await projection.hydrate()).toEqual(['archive_lead']);
         expect(projection.disabledNames()).toEqual(['archive_lead']);
+    });
+
+    it('⭐ a switch on one replica reaches the other engine over one ledger, both ways', async () => {
+        const store = new InMemoryActionActivationStore();
+        const handlers = new Set<(msg: any) => unknown>();
+        const bus = {
+            publish: async (channel: string, payload: unknown) => { for (const h of [...handlers]) void h({ channel, payload }); },
+            subscribe: (_channel: string, handler: (msg: any) => unknown) => { handlers.add(handler); return () => handlers.delete(handler); },
+            close: async () => {},
+        } as unknown as IPubSub;
+        const [a, b, control] = [new ObjectQL(), new ObjectQL(), new ObjectQL()];
+        for (const engine of [a, b, control]) engine.setActionActivationStore(store);
+        const detach = [a.attachActionActivationPubSub(bus, 'a'), b.attachActionActivationPubSub(bus, 'b')];
+        const flush = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+        try {
+            await flush();
+            await a.setActionActive({ name: 'convert_lead', packageId: 'crm', active: false });
+            await flush();
+            expect(b.isActionEnabled('convert_lead')).toBe(false);
+            expect(b.getDisabledActions()).toEqual(['convert_lead']);
+            // Not attached: the convergence is the lane's doing, not shared state.
+            expect(control.isActionEnabled('convert_lead')).toBe(true);
+
+            await b.setActionActive({ name: 'convert_lead', packageId: 'crm', active: true });
+            await flush();
+            expect(a.isActionEnabled('convert_lead')).toBe(true);
+
+            // A lost message: only the resync says the row moved.
+            await store.setActive({ name: 'convert_lead', packageId: 'crm', active: false });
+            await a.resyncActionActivationPubSub();
+            expect(a.isActionEnabled('convert_lead')).toBe(false);
+        } finally {
+            for (const d of detach) d();
+        }
     });
 
     it('a ledger read begun before a switch is never applied after it', async () => {

@@ -2029,12 +2029,9 @@ export class AutomationEngine implements IAutomationService {
      * {@link registerFlow}. Returns the names it disarmed so the host can say
      * so in its bootstrap audit.
      *
-     * [#34655] A row switching a flow ON is offered to the arming gate
-     * (`ExtensionsModule#activateFlowTrigger`, idempotent, still declined by a disarming
-     * `status`), so a flow its package ships off that an administrator
-     * switched on is armed after a restart on a host whose trigger was
-     * registered before the pull. The return value names only what it
-     * disarmed.
+     * [#34655] A row switching a flow ON is offered to the arming gate (`ExtensionsModule#activateFlowTrigger`, idempotent,
+     * still declined by a disarming `status`), so a flow its package ships off that an administrator switched on is armed after a
+     * restart on a host whose trigger was registered before the pull. The return value names only what it disarmed.
      *
      * An empty ledger — the stock-boot case — disarms nothing and rebinds
      * nothing, which is §4's "an empty ledger changes nothing anywhere" for
@@ -2045,33 +2042,8 @@ export class AutomationEngine implements IAutomationService {
         return this.enablement.hydrateFlowActivations();
     }
 
-    /**
-     * [ADR-0126 §4] Attach a cluster pub/sub transport to the packaged-flow
-     * switch: a switch thrown here then tells the other replicas, and a peer's
-     * switch makes this engine read the shared ledger again and arm or unbind
-     * the flows whose row moved. Called by `MetadataClusterBridgePlugin` in
-     * `@objectstack/service-cluster` at `kernel:ready` (lane 7 of
-     * `content/docs/kernel/cluster.mdx` §6.2), which finds it by name, so
-     * neither package depends on the other.
-     *
-     * While attached the ledger is also read on a timer, because the bus
-     * delivers at most once. See `MetadataActivationClusterSync` in
-     * `@objectstack/core`.
-     *
-     * @returns a disposer that detaches the transport.
-     */
-    attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void {
-        return this.enablement.attachFlowActivationPubSub(pubsub, nodeId);
-    }
-
-    /**
-     * The `cluster.resync` answer for {@link attachFlowActivationPubSub}: the
-     * connection came back after an outage, so the ledger is read again. A
-     * no-op until a transport is attached.
-     */
-    resyncFlowActivationPubSub(): Promise<void> {
-        return this.enablement.resyncFlowActivationPubSub();
-    }
+    attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void { return this.enablement.attachFlowActivationPubSub(pubsub, nodeId); } // lane 7 of cluster.mdx §6.2: see `EnablementModule.attachFlowActivationPubSub`
+    resyncFlowActivationPubSub(): Promise<void> { return this.enablement.resyncFlowActivationPubSub(); } // its `cluster.resync` answer
 
     /**
      * [ADR-0126 §7.2] Flip a PACKAGED flow's activation — THE sanctioned

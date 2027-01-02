@@ -33,7 +33,6 @@ import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
 // [ADR-0126 §8] The packaged-action activation ledger: its row contract, its
 // stores and the engine-held projection the dispatch doors consult.
 import {
-  ACTION_ACTIVATION_METADATA_TYPE,
   ActionActivationProjection,
   type ActionActivationRow,
   type ActionActivationStore,
@@ -138,7 +137,6 @@ import {
   type EngineTransactionInfo,
   type EngineTransactionOptions,
   Logger,
-  MetadataActivationClusterSync,
   type PackageScopedHolderSource,
   ReleasableAsyncLocalStorage,
   RUNTIME_COMPATIBILITY_PACKAGE_ID,
@@ -593,16 +591,6 @@ export class ObjectQL implements IObjectQLEngine {
    * and for why identity is the declarative action NAME.
    */
   private readonly actionActivation = new ActionActivationProjection();
-
-  /**
-   * [ADR-0126 §4] The link from {@link actionActivation} to the other
-   * replicas' projections. Idle until {@link attachActionActivationPubSub}.
-   */
-  private readonly actionActivationCluster = new MetadataActivationClusterSync({
-    metadataType: ACTION_ACTIVATION_METADATA_TYPE,
-    refresh: () => this.actionActivation.hydrate(),
-    logger: () => this.logger,
-  });
 
   // Function registry: name → handler, each entry stamped with its owning
   // package. Used by `bindHooksToEngine` to resolve string-named hook
@@ -1176,12 +1164,9 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /**
-   * [ADR-0126 §8] Load the ledger into the engine's projection, returning the
-   * names it switched off so the host can report them in its boot audit.
-   *
-   * Called once per boot AFTER the authored-action re-sync, for the reason the
-   * governance inventory runs there: the registry is final for the boot, so the
-   * audit line describes the deployment that will actually serve requests.
+   * [ADR-0126 §8] Load the ledger into the engine's projection, returning the names it switched off so the host can
+   * report them in its boot audit. The host calls it once per boot AFTER the authored-action re-sync, for the reason the
+   * governance inventory runs there: the registry is final, so the audit line describes what will actually serve requests.
    */
   hydrateActionActivations(): Promise<string[]> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
@@ -1254,31 +1239,8 @@ export class ObjectQL implements IObjectQLEngine {
     return ActionsFacet.setActionActive.call(actionsHost.of(this), row, options);
   }
 
-  /**
-   * [ADR-0126 §4] Attach a cluster pub/sub transport to the packaged-action
-   * switch: {@link setActionActive} then tells the other replicas, and a
-   * peer's switch makes this engine read the shared ledger again. Called by
-   * `MetadataClusterBridgePlugin` in `@objectstack/service-cluster` at
-   * `kernel:ready` (lane 7 of `content/docs/kernel/cluster.mdx` §6.2), which
-   * finds it by name, so neither package depends on the other.
-   *
-   * While attached the ledger is also read on a timer, because the bus
-   * delivers at most once. See `MetadataActivationClusterSync`.
-   *
-   * @returns a disposer that detaches the transport.
-   */
-  attachActionActivationPubSub(pubsub: IPubSub, nodeId: string): () => void {
-    return this.actionActivationCluster.attach(pubsub, nodeId);
-  }
-
-  /**
-   * The `cluster.resync` answer for {@link attachActionActivationPubSub}: the
-   * connection came back after an outage, so the ledger is read again. A no-op
-   * until a transport is attached.
-   */
-  resyncActionActivationPubSub(): Promise<void> {
-    return this.actionActivationCluster.resync();
-  }
+  attachActionActivationPubSub(pubsub: IPubSub, nodeId: string): () => void { return this.actionActivation.attachCluster(pubsub, nodeId, () => this.logger); } // lane 7 of cluster.mdx §6.2: see `ActionActivationProjection.attachCluster`
+  resyncActionActivationPubSub(): Promise<void> { return this.actionActivation.resyncCluster(); } // its `cluster.resync` answer
 
   /**
    * "Which of these tombstoned `sys_file` rows is something still holding?"
@@ -5829,7 +5791,6 @@ export class ObjectQL implements IObjectQLEngine {
   static {
     actionsHost.install((engine) => ({
       get actionActivation() { return engine.actionActivation; },
-      get actionActivationCluster() { return engine.actionActivationCluster; },
       get actions() { return engine.actions; },
       get packageActions() { return engine.packageActions; },
       get logger() { return engine.logger; },

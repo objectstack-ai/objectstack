@@ -338,12 +338,30 @@ export class EnablementModule {
         return hydrateFlowActivations.call(host);
     }
 
-    /** `AutomationEngine#attachFlowActivationPubSub`; the method's docblock there is its contract. */
+    /**
+     * [ADR-0126 §4] `AutomationEngine#attachFlowActivationPubSub`: attach a
+     * cluster pub/sub transport to the packaged-flow switch. A switch thrown
+     * here then tells the other replicas, and a peer's switch makes this
+     * engine read the shared ledger again and arm or unbind the flows whose
+     * row moved. Called by `MetadataClusterBridgePlugin` in
+     * `@objectstack/service-cluster` at `kernel:ready` (lane 7 of
+     * `content/docs/kernel/cluster.mdx` §6.2), which finds the engine's member
+     * by name, so neither package depends on the other.
+     *
+     * While attached the ledger is also read on a timer, because the bus
+     * delivers at most once: see {@link MetadataActivationClusterSync}.
+     *
+     * @returns a disposer that detaches the transport.
+     */
     attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void {
         return this.flowActivationCluster.attach(pubsub, nodeId);
     }
 
-    /** `AutomationEngine#resyncFlowActivationPubSub`; the method's docblock there is its contract. */
+    /**
+     * `AutomationEngine#resyncFlowActivationPubSub`: the cluster connection
+     * came back after an outage, so the ledger is read again. A no-op until a
+     * transport is attached.
+     */
     resyncFlowActivationPubSub(): Promise<void> {
         return this.flowActivationCluster.resync();
     }
