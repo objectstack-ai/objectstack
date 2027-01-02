@@ -13,6 +13,9 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import '@testing-library/jest-dom';
+// Reached through a dynamic import: pay its load at collection, never inside a
+// case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 import { RecordPageDrawerHost } from './recordDrawerStack';
 import { RecordDrawerContext } from './recordDrawerContext';
