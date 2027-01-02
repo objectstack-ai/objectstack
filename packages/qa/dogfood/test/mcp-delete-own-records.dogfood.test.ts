@@ -114,7 +114,7 @@ describe.each(['http', 'stdio'] as const)('a member who may delete only their ow
     // A second server over the same kernel: the plugin's own stdio bridge, its transport in memory.
     const own = new Map<string, unknown>();
     const kernel: any = stack.kernel;
-    const ctx: any = {
+    const ctx = {
       registerService: (name: string, value: unknown) => own.set(name, value),
       getService: (name: string) => (own.has(name) ? own.get(name) : kernel.getService(name)),
       getServiceAsync: async (name: string) => (own.has(name) ? own.get(name) : kernel.getServiceAsync(name)),
@@ -122,10 +122,10 @@ describe.each(['http', 'stdio'] as const)('a member who may delete only their ow
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }, getKernel: () => kernel,
     };
     const plugin = new MCPServerPlugin({ autoStart: true });
-    await plugin.init(ctx);
+    await plugin.init(ctx as never);
     const runtime: any = own.get('mcp');
     vi.spyOn(runtime, 'start').mockResolvedValue(undefined);
-    await plugin.start(ctx);
+    await plugin.start(ctx as never);
     const waiting = new Map<number, (frame: any) => void>();
     const transport: any = {
       async start() {}, async close() { transport.onclose?.(); },
