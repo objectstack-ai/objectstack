@@ -63,6 +63,7 @@ const ar = {
     recordCount_many: '{{count}} سجلًا',
     recordCount_other: '{{count}} سجل',
     pageOf: 'صفحة {{current}} من {{total}}',
+    sortRefused: 'لا يمكن الترتيب حسب {{field}}، لذلك لم يتغيّر الترتيب.',
     filters: 'عوامل التصفية',
     clear: 'مسح',
     yes: 'نعم',
