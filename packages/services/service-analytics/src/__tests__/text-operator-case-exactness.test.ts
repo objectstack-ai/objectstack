@@ -344,7 +344,8 @@ describe('[#15684] the compiled TEXT, per dialect', () => {
       // `CAST(name AS BINARY)`.
       const FOLD_PER_DIALECT: Record<string, RegExp> = {
         undefined: /REPLACE\("name", 'A', 'a'\)/,
-        postgres: /translate\("name", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'/,
+        // [#48410] `lower()` under the `"C"` collation, no longer `translate()`.
+        postgres: /lower\(\("name"\) COLLATE "C"\)/,
         // [#20025] `instr()` since the SQLite arm left `GLOB` for `contains`.
         sqlite: /instr\(lower\("name"\), lower\(\$1\)\) > 0/,
         mysql: /REPLACE\(CAST\(`name` AS BINARY\), 'A', 'a'\)/,
