@@ -848,6 +848,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
   },
+  'engine-update.ts#update :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'asks whether the row in hand has no company, and counts only with `companyItMayWrite`, which answers nothing on a federated object',
+  },
   'engine-update.ts#withoutOwningCompanyColumn :: owning_company_id': {
     disposition: 'not-a-read',
     why: 'leaves the column out of the update-side read-only strip for a move, where `carriesOwningCompany` answers, which is never on a federated object',
