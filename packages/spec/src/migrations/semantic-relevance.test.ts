@@ -251,6 +251,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
+  '19:page-tab-condition-never-evaluates-refused': ['pages'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],

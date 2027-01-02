@@ -3939,6 +3939,40 @@ describe('runtime authoring gate on PAGE writes — a props-bag CEL slot over th
         const stack = { pages: [page(WITHIN)] };
         expect(runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === RULE)).toEqual([]);
     });
+
+    // #47847: size was the only thing judged on a tab's condition.
+    it.each([
+        ['record.a >', 'visibility-predicate-syntax'],
+        ['nope(1) > 2', 'visibility-predicate-unknown-function'],
+        ['record.?a > 1', 'visibility-predicate-type-fault'],
+        ['1 + "x" > 2', 'visibility-predicate-type-fault'],
+    ])('(d) REFUSES a tab whose condition can never be evaluated, `%s`; nothing stored', async (source, rule) => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await savePage(protocol, page(source)).catch((e: any) => e);
+
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect((err.issues ?? []).map((i: any) => [i.rule, i.severity, i.path])).toEqual([[rule, 'error', TAB_PATH]]);
+        expect(activePageRows(rows)).toEqual([]);
+    });
+
+    it('(d) REFUSES a banner whose condition can never be evaluated; a template text saves as written', async () => {
+        const banner = (visible: string) => ({
+            ...page(WITHIN),
+            regions: [{ name: 'main', components: [{ type: 'record:alert', properties: { title: 'Late', visible } }] }],
+        });
+        const { protocol, rows } = makeProtocol();
+
+        const err = await savePage(protocol, banner('record.a >')).catch((e: any) => e);
+        expect((err.issues ?? []).map((i: any) => i.rule)).toEqual(['page-predicate-never-evaluates']);
+        expect(activePageRows(rows)).toEqual([]);
+
+        // The console reads this spelling from the stored text, so the text must be stored as written.
+        const template = '${record.a === 1}';
+        await expect(savePage(protocol, banner(template))).resolves.toMatchObject({ success: true });
+        const [row] = activePageRows(rows);
+        expect(JSON.stringify(row)).toContain(template);
+    });
 });
 
 // A page component's `data` prop naming the retired view-level `api` provider,
