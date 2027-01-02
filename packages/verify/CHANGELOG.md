@@ -1,5 +1,383 @@
 # @objectstack/verify
 
+## 19.2.0
+
+### Minor Changes
+
+- 00da482: feat(datasource)!: a MongoDB database, and an in-memory datasource, are refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the published skills are updated for this removal on their own card (#47621)
+  
+  <!-- adr-0087: registered datasource-mongodb-and-memory-drivers-refused -->
+  
+  **BREAKING** ObjectStack no longer opens MongoDB, and no longer opens the in-memory (mingo) driver as a datasource. Nothing is opened in place of either one, and the data in MongoDB is not touched.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `OS_DATABASE_URL=mongodb://…` or `mongodb+srv://…` | `OS_DATABASE_URL=postgres://…` or `mysql://…`, after moving the data |
+  | `OS_DATABASE_DRIVER=mongodb`, `--database-driver mongodb` | `postgres` or `mysql`, or leave it out and let the URL decide |
+  | the `databaseDriver: 'mongodb'` option of the standalone stack | `'postgres'` or `'mysql'`, or leave it out |
+  | a datasource with `driver: 'mongodb'`, managed or external | the same datasource on `driver: 'postgres'` or `driver: 'mysql'`, after moving the data |
+  | a datasource with `driver: 'memory'` | `driver: 'sqlite'` with `config: { filename: ':memory:' }` |
+  
+  To move the data first, follow https://objectstack.ai/docs/deployment/move-from-mongodb
+  
+  - The URL, the variable and the flag get one refusal. It names PostgreSQL and MySQL and links the page above. It shows no address and no credentials.
+  - A datasource **declared in code** that an object is bound to stops the start, as any declared datasource that cannot be opened does. A managed one that nothing is bound to never stops it: with `autoConnect: true` the refusal is reported and the server starts, and without it the datasource is not opened at all. An external one (`schemaMode: 'external'` or `'validate-only'`) is opened with or without `autoConnect`, so the refusal stops the start when `external.validation.onMismatch` is `'fail'`, the default. With `'warn'` or `'ignore'`, and nothing bound to it, the refusal is reported and the server starts.
+  - A datasource **stored from Setup** never stops the start. It is still listed, with its credentials withheld. It can be edited, switched off, moved to another driver and deleted.
+  - Setup no longer offers either driver. Setup and the `/api/v1/datasources` API refuse to create a datasource on one, to move one onto one, and to test a connection on one. One saved through the metadata API is stored and not opened: its connection gives the same refusal.
+  - `objectstack verify` no longer runs a datasource on either driver on an in-memory stand-in. It refuses it as `objectstack start` does. This is also the rule in this release for `driver: 'memory'`, which the note on development and verify running on SQLite only still describes as running on a stand-in under verify and opening outside it. `objectstack db clean` refuses a URL of either one in the same words. The messages of `os db clean` name the database without its credentials.
+  - Removed from `@objectstack/service-datasource`: `missingMongodbDriverMessage`, `MONGODB_DRIVER_PACKAGE`, `MONGODB_DRIVER_INSTALL_COMMAND`, `POOL_UNREAD_KEYS_BY_DRIVER`, `unreadPoolKeys` and `unreadPoolKeysMessage`. They described the driver that is no longer opened, and nothing replaces them.
+
+### Patch Changes
+
+- 0dba0fb: feat(service-datasource,plugin-dev,verify)!: development and verify run on SQLite only, and refuse when it cannot load
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill names `databaseDriver: 'memory'`, the third engine of the SQLite fallback, or the database `DevPlugin` assembles
+  
+  Development used to have a third database behind the two builds of SQLite: an in-memory document store that treats filters, types and unwritten columns differently, so an app could pass there and fail on its real database. It is gone from `os dev`, from `DevPlugin` and from `@objectstack/verify`.
+  
+  **BREAKING**
+  
+  - **A development start where neither build of SQLite loads is refused.** Before, it ran on the document store with a warning. The refusal gives both load failures and the commands that repair them, `npm rebuild better-sqlite3` (`pnpm rebuild better-sqlite3`) or `npm install @objectstack/driver-sqlite-wasm`. `os db clean` and `DevPlugin` refuse the same way. A direct caller of `resolveSqliteDriver` gets it as `SqliteEngineUnavailableError`, exported by `@objectstack/service-datasource`; a boot throws the connection service's error with the same text. Native SQLite still comes first, with WASM SQLite behind it.
+  - **`bootStack(config, { databaseDriver: 'memory' })` of `@objectstack/verify` is refused** with `INVALID_REQUEST` (400), and the type no longer admits it.
+    - FROM `bootStack(config, { databaseDriver: 'memory' })`
+    - TO `bootStack(config)`
+  - **A managed datasource an app declares with `driver: 'memory'` runs on SQLite under verify**, as every other managed datasource already did. The declaration stays valid, and outside verify it still opens the in-memory driver.
+  - **`NATIVE_SQLITE_MEMORY_FALLBACK_WARNING` is no longer exported** by `@objectstack/service-datasource`, and `SqliteFallbackEngine` no longer has `'memory'`. FROM a check on `resolved.engine === 'memory'` TO a catch of `SqliteEngineUnavailableError`.
+  
+  `DevPlugin` keeps its data in an in-memory SQLite database, empty at every start, and closes it when the stack stops. It now has a database under the `isolated` tenancy posture too, where the document store refused to be built and the stack ran without one. `@objectstack/plugin-dev` no longer installs `@objectstack/driver-memory`: an app that imports it has to declare it. The kernel service `driver.com.objectstack.driver.memory` is gone with it: the engine's default driver is the one to ask for. `DevPlugin` opens no database where the host mounts a `DefaultDatasourcePlugin`, before it, after it or in `extraPlugins`, and puts none in its place when that one cannot be opened: the boot is refused. It opens none either where a driver service is registered before it, other than an OData service or the `telemetry` store. A host whose driver is registered later turns DevPlugin's database off with `services: { driver: false }`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or stored value changes, and `driver: 'memory'` in a datasource stays valid; what narrows is a test-harness option, one exported constant and one union member, which the compiler reports at the caller, and a development start with no loadable SQLite, which names its own repair -->
+- 7791a05: A server can start its apps without their seed data: set `OS_SKIP_SEED_DATA=1`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Before, every start loaded the seed data of the apps the server starts itself, and the only way around it was a seed locale no dataset names, which printed a warning and counted an error at every start. With the setting none of it is loaded, and the start says so in one line: `Seeds:   not loaded, OS_SKIP_SEED_DATA is set (<app>)`. `GET /api/v1/ready` answers `seed: "settled"`, as after a seed that loaded.
+  
+  - It covers the start, the rows a new organization gets, and objects added while `os dev` runs. A package somebody installs works as before.
+  - Rows already in the database are neither deleted nor updated, not even by an `upsert` dataset.
+  - Keep it set: the first start without it loads the seed data. It leaves out every dataset but those with `sample: false`, the key for rows an app needs to work.
+  - `os verify` reports such a seed as not run, with the name of the setting.
+  - The refusal of an `OS_SEED_LOCALE` no dataset names now also names this setting.
+  
+  Without the setting nothing changes.
+- 43bc4f3: feat(packages): an app can say which of its seed rows are no sample data
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - New optional key `sample: false` on a seed dataset: the app needs these rows on every installation, such as a settings record. A dataset without the key is sample data, as before.
+  - A package marks as needed only data of its own objects. `os validate`, `os build` and `os lint` refuse the key on a dataset of any other object (`seed-needed-object-not-own`), and the install answers `422 VALIDATION_ERROR`. Leave the key away there.
+  - The marketplace's install preview names what comes without asking: how many records the app needs, and for which objects, also when the sample data is left out. The dialog for a cloud environment does so for an unmanaged copy only.
+  - "Purge sample data" leaves the rows of such a dataset, and the sample-data counts leave them out. An upgrade after a purge loads the missing ones, and an install without sample data loads them too: an unmanaged copy, an install that holds its samples because an earlier one left some, and an app restored into an empty database.
+  - An organization that purged before its app declared the key gets the rows back with the next version, with the values of the seed. A row a person had deleted before that purge comes back once as well.
+  - A server started with `OS_SKIP_SEED_DATA=1` loads these rows, and leaves out every other dataset. The banner then says `sample data not loaded`.
+  - `os validate`, `os build` and `os lint` warn when such a row links to a sample row (`seed-needed-row-names-sample`). After a purge, and on a load without the sample data, an optional link stays empty and is no error.
+  - An earlier server refuses the key: it installs the package and loads none of its seed data, or does not start on the app's artifact. Set `engines.platform` to the first version that has the key. Servers enforce that range from 19.2.0 on, so name the needed release in your release notes for an older one.
+  - In the install answer, `seeded.objects` marks these rows with `sample: false`, and an unmanaged copy's answer carries `objects` when it has any.
+- Updated dependencies [0dbdacf]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [87dad36]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [aa0da79]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [302932b]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [78d61fd]
+- Updated dependencies [9eff509]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [1e512c5]
+- Updated dependencies [404eae1]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [e9d3bb0]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [0a06be2]
+- Updated dependencies [2a5112e]
+- Updated dependencies [8296b7c]
+- Updated dependencies [a8a5983]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [437ffc9]
+- Updated dependencies [8c38052]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [ae75db0]
+- Updated dependencies [6928055]
+- Updated dependencies [46476b7]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [739f3bb]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [62a49ab]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [a063e81]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [01c9835]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [99aab2b]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [2d21b0b]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [bc71754]
+- Updated dependencies [4aad016]
+- Updated dependencies [27aab87]
+- Updated dependencies [e552f22]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [90963c1]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [85c7bbe]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [fb8a746]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [05736ae]
+- Updated dependencies [8b894cb]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [c254a68]
+- Updated dependencies [6056790]
+- Updated dependencies [941f36d]
+- Updated dependencies [8cb6d3c]
+- Updated dependencies [98454d1]
+- Updated dependencies [26f9058]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [5517ee6]
+- Updated dependencies [4eba238]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [79a036e]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [e870cd7]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [7791a05]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [e1d1a5b]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [6297f4d]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [88eaf1e]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [3ddfef6]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [e492bc6]
+- Updated dependencies [6835206]
+- Updated dependencies [1d21d09]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [dcb7334]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [42d6800]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [83fbcb3]
+- Updated dependencies [438a263]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [5a2a148]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [5db755c]
+- Updated dependencies [1d26d97]
+- Updated dependencies [5e32d64]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [d346cb3]
+- Updated dependencies [62daa73]
+- Updated dependencies [31cda85]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [6f538f9]
+- Updated dependencies [2c590e0]
+- Updated dependencies [399297b]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [f07a26f]
+- Updated dependencies [dc2de45]
+- Updated dependencies [170b083]
+- Updated dependencies [fcca3b5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [1825048]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/plugin-approvals@19.2.0
+  - @objectstack/service-datasource@19.2.0
+  - @objectstack/service-automation@19.2.0
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/plugin-audit@19.2.0
+  - @objectstack/plugin-security@19.2.0
+  - @objectstack/plugin-sharing@19.2.0
+  - @objectstack/service-knowledge@19.2.0
+  - @objectstack/service-storage@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/trigger-schedule@19.2.0
+  - @objectstack/runtime@19.2.0
+  - @objectstack/rest@19.2.0
+  - @objectstack/service-messaging@19.2.0
+  - @objectstack/mcp@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/plugin-webhooks@19.2.0
+  - @objectstack/plugin-hono-server@19.2.0
+  - @objectstack/service-settings@19.2.0
+  - @objectstack/plugin-auth@19.2.0
+  - @objectstack/service-analytics@19.2.0
+  - @objectstack/service-job@19.2.0
+  - @objectstack/service-mailbox@19.2.0
+  - @objectstack/metadata@19.2.0
+  - @objectstack/plugin-email@19.2.0
+  - @objectstack/service-segmenter@19.2.0
+  - @objectstack/service-package@19.2.0
+  - @objectstack/trigger-record-change@19.2.0
+  - @objectstack/knowledge-pgvector@19.2.0
+  - @objectstack/plugin-pinyin-search@19.2.0
+  - @objectstack/service-cache@19.2.0
+  - @objectstack/service-print@19.2.0
+  - @objectstack/service-push@19.2.0
+  - @objectstack/service-queue@19.2.0
+  - @objectstack/service-realtime@19.2.0
+  - @objectstack/service-record-context@19.2.0
+  - @objectstack/service-sms@19.2.0
+  - @objectstack/trigger-api@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

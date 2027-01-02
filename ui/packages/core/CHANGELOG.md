@@ -1,5 +1,311 @@
 # @object-ui/core
 
+## 19.2.0
+
+### Minor Changes
+
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- b105abe: feat(ui): a bulk action's confirmation can say the total of the ticked records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48427
+  
+  - A bulk action's `confirmText` takes `{{ sum.<field> }}`, the total of a numeric field of the view's object over the records the run covers: `Mark {{ count }} invoice(s) as paid, {{ sum.total }} in total?`. The field need not be a column of the view.
+  - The total is written as the list writes the field. Amounts in different currencies, or quantities in different units, are never added: each currency or unit gets its own total (`$100.00 + €50.00`).
+  - A field that cannot be totalled (misspelled, not numeric, or not readable by the user) prints `—`, and the browser console names the field and the reason.
+  - A param named `sum` keeps the name, so a sentence that already reads `{{ sum }}` is unchanged.
+  - `@objectstack/spec` exports `BULK_CONFIRM_SUM_ROOT`, and `bulkConfirmTemplateRoots` answers `sum` last. `@object-ui/core` exports `bulkConfirmSumFields` and `replaceBulkConfirmSums`.
+
+### Patch Changes
+
+- 75e7010: fix(core): an action link that starts with the server's address opens when the server has an origin of its own
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Where the Console and the server have different origins, an action whose `target` starts with `${ctx.apiBase}` was refused as an invalid address, because the address was percent-encoded like a value. `${ctx.apiBase}` and `${ctx.origin}` at the head of a `target` or of `onSuccess.navigate` are now written as they are when a path, a query, a fragment or the end of the target follows. Everywhere else, and for every value that a person or a record supplies, the encoding stays. With one shared origin, `${ctx.apiBase}` is empty as before; a target that starts with `${ctx.origin}`, refused until now on every deployment, opens too.
+- 4955acc: feat(spec): an action can record that its handler was checked for a hidden field
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47662
+  
+  A handler runs as the system, so `os build` warns where a handler names a field that a permission set hides (`security-action-handler-reads-hidden-field`). An author who had read the handler and found its answer clean had no way to say so, and the warning came back on every build. The action now takes the field and the reason:
+  
+  ```ts
+  handlerReads: {
+    last_stocktake: 'Only checks that a count exists. The answer never carries the date.',
+  },
+  ```
+  
+  - An entry settles that warning for this action and this field, whichever permission set hides the field. A blank reason is refused.
+  - An entry that settles no warning is reported by a new warning, `security-action-handler-reads-unmatched`, so a mark goes when its reason goes.
+  - It changes nothing at run time: not who is offered the action, not who can read the field. It names a hidden field, so it is served with the handler's source, only to people who may author metadata.
+  - It is the author's word for the whole handler, shared code included. A later change of the handler is not checked again.
+  - A server or CLI older than this release does not know the key and refuses an app that carries it.
+  - `os explain security-action-handler-reads-hidden-field` names it as the third way to settle the warning, after taking the name out of the handler and `requiredPermissions`.
+- eb32ecb: fix(plugin-dashboard,plugin-charts): an opening or closing balance still shows on a day that leaves its date macros without a period
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset-bound widget or chart reads the date macros of its filter in the browser. On the 1st of a month `{current_month_start}` to `{yesterday}` then reached the server as two dates the wrong way round, which it refuses for a `balance` measure. Such a period is now sent as it was written, and the server answers it. Dates a reader types the wrong way round are still sent as typed, and the widget shows the server's message. `@object-ui/core` exports `withEmptyMacroPeriodsAsWritten` for this.
+- 556bb39: fix(recycle-bin): an optional link of a restored record comes back empty when its record is gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  A record in the recycle bin kept its links while the records they point at were deleted. Restoring it brought back an optional link to a record that no longer exists, and nothing said so.
+  
+  - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
+  - If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
+  - The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none. A field the caller may not query is left out. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+  - In the Console, the message after a restore names the fields of that list.
+  - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
+  
+  Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so do an optional link whose store cannot be read at that moment and the lookup of an amount's `homeAmount.rateFrom`, since emptying it would change the exchange rate of the amount. Records restored by an earlier version are not changed.
+  
+  The strings of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs (all eleven) for the lazy namespace `@object-ui/i18n/namespaces/settings-pages`, to keep the Console's first load under its size limit: the English pack's chunk goes from 80,606 to 80,182 gzipped bytes. The panel shows a skeleton until its strings are in. Every string is still in every language and no text changed.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `cloudConnection`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component outside those pages that reads one calls `useSettingsPagesNamespace()` (from `@object-ui/i18n/namespaces/settings-pages`) and renders it once the answer is `ready`; code that reads the catalogue objects directly imports the language from `@object-ui/i18n/locales` instead (`builtInLocales`, or one by name, such as `en`), where each is complete.
+- aa7ddab: fix(ui): a required field that a new record opens with a computed default can no longer be saved empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a form that creates a record, a field that is `required` (or whose `requiredWhen` holds) and has an expression as its `defaultValue`, such as `today()`, is marked as required when the form works the default out. A person who clears it gets the "is required" message, as with a fixed default. Before, the field had no mark, and a cleared one was filled again by the server without a word.
+  - It holds for every form that shows such a default: New in a dialog, drawer, tabs, wizard or page, a create opened by an action, quick create, a flow screen and a form block on a page.
+  - A default the form cannot work out, such as `NOW()`, stays the server's to fill, with "Set automatically when saved." under the field. A default that comes out empty is judged as before. Forms opened at `/forms/:name` and `/f/:slug` show no computed default and are unchanged.
+  - The server and the import are unchanged: a missing value is still filled from the default.
+  - An app that wants a default as a suggestion only leaves `required` off the field.
+- 276c32d: feat(console): the delete question says which links the delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Deleting a record empties the fields of other records that point at it, and the question said nothing of it. It now names each object and field with the number of records affected: "This also clears the link to it in: Contact (Company): 12. Counts include only the records you can see." The list comes from the server and leaves out what the user may not read. A count that fails or takes over two seconds is left out, and the delete is never held back. Deleting several records names the objects without counts, and past eight references the question says only that links on other records are cleared. All four delete questions say it: the object list, the record page, a list placed on a page, and a related list.
+  
+  The Recycle bin button of the delete toast, pressed while an edit dialog held typed input, left the page and dropped the input. It now asks first.
+  
+  `@object-ui/core` gains `attachClearedReferences`, `readClearedReferences`, `describeDeleteClears` and the `clears` option of `recordDelete.confirmCopy`. A server that does not serve `clearedReferences` leaves the question as it was.
+- 9dfba4d: fix(console): the toast of a delete opens the recycle bin
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A record deleted in a business app could be brought back only by the toast's Undo, which is gone after a few seconds, or from Setup, which nothing in the app pointed to. The toast of a record that went to the recycle bin now also carries a **Recycle bin** button, from a list and from a record's page. It opens the recycle bin on the object the record was deleted from.
+  
+  The button is offered to a person who can open Setup and who manages the object's recycle bin (`manageRecycleBin`, which `modifyAllRecords` implies), because the page lists nothing for anyone else. A person who may only restore what they deleted themselves keeps Undo and sees no button.
+  
+  For a host of the delete core: `recordDelete.run` and `recordDelete.successToast` in `@object-ui/core` take an optional `openRecycleBin`. Without it the toast is as before.
+- d531fa0: fix(console): the Undo of an action's toast undoes that action's change, and a refused undo says why
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - The Undo button of an action's toast undoes the change that toast is about. It used to undo the newest undoable change, which could be on another record. When the change is already undone, the toast closes. When a newer change of the same record is not undone, nothing is written and the existing "changed after that action" message is shown. Ctrl+Z picks the same change as before.
+  - An undo or redo that fails for another reason than a conflict, such as a missing permission, now shows "Action failed" with the server's reason. It used to show nothing.
+  - New optional members, for hosts that raise their own toasts: `undo.operation` in the options a `ToastHandler` is given; `undoOperation` in what `useGlobalUndo` returns, and its option `onError`; `findUndo`, `hasNewerUndo` and `takeUndo` on `UndoManager`. A host that uses none of them behaves as before.
+  - The example of a Format rule in Studio is `^[A-Z]{2}\d{4}$`. It had a doubled backslash, and a rule typed as shown refused every valid code.
+  - The view name above a list is no longer cut at the bottom in fonts with longer tails, such as Arial.
+- 6403dff: fix(console): an api action shows the warnings and the notice of the record it writes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An action of `type: 'api'` whose target creates, updates or clones one record under `/api/v1/data/` showed only its success message. The message of a rule with `severity: 'warning'` now shows under it, as it does for an `operation: 'update'` action, and so does the message a hook sets with `ctx.notice` on a create or an update.
+  - The target may start with the server's address or name an environment.
+  - `script` and `flow` actions, and `api` actions on any other route, are unchanged.
+- 0ba0e49: fix(ui): kanban, gantt, timeline and map views whose title field points at another record name their items by that record
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A kanban board whose `cardTitle` or `titleField` is a lookup or a person field opens. Before, the whole board was an error ("Objects are not valid as a React child") for everybody who may read the related record.
+  - Cards, gantt bars, timeline entries and map markers are named by the related record's own name field. Before, a gantt bar read `[object Object]`, a timeline entry had no title, and a map marker had its own record's name.
+  - Where the reader may not read the related record, or it is deleted, the item has its own record's name. Before, it showed the stored id. The heading of a card or bar opened in a side panel follows the same rule.
+  - A card title field that holds a list, such as a multi-select, leaves the card its own record's name. Before, the values were drawn run together.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the reference that is stored.
+  - `@object-ui/core` exports `recordTitleResolver` and `titleReferenceObject` (and the type `RecordTitleResolverOptions`): the naming rule the calendar follows, now one helper for all five views. The calendar names its events as before.
+- 08e5053: fix(fields): a lookup lists its candidates in the order of the referenced object's default list view
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The dropdown of a lookup, its browse-all table and the people picker asked for no order, so the candidates came in the order of their ids. They now come in the `sort` of the referenced object's default list view, as a related list of the same object does. Without a `sort` there, nothing changes.
+  - A column the person clicks still decides the order of the browse-all table. A field the reader may not read, one with a `maskingRule` and one the server cannot sort by are left out.
+  - The view comes from the metadata the Console already holds. For an object outside the app in use it is read when the picker opens; the candidates do not wait for it, and rows already shown are not reordered: that order counts from the next opening.
+  - `@object-ui/core` exports `defaultListOrder(objectDef, listed?)`. `useRecordQuery` takes an optional `defaultSort`.
+- 3808ddb: fix(ui): kanban, gantt, timeline, map and calendar views titled by a select show the option's label
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A card, bar, entry, marker or event whose title field is a select or a radio field shows the option's label, in the reader's language. Before, it showed the stored value, such as `in_progress`. The heading of a record opened from one in a side panel follows the same rule, and so does an object whose name field is a select.
+  - A stored value that is none of the field's options is shown as it is stored.
+  - A timeline entry whose select is empty has its own record's name, as in the other views. Before, it had no title.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the field.
+  - `recordTitleResolver` in `@object-ui/core` takes an optional `fieldOptionLabel`, which translates an option's label. Without it the declared label is used.
+- c446666: An action whose flow is refused shows the refusal only, no longer an empty result dialog after it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action of `type: 'flow'` that declares a `resultDialog` opened that dialog on every run that did not fail. A
+  run that ended refused (`outcome: 'refused'`) has no result, so the person read the refusal, closed it, and was
+  left with a second, empty dialog. The same empty dialog opened together with the screen of a flow that asks for
+  input, and for a flow that waits for an approval or a timer.
+  
+  The result dialog now opens only when the run has completed by the time the action answers. A flow that waits
+  says the action's `successMessage` or the standard waiting notice, as it does without a `resultDialog`.
+- 78ab109: Clause-②: yes (widening)
+  
+  Metadata-protocol: none
+  
+  Editing a record while somebody else adds, edits or removes one of its lines no longer ends in the "Save conflict" dialog. Saving a line works the parent's roll-up summary totals out again, which moves the parent's version, so the edit was refused although nobody had changed the record. The edit forms, the record page's inline edit, the form page and a save with lines now save on the new version when only totals, and the calculated fields and home amounts that follow them, have moved. A change of any other field still opens the dialog.
+  
+  Limit: a change of a field the person saving may not read is not seen, because neither copy of the record carries it. Editing a cell in a list still asks, as before.
+  
+  `@object-ui/core` exports two functions for this: `versionPastMovedTotals`, which reads a refused save and answers the version to send it on again, or `undefined`; and `writePastMovedTotals`, which runs one guarded write that way.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [6df145f]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [75a9c93]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

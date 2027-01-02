@@ -1,5 +1,76 @@
 # create-objectstack
 
+## 19.2.0
+
+### Patch Changes
+
+- 73d7588: fix(create-objectstack, example-starter): the Starter app no longer lists the platform's tasks and notes, and is named as a sample
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the Starter from the marketplace.
+  
+  - **Menu.** Tasks and Notes stood in the workbench's menu and a second time in the Starter app's. The Starter now lists its own companies, contacts, articles and overview; tasks and notes stay in the workbench.
+  - **Name.** The app, its package and its two permission sets read **Sample: Companies & Knowledge** (示例：客户与知识库) in place of **Starter** (入门应用), in all eleven languages. The template is still chosen as `starter`, and no API name changes.
+  - An existing project is not changed: its files were copied when it was made.
+- 7596981: fix(create-objectstack): the scaffolder calls the folder it makes a project, says why a namespace was shortened, and the Blank project's first commands leave no warning
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack`.
+  
+  - **Wording.** The help text, the heading, the summary line, the success line and the project's README say "project" where they said "environment". A script that waits for `Environment created!` should wait for `Project created!`.
+  - **Shortened namespace.** A name whose namespace is over the limit, such as `nu-interactive`, now prints one line under `Namespace` with the limit and the remedy: a shorter project name is kept whole. The namespace itself is unchanged.
+  - **Blank project.** The README's first block and the closing summary add `objectstack generate view` as the third command, so `objectstack validate` prints no warning after them.
+- a33b9f4: docs(create-objectstack): the scaffolded README says where the project's name is changed and translated
+  
+  A new project is listed in Setup and Studio under the name made from its folder, the same in every language, so it reads in English in a Chinese console. The README of a Starter or Blank project now names the two places that hold it: `manifest.name` in `objectstack.config.ts`, and the `packages` entry of each translation file.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- fcc41da: feat(cli): `os sync` keeps the syncable packages of a project and a running server in step
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `os sync [ID]` brings what was changed on the server into the files, then sends what was changed in the files and publishes it, for every syncable package of the project, in the order of their `dependencies`. It sends nothing while a package lacks something that the server holds, and each stop says what to do. Before this change that took `os pull` and `os push` for each package, in the right order.
+  
+  `os pull` and `os push` get what it needs too:
+  
+  - With `os dev` running in the project they need no address and no sign-in. They find the server at the port it listens on, and sign in as the administrator it seeded, for the time of the run. Before this change a first push went to port 3000, whoever had that, and a new development database refused the sign-in of the last one.
+  - When no server is known and none runs in the project, they stop and say so instead of going to `http://localhost:3000`. With a key in `--token` or `OS_RUNTIME_TOKEN` they still go there.
+  - An object with no records, and with none in its recycle bin, loses a field, or goes, without `--allow-data-loss`.
+  - An app or a dashboard whose `requiredPermissions` the caller does not hold is refused by name, with what it asks for. Before this change the publish ended in "You do not have permission to perform this action" each time.
+  - One sync command runs in a project at a time, and a second one waits for it.
+  - `os pull` lists the files it changed, and no longer names the drafts that an own push left when it was cut off.
+  
+  A new project tells its agent in `AGENTS.md` to run `os sync` before it changes a syncable package and again when it is done.
+- 457cef1: feat(cli): a new clone syncs where the last one left off, and files that git took back undo nothing unasked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os sync`, `os pull` and `os push` compare the versions that git has of a package's files with the versions that were live on the server, which its metadata history holds. For each value, the newest version that both of them had is what the two sides had in common.
+  
+  - On a machine with no record of a sync, such as a new clone, a git worktree or the machine of a new AI session, a change made in Studio comes into the files and a change of the files is sent. Before this change the first command stopped as soon as the two sides differed, and only `--replace` went on. It still stops so for a key that may not read the history, which takes `studio.access`.
+  - When git took files back to an older version, by another branch or by `git checkout -- PATH`, `os sync` no longer undoes what people changed in Studio since. It lists these changes and stops: `os pull` brings them into the files again, and `os push` undoes them on the server and says so.
+  - A commit that another machine synced is no change here, and an edit on top of it is sent without a conflict.
+  - Only the items that changed since the last sync are read.
+  - Conflict marks hold only what both sides changed. What one side alone changed beside it is merged.
+  - A field that both sides added, in two places of an object, is in the file once. Before this change the file could hold it twice, with no mark.
+- ecfb37d: fix(create-objectstack): a new app's docker-compose.yml lets people sign in at the server's own address, and keeps uploaded files when the container is replaced
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: whoever runs an app made with `npm create objectstack` from its `docker-compose.yml`, and the people who use it.
+  
+  - **Address.** The file now asks for `OS_BASE_URL` in `.env`, the address people open, and `docker compose up` stops with a message when it is missing. Before, signing in anywhere but `http://localhost:8080` was refused.
+  - **Uploaded files.** They are kept in a new volume, `appdata`, and the `Dockerfile` creates its directory so that the image's user can write to it. Before, they were lost whenever the container was replaced.
+  - **An existing project is not changed**: its files were copied when it was made, and its next update still loses the uploaded files. Copy them out first with `docker compose stop app` and `docker compose cp app:/srv/app/.objectstack ./appdata-copy`, then follow "A project created before its compose file had both" in the [self-hosting guide](https://objectstack.ai/docs/deployment/self-hosting#a-project-created-before-its-compose-file-had-both).
+
 ## 19.1.0
 
 ### Patch Changes

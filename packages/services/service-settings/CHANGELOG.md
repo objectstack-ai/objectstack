@@ -1,5 +1,309 @@
 # @objectstack/service-settings
 
+## 19.2.0
+
+### Patch Changes
+
+- 2a8516c: fix(http): every request has one id, and a settings change or reset records it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A setting changed or reset over HTTP never recorded which request did it:
+  `request_id` on `sys_setting_audit` and `sys_platform_setting_audit` stayed
+  empty, and the `config_change` row of `sys_audit_log` carried no `requestId`.
+  The request had no id to record, because only the runtime dispatcher's own
+  routes got one.
+  
+  - `@objectstack/plugin-hono-server` now makes the id, once per request, for
+    every route it serves. Every answer carries `X-Request-Id` (the settings and
+    data APIs, raw mounts, refusals and 404s included), and a handler or a
+    middleware reads it as `req.requestId`. An app built with `createHonoApp`
+    (`@objectstack/hono`) answers `X-Request-Id` by the same rule, always on that
+    header. A request that passes both keeps one id, except on a runtime whose
+    request headers cannot be written, where the outer one's id is answered.
+  - Both settings audits record that id, and so does the log line of a settings
+    route that fails with a 5xx.
+  - `IHttpRequest.requestId` and `IHttpServer.configureRequestId` are new and
+    optional in `@objectstack/spec/contracts`. A transport that implements
+    neither is served as before: the dispatcher makes ids for its own routes.
+  - `observability.requestIdHeader` and `observability.generateRequestId` now
+    apply to every route of the main server, not only to the dispatcher's.
+  
+  Which ids are accepted does not change: a caller's `X-Request-Id` up to 200
+  characters, and what a custom `generateRequestId` returns. In
+  `sys_setting_audit` and `sys_platform_setting_audit` the audit row keeps a
+  valid request id of up to 128 characters, or none.
+  
+  A handler that reads the `x-request-id` request header now finds the id of the
+  request there, also when the caller sent none or an invalid one. A
+  `generateRequestId` that throws no longer fails the request, and a
+  `requestIdHeader` that is no valid header name falls back to `X-Request-Id` and
+  is logged once at the start.
+- 96c6120: feat(fields): the country of an address is picked from the country list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The country of an address is picked from the ISO 3166-1 list, searchable and named in the reader's language, in the record form, on the record page and in a line grid. A picked country is stored as its code in `countryCode` and its English name in `country`. A country the list does not have can still be typed, and is stored without a code. Changing the country no longer leaves the code of the old one behind. Stored addresses are not rewritten.
+  
+  A text field with `valueDomain: 'iso_3166_alpha2'` draws the same list and stores the code.
+  
+  In Chinese, Simplified and Traditional, a country or region is shown under its short name (香港, 澳门) in the address, in the company and localization settings and in the first-run checklist. Other languages and the stored English name keep the long names.
+- dfd8b9c: feat(console): the default time zone is picked from every time zone, by city
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - Setup, Language & Region: the default time zone is now a searchable list of every IANA time zone, the common ones first. A city is found by its name in the console language, by its English name or by the zone name: 上海, Shanghai and Asia/Shanghai all find the same zone. Before, the field offered 17 zones and took any text, which the server then refused.
+  - A time zone, country or currency the server refuses is now explained in the console language. The refusal itself is unchanged.
+  - `@object-ui/fields` exports the control as `TimeZonePicker`, with the types `TimeZonePickerProps` and `TimeZoneOption`.
+  - The city names come from Unicode CLDR and are loaded for the console language only.
+- 9d3e216: fix(setup): a Setup page is titled as its menu entry, and a session's revoke reason reads in words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The pages behind Standard Unit Decimals, Delivery Log, Notification Events and Webhooks carry the menu entry's name in all 11 languages. In English the plural labels change: `sys_standard_unit_setting` is "Standard Unit Decimals" (was "Standard Unit Settings") and `sys_notification_delivery` is "Delivery Log" (was "Notification Deliveries"). Six Spanish menu entries and the Japanese Search Terms entry take their page's spelling.
+  - `sys_session.revoke_reason` is a read-only select with the 12 values the server writes, so the list and the record show "Ended by the user" instead of `user_revoked`. Stored values do not change, and the schema comparison reports no difference for a column an earlier version created. A new filter on this field offers "in" and "not in" instead of the five text matches (contains, contains ignoring case, does not contain, starts with, ends with). A filter saved with one of those keeps it and returns the same records.
+  - Chinese help on the platform's objects and forms, and the notes that say why the default currency is locked or not set, call it 默认货币 (預設貨幣), as the setting does. One validation message about money values still says 默认币种.
+  - Help texts on the platform's objects and forms and in the console name Setup, and in Chinese App Studio, by the name the menu shows in that language. The Chinese description of the full access administrator permission set does so too.
+  - The recycle bin shows its records as cards where the table does not fit, such as on a phone, so Restore is on the screen.
+- c2488a8: fix(console): the Data Retention page asks before a shorter period erases records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Saving a shorter retention in Setup, under Data Retention, now asks first. The question names each object, the period before and after, and whether its older records are erased for good or moved to the archive. Removing a row, or restoring the default, asks too when that makes the period shorter.
+  - Each row shows the object's default period and the date it is counted from. A period the object does not use says so instead of taking a value that would do nothing.
+  - The Recycle Bin row says where its number of days is set: `OS_RECYCLE_BIN_RETENTION_DAYS` on the server, 30 if it is not set. This page can only keep deleted records longer.
+  - Objects are listed under their translated names, and the page's labels and help no longer use terms such as TTL, rotation or telemetry, in every language.
+  - What the cleanup erases, and when, has not changed.
+- 90963c1: feat(console): Setup pages that the system keeps say what they are for
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Page header.** In Setup, a page that lists what the system keeps (`managedBy: 'system-data'` or `'engine-owned'`, such as Search Terms or Knowledge Sync State) shows the object's description under its name all the time. It wraps instead of being cut, and on a phone it stands under the page's top row. It is no longer repeated in the ⋮ menu. Every other list keeps its description in ⋮.
+  - **Empty state.** An empty Search Terms page offers **Preview Terms** beside the add-record button, to readers who may run it. For this, `ListView` takes a new optional React prop, `emptyStateAction`: a node that the host draws in the empty state of a list that no search or filter of the reader emptied. Without the prop, nothing changes.
+  - **Settings pages.** Mail, SMS, company, localization, sign-in, file storage and AI settings say what they are for, when to change them, and whether they affect the whole system or only this organization, in all eleven languages.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- 1f0727c: feat(setup): Company Information shows the organization, and its owners and admins rename it there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup → Company Settings → Company Information opens with an **Organization** section: the organization's name, its identifier and its logo. Owners and admins of the organization have **Rename Organization** there, which changes the name and the logo. It is the action that the organization's record page has, with the same dialog and the same rule for who sees it. Someone who may save the page and is not an owner or admin sees the section without the button.
+  - A rename takes effect at once. What was typed on the page and not saved stays there. While no legal name is saved, the field shows the new name.
+  - One line of help tells each of the three names from the others: the organization's name, the legal name and Branding's product name. The help of the product name now points at Company Information.
+  - The help of the organization's Name no longer says that the rename is at the top of the record.
+  - `@object-ui/i18n` gains the group `companyOrganization` in the `settings-pages` namespace, in every console language: `title`, `nameHelp`, `logoHelp` and `noLogo`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/platform-objects@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

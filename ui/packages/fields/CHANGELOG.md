@@ -1,5 +1,398 @@
 # @object-ui/fields
 
+## 19.2.0
+
+### Patch Changes
+
+- bb96735: fix(fields): Enter in the people picker chooses the one person the typed text finds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In a user field, type or paste a name or an email address and press Enter: the only person found is chosen, or the one whose whole name or email is that text. No arrow key is needed first, and the Enter also counts when it comes before the search has answered. Before, Enter chose nobody until an arrow key had moved to a row.
+  - Nobody is chosen when two people share the name, or when several are found and none matches the whole text. The list stays open.
+  - In a list cell, Enter on a typed text no longer closes the cell with its old value.
+  - A lookup field follows the same rule as before, and now also recognizes a code that the target object declares with a unique index over that one field. An Enter pressed before the answer used to recognize only a field declared `unique` and an autonumber.
+- 96c6120: feat(fields): the country of an address is picked from the country list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The country of an address is picked from the ISO 3166-1 list, searchable and named in the reader's language, in the record form, on the record page and in a line grid. A picked country is stored as its code in `countryCode` and its English name in `country`. A country the list does not have can still be typed, and is stored without a code. Changing the country no longer leaves the code of the old one behind. Stored addresses are not rewritten.
+  
+  A text field with `valueDomain: 'iso_3166_alpha2'` draws the same list and stores the code.
+  
+  In Chinese, Simplified and Traditional, a country or region is shown under its short name (香港, 澳门) in the address, in the company and localization settings and in the first-run checklist. Other languages and the stored English name keep the long names.
+- 6df145f: fix(form): a refused submit shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A record form no longer shows the browser's message bubble. One submit now writes every error the form can judge under its field, moves focus to the first one, and says beside the Save button how many fields are left to fix. This covers full pages, dialogs, drawers, wizards and forms with line items.
+  - Text a number box cannot read, too many decimal places and a color that is not a hex code are refused under the field. An edit with such text is not saved, so the stored value is kept.
+  - A server's reason stays under a field nobody has changed while other fields still have errors.
+  - `@object-ui/components` exports `FormErrorCount` and `FormErrorCountContext`, for a host that draws the Save bar outside the form.
+- dfd8b9c: feat(console): the default time zone is picked from every time zone, by city
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - Setup, Language & Region: the default time zone is now a searchable list of every IANA time zone, the common ones first. A city is found by its name in the console language, by its English name or by the zone name: 上海, Shanghai and Asia/Shanghai all find the same zone. Before, the field offered 17 zones and took any text, which the server then refused.
+  - A time zone, country or currency the server refuses is now explained in the console language. The refusal itself is unchanged.
+  - `@object-ui/fields` exports the control as `TimeZonePicker`, with the types `TimeZonePickerProps` and `TimeZoneOption`.
+  - The city names come from Unicode CLDR and are loaded for the console language only.
+- 01c9835: fix(messaging): notification templates and quiet hours start from the organization's language and time zone
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A new notification template opens in the organization's language (Setup → Localization, else the app's `i18n.defaultLocale`) instead of always in English. A template saved with no language, from the form or through the API, is stored in that language too. Templates already saved keep the language they have.
+  - New quiet hours open on the organization's time zone and save it. Quiet hours already saved with no zone are still read as UTC.
+  - The help on the notification template and notification preference forms no longer shows placeholders, JSON, machine names or `false`, in all 11 languages.
+  - With no mail provider set up, the banner on Setup → Email says what the "Send test email" button does: it uses the provider chosen below and sends nothing while none is chosen. It used to say test mail was logged.
+  - `GET /auth/me/localization` also answers `organizationLocale`, the organization's own language beside the caller's `locale`, or `null` when none is known. `useLocalization().organizationLocale` reads it.
+  - In a create form, any required text field with `widget: 'locale-tag'` and no `defaultValue` opens on that language.
+- 75a9c93: fix(setup): the queue, assignment rule and approval history pages name things the way a person reads them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A queue's record page lists its members by name. It showed the stored id of a position or a person, where the member list page showed the name. Every related list now hands its cells the row they stand in, as the grid does.
+  - The object picker of an assignment rule lists the apps' own objects first and the platform's after them. `DataSource.getObjects()` answers `isSystem: true` for an object the registry marks as the platform's.
+  - Setup's menu entry for `sys_approval_action` and the page it opens carry one name in every language: Approval History, where the menu said Action History and the page Approval Actions.
+  - **Acting As** (`sys_approval_action.acted_as_label`) is empty when a person acted for themselves. It repeated the person's own name on every such decision. It still names a slot that is not the person's own, such as a position, and `acted_as` is unchanged. Rows written before this release keep the name they hold: an approval history is not rewritten.
+- 27aab87: fix(ui): a form says a wrong phone number before it is sent, and an untouched stored value no longer stops a save
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A `phone` field is checked in the browser by the pattern the server uses, on a record form, a public form, an inline grid cell and an action's dialog. A wrong number is told under its field on the first submit, together with the form's other errors, in the 11 languages of the console. What the server accepts and refuses has not changed. In an action's dialog the check comes before the action runs, as it does for an email and a web address, so the dialog also refuses a phone parameter that the action's API would take as plain text.
+  - On an edit form, a stored phone, email or web address that breaks its format no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, and a required field still has to be filled.
+  - `@objectstack/spec` exports `PHONE_FIELD_VALUE_RE`, from `./data` and `./browser-safe`.
+- 39a473a: fix(console): a public form shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A public form, and a form opened by an action, no longer shows the browser's message bubble. One submit now writes every error the page can judge under its field, moves focus to the first one, and says beside the button how many fields are left to fix. The "Required: …" banner and toast that repeated those messages are gone; the banner for a refusal by the server stays.
+  - A date or a location the box cannot read is refused. Before, the page showed the text and submitted the field as empty.
+  - Web addresses, text length and decimal places are checked before the form is sent, by the rules the record form uses. An edit does not check a stored value nobody changed.
+  - `@object-ui/components` exports `readControlRefusal`, its type `ControlRefusal`, and `INVALID_INPUT_REPORTING_WIDGET_TYPES`; `@object-ui/fields` exports `fieldRuleRefusals` and its type `FieldRuleRefusal`. They are for a form that draws its own rows.
+- 6a8f881: fix(fields): quiet hours find a time zone by its city
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The time zone of a quiet-hours window is picked from the same list as the default time zone: every zone is named by its city in the reader's language and found by that name, by the English one or by the zone id. Before, the list showed zone ids only, and 上海 or 东京 found nothing.
+  - The read-only range names the city too, as in "22:00 to 07:00 (Berlin)".
+  - What is stored does not change. Picking the zone already shown writes nothing, so a window stored without a zone, which runs in UTC, stays as it is until another zone is picked.
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- b66f79f: fix: picking one more person no longer drops the people the field could not read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **A people field that holds somebody who was deleted, or whom the reader may not see:** picking another person adds one and removing a person takes one away, in the form and in the list cell. The unread person stays in the value. Before, the next pick dropped that person without a word.
+  - **When the people already picked could not be loaded:** the value keeps all of them. Before, the next pick replaced the whole list with the new person.
+  - **In the picker's tray:** such a person is shown as "Restricted record", or as "record unavailable" when the read failed, the same words the lookup field uses.
+- c559465: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Adding or removing one file of a list on the record page was refused with "invalid file value". The page sent the files it kept as they were read, with their name and size, where the server stores a file's id alone. The page now sends the ids, in the editor opened on the field, in the edit of the whole record and in the record overlay. Copying a line that holds a file, in the edit form of a stored record, was refused the same way and is saved now.
+  
+  `@object-ui/fields` exports the function that does it, `withStoredFiles`, and the record forms use the same one.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- fcb5470: fix(console): an amount is typed with the decimals its field declares, and Studio can declare them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says how many decimals the Console takes for an amount
+  
+  The Console now follows `currencyConfig.maxDecimals`, which the server already kept to:
+  
+  - `'any'`: more decimals than the currency has are meant. A unit price of 0.0125 USD can be typed in a form, a list cell, a line table, a dialog and a timesheet, and is saved as typed. It was refused before.
+  - `'currency'`: the Console refuses what the server refuses, and no more. With no currency known, or a code such as `BTC`, there is no limit.
+  - Not declared: as before, the Console asks for an amount no longer than its currency takes.
+  
+  Studio's field editor sets the key on a currency field, in every currency mode, and keeps it when the currency mode, the currency or the currency field is changed.
+- 08e5053: fix(fields): a lookup lists its candidates in the order of the referenced object's default list view
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The dropdown of a lookup, its browse-all table and the people picker asked for no order, so the candidates came in the order of their ids. They now come in the `sort` of the referenced object's default list view, as a related list of the same object does. Without a `sort` there, nothing changes.
+  - A column the person clicks still decides the order of the browse-all table. A field the reader may not read, one with a `maskingRule` and one the server cannot sort by are left out.
+  - The view comes from the metadata the Console already holds. For an object outside the app in use it is read when the picker opens; the candidates do not wait for it, and rows already shown are not reordered: that order counts from the next opening.
+  - `@object-ui/core` exports `defaultListOrder(objectDef, listed?)`. `useRecordQuery` takes an optional `defaultSort`.
+- 750145f: fix(console): an amount typed with too many decimal places is refused, never stored rounded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) used to be stored as another number (11), without a word. A list cell, a form, a field edited in place on the record page and the record page's own edit state now all say how many places the amount takes, keep what was typed and send nothing.
+  - An amount stored with more places than that is the record's own: it is never refused while it is left as it is, so the other fields of the record still save.
+  - The places follow the currency: none for the yen, three for the Kuwaiti dinar. An amount whose record names no currency is not limited.
+  - `@object-ui/fields` exports `amountRefusals`, the one rule these editors share.
+- a6d7a1c: fix(console): a line table, a dialog and a timesheet no longer send an amount with too many decimal places
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) was still sent from a line table, from the dialog of an action, from the dialog that asks for required fields and from a timesheet. Each now says how many places the amount takes, keeps what was typed and sends nothing.
+  - In a line table the sentence stands under the line, and no line is saved until that one is corrected or removed: on a form with lines, in the lines of a record page, and in the page's own edit state.
+  - An amount stored with more places is never refused while it is left as it is, and neither is a dialog's default or the default of a new line nobody has edited. An amount whose record names no currency is not limited. Nothing is rounded.
+  - A form that pins its section navigation to the top no longer hides the reason a save was refused behind it.
+  - `@object-ui/fields` exports `lineAmountRefusals` and `refusedLinesText`, the same rule over the lines of a table. `BodyTableEditHandle` of `@object-ui/plugin-form` gains `refusedAmounts()`.
+- 45bc6f2: fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A number, currency, percent, formula or summary field that declares a `nullLabel` ("Unlimited" on a credit limit nobody set) now shows that word on kanban and gallery cards, in the submitted, changed and current values of an approval request, in the cells of a line table that are not typed in, and on the page a share link opens. They showed a dash, a blank box, or left the field out.
+  - `GET /share-links/:token/resolve` serves the word as `fields.NAME.nullLabel`, in the request's language, only for a field the shared record already shows. `ShareLinkFieldDisplay` of `@objectstack/types` has the new optional member.
+  - Only a stored `null` shows the word. A value the answer does not carry and a line that is not saved yet stay as they were, and filters, sums and exports still read `null`.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [6aad288]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @objectstack/formula@19.2.0
+  - @object-ui/mobile@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

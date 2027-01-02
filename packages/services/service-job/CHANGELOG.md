@@ -1,5 +1,225 @@
 # @objectstack/service-job
 
+## 19.2.0
+
+### Minor Changes
+
+- 60618ea: feat(jobs): a cron schedule can run on its organization's clock, `timezone: 'organization'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48420
+  
+  A job or a scheduled flow could only name a fixed IANA zone, which an app that is
+  installed for many customers does not know. It now takes the reserved value
+  `'organization'` too:
+  
+  ```ts
+  schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+  ```
+  
+  The expression is read in the time zone of the one organization the job or flow
+  runs as, the zone a job body reads as `ctx.timezone`. When that organization's
+  Localization setting changes, the next run already follows it, on every server and
+  with no restart. Every due time inside the hours between the old and the new zone can
+  be missed or come again at that change, and at each further one. A schedule that names
+  a zone, or none, runs as before.
+  
+  `@objectstack/spec/system` exports the value as `ORGANIZATION_TIME_ZONE`. For an
+  implementation of `IJobService`: `JobSchedule` has an optional `organization`, and a
+  handler's context an optional `schedule`, the schedule as it is armed. One that does
+  not serve the value must reject the schedule.
+
+### Patch Changes
+
+- 739f3bb: fix(service-job): a server that stops leaves the platform's jobs active for the other servers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Several servers on one database share the list of background jobs (`sys_job`). When one of them stopped in the ordinary way, five jobs that the others still ran were shown as switched off: the approval deadline check, the two checks of sharing rules, the knowledge reconcile and the mailbox sync. *Run Again* was refused for them until a server started.
+  
+  A server that stops now takes these jobs off itself and leaves their rows as they are.
+  
+  - The rows also stay active after the last server has stopped.
+  - If you then take a feature out of the deployment, the row of its job stays active although no server runs it, as it did after a crash. *Run Again* answers there that the server has not loaded the job.
+  - New: `DbJobAdapter.disarmHere(name)` takes a job off this server only and writes nothing to its row. A plugin of your own that calls `cancel` on its job in `destroy()` still switches the job off for every server. It can call `disarmHere` on the `job` service instead, which is a `DbJobAdapter` where jobs are stored in the database. Take that service in a `kernel:ready` hook that the plugin registers in `start()`, and keep it for `destroy()`. The method is not part of `IJobService`, and the in-memory job services do not have it: check that it is there, and call `cancel` where it is not.
+- 4aad016: fix(service-job): an interval flow or job runs on a server that restarts more often than the interval
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A flow or job that runs every fixed interval counted from the start of the server. On a server restarted more often than the interval it never ran, and nothing showed it. It now counts from the moment the job was first registered, so a restart, a run started by hand or a second server moves none of its times.
+  - A run that came due while no server was running is not made up for at the start. For a flow it stands in the run history as `missed`; the next one runs when it is due.
+  - After this update an existing interval job runs at times counted from its first registration, so its first run can come sooner than one interval after the start. A flow can show one `missed` run for the restart that brings the update.
+  - The in-memory job adapters keep nothing across a restart and count from each start, as before.
+- 85c7bbe: fix(service-job): a job due more than 24.8 days ahead waits for its time
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A job with an interval longer than about 24.8 days ran almost without pause when the start of the interval was not known: in the in-memory job adapters, and when the job's record could not be read. It now runs once per interval.
+  - A job scheduled once, for a time further ahead than that, ran at once. It now runs at its time. A flow that waits for a timer uses such a job.
+  - Shorter intervals keep their length. The time comes from the clock of the server, as it already did for a job whose start is known.
+- 667afd3: feat(setup): three Setup pages open from the list they belong to instead of the menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Queue Members, Failing Jobs and Standard Unit Decimals are no longer menu entries. Each opens from a button on its list: **All Members** on Work Queues, **Failing Jobs** on Job Runs, **Standard Unit Decimals** on Units of Measure. On a phone the button is in the list's ⋯ menu. The pages, their addresses and who may open them are unchanged, so a saved link still works.
+  - Searching for a former entry name, in each language, finds the list that now holds the button.
+  - A reader who may not open Queue Members or Failing Jobs is not shown its button. The members of a queue that an app declares, which has no record page, are reached through All Members.
+  - The ids `nav_queue_members`, `nav_settings_failing_jobs` and `nav_standard_unit_settings` are gone from the Setup app.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

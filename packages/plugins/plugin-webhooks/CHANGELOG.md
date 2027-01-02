@@ -1,5 +1,235 @@
 # @objectstack/plugin-webhooks
 
+## 19.2.0
+
+### Patch Changes
+
+- 78d61fd: fix(webhooks): the Company list of a webhook leaves out the top unit of a group, and a refusal is in the writer's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Company field of Setup's webhook form lists the companies a webhook can be saved with. The top unit of a group, which the save refuses, is no longer in it. Where the server does not answer which units those are, the list is as before and the save still refuses.
+  - A webhook limited to a company on an object whose records belong to no company is refused in the language of the person who saves it, in all eleven platform languages. It was in English for everyone.
+  - The save asks the same question as the insert about whether an object's records belong to a company, so the two cannot drift apart.
+- 9d3e216: fix(setup): a Setup page is titled as its menu entry, and a session's revoke reason reads in words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The pages behind Standard Unit Decimals, Delivery Log, Notification Events and Webhooks carry the menu entry's name in all 11 languages. In English the plural labels change: `sys_standard_unit_setting` is "Standard Unit Decimals" (was "Standard Unit Settings") and `sys_notification_delivery` is "Delivery Log" (was "Notification Deliveries"). Six Spanish menu entries and the Japanese Search Terms entry take their page's spelling.
+  - `sys_session.revoke_reason` is a read-only select with the 12 values the server writes, so the list and the record show "Ended by the user" instead of `user_revoked`. Stored values do not change, and the schema comparison reports no difference for a column an earlier version created. A new filter on this field offers "in" and "not in" instead of the five text matches (contains, contains ignoring case, does not contain, starts with, ends with). A filter saved with one of those keeps it and returns the same records.
+  - Chinese help on the platform's objects and forms, and the notes that say why the default currency is locked or not set, call it 默认货币 (預設貨幣), as the setting does. One validation message about money values still says 默认币种.
+  - Help texts on the platform's objects and forms and in the console name Setup, and in Chinese App Studio, by the name the menu shows in that language. The Chinese description of the full access administrator permission set does so too.
+  - The recycle bin shows its records as cards where the table does not fit, such as on a phone, so Restore is on the screen.
+- ee3c5f9: fix(objectql): a flow that starts on a change starts once when two updates of one record overlap
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An update by id read the record before it held it, and handed that reading to its `afterUpdate` hooks as `previous`. Of two updates at the same moment the later one then saw the change of the earlier one as its own: a flow with the start condition `record.status == "submitted" && previous.status != "submitted"` started a second time, for an update that changed no status, and created its records twice.
+  
+  `previous` in `afterUpdate`, and in the start condition of a record-change flow, is now the record as the update replaced it. An update by id of an object that has an `afterUpdate` hook or such a flow reads the record once more for this, under a row lock where the database has them, in a short transaction that ends with the write. An update that nothing listens to reads as often as before. Where the database cannot lock the row, the record is read right before the write, which leaves a short moment.
+  
+  Validation rules now judge such an update on the record read again too. So a rule on a change of status can refuse the later of two overlapping saves that was stored before. An app need not change for this, but it can meet that refusal.
+  
+  A hook registered in code that took `ctx.previous` in `afterUpdate` for the row its own `beforeUpdate` handler had seen now gets the row the update replaced: keep what the first handler judged instead. The check of who may save a webhook does this now.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [01c9835]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/service-messaging@19.2.0
+  - @objectstack/platform-objects@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

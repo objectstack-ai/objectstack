@@ -1,5 +1,266 @@
 # @object-ui/plugin-timeline
 
+## 19.2.0
+
+### Patch Changes
+
+- 7b371eb: fix(ui): the first-run checklist, dragged list columns and the timeline each lose one small fault
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - First-run checklist, "Install or build your first app": an administrator who can open neither the marketplace nor App Studio is no longer shown the row. Before, it sent them to both and had no button. Where no marketplace is mounted, the button opens App Studio.
+  - List view: a column declared `hidden: true` that is shown after another column was dragged keeps its place when the view is saved. Before, the list drew it last and the saved view put it back at its declared place.
+  - Timeline: the end date and the count beside a group name are as dark as the text around them. Before, they were too faint to read in the light theme.
+- b2e9d76: Timeline: the title on every gantt bar can be read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A bar of a `variant: 'gantt'` timeline always wrote white text. On the yellow and green bars it reached only 1.91:1 and 2.22:1, and the other three stayed below 4.5:1. Each bar now carries the text colour that reads on its fill, at 4.5:1 or more in both themes, also under the pointer. The fills are unchanged.
+  - `TimelineGanttBar` sets the text colour and `TimelineGanttBarContent` takes it from the bar. If you give a bar a fill of your own through `className`, give it a text colour there too.
+- 7a1c745: Timeline: the months, row names, times and descriptions can be read in the dark theme
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In a `variant: 'gantt'` timeline the month header and the column of row names kept a fixed light background in the dark theme while their text turned light, so neither could be read. Both backgrounds now follow the theme.
+  - The time of an entry, and the description on a horizontal timeline, were fixed greys that are too dark on a dark page. They now use the theme's text colours.
+  - The light theme looks the same.
+- 0ba0e49: fix(ui): kanban, gantt, timeline and map views whose title field points at another record name their items by that record
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A kanban board whose `cardTitle` or `titleField` is a lookup or a person field opens. Before, the whole board was an error ("Objects are not valid as a React child") for everybody who may read the related record.
+  - Cards, gantt bars, timeline entries and map markers are named by the related record's own name field. Before, a gantt bar read `[object Object]`, a timeline entry had no title, and a map marker had its own record's name.
+  - Where the reader may not read the related record, or it is deleted, the item has its own record's name. Before, it showed the stored id. The heading of a card or bar opened in a side panel follows the same rule.
+  - A card title field that holds a list, such as a multi-select, leaves the card its own record's name. Before, the values were drawn run together.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the reference that is stored.
+  - `@object-ui/core` exports `recordTitleResolver` and `titleReferenceObject` (and the type `RecordTitleResolverOptions`): the naming rule the calendar follows, now one helper for all five views. The calendar names its events as before.
+- 3808ddb: fix(ui): kanban, gantt, timeline, map and calendar views titled by a select show the option's label
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A card, bar, entry, marker or event whose title field is a select or a radio field shows the option's label, in the reader's language. Before, it showed the stored value, such as `in_progress`. The heading of a record opened from one in a side panel follows the same rule, and so does an object whose name field is a select.
+  - A stored value that is none of the field's options is shown as it is stored.
+  - A timeline entry whose select is empty has its own record's name, as in the other views. Before, it had no title.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the field.
+  - `recordTitleResolver` in `@object-ui/core` takes an optional `fieldOptionLabel`, which translates an option's label. Without it the declared label is used.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [0151091]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [a89456d]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/mobile@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

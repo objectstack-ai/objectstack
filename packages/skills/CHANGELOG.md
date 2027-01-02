@@ -1,5 +1,222 @@
 # @objectstack/skills
 
+## 19.2.0
+
+### Patch Changes
+
+- 63bca69: Clause-②: no
+  Metadata-protocol: none
+  
+  The skills now teach four things an assistant could not learn from them.
+  
+  - **Approvals.** The approval step's `excludeUsersInFields` (people the record names may not approve) and `outcomeNotice` (who tells the submitter how the request ended) each have a row in the settings table. A number goes back together with its unit when a request ends unapproved. The outcome edges are described as the flow guide describes them: one out-edge labelled `approve` and one labelled `reject`, and a decision goes on along the edge that carries its label.
+  - **Flows.** `get_record` names `sort`; an answer to a screen names that screen; whoever starts a flow by name is a member of an organization.
+  - **Declared texts.** A sentence that is only shown takes `locale: 'caller'` and is answered in the reader's language. A sentence a record keeps never takes it.
+  - **Upgrade.** A stored row listed for a withdrawn field that sits in a package is saved with `?package=`, and a row over a packaged permission set cannot be saved: deleting it puts the package's own set in force, and the rule the owner chooses is made again in a copy of the set, since an adjustment holds no row rule.
+  
+  No file of the skills grew: each addition is paid by a cut in the same file.
+- 1307ad9: docs(skills): a roll-up no update can change, the required key of an external object, and `hideSubtotals`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `objectstack-data`: a hook or flow update does not change the total the engine stores in a roll-up. A total with tax added or a cap is a field of its own with an `expression` that reads the roll-up. `objectstack-automation` names the same exception where it teaches `runAs: 'system'`.
+  - `objectstack-data`: the mapped `id` of an external object is declared `required: true` where neither the database nor a uuid makes the key. Without it, a create that sends no key stores one the platform made up.
+  - `objectstack-ui`: `hideSubtotals` draws a summary report with two or more `rows` as one line per group and the grand total.
+- ac07419: docs(skills): the reassign example runs at every door, a declared datasource's password is named, and `objectstack-ai` says again where retrieval is opened
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no check is added. Each file stays at its size.
+  
+  - `objectstack-ui`, `rules/actions.md`: the `ReassignLeadAction` example is `operation: 'update'` in place of `type: 'api', target: 'lead'`, so the action an author copies also runs over REST and for an agent. A same-origin `api` `target` names its record `${ctx.recordId}` or `{id}`, never `{recordId}`. The `confirmText` rule names the irreversible operations it means: cancel, close, void, send.
+  - `objectstack-data`, `rules/datasources.md`: a URL that names a declared datasource's own database is compared with its `config.url`, and the password in that URL is not used: the datasource still reads `OS_DATASOURCE_<NAME>_PASSWORD`.
+  - `objectstack-ai`, `SKILL.md`: "Nothing replaces `knowledge`" is a rule of its own again: a knowledge source opens itself to retrieval by `aiExposed`, scoped by `source.where`.
+- 931e5aa: docs(skills): `objectstack-platform` says that flows, pages, permission sets and positions of a syncable package sync
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `references/operations.md` § Syncable packages no longer says that flows and pages stay in `src/`, or that a permission set goes in a second package. It lists flows, pages, permission sets and positions among what a syncable package holds, with their files (`flows/NAME.flow.ts`, `pages/NAME.page.ts`, `permissions/NAME.permission.ts`, `positions/NAME.position.ts`) and types (`Automation.Flow`, `UI.Page`, `Security.PermissionSet`, `Identity.Position`).
+  - A `script` step of a flow carries its script as text in `config.body`, or names a function of the package's `logic/` in `config.handler`. A step with `config.function` is refused by file and line.
+  - A page's `object` names an object of the package, and an `html` page leaves `requires` out. A permission set gives rights on objects of the package and of the platform, never on `'*'`.
+  - `os generate TYPE NAME --package ID` writes a file into the package.
+- c80b435: docs(skills): `objectstack-automation` says that no flow stores a roll-up on an update
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `references/examples-flows.md` § Failure routing & `runAs` no longer lists roll-ups among the `readonly` fields that a flow with `runAs: 'system'` writes. It says that no update stores a roll-up, whatever the flow runs as, and what to write for another number: a field of its own whose `expression` reads the roll-up.
+  - A create by a flow with `runAs: 'system'` still stores the value it sends; the text says nothing new about it.
+- 25f94c0: fix(skills): the automation skill names the three things a flow's `script` step can run
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The skill said that a `script` step calls a registered function and nothing else. A step runs one of three: the script written in the step (`config.body`), a function of a syncable package's `logic/` (`config.handler`), or a function that the app's code registers (`config.function`). An assistant that builds over MCP, or in a syncable package, can now write the step.
+- bdc7ae6: docs(skills): `objectstack-i18n` teaches the `knowledgeSources` and `capabilities` translation groups
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - The key map lists `knowledgeSources` and `capabilities` beside `queues`: `{name}.label` and `{name}.description`, keyed by the name the stack declares.
+  - A capability's name is one key, dots included (`'todo.export'`), and only a capability the app itself declares has a key.
+  - The bundle example carries one entry of each group.
+- 0981d6b: docs(skills): `objectstack-platform` says that forms of a syncable package sync
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `references/operations.md` § Syncable packages lists forms among what a syncable package holds, with the file `forms/OBJECT.KEY.form.ts` and the type `UI.Form`.
+  - A form's `object` names an object of the package.
+  - The plan of `os push` names each public form address that the push opens or closes.
+- e57ebe3: docs(skills): `objectstack-ui` says how a list shows a button on each row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `rules/actions.md` says that an object's list page draws no row action on its rows: ticking one row offers them. For a button on each row, such as Approve in a work queue, the view sets `selection: { type: 'none' }` and the action sets `variant: 'primary'`; an action without it gets no button. Rows of that list cannot be ticked, so it has no bulk action. A list on a react page, a grid on a page and a related list draw row actions without a tick.
+  - The same file no longer carries the tip that a `newTab` checkbox param is user input and not tab behaviour. The size limit of the file is unchanged.
+- 004e624: docs(skills): `objectstack-ui` says how a product's menu is laid out
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `rules/navigation.md` says: one app for a product, and a module adds its entries to that app through `manifest.navigationContributions`, with an example that compiles. The app's label says what people do there, not the brand. One entry per object, with its views switched on the list. No entry for a child object reached from its parent's record page, and none for what Home has (approvals, notifications, tasks). Groups from about six entries, one per business area. A `color` on every object, one per business family.
+  - The example follows these rules: one `opportunity` entry, no Approvals group, the label `Sales`.
+  - To keep the file within its size limit, the example no longer shows the approvals inbox entry (`componentRef: 'approvals:inbox'` gated by `requiresService`), the commented `defaultAgent` line and the `filters` entry. The list of admitted `url` schemes stays in `SKILL.md` only.
+- f7874e5: docs(skills): a context selector resolves in a menu entry's filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `objectstack-ui`: an `AppContextSelector` id such as `{active_package}` resolves in a navigation entry's `recordId`, in its `filters` values, and in the `params` of a page entry or of a `metadata:` component entry. `{data}` is refused in `filters` and in a page's `params`. The text used to say filters never see the selector.
+  - `objectstack-data`: a stored translation does not come first for readers of the language the object is written in; they get the patch text. Two sentences on roll-up summaries name their subject again.
+  
+  No authored file of the skills grew: each addition is paid by a cut in the same file.
+- e76e549: docs(skills): five places where the skills taught something the product does not do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `objectstack-ui`: a list row draws one button, its first visible `variant: 'primary'` action, and the rest of the row's actions go to its ⋮ menu. The text used to read as if every primary action got a button.
+  - `objectstack-data`: for a label a package replaces on another package's object, a translation stored in the environment for the reader's language comes first on every surface, whichever package it names. The text used to limit that to the paired `.custom` package and to `/meta`.
+  - `objectstack-query`: an object chart's `drillDown.filter` on a page takes the clicked value as `${event.category}`, `${event.categoryLabel}`, `${event.series}`, `${event.seriesLabel}` or `${event.value}`. The text used to say every `${…}` in a filter is refused.
+  - `objectstack-data`: a line-item column's `readonlyWhen` and `requiredWhen` read `record` (the line) and `parent`, and no other root.
+  - `objectstack-i18n`: a sharing rule the stack declares is translated under `sharingRules.{name}` (`label`, `description`). A rule made in Setup is a record and has no key.
+  
+  No file of the skills grew: each addition is paid by a cut in the same file.
+- 578b50c: Clause-②: no
+  Metadata-protocol: none
+  
+  The automation skill teaches three things an assistant could not learn from it.
+  
+  - **Telling a work queue.** A `notify` step takes `queue:NAME`, the members of that queue, and `queue_of:OBJECT:ID`, the members of the queue a record sits in. The assignment-rule section says how to tell the queue of a record that waits for a claim. A scheduled flow reaches a queue only when it declares its `organization`, or when the notice is about a record.
+  - **Handing a waiting approval over.** The `approval_reassign` step has a section of its own: when to use it, its keys, and what it answers when there was nothing to move.
+  - **Who may recall.** The approval step's `recallBy` has a row in the settings table.
+  
+  No file of the skill grew past its ceiling: each addition is paid by a cut in the same file.
+- b9476bf: docs(skills): the UI skill says a public form lists its fields and never names a field group
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-ui` taught a section that names a field group (`{ group: 'contact_info' }`) for "a named or public form", and its public form example was written that way. Publishing refuses that section on a form anonymous visitors can open (`public-form-section-group`), so the skill now says it: the ladder of `sections` marks the group reference as refused on public forms, a public form is one of the cases that lists `fields`, and the example lists them. A named form that an action opens, and a page, may still name a group.
+- 12721cf: docs(skills): a detail under a customer that companies share can be held to its own company
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  `objectstack-data` → `rules/security.md` now says how an app for a group of companies keeps
+  each company's quotes apart under a customer they share:
+  `sharing: { controlledByParent: { withinRecordCompany: true } }` on the
+  `controlled_by_parent` detail, with `owningCompany: { inheritFrom: [...] }` beside it. It
+  says who then reads a row, that the key changes nothing with fewer than two companies, that
+  `readScope: 'org'` on the detail lifts it, what happens to rows that name no company, and
+  where the key is refused. One eval case is added to `evals/group-companies.json`.
+- 521433a: docs(skills): `objectstack-platform` wires its examples to SQLite `:memory:` through `@objectstack/driver-sql`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. Nothing an author can write changes, and no check is added.
+  
+  - `references/operations.md` § Driver Selection Guide lists `@objectstack/driver-sql`, `@objectstack/driver-sqlite-wasm` and `@objectstack/driver-turso`, and no other driver. One sentence says that 19.2 removes MongoDB and the in-memory driver, and what to use: PostgreSQL or MySQL, or SQLite `:memory:` for a temporary database. The serverless row names `driver-sql` alone.
+  - § Wiring a driver yourself no longer repeats the link to Programmatic Bootstrap that § Testing pattern carries.
+  - `references/operations.md` § Testing pattern, `references/bootstrap.md` § Programmatic Bootstrap and `references/plugin-development.md` § Using Plugins build the driver as `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })`.
+  - § Testing pattern adds two facts of that driver: boot creates one table per registered object, and an object registered later needs `syncObjectSchema(name)` on the `objectql` service before a write; `kernel.shutdown()` leaves the driver's pool open, and `await driver.disconnect()` closes it.
+  - `references/bootstrap.md`: the starter `package.json` lists no driver package, as the CLI brings `@objectstack/driver-sql`; the boot tree no longer says which database a boot opens.
+  - `references/plugin-development.md` § A third answer no longer points to `examples/embed-objectql`.
+- 2600516: docs(skills): `objectstack-query` and `objectstack-data` no longer describe how MongoDB and the in-memory driver behave
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. 19.2 removes both drivers, so the sentences about them go. What these files say about SQL databases, Turso and OData is unchanged.
+  
+  - `objectstack-query`, `rules/aggregation.md` and `rules/filters.md`: `count_distinct`, `$like` / `$ilike` and relation filters name only the drivers that stay.
+  - `objectstack-data`, `rules/indexing.md` and `references/data-hooks.md`: the MongoDB notes on `unique: 'company'`, `increment`, a hook's transaction and `ctx.api.transaction` are gone.
+- 48e973b: docs(skills): `objectstack-query` says when `orderBy`, `offset` and `limit` work on a grouped query
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. `rules/aggregation.md` gains "Ordering and paging groups": on the data query door of a SQL database the three order and cut the groups, also beside a `having` that compares number columns with numbers or tests a column for a value. Beside any other `having`, `orderBy` and `offset` are refused. The section on `count_distinct` and two common mistakes, which repeated other parts of the file, are gone.
+- 0cc1ebc: docs(skills): `objectstack-api` and `objectstack-data` say that a restored record loses its optional links to records that are gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. The behaviour shipped with the recycle bin change that added `emptied` to the answer of a restore.
+  
+  - `objectstack-api`, trap 3: the answer's `emptied` lists each optional link that lost a record, as `{ object, id, field }`.
+  - `objectstack-data`, `references/data-hooks.md`: `beforeRestore` is handed the record with those links already cleared.
+- fdc55ff: docs(skills): phone search, new unique rules, `handlerReads`, append-only inserts, `increment` and `sys_user`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only. The behaviour is on the platform already.
+  
+  - `objectstack-query`: `search` matches a `phone` field by its digits on a SQL driver. The refusal of `$like` in `having` is no longer quoted in words it does not use.
+  - `objectstack-data`: a new unique rule over records that repeat the key is refused, and `force` does not lift it. PostgreSQL, MySQL, SQLite and Turso take `increment`.
+  - `objectstack-ui`: how to settle the build warning on a handler that names a hidden field.
+  - `objectstack-automation`: a flow or job adds rows only to an append-only object its own app owns.
+  - Examples name the user object `sys_user`, not `user`.
+
 ## 19.1.0
 
 ### Minor Changes

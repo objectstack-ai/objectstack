@@ -1,5 +1,438 @@
 # @objectstack/plugin-approvals
 
+## 19.2.0
+
+### Minor Changes
+
+- 437cdfb: feat(spec,approvals,lint)!: an approver's `organization` is retired: a save or a build refuses it, and a stored flow that carries it still runs
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Ruling-ref: 8274625330
+  Skills-docs: none — no published skill names the key
+  
+  <!-- adr-0087: registered approval-approver-organization-retired -->
+  
+  **BREAKING** `organization` on an approver of an `approval` node, in `approvers` or `fallbackApprovers`, looked the approver up in another organization of the same group. That worked under the `group` tenancy posture, which no deployment can request any more, and in a stack that runs without a tenancy service. Under `single` and `isolated` the step fails when it looks up an approver that carries the key. The key is now also refused, with a sentence that says what to change, by `defineStack`, `os validate`, `os build`, and the save and the publish of a flow. It is never dropped automatically, and `os migrate meta` lists it as a decision to take.
+  
+  FROM `{ type: 'position', value: 'cfo', organization: '$root' }` TO `{ type: 'position', value: 'cfo' }`: delete the key, and check that `type` and `value` name somebody of the organization the request belongs to. To have one company's request approved by somebody at the group, keep the companies as business units of one organization and name the group's position.
+  
+  - **A flow that is already stored or installed keeps running.** It loads with one finding for each such approver, in the startup log and on the flow's registration. Only the step that carries the key fails, when it looks up that approver, as before, and it now says what to change. The next save of the flow is refused until the key is gone.
+  - A request that is open at the upgrade keeps the approvers it was opened with, and can be decided.
+  - Removed from `@objectstack/spec/automation`: `APPROVER_ORG_SYMBOLS`, `ApproverOrgSymbol` and `approverTypeIsOrgScoped`. Each described this key only and has no replacement. `APPROVER_ORG_SCOPED` stays for now, and nothing reads it. Added: `APPROVER_ORGANIZATION_RETIRED`, the sentence above, and `APPROVER_ORGANIZATION_RULE_ID`, its rule in `AT_REST_TOLERATED_RULES`. The `ruleId` of a flow registration's `atRestFindings` can now be that rule.
+  - Removed from `@objectstack/lint`: the rule `approval-approver-cross-org-unsupported` and its constant `APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED`. The flow contract refuses the key on every approver type.
+  - Studio's approvers table shows Organization only on an approver that still has it, so that it can be cleared. Editing another column keeps it, and the save is refused until it is gone.
+  
+  The retirement kit: the `retiredKey()` tombstone, its entry in step 19 of the migration registry and the semantic entry `approval-approver-organization-retired`. There is no mechanical conversion.
+- 65d1718: A flow can hand a waiting approval to somebody else: the new `approval_reassign` step
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The approvers of a request are fixed when it opens, so a record that named another approver afterwards kept waiting on the first one, and an app had no supported way to move it. An `approval_reassign` step moves it, with the checks, the history row and the notice of the Reassign action.
+  
+  - Keys: `to` (required), `from`, `objectName` with `recordId`, and `comment`. Each but `objectName` takes a text or a CEL value envelope. A key the step does not declare is refused when the flow is published.
+  - Output: `{ reassigned: true, requestId }`, or `{ reassigned: false, reason }` with `no_pending_request`, `from_not_waiting` or `same_approver`. A `from` that is no longer waiting replaces nobody. A user id and an email name the same person there, whichever of the two the request holds.
+  - With several people waiting and no `from`, the step fails and asks for it. Whatever the Reassign action refuses fails the step too, and a `fault` edge can take it.
+  - The step acts as the run does: it moves a request only where the run itself can reach it. There `runAs: 'system'` moves any place, `runAs: 'user'` only what that person may move. A scheduled or other user-less flow with this step must declare `runAs: 'system'`, which `flow-runas-unscoped` checks.
+  - A restriction profile can list `approval_reassign` in `allowedFlowNodeTypes`. A dry run reports the hand-over and makes none.
+
+### Patch Changes
+
+- 0dbdacf: fix: small corrections to approvals and to Claim on a record page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An approval deadline that only notifies `escalateTo` by email now reaches a
+    person whose account stores the address in mixed letter case.
+  - On a database that ignores letter case, reassigning a request to a user id
+    written in another letter case now stores the account's own id. Before, the
+    request waited on nobody.
+  - Reassigning to somebody who is already an approver names the address as it was
+    written.
+  - Claim on a record that keeps changing, or whose owner the reader may not see,
+    says in the reader's language that the claim was not accepted.
+- 9970ce6: fix: small corrections to approvals, external imports and data pulls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An out-of-office delegate named by email who is away too: a new request now
+    goes on to their own delegate, as it does when the delegate is named by user id.
+  - Importing an Oracle table keeps the decimal places of a `NUMBER(*,s)` column.
+  - A data pull that stopped part-way now says that the next run starts from the
+    beginning where no position is held.
+  - The published descriptions now say: a pull that reads from the start
+    a source that gives no next-page marker is recorded `degraded`; which connector connections are refused because
+    of their provider; that `connectorAuthFetch` must honor the `redirect` mode and
+    the timeout `signal`; and that a resubmit that was cut off holds its request
+    for ten minutes.
+- 713bbf4: fix(approvals)!: a resubmit holds the request it sends back into review, and the rejection at the revision limit follows `outcomeNotice`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes two calls at once, the revision limit or `outcomeNotice`
+  
+  **BREAKING** for a caller that sends a second `resubmit`, or a `recall`, while a `resubmit` of the same returned request is still being carried out. That call was taken, and the first one could then answer `RESUME_FAILED` although it had taken the request first. The later call is now refused `409 INVALID_STATE` with nothing recorded, and the first one takes effect. Read the request again after the `409`: the new round is open, or the request is still `returned` and takes the call again.
+  
+  - `sys_approval_request` has a new nullable column, `resubmitting_since`, which the schema sync adds. It is set while a resubmit is being carried out and is empty otherwise.
+  - If the server stops in the middle of a resubmit, the request takes a resubmit or a recall again ten minutes later.
+  - An approval step with `outcomeNotice: 'flow'` or `'flow_on_reject'` no longer sends the platform's "Approval auto-rejected" notice when a request is rejected because it was sent back too often (`maxRevisions`). The flow's own notice is the only one. With the default, the platform's notice goes out as before.
+  - `@objectstack/spec`: the comments on `outcomeNotice`, `resubmit`, `recall` and `continueRestoredRun` say so. No schema changes.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a call that arrives while another call is carrying out a resubmit of the same request -->
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- e9d3bb0: fix(approvals): the field labels of a request are served in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The approval requests API answers `payload_labels` in the language of the reader, as the object's own metadata is served. The inbox used to name a field in the language the app was written in, for example "Planned Revenue" in a Chinese console. A field with no translation keeps its authored label, and a field that a customization renamed keeps its new name.
+- 3ff5279: feat(core): one rule for the title a notice names a record by
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@objectstack/core` exports `recordTitleAsServed`: the title of one record as a given reader may see it. A field the reader may not read, or is served masked, is never the title.
+  - The approval notices and the approval inbox read the rule from there. What they show does not change.
+- 4f30195: An approver is told why the flow stopped in their own language, no longer in that of the person who started it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The answer to a decision, to a screen's next step or to any other resume is in the language of whoever sent it: a hook's or an action's refusal, a text marked `locale: 'caller'`, a refusing `end`, the flow's closing message, the next screen. Before, a person who approved in English a step of a flow started in Chinese was told in Chinese why the next step stopped. On a run a record change started, an approver used to read the declared sentence and now reads its translation.
+  
+  The run's history keeps such a sentence as it was told: the refusal of an `end`, and a refused write's message in the run's error and step log, are in the language of whoever resumed that leg, for every later reader of the run. They used to be in the starter's.
+  
+  Who the run acts for and what it may read stay as they were, and it keeps the language of the person who started it for what comes later: a screen it waits at is stored in that language, and so is what it does later with nobody waiting for an answer, such as the steps after a timed wait.
+  
+  `ResumeSignal.locale` is new and optional. The resume route, `resume_run` and the approval doors send the request's language in it; a request body cannot. Code that calls `automation.resume()` for a person passes `ExecutionContext.locale`; without it the answer is in the run's own language, as before.
+- 739f3bb: fix(service-job): a server that stops leaves the platform's jobs active for the other servers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Several servers on one database share the list of background jobs (`sys_job`). When one of them stopped in the ordinary way, five jobs that the others still ran were shown as switched off: the approval deadline check, the two checks of sharing rules, the knowledge reconcile and the mailbox sync. *Run Again* was refused for them until a server started.
+  
+  A server that stops now takes these jobs off itself and leaves their rows as they are.
+  
+  - The rows also stay active after the last server has stopped.
+  - If you then take a feature out of the deployment, the row of its job stays active although no server runs it, as it did after a crash. *Run Again* answers there that the server has not loaded the job.
+  - New: `DbJobAdapter.disarmHere(name)` takes a job off this server only and writes nothing to its row. A plugin of your own that calls `cancel` on its job in `destroy()` still switches the job off for every server. It can call `disarmHere` on the `job` service instead, which is a `DbJobAdapter` where jobs are stored in the database. Take that service in a `kernel:ready` hook that the plugin registers in `start()`, and keep it for `destroy()`. The method is not part of `IJobService`, and the in-memory job services do not have it: check that it is there, and call `cancel` where it is not.
+- 3287297: fix(setup): the approval menu entries are named as the pages they open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup's entry for `sys_approval_request` reads Approval Requests (was Requests), and 审批请求 in Simplified Chinese (was 审批申请), as its page and the rest of the product do. Spanish and Japanese say the whole name too.
+  - Setup's entry for `sys_approval_delegation` reads Approval Delegations (was Delegations (OOO)). The nine languages that carried a bracketed addition drop it.
+  - The menu search still finds both entries by their former names, and says so. In Chinese it now shows the whole former name of the delegations entry, 审批委派（外出）, where it showed 外出.
+- 75a9c93: fix(setup): the queue, assignment rule and approval history pages name things the way a person reads them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A queue's record page lists its members by name. It showed the stored id of a position or a person, where the member list page showed the name. Every related list now hands its cells the row they stand in, as the grid does.
+  - The object picker of an assignment rule lists the apps' own objects first and the platform's after them. `DataSource.getObjects()` answers `isSystem: true` for an object the registry marks as the platform's.
+  - Setup's menu entry for `sys_approval_action` and the page it opens carry one name in every language: Approval History, where the menu said Action History and the page Approval Actions.
+  - **Acting As** (`sys_approval_action.acted_as_label`) is empty when a person acted for themselves. It repeated the person's own name on every such decision. It still names a slot that is not the person's own, such as a position, and `acted_as` is unchanged. Rows written before this release keep the name they hold: an approval history is not rewritten.
+- e552f22: fix(approvals): an approver named by email is found in any letter case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An approver (`user`, `field` or `expression`), a fallback approver, an out-of-office delegate, a `reassign` target and an escalation's `escalateTo` given by email name the account that carries the address, whatever the letter case. `Mail@Example.com` named nobody where the account was `mail@example.com`: the person was left off the step, and a `reassign` was refused.
+  - The slot stores the address as the account spells it, so the request is in the person's inbox and they can decide it. The out-of-office delegation of a `user` approver applies as well.
+  - A person whom `excludeUsersInFields` names by email is kept out by any spelling as well.
+  - Where several accounts differ only in letter case, an exact spelling names that account and any other names nobody. The log says which address it was.
+  - An address no account carries is answered as before: no slot, a warning, and the step's `onEmptyApprovers`.
+- a83771c: feat(setup): the pages the system keeps say what they govern and when they are needed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Descriptions.** Thirteen objects listed in Setup, such as Search Terms, Exchange Rates, Record Shares and Delivery Log, say what the page governs and whom or what it affects, in all eleven languages. The Approval Delegations description stays as it was.
+  - **Empty states.** An empty page says when it is needed or when to come back to it, in place of the general sentence about approvals, shares and invitations, which was wrong for most of these pages.
+  - **New list views.** `sys_search_term` declares `all_terms` and `sys_knowledge_sync_state` declares `all_sources`, with the columns their lists already showed, so that they can carry an empty state.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 27538f2: fix(messaging): a recipient named by email is found in any letter case
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A recipient of a `notify` step, of any other notification, and the `escalateTo` of an approval step whose escalation only notifies, given by email, names the account that carries the address, whatever the letter case. `Mail@Example.com` named nobody where the account was `mail@example.com`: an inbox step failed, a computed address failed on email too, and a step that names both channels sent the mail and left the inbox empty.
+  - An account spelled exactly as written comes first, then the one stored in lower case, as sign-up stores every address. An account stored in mixed case is sure to be found by its exact spelling only, as before.
+  - An address no account carries is answered as before. Where the notification belongs to an organization, an address of a user outside it gets the same answer as one nobody holds.
+  - The addresses of one notification are read together instead of one by one, so a step with many recipients is faster.
+  - An approver from a `field` or an `expression` given by email now follows that person's out-of-office delegation, as a `user` approver does.
+  - `@objectstack/core` exports `accountIdsByAddress` and its type `AccountsByEmailRead`: which account each address of a list names for a recipient.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- 6297f4d: feat(approvals,app-shell): Home tells a submitter that an approver is waiting for their answer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an approver asks for more information, the person who submitted the request now sees it on Home, in a section "Waiting for your answer" that opens the request. Before, only a notification said so. The section goes away when they reply, or when the request ends.
+  
+  `sys_approval_request` has a new read-only column, `info_requested_at`: when an approver last asked for information that has not been answered yet. The approvals service writes it. A reply of the submitter clears it, and so does every end of the request: a decision, a recall, a send back or a cancellation. Requests that were open before the upgrade have no value until the next question.
+- 50c00ff: feat(approvals,auth)!: a banned person is no longer asked to approve
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says who a banned approver's slot goes to
+  
+  **BREAKING** for a caller that hands a request to a banned person, and for a step that counts on one: see below. An approval step that opens leaves out anyone whose ban is in force, whichever entry names them: a user, a record field, an expression, the submitter's manager, a team, a department, a position, a queue or a membership level. They cannot sign in, so their slot waited for good. When nobody is left, the step's `onEmptyApprovers` decides, and the administrators it may open on are read the same way. A delegate the banned person set is still asked. A ban changes no request that is already open; a later renewed look-up of its approvers leaves the person out.
+  
+  **A step that asks everybody then asks one person fewer**, and a `minApprovals` larger than the number of slots left is lowered to that number. One case waits instead: a team, a department, a position or a membership level whose people are all banned, beside other approvers, keeps its slot as one nobody is in does, and a step that needs it waits until an administrator reassigns it or the position gets another holder. To keep a second signature, name somebody else before or after the ban.
+  
+  **Reassign now refuses a banned person** with `VALIDATION_FAILED` and says so; before, it accepted them and the request waited on somebody who cannot sign in. A decision output that names a banned member of the request's organization is refused too, and an escalation that leads only to banned people keeps the approvers and tells them. To hand a request to that person, end the ban first.
+  
+  **Set Manager** still accepts a banned person. `POST /api/v1/auth/admin/set-user-manager` then answers `data.outcome: 'manager_banned'`, and the console shows a warning instead of "Manager updated".
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: every approver entry stays valid as written, and who is asked depends on which people are banned when a step opens, which no rewrite of the source can answer. -->
+- 6835206: fix(approvals)!: an app's automation no longer writes an approval request directly
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — the automation skill already tells an author never to write `pending_approvers`
+  
+  **BREAKING** for an app whose flow, hook, action body or scheduled job runs as the system and updates a `sys_approval_request` row. An update of an approval request by app automation that runs as the system is refused, whatever field it writes: `403 PERMISSION_DENIED`, and nothing is written. The `message` names the step to use, and the `userMessage` tells the person who set it off, in their language, to open the request.
+  
+  **What an app does.** To hand a waiting approval to somebody else, use the `approval_reassign` step in a flow:
+  
+  - FROM `{ type: 'update_record', config: { objectName: 'sys_approval_request', filter: { id: REQUEST }, fields: { pending_approvers: 'NEW' } } }`
+  - TO `{ type: 'approval_reassign', config: { to: 'NEW', from: 'OLD' } }` in a flow that runs on the record under approval
+  
+  A hook, an action body or a job does the same by leaving the hand-over to such a flow. A person approves or rejects on the request itself. To keep a value of your own about an approval, store it on your own record.
+  
+  - **Not changed:** the `approval_reassign` step, the actions on a request, the platform's own writes, and the delete of a record that a request refers to.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is a runtime write by an app's automation to the approval engine's own table -->
+- dcb7334: fix(approvals)!: a reassign that names an approver who is no longer waiting is refused, and never replaces the whole list
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes `from` on a reassign
+  
+  **BREAKING** for a caller of `POST /api/v1/approvals/requests/:id/reassign` that acts as an administrator or the system and sends a `from` that is not on the request's list of pending approvers. That call used to replace every pending approver with the one person in `to`. When two administrators handed over the same approver, the second call took the other approvers off the request. It is now refused `409 INVALID_STATE`, and nothing is written. Its `userMessage`, in the reader's language, says to reload the request.
+  
+  **What a caller does.** To move one approver, reload the request and send a `from` that is still in `pending_approvers`. To hand over the whole request, FROM `{ from: 'ANYONE', to: 'NEW' }` TO `{ to: 'NEW' }`: leave `from` out.
+  
+  - **Not changed:** a reassign without `from`, which the Console sends, works as before, also for a request that waits on nobody. An approver who names a place they do not hold still gets `403 FORBIDDEN`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a reassign call that names an approver who is not waiting -->
+- 31cda85: fix(approvals): a notice to the submitter no longer calls the record theirs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A person who submits a record on behalf of somebody else was told "Your Expense Report … was approved." The notice now names the record alone: "Expense Report … was approved." The same goes for a rejected record, one over the revision limit, one sent back for revision, one whose approval stopped between two steps, and one nobody can approve yet, in all eleven languages. Who receives a notice, and when, does not change.
+  
+  An app that matches the text of these notices must match the new sentence. An app that words them itself (`outcomeNotice: 'flow'`) is not affected.
+- dc2de45: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(approvals): an approval history entry is titled by labels, in the reader's language
+  
+  The record title of `sys_approval_action`, which heads each card of Setup's Approval History on a phone and an entry's own page, joined the stored action value and the step's machine name: `approve · dual_signoff`. It now names the action by its option label and the step by the label its author gave it, each in the reader's language where a translation exists. A row with no step label still shows the step's machine name.
+  
+  The step's label and the platform's own notes on an entry are now also translated on a read that expands the request, which is how the console reads the list and the record page. Such a read served the stored text before.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

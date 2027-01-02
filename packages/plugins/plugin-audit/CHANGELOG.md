@@ -1,5 +1,340 @@
 # @objectstack/plugin-audit
 
+## 19.2.0
+
+### Patch Changes
+
+- 41da329: refactor(core,objectql,plugin-security,plugin-sharing,service-knowledge,service-storage)!: the branches of the retired tenancy posture `group` are gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one optional input of an exported function of `@objectstack/core` and the branch that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that calls the code itself. `TenantLayer0Input` of `@objectstack/core` has no `accessibleOrgIds` any more, and `computeTenantLayer0Verdict` no longer answers `organizations`. Fix: delete `accessibleOrgIds` from the call. Under `single` and `isolated` it was never read, so the answer stays the same.
+  
+  Nothing changes for a deployment. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before, and `single` and `isolated` answer as before. A host that registers a `tenancy` service of its own and lets it answer `group` now gets the rule of `isolated`: the active organization. On such a host an API key that names no organization is refused with `organization_required`, and `servedOrganizations` answers the active organization alone. Fix: answer `isolated`; "Moving a `group` deployment" in the tenancy modes page says what to do with the organizations.
+  
+  The adapter contract of `@objectstack/service-knowledge/testing` runs its organization case under `isolated`, no longer under `group`. An adapter that passed before still passes.
+- fdda891: feat(service-messaging): a notification can be sent to the members of an ownership queue
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `notify` step could not name a queue, so a record parked in one told nobody: its members found new work only by opening the list. Two recipients now reach them:
+  
+  - `queue:NAME`: the members of that queue, one an app declares or one the organization made in Setup. Studio's recipient picker has a **Work queue** type that lists both.
+  - `queue_of:OBJECT:ID`: the members of the queue that record sits in, for example `{ dialect: 'cel', source: "'queue_of:crm_case:' + record.id" }`. A record that has an owner sits in no queue, so it names nobody.
+  
+  Each member gets one message, whichever member row (user, position, team, business unit) makes them one, and only members of the notification's own organization get it. A member row that names no such person (an address, a deleted user) is left out and logged. An empty queue and a name no queue has reach nobody, with a line in the server log, and do not fail the run; a member list that could not be read is logged as a failed read. Without `@objectstack/plugin-sharing` there are no queues, and the log says so. Nothing is sent unless a flow asks for it.
+  
+  Before, `queue:` and `queue_of:` were no selectors: the text was taken for a user id that no person has. A comment that mentions one still notifies nobody.
+  
+  For code that calls `emit()`: `callerPackageId` is a new optional member of `EmitInput`, the package a `queue:NAME` is read from when two packages declare a queue of that name. A `notify` step of a packaged flow sends it. `MessagingServiceContext` and `RecipientResolverOptions` take an optional `getOwnershipQueues`.
+- c3d6cf3: feat(plugin-security)!: an app's automation adds rows only to an append-only object its own app owns
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #47653
+  
+  <!-- adr-0087: registered app-automation-append-only-insert-refused -->
+  
+  **BREAKING.** A flow with `runAs: 'system'`, a hook that runs as system, an action body or handler, or a job that inserts into an object declared `managedBy: 'append-only'` which its app does not own is refused.
+  
+  - FROM: the row was stored, and the server logged `[Security] Deprecated: inserting into …` once per kind and object.
+  - TO: `403 PERMISSION_DENIED`, as for a change or a delete of such a row. The refusal says what the automation may not do and what to do instead, with one `details.reason`, `not_own_ledger`. The server log names the owner.
+  
+  It covers the platform's ledgers (`sys_audit_log`, `sys_activity`, `sys_email` and their siblings), another package's ledger, and code the platform cannot attribute to an app: an action handler or a hook that host code registers, a flow registered from code with no source, and a run that waited and goes on, after a restart, with an older version of its flow.
+  
+  Not changed: an app's inserts into its own ledger, a write by a person, reads, and the rows the platform itself writes, the audit row of the automation's writes included.
+  
+  A refused insert ends the body like any other refused write. An action answers 403, a job run is recorded `failed`, a flow run fails at that node, and a hook rolls back the write that fired it.
+  
+  Before you upgrade, search the log of a 19.1 server for `[Security] Deprecated: inserting into`. Fix for each line:
+  
+  - mail: `ctx.email.send` instead of a row in `sys_email`;
+  - a timeline entry: `ctx.activity.append` instead of a row in `sys_activity`;
+  - a record of your own: declare an append-only object in your package and insert into that;
+  - another app's ledger: call an action or a flow of that app;
+  - an action, a hook, a job or a flow stored in the environment that writes to a ledger a package ships: call an action or a flow of that package, or declare a ledger for the rows in the same package of the environment as the body;
+  - a handler or hook registered from code: declare it, with its `body`, in the package that owns the object.
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a8a5983: feat(plugin-audit): a mention and a reply notice name the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The title of a mention notice and of a reply notice now ends with the title of the record: "Ann mentioned you: Acme renewal". The inbox, the desktop notification and the subject of the e-mail all show it.
+  - Each recipient reads only a title they may see. Without one (the title field is hidden or masked for them, the title is empty, or the check failed) the notice reads as before.
+  - The title is the one at the time of sending. It does not change afterwards.
+  - A comment on a file names the record the file is on. The new message key is `messages.commentNoticeOnRecord`, in all 11 languages; your own wording of the other notice titles stays in use.
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- 62a49ab: Clause-②: no
+  Metadata-protocol: none
+  
+  On a remote libSQL database (`libsql://…`), the dry run of a migration that touches sealed rows, and `os audit verify`, now run.
+  
+  Before, these ended at their start with `Deferred schema DDL is not supported by the Turso REMOTE transport`, while `--apply` of the same migration ran:
+  
+  - the dry run of an `os migrate` command that would write a record of an object with `lifecycle.seal`, such as `os migrate owning-companies` and `os migrate blank-single-values`;
+  - the dry run of `os migrate audit-key-material`, `audit-mail-bodies`, `audit-metadata-bodies` and `audit-side-copies`;
+  - `os audit verify`, which exited 2.
+  
+  Each dry run now writes nothing and counts the rows that `--apply` then rewrites, amends or refuses. On such a database a run says that the schema sync was skipped, and the `--json` document of the four `audit-*` commands and of `os audit verify` carries `schemaSync: 'skipped'`. `--apply` still brings the tables it rewrites up to date first, and the message says that the counts leave that work out.
+  
+  An `--apply` run that is refused because the database offers no session lock no longer touches the tables first. Before, it could already have rewritten a stored `updated_at` to another spelling of the same instant while it said that nothing was changed. This holds for a local SQLite database too. The two refusals of the audit seal lock now speak of the rewrite and its rows, because the command around them may have added a table or column first.
+- cfbcd7e: feat(setup): expert pages move into the folded Integrations & Developer group, and the first-run checklist names two more steps
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new administrator met pages such as Search Terms and File Storage among the everyday ones, while the checklist on the first page did not mention positions or a first app.
+  
+  - In Setup, Search Terms, Knowledge Sync Status, Data Retention and File Storage now sit at the end of **Integrations & Developer**, which starts folded. Their addresses, permissions and conditions are unchanged, so links and bookmarks keep working. Messages and docs that name the menu path say the new one.
+  - The first-run checklist has an optional row **Assign positions to colleagues**. It is done once a member who is neither owner nor administrator holds a position. Its button opens Positions for an administrator who can open that page, and Users for one who cannot.
+  - The checklist on a deployment you run yourself has an optional row **Install or build your first app**, which the hosted edition already had as a required row. Its button opens the marketplace, and is shown only to an administrator the marketplace page is open to.
+  - An administrator who can open App Studio reads one line at the top of the checklist on what Setup and App Studio are each for.
+  - An administrator who finished or hid the checklist does not get it back.
+  - `@object-ui/i18n` adds `console.firstRunChecklist.purpose` and `console.firstRunChecklist.assignPositions`, in every console language.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 88eaf1e: fix(plugin-audit): an @mention or reply notification is titled in the app's own language when nobody set one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In an app that declares `i18n.defaultLocale: 'zh-CN'`, where nobody saved a language under Localization, the
+  notification a person got for a mention in a comment, or for a reply to their comment, was titled in English: the
+  writer took the platform's `en-US` placeholder for the organization's choice. The title is now in the organization's
+  language: the Localization setting when somebody set it (a saved `en-US` included), else the app's declared default.
+  An app that declares no default reads as before, and a host's own `getLocale` resolver is still asked first.
+- 1d21d09: fix(plugin-audit): an @mention or a comment reply is announced in the language the recipient chose
+  
+  The title of a mention or reply notification, in the inbox and as the e-mail subject, was written in the organization's language for everyone. It is now sent with its catalog key, so the messaging service renders it per recipient: in the person's own language (`sys_user.locale`), else in the organization's (the Localization setting when somebody set it, else the app's `i18n.defaultLocale`), as before. Two people named in one comment each read their own language.
+  
+  A host that passes `AuditPluginOptions.getLocale` keeps the last word: where its resolver answers, the title is in that language.
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [01c9835]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/plugin-hono-server@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

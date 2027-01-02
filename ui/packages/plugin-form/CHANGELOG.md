@@ -1,5 +1,385 @@
 # @object-ui/plugin-form
 
+## 19.2.0
+
+### Patch Changes
+
+- 9de7b35: A tabbed form and a wizard no longer show an empty tab or step for a section whose every field the person may not see.
+  
+  - The step numbers, "Step 1 of 2" and the last step's Create button follow the steps that are left. A tab that names a field group follows the same rule.
+  - A section its author left without fields stays. A wrong field or group name stays visible to people with Setup or Studio access.
+  - When every section is closed to the person, the form shows its buttons only, as a form with plain sections does.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- aa7ddab: fix(ui): a required field that a new record opens with a computed default can no longer be saved empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a form that creates a record, a field that is `required` (or whose `requiredWhen` holds) and has an expression as its `defaultValue`, such as `today()`, is marked as required when the form works the default out. A person who clears it gets the "is required" message, as with a fixed default. Before, the field had no mark, and a cleared one was filled again by the server without a word.
+  - It holds for every form that shows such a default: New in a dialog, drawer, tabs, wizard or page, a create opened by an action, quick create, a flow screen and a form block on a page.
+  - A default the form cannot work out, such as `NOW()`, stays the server's to fill, with "Set automatically when saved." under the field. A default that comes out empty is judged as before. Forms opened at `/forms/:name` and `/f/:slug` show no computed default and are unchanged.
+  - The server and the import are unchanged: a missing value is still filled from the default.
+  - An app that wants a default as a suggestion only leaves `required` off the field.
+- 6df145f: fix(form): a refused submit shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A record form no longer shows the browser's message bubble. One submit now writes every error the form can judge under its field, moves focus to the first one, and says beside the Save button how many fields are left to fix. This covers full pages, dialogs, drawers, wizards and forms with line items.
+  - Text a number box cannot read, too many decimal places and a color that is not a hex code are refused under the field. An edit with such text is not saved, so the stored value is kept.
+  - A server's reason stays under a field nobody has changed while other fields still have errors.
+  - `@object-ui/components` exports `FormErrorCount` and `FormErrorCountContext`, for a host that draws the Save bar outside the form.
+- 6f306be: fix(studio): six small cases in the object editor and record forms
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Validation rules.** A new rule's API name follows its display name, or its message when it has no display name, until someone edits the API name. The example in the message box fits the rule's type.
+  - **Layout designer.** A field that is hidden on every form carries a **Hidden** badge and is dimmed on the canvas.
+  - **Section columns.** The column setting of a section says that it applies to the record page, and that create and edit forms choose their own width.
+  - **Dataset save.** Saving a dataset no longer opens a notice about a missing description or synonyms for AI questions. The tip is beside the inputs it is about.
+  - **Save conflict.** When someone else saved the record first, the dialog names the fields they changed. Record forms and the record page also offer **Load their version** beside keeping your own.
+- 01c9835: fix(messaging): notification templates and quiet hours start from the organization's language and time zone
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A new notification template opens in the organization's language (Setup → Localization, else the app's `i18n.defaultLocale`) instead of always in English. A template saved with no language, from the form or through the API, is stored in that language too. Templates already saved keep the language they have.
+  - New quiet hours open on the organization's time zone and save it. Quiet hours already saved with no zone are still read as UTC.
+  - The help on the notification template and notification preference forms no longer shows placeholders, JSON, machine names or `false`, in all 11 languages.
+  - With no mail provider set up, the banner on Setup → Email says what the "Send test email" button does: it uses the provider chosen below and sends nothing while none is chosen. It used to say test mail was logged.
+  - `GET /auth/me/localization` also answers `organizationLocale`, the organization's own language beside the caller's `locale`, or `null` when none is known. `useLocalization().organizationLocale` reads it.
+  - In a create form, any required text field with `widget: 'locale-tag'` and no `defaultValue` opens on that language.
+- ae00e2e: Create form: a field whose computed default comes to nothing no longer says "Set automatically when saved.".
+  
+  A default such as `'some_position' in current_user.positions ? current_user.id : null` is worked out as the form opens. For a person without that position the field is rightly empty, but the form still promised a value, and the save stored none. The line is now left out wherever the form worked the default out and the save would leave the field empty too. That includes a default that cannot be evaluated over the values the form holds; the line comes back if a change gives it a value and the person clears the field.
+  
+  A default only the server can answer, such as `NOW()`, keeps the line. Which fields are required is judged as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- b0f0e2c: Clause-②: no
+  Metadata-protocol: none
+  
+  Saving a record that holds a file no longer fails when the file was not changed. The edit form sent the file's details back where the server takes only its id, so pressing Update with nothing changed answered "invalid file value". Adding a file to a field that holds several, or removing one of them, failed the same way. All form layouts (simple, modal, drawer, tabbed, wizard) and the lines of a master-detail form now send the id.
+- 3b24f7f: fix(plugin-form): a tabbed form with child lines no longer shows an empty tab for a field group the reader may not see
+  
+  A tab that names a field group of which the reader may see no field was left out of a tabbed form, but not when the form also had child lines (`subforms`): a member then found an empty tab named "Tab 2". The tab is now left out there too. A tab whose group name is wrong stays visible to a reader who is served the whole definition, so its author can find the mistake.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 719a504: fix(console): a form page leaves out a tab or step whose every field is withheld from the reader
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A form opened at `/forms/:name` no longer draws an empty tab, wizard step or card for a section when the reader may not see any of its fields, whether the section lists them or names their field group. A section its author left empty stays, and so does a wrong field or group name for an author.
+  - `GET /api/v1/forms/:slug` leaves out a section when none of its fields can be served to a public form (lookup, master-detail, user and server-managed fields). It used to send the section with `fields: []`. A section authored without fields is still sent, and what the submit accepts is unchanged.
+  - `@object-ui/plugin-form` exports `unresolvedGroupHandoff` and the type `UnresolvedGroupHandoff`, from the package root and from `/core`.
+- c559465: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Adding or removing one file of a list on the record page was refused with "invalid file value". The page sent the files it kept as they were read, with their name and size, where the server stores a file's id alone. The page now sends the ids, in the editor opened on the field, in the edit of the whole record and in the record overlay. Copying a line that holds a file, in the edit form of a stored record, was refused the same way and is saved now.
+  
+  `@object-ui/fields` exports the function that does it, `withStoredFiles`, and the record forms use the same one.
+- 0151091: fix(console): an owner an object declares hidden is no longer named on its edit form and record page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object that declares `owner_id` with `hidden: true` still had its owner named in two places: a line above the fields of the edit form, and the "System information" group (or the one-line footer) of the default record page. Both now leave the owner out, as the form and the page already do for every other hidden field.
+  
+  With the line, the Change Owner button beside it leaves the edit form too. Change Owner stays in the record page's menu, for the people who may transfer the record. An `owner_id` the object does not declare, or declares without `hidden`, is shown as before. `hidden` is about what is drawn, not about access: whoever may read the field still gets it from the data API.
+- 33b2c23: A child table that a field group places now follows the group's `visibleWhen` in the create and edit form, as the group's own fields do. Lines already typed are still saved when the table is hidden. The record page no longer shows a developer note about bulk writes above the save bar while you edit.
+- 5b00c24: fix(app-shell): the browser's Back asks before it closes a record form with typed input
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new or an edit form that opens over a page closed on Back with no question, and what was typed in it was gone. Back now asks *Discard changes?*, as the form's close button and Escape do. *Keep editing* leaves the form, its input and the address as they were, and the next Back asks again. With one window over another, only the top one asks. A form with nothing typed in it closes at once, as before.
+  
+  `ModalForm` takes a new optional prop, `onCloseGuardChange`. It tells the host when closing the dialog would ask first, and hands it the function that puts the question. Without it nothing changes.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- 28e9d71: fix(ui): a form that says the record cannot be created no longer creates it
+  
+  With New closed on an object that has inline child lines, or for a person without the create grant, the form said that the record could not be created and locked its header, but **Add line** and **Save** still worked and stored the record. The form now offers neither. The same holds on the edit side: where the record cannot be edited, its lines are read-only too and there is no Save.
+  
+  The typed `/new` address of an object whose New is closed now opens the object's list, as `?form=new` already opened no form.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 540ddcb: feat(app-shell): an approval delegation with no end date says whose approvals go to whom before it is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Saving an approval delegation (Account → Inbox → Out of Office) with the end left empty used to store it at once, and it then rerouted every new approval until somebody noticed. The form now asks first: "From now on, every new approval assigned to Alice personally goes to Bob, until you end this delegation." Where the delegation starts later, it says from when. **Save without an end date** saves it; **Set an end date** saves nothing, keeps what was typed and puts the cursor in the end field.
+  - It asks on a new delegation, and on an edit that clears the end. Editing another field of a delegation that already has no end asks nothing. Nothing changes for the data API.
+  - `@object-ui/plugin-form` exports `FormSaveQuestionContext` (also from `/core`), with the types `FormSave`, `FormSaveQuestion`, `FormSaveQuestionHost` and `FormSaveQuestionProps`: a host can put a question before a record form saves. `ObjectForm`'s own layout and `ModalForm` ask it, on create and on edit. Without a host no form changes.
+  - A create form placed on a page clears itself after a save. It now keeps what was typed when its submit wrote nothing because the person went back to the form.
+- 69dde70: fix(plugin-form): after a save of one line grid, the other lists on the record page show what the save changed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A hook on the lines of one `record:line_items` may create, change or delete rows of another object shown on the same record page. After Save, the other line grids and related lists kept their old rows until the page was refreshed, and an edit there ended in a save conflict or "record not found". The page now reads its lists again after such a save, as it does after an action. Lines typed and not saved in another grid stay.
+- 8741bf4: fix(plugin-form): a form placed on a record page asks before what is typed in it is lost
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An `object-form`, `view:form`, `object-master-detail-form` or `embeddable-form` on a record page now takes part in the page's unsaved changes, as `record:line_items` does. With something typed and not saved, going to another page by a link or a menu entry asks "You have unsaved changes. Are you sure you want to leave?", the page's own Edit asks first, and the actions on the record wait. Before, the page was left at once and the input was gone.
+  - Saving or cancelling the form, or typing the old value back, ends the question. A save the server refuses keeps it.
+  - Forms in a drawer or a dialog are unchanged: they ask when they are closed.
+- a6d7a1c: fix(console): a line table, a dialog and a timesheet no longer send an amount with too many decimal places
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) was still sent from a line table, from the dialog of an action, from the dialog that asks for required fields and from a timesheet. Each now says how many places the amount takes, keeps what was typed and sends nothing.
+  - In a line table the sentence stands under the line, and no line is saved until that one is corrected or removed: on a form with lines, in the lines of a record page, and in the page's own edit state.
+  - An amount stored with more places is never refused while it is left as it is, and neither is a dialog's default or the default of a new line nobody has edited. An amount whose record names no currency is not limited. Nothing is rounded.
+  - A form that pins its section navigation to the top no longer hides the reason a save was refused behind it.
+  - `@object-ui/fields` exports `lineAmountRefusals` and `refusedLinesText`, the same rule over the lines of a table. `BodyTableEditHandle` of `@object-ui/plugin-form` gains `refusedAmounts()`.
+- 45bc6f2: fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A number, currency, percent, formula or summary field that declares a `nullLabel` ("Unlimited" on a credit limit nobody set) now shows that word on kanban and gallery cards, in the submitted, changed and current values of an approval request, in the cells of a line table that are not typed in, and on the page a share link opens. They showed a dash, a blank box, or left the field out.
+  - `GET /share-links/:token/resolve` serves the word as `fields.NAME.nullLabel`, in the request's language, only for a field the shared record already shows. `ShareLinkFieldDisplay` of `@objectstack/types` has the new optional member.
+  - Only a stored `null` shows the word. A value the answer does not carry and a line that is not saved yet stay as they were, and filters, sums and exports still read `null`.
+- 78ab109: Clause-②: yes (widening)
+  
+  Metadata-protocol: none
+  
+  Editing a record while somebody else adds, edits or removes one of its lines no longer ends in the "Save conflict" dialog. Saving a line works the parent's roll-up summary totals out again, which moves the parent's version, so the edit was refused although nobody had changed the record. The edit forms, the record page's inline edit, the form page and a save with lines now save on the new version when only totals, and the calculated fields and home amounts that follow them, have moved. A change of any other field still opens the dialog.
+  
+  Limit: a change of a field the person saving may not read is not seen, because neither copy of the record carries it. Editing a cell in a list still asks, as before.
+  
+  `@object-ui/core` exports two functions for this: `versionPastMovedTotals`, which reads a refused save and answers the version to send it on again, or `undefined`; and `writePastMovedTotals`, which runs one guarded write that way.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [b66f79f]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

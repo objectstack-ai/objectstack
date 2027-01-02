@@ -1,5 +1,524 @@
 # @objectstack/platform-objects
 
+## 19.2.0
+
+### Minor Changes
+
+- dd23f16: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A package that reads an organization's directory can now create its people and follow those who leave, through one door in the server process: `directoryDoor()` of the `auth` service (ADR-0166 D8). No sync ships with it. Without one, only the removal of a link changes: it leaves the record described below.
+  
+  - The door creates a person together with their link to a sign-in provider that declares `linkByIdentity`, and gives them no password and no permission. It puts a link on hold, disables and restores people, and refuses what the record says it must.
+  - Signing in through a link on hold is refused with the new code `SIGN_IN_METHOD_HELD`, and the sign-in page says to ask an administrator. A link on hold no longer counts as a way to sign in: unlinking the only other one is refused, and the protection of the last administrator does not count it.
+  - `sys_user.ban_cause` has a new value, `directory_sync_disabled`. `sys_user` and `sys_account` gain hidden, read-only columns for what the door has to know: `ban_ended_at`, `ban_lifted_at`, `directory_disable_lifted_at`; `held_at`, `held_by`, `hold_notice_at`, `hold_return_from`.
+  - Removing a link of such a provider, by an unlink, a reset (`os user set-password` too) or a deletion, leaves a keyed digest of the directory's id behind, so that a sync does not create the person again. Where there is no crypto key to make it with, or `os user set-password` does not find the key the server uses, the link is removed all the same, and a sync creates nobody for that provider until the server has a crypto provider and a platform administrator drops the records it cannot read. The ids recorded under the server's own key stay removed. The dropped ones are forgotten, so after a drop the door refuses what the sync would create by itself until a platform administrator has confirmed a new list.
+  - While a declared sync is on, minting a SCIM credential is refused with `409 RESOURCE_CONFLICT`.
+
+### Patch Changes
+
+- 24c595b: Clause-②: no
+  Metadata-protocol: none
+  
+  Two business units can no longer be stored as each other's parent in two cases that were still open.
+  
+  - Seed data. An app or a package whose seed data puts two units under each other is refused while the server starts, with the sentence a person gets. The server starts and both units are stored. The parent that closes the loop is left empty, and the log says so at `error`. The refusal was in force only after the start, so such a loop was stored without a word.
+  - Two changes at the same moment. Where the database has row locks (PostgreSQL, MySQL), a change of a unit's parent waits for another one in the same organization. The one that comes second is judged against the tree the first one left, and is refused with `400 VALIDATION_FAILED` on `parent_business_unit_id` when it would close a loop. Before, both were stored.
+  
+  If your seed data holds such a loop: on a new database the start logs the refusal, and one of the units has no parent. A database that has the loop already starts as before and keeps it, because a unit that is there is skipped or saved with the parent it has. To repair it, set Parent Business Unit of one of the two units to a unit that is not below it, or leave it empty, and take the same parent out of the seed data.
+  
+  A save that leaves the parent alone sends no more statements than before, and neither does a change of parent: the lock on the organization was already taken in the same write, only after the check.
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 8296b7c: docs(fields): the help of "Show Name When Unreadable" names the platform records it does not cover
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The help under a lookup or user field's "Show Name When Unreadable" (`referenceNameVisible`) said that a reader sees the referenced record's name even when they may not open that record. For a record of some platform tables that reader sees `Record #` and the id, with the setting on too. The help now says so and names them: the activity stream, comments and their reactions, attachments and their versions, sent and received mail and its links to records, in-app notifications, and a person's devices and chat-workspace links. It changes in the field form (all eleven languages) and in Studio's field panel (English and Chinese). What the server answers is unchanged.
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- 3287297: fix(setup): the approval menu entries are named as the pages they open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup's entry for `sys_approval_request` reads Approval Requests (was Requests), and 审批请求 in Simplified Chinese (was 审批申请), as its page and the rest of the product do. Spanish and Japanese say the whole name too.
+  - Setup's entry for `sys_approval_delegation` reads Approval Delegations (was Delegations (OOO)). The nine languages that carried a bracketed addition drop it.
+  - The menu search still finds both entries by their former names, and says so. In Chinese it now shows the whole former name of the delegations entry, 审批委派（外出）, where it showed 外出.
+- 2db828a: fix(setup): the sessions menu entry is named as the page it opens
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup's entry for `sys_session` reads Sessions (was Active Sessions), and 会话 in Simplified Chinese (was 在线会话), as its page does. The page also lists revoked sessions. All 11 languages change.
+  - The menu search still finds the entry by its former name, and says so.
+  - The Account app's Active Sessions entry and the Active Sessions tile of the system overview keep their names.
+- 9d3e216: fix(setup): a Setup page is titled as its menu entry, and a session's revoke reason reads in words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The pages behind Standard Unit Decimals, Delivery Log, Notification Events and Webhooks carry the menu entry's name in all 11 languages. In English the plural labels change: `sys_standard_unit_setting` is "Standard Unit Decimals" (was "Standard Unit Settings") and `sys_notification_delivery` is "Delivery Log" (was "Notification Deliveries"). Six Spanish menu entries and the Japanese Search Terms entry take their page's spelling.
+  - `sys_session.revoke_reason` is a read-only select with the 12 values the server writes, so the list and the record show "Ended by the user" instead of `user_revoked`. Stored values do not change, and the schema comparison reports no difference for a column an earlier version created. A new filter on this field offers "in" and "not in" instead of the five text matches (contains, contains ignoring case, does not contain, starts with, ends with). A filter saved with one of those keeps it and returns the same records.
+  - Chinese help on the platform's objects and forms, and the notes that say why the default currency is locked or not set, call it 默认货币 (預設貨幣), as the setting does. One validation message about money values still says 默认币种.
+  - Help texts on the platform's objects and forms and in the console name Setup, and in Chinese App Studio, by the name the menu shows in that language. The Chinese description of the full access administrator permission set does so too.
+  - The recycle bin shows its records as cards where the table does not fit, such as on a phone, so Restore is on the screen.
+- bf7eb47: fix(platform-objects): a business unit's page opens with its members and sub-units
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The record page of a business unit showed one tab for every object that points at a unit, in registration order, so an app's own records stood before the people, and two tabs looked like the list of people. The page now opens with **Members**, **Sub-units** and **Users with This Primary Unit**; every other list follows them. Members holds every membership and is where people are added; the users list holds those whose primary unit this is, and stays the one a person without access to memberships sees.
+- 818cffa: Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's **Delivery Log** and **Notification Events** show the title of each notification, on a wide screen and on a phone, so notifications that share a topic can be told apart. It is computed from what each row already holds, so older rows show it too, and a reader who may not see the row's payload does not see the title.
+  
+  In Studio, a notify step you add to a flow starts with a topic (the field *Category*): the flow's name, then `NAME.2`, `NAME.3` for further steps of the same flow. A notification template or a notification preference can then choose that one notification. You can change the topic, or clear it to send under `notify` as before. Steps that exist are not changed, and the default of a step with no topic stays `notify`.
+  
+  A preference that turns off `notify` does not cover a new step, because the step no longer sends under it.
+- 75a9c93: fix(setup): the queue, assignment rule and approval history pages name things the way a person reads them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A queue's record page lists its members by name. It showed the stored id of a position or a person, where the member list page showed the name. Every related list now hands its cells the row they stand in, as the grid does.
+  - The object picker of an assignment rule lists the apps' own objects first and the platform's after them. `DataSource.getObjects()` answers `isSystem: true` for an object the registry marks as the platform's.
+  - Setup's menu entry for `sys_approval_action` and the page it opens carry one name in every language: Approval History, where the menu said Action History and the page Approval Actions.
+  - **Acting As** (`sys_approval_action.acted_as_label`) is empty when a person acted for themselves. It repeated the person's own name on every such decision. It still names a slot that is not the person's own, such as a position, and `acted_as` is unchanged. Rows written before this release keep the name they hold: an approval history is not rewritten.
+- cfbcd7e: feat(setup): expert pages move into the folded Integrations & Developer group, and the first-run checklist names two more steps
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new administrator met pages such as Search Terms and File Storage among the everyday ones, while the checklist on the first page did not mention positions or a first app.
+  
+  - In Setup, Search Terms, Knowledge Sync Status, Data Retention and File Storage now sit at the end of **Integrations & Developer**, which starts folded. Their addresses, permissions and conditions are unchanged, so links and bookmarks keep working. Messages and docs that name the menu path say the new one.
+  - The first-run checklist has an optional row **Assign positions to colleagues**. It is done once a member who is neither owner nor administrator holds a position. Its button opens Positions for an administrator who can open that page, and Users for one who cannot.
+  - The checklist on a deployment you run yourself has an optional row **Install or build your first app**, which the hosted edition already had as a required row. Its button opens the marketplace, and is shown only to an administrator the marketplace page is open to.
+  - An administrator who can open App Studio reads one line at the top of the checklist on what Setup and App Studio are each for.
+  - An administrator who finished or hid the checklist does not get it back.
+  - `@object-ui/i18n` adds `console.firstRunChecklist.purpose` and `console.firstRunChecklist.assignPositions`, in every console language.
+- a83771c: feat(setup): the pages the system keeps say what they govern and when they are needed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Descriptions.** Thirteen objects listed in Setup, such as Search Terms, Exchange Rates, Record Shares and Delivery Log, say what the page governs and whom or what it affects, in all eleven languages. The Approval Delegations description stays as it was.
+  - **Empty states.** An empty page says when it is needed or when to come back to it, in place of the general sentence about approvals, shares and invitations, which was wrong for most of these pages.
+  - **New list views.** `sys_search_term` declares `all_terms` and `sys_knowledge_sync_state` declares `all_sources`, with the columns their lists already showed, so that they can carry an empty state.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- c221ed3: A skill can mark a bound tool as one it can do without, so an MCP connection that lacks it is still offered the skill.
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A skill's prompt is withheld from an MCP connection that does not serve every tool the skill binds. That also withheld a skill that only prefers a tool: one that binds `search_knowledge`, which MCP lists only where an embedder is configured, was offered by no connection of a default installation.
+  
+  `optionalTools` on a skill names the entries of its `tools` the skill can do without:
+  
+  ```ts
+  defineSkill({
+    name: 'handbook_qa',
+    label: 'Handbook',
+    instructions:
+      'To find an article: if search_knowledge is in your tool list, search with it. '
+      + 'Otherwise call query_records on help_article with words from the question.',
+    tools: ['query_records', 'search_knowledge'],
+    optionalTools: ['search_knowledge'],
+  });
+  ```
+  
+  - **The offer.** `prompts/list` and `prompts/get` offer the skill where only marked tools are missing. A missing tool that is not marked still withholds it, and the withheld message names only such tools.
+  - **`tools` is unchanged.** It stays the whole binding. An entry of `optionalTools` that is not in `tools` is refused, and so is `get_record_context` on a skill that sets `context`, whose prompt tells the model to call it.
+  - **`os validate`.** `ai-skill-tool-unresolved` no longer warns that no MCP connection serves a marked tool. A name that resolves nowhere is still reported.
+  - **Studio.** The skill form has an Optional Tools row.
+  
+  A skill without the key is offered exactly as before. `optionalSkillTools` (`@objectstack/spec/ai`) reads the marks off a skill.
+- 67b6eda: fix(objectql)!: a record without a company gets the company of its first owner
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up owed — `skills/objectstack-data/references/examples-objects.md` says that the company is written "once, at create"
+  
+  <!-- adr-0087: registered owning-company-filled-at-first-owner -->
+  
+  **BREAKING** for an organization with a business unit of kind `company`. An update that gives an owner to a record with an empty `owning_company_id` now writes the company in the same statement. Until now the company was written at create alone, so a web lead taken from a queue had none for good, and the managers of the company whose person took it did not see it.
+  
+  - **Which company:** the one a create would write for that owner: of the first source document in `owningCompany.inheritFrom` that has one, or of the master, else of the owner's primary unit. The person who writes is not asked, and needs no right to move records.
+  - **Every door:** taking from a queue, Change Owner, an edit, an import, an upsert, a batch, a flow, and an update of many records by a condition. The record's history shows the company beside the owner.
+  - **A record that has a company keeps it**, whoever its next owner is, also when it went back to a queue in between. Only Move to Another Company changes it.
+  - **Who sees the record changes:** the holders of the record scope `company` in that company see it from then on. The top of every group reads the records without a company, so the top of another group no longer sees this one.
+  - **An update that was stored can now be refused:** where a field or an index is `unique: 'company'` and the owner's company already holds the value, giving the owner answers `UNIQUE_VIOLATION` and the record stays as it was. A row rule whose `check` names the company judges the record with the company it gets, so it can refuse, or let through, an update it answered the other way before.
+  - **Two people at once:** the first one's company stays. On a database that cannot lock rows, the second update by id answers a conflict (409), and an update of many records leaves such a record out of its count.
+  
+  Fix: FROM a hook or a flow that writes the new owner's company after a record was taken TO none. One that chooses another company stays; where it waits for an empty `owning_company_id`, take that condition out, because the record has a company by the time it runs. A system write that gives an owner and wants no company sends `owning_company_id: null` beside it. Records that were taken before the upgrade are filled by `os migrate owning-companies`.
+  
+  The help of `owningCompany` in the Studio object form, in every language, says when the company is read.
+- 4186391: fix(packages): purging an app's sample data leaves the records people entered
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - "Purge sample data" no longer deletes a record somebody entered under the name of a sample record, after the sample was deleted or before an upgrade shipped a sample of that name. The count before the purge leaves such records out, and the app no longer reads as having sample data because of them. A sample record somebody only edited is still deleted.
+  - Sample data loaded by an earlier version is judged by the audit log. A record nothing shows to be a sample stays, and the count, the purge's answer and the Console say how many there are. Delete those by hand if they are samples.
+  - The answers of `GET …/install-local/:manifestId/sample-data` and `POST …/purge-sample-data` carry `kept.unclear`, the number of those records, when there are any. `kept.count` includes it.
+  - `sys_seed_landed_key` has a new field, `record_id`: the record a load of seed data created. The column is added when the server starts, or with `os migrate`.
+  - `@objectstack/metadata-protocol` exports `SEED_LANDED_KEY_OBJECT`, `seedLandedKey` and `isSeedRecordAsCreated`.
+  - `@object-ui/i18n`: the `marketplace` language pack has a new key, `marketplace.detail.purgeUnclear`.
+- f20ca08: fix(packages): an upgrade no longer brings purged sample data back
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - After "Purge sample data", installing a higher version of the app, or the same one again, loads none of its seed rows: no new ones, and none for another language. This holds for the organization that purged, and for that app only. "Load again" loads the samples of the organization's language, as before, and from then on upgrades add new ones again.
+  - This covers every seed row of the app that is sample data, as the purge itself does. A dataset is sample data unless it declares `sample: false`, the key for rows that every installation needs, such as a settings record.
+  - A purge from before this version is known only without an organization wall, and only if the app was not upgraded, reinstalled or uninstalled since. Otherwise the next upgrade loads what it adds once. Purge again to remove it for good.
+  - A sample that is loaded again from this version on is still known as a sample after the audit log no longer has its entry.
+  - If the purge cannot be recorded, it deletes nothing and answers `500 MARKETPLACE_STORAGE_FAILED`.
+  - The answers of `GET …/install-local/:manifestId/sample-data` and `POST …/purge-sample-data` carry `kept.auditLogUnread: true` when records are unclear and the audit log could not be read, or there is none.
+- 667afd3: feat(setup): three Setup pages open from the list they belong to instead of the menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Queue Members, Failing Jobs and Standard Unit Decimals are no longer menu entries. Each opens from a button on its list: **All Members** on Work Queues, **Failing Jobs** on Job Runs, **Standard Unit Decimals** on Units of Measure. On a phone the button is in the list's ⋯ menu. The pages, their addresses and who may open them are unchanged, so a saved link still works.
+  - Searching for a former entry name, in each language, finds the list that now holds the button.
+  - A reader who may not open Queue Members or Failing Jobs is not shown its button. The members of a queue that an app declares, which has no record page, are reached through All Members.
+  - The ids `nav_queue_members`, `nav_settings_failing_jobs` and `nav_standard_unit_settings` are gone from the Setup app.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- 50c00ff: feat(approvals,auth)!: a banned person is no longer asked to approve
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says who a banned approver's slot goes to
+  
+  **BREAKING** for a caller that hands a request to a banned person, and for a step that counts on one: see below. An approval step that opens leaves out anyone whose ban is in force, whichever entry names them: a user, a record field, an expression, the submitter's manager, a team, a department, a position, a queue or a membership level. They cannot sign in, so their slot waited for good. When nobody is left, the step's `onEmptyApprovers` decides, and the administrators it may open on are read the same way. A delegate the banned person set is still asked. A ban changes no request that is already open; a later renewed look-up of its approvers leaves the person out.
+  
+  **A step that asks everybody then asks one person fewer**, and a `minApprovals` larger than the number of slots left is lowered to that number. One case waits instead: a team, a department, a position or a membership level whose people are all banned, beside other approvers, keeps its slot as one nobody is in does, and a step that needs it waits until an administrator reassigns it or the position gets another holder. To keep a second signature, name somebody else before or after the ban.
+  
+  **Reassign now refuses a banned person** with `VALIDATION_FAILED` and says so; before, it accepted them and the request waited on somebody who cannot sign in. A decision output that names a banned member of the request's organization is refused too, and an escalation that leads only to banned people keeps the approvers and tells them. To hand a request to that person, end the ban first.
+  
+  **Set Manager** still accepts a banned person. `POST /api/v1/auth/admin/set-user-manager` then answers `data.outcome: 'manager_banned'`, and the console shows a warning instead of "Manager updated".
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: every approver entry stays valid as written, and who is asked depends on which people are banned when a step opens, which no rewrite of the source can answer. -->
+- 6be4052: Help texts name the choices of a list by their labels, and the sharing rule help names all of them
+  
+  The help of a sharing rule's **Recipient Type** left out the two choices that share with the business unit a record names. It now explains every choice the form can offer, in all eleven languages. The help of **Function in Business Unit** quoted stored values; the three functions now have labels (Member, Lead, Deputy; the stored values are unchanged) and the help uses them. It also no longer says that a deputy may stand in for the lead in approval routing, because approvals do not read this function. Six more help texts that quoted a stored value now say the same in words: when an email was sent (two objects), the status of a trusted key, the user of a setting, the addresses a share link works for, and where a record's access comes from. In Spanish, "Business unit and subordinates" now reads "Unidad de negocio y subordinadas", as elsewhere in the product. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 62958b6: feat(spec): the name and description of a sharing rule an app declares can be translated
+  
+  A translation bundle takes `sharingRules.<name>.label` and `.description`, beside `permissions`. Setup's list of the rules apps ship, its Clone dialog and the source of a record share show them in the language of the person who reads them; before, the author's text was shown in every language. The platform's own rule, `sys_task_assignee`, is translated into every language the platform ships. A rule an administrator creates in Setup keeps the name they typed.
+  
+  `os i18n extract` writes the entries and `os i18n check` reports the missing ones. A key that names no sharing rule the stack declares is an error, also when another package or the platform declares that rule.
+  
+  An app that declares sharing rules and checks its translations strictly has new missing entries. To fill them in, run `os i18n extract`, or add `sharingRules.<name>.label` and `.description` for each declared rule to every translated language. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- ce435a5: feat(spec): a table whose rows stay editable during an approval can say why
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An approval locks the record and its `master_detail` rows, not the rows of a `lookup` child that a field group draws in the record's body. The checks warn about such a table (`approval-detail-editable-while-pending`), and where the gap was meant there was no way to say so, so `os lint --strict` stayed red.
+  
+  - **New key:** `detailEditableWhilePendingReason` on the field group, beside `relatedList`:
+  
+    ```ts
+    { key: 'lines', label: 'Lines', relatedList: 'hr_expense',
+      detailEditableWhilePendingReason: 'A hook on the expense refuses changes while its report waits' }
+    ```
+  
+  - **Effect:** the warning for that table becomes an `info` note that quotes the reason. Every other finding is unchanged, and the warning itself now names the key. The key locks nothing, and the runtime does not read it. It is served with the object's definition, so write nothing confidential in it.
+  - **Refused:** a blank reason, and a reason on a group without `relatedList`.
+  - **Where two groups name the same list,** the first draws the table, so only its reason counts.
+  - The key is written in source. Studio's field layout has no box for it yet.
+- fcb5470: fix(console): an amount is typed with the decimals its field declares, and Studio can declare them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says how many decimals the Console takes for an amount
+  
+  The Console now follows `currencyConfig.maxDecimals`, which the server already kept to:
+  
+  - `'any'`: more decimals than the currency has are meant. A unit price of 0.0125 USD can be typed in a form, a list cell, a line table, a dialog and a timesheet, and is saved as typed. It was refused before.
+  - `'currency'`: the Console refuses what the server refuses, and no more. With no currency known, or a code such as `BTC`, there is no limit.
+  - Not declared: as before, the Console asks for an amount no longer than its currency takes.
+  
+  Studio's field editor sets the key on a currency field, in every currency mode, and keeps it when the currency mode, the currency or the currency field is changed.
+- b3a08cb: feat(runtime): a script body reads the working days of a span
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48193
+  
+  A hook, action or job body can now ask for the working days of a span, on the organization's working calendar:
+  
+  ```js
+  const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+  ```
+  
+  It needs the new capability `calendar.read`. The answer is `{ code, maintained_from, maintained_through, days }`: holidays are out, and a Saturday worked in exchange for one is in. `calendar` names a calendar by its code; left out, it is the organization's default. Until now only a formula and the approval clock could count with the calendar, so a script that planned many dates, such as a material requirement run, had to skip weekends by itself and knew no holiday.
+  
+  - **Whose calendar.** The platform decides: the caller's organization in an action, the job's declared one, the record's own in a hook. The user who starts the script needs no right to read the calendar's records.
+  - **Refusals.** The calendar service's own codes. A span past the one the calendar is maintained for is refused with `ERR_WORK_CALENDAR_NOT_MAINTAINED`, and the error carries `maintained_from` and `maintained_through`, so the script can ask again for that part.
+  - **Limits.** One call covers at most 1,827 days (five years). It answers days, not hours. Inside `ctx.api.transaction` it is refused: read the days before it.
+  - **A flow's `script` step** still takes only `log` and `crypto.uuid`, and its refusal of `calendar.read` says what to use instead.
+  
+  `os build` infers the capability from the call, `os validate` and the publish check name it when it is missing, and the Console offers it in the list of a script's capabilities.
+- 4c276df: feat(security): a detail that follows a shared record can be kept to its own company
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group, East and South share the customer Acme. A quote that follows the customer (`sharingModel: 'controlled_by_parent'`) was read by everybody who reads Acme, so Sam of South read the 900,000 that Ann of East had offered. The object can now say that its records stay within their own company:
+  
+  ```ts
+  sharingModel: 'controlled_by_parent',
+  sharing: { controlledByParent: { withinRecordCompany: true } },
+  ```
+  
+  A quote is then read when its customer is read **and** its company is one covered by the posts that give the person the read of quotes, or the person owns it. This holds at every door: lists, related lists, search, reports and totals, exports, imports, attachments, flows that run as the person, and assistants. What a person cannot read they cannot edit or delete, and they cannot add a line under it: the answer is that of a record that does not exist.
+  
+  **Nothing changes until an app declares the key**, and with the key nothing changes while the organization has fewer than two companies.
+  
+  | | Reads |
+  |---|---|
+  | Sam, a post in South | South's quotes and those marked with their group |
+  | A quote's owner, in any company | that quote, where they read the customer |
+  | View All, or `readScope: 'org'`, on the quote | every company's |
+  | A pending approver | the quote they decide on |
+  | Somebody in no company, such as a portal customer | only the quotes they own |
+  
+  **Deleting the customer.** A person with `allowDelete` on customers deletes it with the quotes of every company, as before. A person with `allowDeleteOwn` alone is now refused where a record kept to its company hangs under the customer and they do not read it, unless they hold `allowDelete` on that object.
+  
+  **Before you declare it**
+  
+  - Look for permission sets that say `readScope: 'org'` on the detail. It decided nothing there, and with the key it opens every company's records.
+  - Declare `owningCompany.inheritFrom` on the detail. Without it a quote takes the company of its customer.
+  - An app that uses the key needs this version: an older one refuses the app and names the key as unknown.
+  
+  `os validate` refuses the key on an object that is not `controlled_by_parent`, and on one whose records name no company.
+  
+  **Explain** has one new answer: `reason.kind` can be `other_company`, when the person reads the record it follows and its company alone keeps it back. Code that lists every kind needs the new one. "Check if someone can access" says it in words, in every language.
+  
+  The guide "A group of companies" has a section on it: "A detail kept to its own company".
+- 1f0727c: feat(setup): Company Information shows the organization, and its owners and admins rename it there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup → Company Settings → Company Information opens with an **Organization** section: the organization's name, its identifier and its logo. Owners and admins of the organization have **Rename Organization** there, which changes the name and the logo. It is the action that the organization's record page has, with the same dialog and the same rule for who sees it. Someone who may save the page and is not an owner or admin sees the section without the button.
+  - A rename takes effect at once. What was typed on the page and not saved stays there. While no legal name is saved, the field shows the new name.
+  - One line of help tells each of the three names from the others: the organization's name, the legal name and Branding's product name. The help of the product name now points at Company Information.
+  - The help of the organization's Name no longer says that the rename is at the top of the record.
+  - `@object-ui/i18n` gains the group `companyOrganization` in the `settings-pages` namespace, in every console language: `title`, `nameHelp`, `logoHelp` and `noLogo`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

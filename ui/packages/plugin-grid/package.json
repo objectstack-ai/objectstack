@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/plugin-grid",
-  "version": "19.1.0",
+  "version": "19.2.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Grid plugin for ObjectUI",

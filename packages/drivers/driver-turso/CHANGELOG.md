@@ -1,5 +1,251 @@
 # @objectstack/driver-turso
 
+## 19.2.0
+
+### Patch Changes
+
+- 11ce6fe: Clause-②: no
+  Metadata-protocol: none
+  
+  An `increment` with an amount its field cannot take is answered `400 VALIDATION_FAILED` with the field named, as an ordinary write is, instead of 500 or the database's own words:
+  
+  - a decimal amount on a field that stores whole numbers, such as a rating (`invalid_number`);
+  - an amount or a sum past the range of the column, on PostgreSQL and MySQL (`max_value` or `min_value`). Where one write adds to several fields of one kind, PostgreSQL does not say which sum was too large, and no field is named.
+  
+  On MySQL a `min` or `max` past that range no longer fails the statement: it is always met, or never, as on the other databases.
+- cf4d623: fix(import): an import into an external table gives a new row the id a create would give it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An import into an external table whose key is a text of 16 to 35 characters stores its rows. Each row without an id failed before, because the import gave it a UUID of 36 characters, while a create gave the platform's id of 16.
+  - A new row of any external table with a text key now gets that id of 16 characters from an import too, where it used to get a UUID. A UUID key column still gets a UUID. Tables the platform made, and keys the database makes, are imported as before.
+  - A row that is stored although its answer was lost is found again where PostgreSQL fills a `char(n)` key up with blanks. It was reported as failed.
+  - `IDataDriver` has a new optional member, `makeKeys(object, count, options?)`: the keys a create would make for so many new rows, or `undefined` where the driver has no form to ask for. A driver without it works as before, with UUIDs. The `protocol` service answers it under the same name.
+- e1792a8: fix(driver-sql): on SQLite, a server started with `OS_SKIP_SCHEMA_SYNC=1` writes the activity timeline
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - On SQLite the activity timeline (`sys_activity`) is one table per day behind a read-only view. A start that skips the schema sync did not look for those tables, so each new entry was refused with `cannot modify sys_activity because it is a view` and lost, until the hourly lifecycle sweep first ran. Changing or deleting an entry failed the same way. The start now finds the existing tables and writes to the newest one. It still creates and alters nothing; the lifecycle sweep creates the table of the current day, as before. When the tables or the view are missing, the start says so in the log and goes on.
+  - When the server was down for longer than the 14 days the timeline keeps, the sweep drops the table such a start wrote to. It now moves the new entries to the current table first.
+  - `SqlDriver` has a new method, `adoptRotationShards(objects)`, which the engine calls on such a start. It reads the SQLite catalog once per object that declares `lifecycle.storage`, and does nothing on PostgreSQL, MySQL and a remote Turso database.
+- 48a77b4: A new unique rule that the stored records already break is now also refused when a draft is published, for a renamed field and for a field with a constant default; an install names the unique rules it could not put in force.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for writes that used to be accepted. Each of these now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding that gives counts and no value, and `force` does not lift it:
+  
+  - **publishing a draft** whose new `unique` the records repeat by then. Before, the draft went live and the rule was not enforced. The draft stays a draft. Publishing a package checks all its drafts before it writes: one such draft fails the publish, none of the others is published, and the answer names the draft. A draft that makes nothing unique is published as before;
+  - **a new unique field with a constant `defaultValue`** when two records would share the key: two records of one organization, or any two under `'global'` or on an object without an organization column. The database writes that one value into all of them;
+  - **a field renamed with `renamedFrom` and made unique in the same save** when the old column repeats values. A rename that keeps a unique rule it already had is saved as before.
+  
+  To go through: change or delete the repeated records first, or take the unique rule out of the save or the draft. For the constant default, save the field without `unique`, give the records different values, then make it unique.
+  
+  An install, an upgrade, an unmanaged copy and the install of a customization package succeed as before. Each now names every unique rule the records keep out of force: a `unique-rule-not-in-force` warning in the answer's `advisories`, a line in the server log, and a line from `os package install`.
+  
+  `SqlDriver` has a new method, `upcomingUniqueConflicts`, which reads whether stored rows will break a unique rule over a column that is still to come. `@objectstack/metadata-protocol` exports `uniqueRulesNotInForce`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a write is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- dbe23c6: fix(objectql): a search finds a telephone number in any spelling
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47609
+  
+  - A search on a `phone` field compares digits: ordinary spaces, hyphens, brackets, dots and a leading `+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133` now finds a record that stores `+12025550133`. Records saved before this are found as well, and no stored value changes. A term with any other character, or with fewer than three digits, is still matched as text, and so is every field of another type.
+  - `DriverCapabilities` has a new optional bit, `phoneDigitsMatch`. A driver that declares it receives `{ $icontains: PhoneDigits }` on a `phone` field; the SQL drivers (`driver-sql`, `driver-sqlite-wasm`, `driver-turso`) declare it. A driver that does not gets the text clauses it got before: `driver-memory` and `driver-mongodb`, which are being retired (#47610), keep searching a phone number as text.
+  - `@objectstack/spec/data` exports `PhoneDigits`, `isPhoneDigits`, `isPhoneText`, `phoneDigitsOfText`, `PHONE_SIGNS` and `PHONE_DIGITS_BRAND`; `@objectstack/core` exports `phoneDigitsMatchSql`.
+  - A search on a `phone` field is faster on PostgreSQL and MySQL, and slower on SQLite: about 66 ms instead of 15 ms over 200,000 rows.
+- 5d9cac5: feat(objectql): an action can hold the records it reads on a remote Turso database, inside `ctx.api.transaction`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A read with `lockRows: true` was refused with 501 on Turso's remote transport, also inside `ctx.api.transaction`, so an action that worked on PostgreSQL and SQLite failed there. With `shortTransactions: true` on the driver:
+  
+  - **Answered now:** a read with `lockRows` inside an open short transaction, which `ctx.api.transaction`, `POST /batch` and an atomic batch on one object open. No other writer changes anything in the database from the transaction's first statement to its end. The 5 second limit stays: after it every later call and the commit are refused, and nothing is stored.
+  - **Still refused with 501:** the same read where no short transaction is open. The message now names `ctx.api.transaction` and the atomic batch. So is a read in the `before*` hook of a record saved alone, also when the hook opens a transaction itself, because that one ends before the record is written.
+  - **New driver capability:** `supports.lockRowsInShortTransaction`, optional, absent means `false`. `supports.lockRows` and `skipLockedRows` stay off on this transport, and the reads the engine makes on its own account take no lock there, as before.
+  - **Not changed:** PostgreSQL, MySQL, SQLite, and a remote database without `shortTransactions`.
+  
+  Measured on `sqld` 0.24.32 with two connections. That Turso Cloud does the same is inferred.
+- 0bdd8e4: A sum or an average of amounts answers the exact number: 0.10 and 0.20 are 0.3, no longer 0.30000000000000004
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sum` and `avg` over a `number`, `currency`, `percent` or `summary` field added binary fractions on every
+  database, so a report, an export, a `having` and the total stored on a parent record carried digits that no
+  amount had. They now answer the number nearest to the exact result, the same one on SQLite, PostgreSQL and
+  MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` and a roll-up field:
+  
+  - PostgreSQL and MySQL add the decimals they store.
+  - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
+    an amount with more places than its currency keeps them.
+  - Where the amounts need more digits than a number holds (about 15), the last of them may still differ
+    between SQLite and the other two.
+  
+  A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+  at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+  `product`) is still computed in binary fractions and can carry such digits.
+  
+  What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
+  before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
+  change of a total does.
+  
+  `@objectstack/core` gains `aggregateCallSql`, the SQL of an aggregate per dialect, and `decimalTotal`, the same
+  sum for what is added in JavaScript. `aggregandOperandSql` now hands PostgreSQL and MySQL a decimal where it
+  handed a double.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [6441abf]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3259a5d]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [f6cb7d3]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [d60ed85]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [48a77b4]
+- Updated dependencies [b81fad2]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [107b94e]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [62bc743]
+- Updated dependencies [dd23f16]
+- Updated dependencies [6e73814]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/driver-sql@19.2.0
+  - @objectstack/observability@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

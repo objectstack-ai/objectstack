@@ -1,5 +1,593 @@
 # @objectstack/cloud-connection
 
+## 19.2.0
+
+### Minor Changes
+
+- fc92fa5: feat(metadata-core,cloud-connection,runtime)!: an app can state the ObjectStack release it needs, and an older system refuses it with both versions
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no published skill teaches `engines.platform`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and an installed package is loaded as before; what narrows is the install of a package whose declared `engines.platform` excludes the running release -->
+  
+  **BREAKING** An install or update is refused with `422 OS_PLATFORM_INCOMPATIBLE` when the running ObjectStack release is outside the package's `engines.platform`, minor and patch included. Before, that range was not read beside `engines.protocol`, and was compared by major alone without it.
+  
+  - **Declare it** as `engines: { protocol: '^19', platform: '>=19.3.0' }`. In an app of several packages the range of every package counts. `19.3.0-next.3` meets `>=19.3.0`. The release is the version of the installed `@objectstack/*` packages, not the `OS_RUNTIME_VERSION` label.
+  - **The refusal** is the same at the marketplace install, `POST /api/v1/packages`, an unmanaged copy and a duplicate. The marketplace install gives it before it reads the content of the package; `POST /api/v1/packages` still answers `400` first for a body that is not valid. `error.details` holds `platformVersion`, `unmet` (each package and its range) and, when a newer release would do, `minimumVersion`.
+  - **Before the install**, the marketplace list marks the app and says "It needs ObjectStack 19.3.0 or later, and this system runs 19.2.0. Upgrade the platform first, then install.", in every language of the Console. Its page says the same and holds Install. `latest_version.protocol_check` carries the code and the versions. The list only reads the range of the app itself, so put it there and not on an inner package alone.
+  - **An installed app keeps loading** when the platform no longer meets its range. The start logs one line, `GET /api/v1/marketplace/install-local` gains `platformUnmet` on that app, and its page says so.
+  - A range that cannot be read is not enforced, as before. The install logs it, and `os validate` and `os build` name it.
+  
+  Releases up to 19.1 do not enforce the range and install the app whatever it says.
+  
+  If an install is refused now: upgrade the platform to the release named, or install a version of the app that supports yours. An author whose range is too narrow widens `engines.platform` and publishes again. `engines.protocol` and packages without `engines.platform` behave as before.
+- 43bc4f3: feat(packages): an app can say which of its seed rows are no sample data
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - New optional key `sample: false` on a seed dataset: the app needs these rows on every installation, such as a settings record. A dataset without the key is sample data, as before.
+  - A package marks as needed only data of its own objects. `os validate`, `os build` and `os lint` refuse the key on a dataset of any other object (`seed-needed-object-not-own`), and the install answers `422 VALIDATION_ERROR`. Leave the key away there.
+  - The marketplace's install preview names what comes without asking: how many records the app needs, and for which objects, also when the sample data is left out. The dialog for a cloud environment does so for an unmanaged copy only.
+  - "Purge sample data" leaves the rows of such a dataset, and the sample-data counts leave them out. An upgrade after a purge loads the missing ones, and an install without sample data loads them too: an unmanaged copy, an install that holds its samples because an earlier one left some, and an app restored into an empty database.
+  - An organization that purged before its app declared the key gets the rows back with the next version, with the values of the seed. A row a person had deleted before that purge comes back once as well.
+  - A server started with `OS_SKIP_SEED_DATA=1` loads these rows, and leaves out every other dataset. The banner then says `sample data not loaded`.
+  - `os validate`, `os build` and `os lint` warn when such a row links to a sample row (`seed-needed-row-names-sample`). After a purge, and on a load without the sample data, an optional link stays empty and is no error.
+  - An earlier server refuses the key: it installs the package and loads none of its seed data, or does not start on the app's artifact. Set `engines.platform` to the first version that has the key. Servers enforce that range from 19.2.0 on, so name the needed release in your release notes for an older one.
+  - In the install answer, `seeded.objects` marks these rows with `sample: false`, and an unmanaged copy's answer carries `objects` when it has any.
+
+### Patch Changes
+
+- 05f252a: feat(metadata-protocol): the write that ends a flow's short address says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Two packages of different namespaces may each hold a flow of one name. From then on a call that names only the flow is refused `409`, and each flow answers at its namespace address. The write that brought the second flow used to answer as if nothing had changed. Now it answers one `warning` in `advisories`, rule `flow-bare-address-ended`: which flow, whether posts from outside start it, and the address left for each holder. The write still succeeds.
+  - It is said by a save that is live at once, a publish (one draft, or a package's drafts), a restore of one version, the revert of a publish, and an install from a file or the marketplace. An install as an editable copy never ends one: it is refused when a name is taken. Saving a draft says nothing, and neither does a later write over a name that is already shared.
+  - The console shows it after a save and a publish as it shows the other findings, and now also in the result of an install: on the Marketplace page, on a package's page, and after Import under Installed Apps.
+  - Enabling a package again, duplicating one, moving a flow into one (`POST /api/v1/packages/:id/move-in`) and `POST /api/v1/packages` can end an address too. Their answers have no `advisories`, so they do not say it yet.
+  - `@objectstack/metadata-protocol` exports `captureFlowBareAddresses`, which the install doors use.
+- 19b368b: feat(console): a public form shows the saved product name and logo
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A public form opened by its own link shows the product name and the logo saved in Setup, under Branding, above the form and above its closing message. Each is shown only if it was saved; with neither saved, nothing is shown. The name and logo of the deployment (`OS_PRODUCT_NAME`, `OS_LOGO_URL`) are never drawn there.
+  - A form embedded in a frame on another site shows neither. There is nothing to set.
+  - `GET /api/v1/runtime/config` answers `branding.saved: { productName, logoUrl }`: for each of the two, whether the served value comes from the Branding settings. `RuntimeBranding` of `@object-ui/app-shell` has the same optional member.
+- 85a7bb0: fix(cloud-connection)!: a package with a menu entry that saving the app would refuse is no longer installed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what the install door does with a broken menu entry
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: the schema is the one a save has always been judged by. What narrows is which packages the install door takes, and nothing that is installed already is read or rewritten. -->
+  
+  **BREAKING** `POST /api/v1/marketplace/install-local` refuses a package whose app has a navigation entry that fails the app schema, with `422 INVALID_METADATA`. The message names the app and the entry, `error.details.refusals` lists every menu at fault, and nothing is installed or written. A dry run answers the same. Until now such a package was installed and the app was served with the broken entry.
+  
+  - **Judged:** the `navigation` and `areas` of every app in the package, nested entries included, and the items of its `navigationContributions`. A package with any other fault in an app is installed as before.
+  - **An unmanaged install** already refused a broken app, but only in the middle of the copy, which it then rolled back. It now refuses before the first write.
+  
+  Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since. `os build` refuses such an entry today.
+  
+  FROM a package with a refused entry TO one that installs: repair the entry the message names, build the package on the current release, and publish it again. An export file (`os package export`) carries contributed menu entries unchecked, so one that holds a refused entry is no longer installed either. Whoever holds such a file exports the author's repaired version, or repairs or removes the named entry in the file's `navigationContributions`. An older version that is installed already goes on running, and it still loads at a restart: only its install, its reinstall and its upgrade to another broken version are refused.
+  
+  The log now also reports a broken `navigationContributions` entry of an installed package at the start, as `[metadata_spec_invalid]`. It reported only the apps.
+- 404eae1: fix(runtime,cloud-connection)!: installing a package is refused when one of its hooks has a `body` that cannot run
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches what a package install refuses for a hook
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or stored row changes; the hooks an install refuses now are hooks that `os validate` already refuses and that never ran -->
+  
+  **BREAKING** A managed install (`os package install`, `POST /api/v1/marketplace/install-local`) answers `422 VALIDATION_ERROR` when a hook of the package has a `body` that does not bind, and installs nothing of the package. Before, it answered 200, the other hooks worked, and this hook never fired, with only a line in the server log to say so. The answer names each such hook and where its body is wrong, and repeats nothing else of the hook. An install already refused a hook with no `body`, and a job whose `body` does not bind, in the same way.
+  
+  A hook is refused in these cases, all of which `os validate` refuses too:
+  
+  - the `body` is not a declared hook body, for example it has no `source`. A package exported by someone who may not read the code of its hooks holds such hooks;
+  - the hook targets a table of stored metadata, for example `sys_metadata`;
+  - the `body` is granted `email.send`.
+  
+  Fix: correct the hook and install again. Where the `source` is missing because of the export, export the package again as a user who may read the code of its hooks. To install without the hook, remove it from the package.
+  
+  A package that is already installed with such a hook still loads at a start, and its other hooks run as before. An upgrade or a reinstall of it is refused until the hook is corrected, and the installed version stays as it was.
+  
+  `collectHooksWithoutBody` of `@objectstack/runtime` also names the hooks whose `body` does not bind, each with a `bodyRefusal`.
+- dac45cc: Saving an object that newly sets `unique` over rows that already hold duplicates is refused before anything is stored.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for a save that used to be accepted: a field newly set to `unique`, or a new entry in `indexes` with `unique`, on an object whose stored rows already repeat that key now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding. Before, the save was stored and reported live, the unique index could not be built, and duplicates kept being accepted; only the server log said so. The finding gives the number of duplicate groups and rows, never a value. `force` does not lift it, because the rule could not hold. To save, change or delete the repeated rows first, or save without the unique rule. An invalid body is still answered as invalid first.
+  
+  Not asked, so saved as before:
+  
+  - a rule that is already declared; an object on an external, memory or MongoDB datasource; a table without rows;
+  - a write that carries a stored or packaged body over: installing a package or a customization package, copying a package or moving items into one, `os migrate meta --stored`, and changing an object's default visibility while an extension draft is pending. A rule that such a write leaves off is reported as before, by the `[schema-drift] … BLOCKED` log line once it is live and by `os migrate plan`.
+  
+  Studio tells this in its own words and offers no "Force save" for it. `os meta register` and `os push` no longer suggest `--force` or `--allow-data-loss` for it, and the `force` option of the SDK's `saveItem` documents it.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a save is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- 86de95a: fix(marketplace): Installed Apps no longer offers an update this system cannot run
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup, Installed Apps said "Update available" for a newer version that the marketplace list already marks as one this system cannot run, and the install then refused it. The Update column now names that version with the list's own mark and offers no upgrade, and the count above the list leaves it out.
+  - `GET /api/v1/marketplace/packages/:id` carries this server's verdict, `protocol_check`, on `package.latest_version` and on each entry of `versions`, as `GET /api/v1/marketplace/packages` does on its rows: `{ "compatible": true }`, or `{ "compatible": false, "code": "OS_PROTOCOL_INCOMPATIBLE" }`. It is absent where the version declares no range the server can read. An answer that carries a verdict has no `etag` and no `last-modified`.
+  - Without a verdict, as from a hosted control plane or an older server, the page says what it said before.
+- a111efe: feat(marketplace): the marketplace list marks an app whose newest version this system cannot run
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup › Marketplace marks such an app in the list, with the mark its page already has. The app stays listed and its page opens as before. An installed app whose newest version does not fit carries the mark in place of "Update available".
+  - `GET /api/v1/marketplace/packages` gains `latest_version.protocol_check` on each row whose version declares a protocol range (`engines`): `{ "compatible": true }`, or `{ "compatible": false, "code": "OS_PROTOCOL_INCOMPATIBLE" }`, the code the install answers. It is this server's own verdict, made for each answer. A row without a range, or with one the server cannot read, has no such key: it was not judged.
+  - The verdict is about the declared range only. A version refused for its content is still found on the app's page, which asks the server before anyone presses Install.
+  - A list answer with a verdict no longer carries the catalog's `ETag` and `Last-Modified`, which describe the catalog's own body.
+- 48a77b4: A new unique rule that the stored records already break is now also refused when a draft is published, for a renamed field and for a field with a constant default; an install names the unique rules it could not put in force.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for writes that used to be accepted. Each of these now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding that gives counts and no value, and `force` does not lift it:
+  
+  - **publishing a draft** whose new `unique` the records repeat by then. Before, the draft went live and the rule was not enforced. The draft stays a draft. Publishing a package checks all its drafts before it writes: one such draft fails the publish, none of the others is published, and the answer names the draft. A draft that makes nothing unique is published as before;
+  - **a new unique field with a constant `defaultValue`** when two records would share the key: two records of one organization, or any two under `'global'` or on an object without an organization column. The database writes that one value into all of them;
+  - **a field renamed with `renamedFrom` and made unique in the same save** when the old column repeats values. A rename that keeps a unique rule it already had is saved as before.
+  
+  To go through: change or delete the repeated records first, or take the unique rule out of the save or the draft. For the constant default, save the field without `unique`, give the records different values, then make it unique.
+  
+  An install, an upgrade, an unmanaged copy and the install of a customization package succeed as before. Each now names every unique rule the records keep out of force: a `unique-rule-not-in-force` warning in the answer's `advisories`, a line in the server log, and a line from `os package install`.
+  
+  `SqlDriver` has a new method, `upcomingUniqueConflicts`, which reads whether stored rows will break a unique rule over a column that is still to come. `@objectstack/metadata-protocol` exports `uniqueRulesNotInForce`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a write is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- 26f9058: fix(cloud-connection)!: a package with a flow the runtime cannot register is no longer installed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what the install door does with a flow that cannot be registered
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: the checks are the ones the automation engine has always registered a flow by. What narrows is which packages the install door takes, and nothing that is installed already is read or rewritten. -->
+  
+  **BREAKING** A managed `POST /api/v1/marketplace/install-local` refuses a package, and an upgrade to one, that has a flow the automation engine cannot register, with `422 INVALID_METADATA`. Examples are a `script` node whose body has no source, and an `api` flow that names no secret. The message names the flow and the reason, `error.details.refusals` lists every flow at fault with its place in the package, and nothing is installed or written. A dry run answers the same. Until now such a package was installed with `200`, the flow was refused with one line in the log, and running it answered `404`.
+  
+  - **Still installed:** a flow that only waits for something to be set up (a `config.secretRef` with no value yet, a connector without credentials, a node type or a subflow another package brings), and a flow the package ships switched off.
+  - **Unchanged:** an unmanaged install and a customization package, which already refuse such a flow as they save it, and a deployment without the automation service.
+  
+  Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since.
+  
+  It also reaches one package that works today: one that ships a broken flow which the customer has replaced in the paired `.custom` package. The replacement runs, but a reinstall of that package, or an upgrade that still carries the broken flow, now answers `422`. The installed version and the replacement go on running; the package's author repairs the flow.
+  
+  The order of two steps now matters: update a plugin before installing a package whose flow uses a config key only its newer version knows, and upgrade a package that retypes a field before installing one whose flow reads that field by its new type.
+  
+  FROM a package with a refused flow TO one that installs: repair the flow the message names, build the package on the current release, and publish it again. A version that is installed already goes on running and still loads at a restart, with that one flow unavailable as before: only its install, its reinstall and its upgrade to another broken version are refused.
+  
+  `AutomationEngine.judgePackagedFlow(name, definition, objectFields?)` is new: what registering a package's flow would answer, with nothing registered.
+- 4186391: fix(packages): purging an app's sample data leaves the records people entered
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - "Purge sample data" no longer deletes a record somebody entered under the name of a sample record, after the sample was deleted or before an upgrade shipped a sample of that name. The count before the purge leaves such records out, and the app no longer reads as having sample data because of them. A sample record somebody only edited is still deleted.
+  - Sample data loaded by an earlier version is judged by the audit log. A record nothing shows to be a sample stays, and the count, the purge's answer and the Console say how many there are. Delete those by hand if they are samples.
+  - The answers of `GET …/install-local/:manifestId/sample-data` and `POST …/purge-sample-data` carry `kept.unclear`, the number of those records, when there are any. `kept.count` includes it.
+  - `sys_seed_landed_key` has a new field, `record_id`: the record a load of seed data created. The column is added when the server starts, or with `os migrate`.
+  - `@objectstack/metadata-protocol` exports `SEED_LANDED_KEY_OBJECT`, `seedLandedKey` and `isSeedRecordAsCreated`.
+  - `@object-ui/i18n`: the `marketplace` language pack has a new key, `marketplace.detail.purgeUnclear`.
+- f20ca08: fix(packages): an upgrade no longer brings purged sample data back
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - After "Purge sample data", installing a higher version of the app, or the same one again, loads none of its seed rows: no new ones, and none for another language. This holds for the organization that purged, and for that app only. "Load again" loads the samples of the organization's language, as before, and from then on upgrades add new ones again.
+  - This covers every seed row of the app that is sample data, as the purge itself does. A dataset is sample data unless it declares `sample: false`, the key for rows that every installation needs, such as a settings record.
+  - A purge from before this version is known only without an organization wall, and only if the app was not upgraded, reinstalled or uninstalled since. Otherwise the next upgrade loads what it adds once. Purge again to remove it for good.
+  - A sample that is loaded again from this version on is still known as a sample after the audit log no longer has its entry.
+  - If the purge cannot be recorded, it deletes nothing and answers `500 MARKETPLACE_STORAGE_FAILED`.
+  - The answers of `GET …/install-local/:manifestId/sample-data` and `POST …/purge-sample-data` carry `kept.auditLogUnread: true` when records are unclear and the audit log could not be read, or there is none.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- 7548772: `POST /api/v1/marketplace/install-local` now accepts a package of up to 32 MiB at default settings; before, it held the 10 MiB limit of every other route, so a large app could not be installed. A body over the bound is refused with `413 PAYLOAD_TOO_LARGE`, its size, the bound and what the operator can do. Where `OS_HTTP_MAX_BODY_BYTES` is set higher than 32 MiB, that limit holds. Every other route keeps its limit.
+  
+  `os build`, `os package install FILE` and `os package publish` say how large the package is, with its largest parts, when a server may refuse it for its size (#47976).
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- c4407f0: Uninstalling a package no longer takes away a datasource that objects of other packages are on.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: uninstalling a package that brought a datasource, stored with it or declared by an installed marketplace package, is refused, before anything is removed, while objects of another package, or objects of no package, are on that datasource. The answer is `400 DATASOURCE_ADMIN_ERROR`, as when the datasource itself is deleted, and names the datasource, the first ten objects and their packages. Before, the uninstall succeeded: the next records of a package that names the datasource as its `defaultDatasource` went into the main database, and the records of an object that names the datasource itself could no longer be reached. When it cannot be read which datasources go with the package, or which objects are on them, the answer is `503 SERVICE_UNAVAILABLE` and nothing is removed. To uninstall the package, first uninstall the packages named, or change the rule or the objects that name the datasource.
+  
+  - The objects of the package being uninstalled do not count, nor those of the other packages that the same uninstall removes. A package whose datasources hold only its own objects is uninstalled as before, and so is one whose datasource another package stores under the same name.
+  - A pre-uninstall guard (`registerUninstallGuard`) now gets `leaving`, the packages that one uninstall removes together, when the door knows them.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: what narrows is an uninstall that would leave stored objects without their database, which depends on the deployment and no rewrite of the source can settle. -->
+- cf7dc3b: feat(cloud-connection): export `readSampleOrigins`, the rule that tells a sample record from one somebody entered
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@objectstack/cloud-connection` exports `readSampleOrigins` and the types `SampleOrigin`, `SampleCandidate` and `SampleOriginEngine`. For each row it answers `sample`, `not-sample` or `unclear`. Delete only what it calls a `sample`.
+  - A caller that holds row ids and no seed records passes the ids alone. Each row is then judged by the id that the load recorded and by the audit log. A row with no recorded id, and nobody named as its creator, is `unclear`: that includes the samples loaded before ids were recorded, by a seed publish, or in a database with no organization.
+  - Purging the sample data of an installed app works as before.
+- 6630475: fix(packages): an upgrade after a sample data purge no longer says that samples were deleted
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - After "Purge sample data", an upgrade or reinstall loads no sample record. The Console said these records were "already here, or were deleted after an earlier load", also for samples that are new in the version and never existed. It now says that they were not loaded because the sample data was removed, and that loading the sample data again brings them. The install log says the same.
+  - The install answer counts these rows in `seeded.objects[].heldBack`. They were counted in `withdrawn`, which now counts only rows that a person deleted after an earlier load.
+  - Where the Console says how many records it cannot tell from sample data, it now also says when the audit log could not be read.
+  - `SeedLoaderService` has a new method, `isHeldBackResult(result)`: whether a purge of the package's sample data held back the rows of that result.
+- fdbb6d1: fix(cloud-connection): installed apps and switched-off packages are in the database every replica shares
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says where an install record is kept
+  
+  - On a database server (PostgreSQL, MySQL or a remote libSQL database) an app installed with `os package install` or in Setup, and a package somebody switched off, are now records of the default database (`sys_package_record`, one row per package). Every server of that database starts with the same apps, and so does a container whose disk is new. Before, both were files under one server's `OS_HOME`: after an install in a maintenance window the other replicas did not have the app, and on a platform that gives a container a new disk nobody had it after the next restart. This holds with one replica too.
+  - The files under `OS_HOME/installed-packages` stay, as each server's copy of the records, and are brought up to date when it starts. A removed app keeps its row, marked removed, so an old file on another disk does not bring it back. A file the server cannot write or delete is an error in the log that names the app and the directory.
+  - Nothing to migrate. The first start of this release stores the installs and the switched-off packages it finds under its `OS_HOME`; start the server that holds them first. A record copied into the directory by hand is taken when its install is the later one and the app was not removed since; a file the database held before is an old copy, whatever time it carries.
+  - `os migrate` and `os audit verify` find the installed apps from a machine that does not have the deployment's `OS_HOME`. Under `--json`, `installedPackages.readFrom` then says where the records came from.
+  - A start on a new disk no longer reports an installed app's columns as orphaned, and a start pinned to an artifact no longer refuses over them. A project that mounts its own database driver plugin is not covered: there the report runs before the database is connected.
+  - The refusal of a package change while several replicas are declared (`MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`) no longer asks for one shared directory. Its steps are the same: one replica, the change, then every replica again.
+  - On a SQLite file, and where a host names its own install directory, the files stay the only record. A switch made on this release is not written to the file an older release reads: after going back to one, switch the package off again.
+  - For a host that builds its own server: `SharedPackageStatePlugin` (`@objectstack/cloud-connection`) keeps the switches in the shared database, and `FILE_PACKAGE_STATE_STORE` (`@objectstack/runtime`) is the file store it starts from. `os serve` composes the first one unless the host brings a store. A project that mounts its own database driver plugin keeps its switches in the file, and the server logs a warning that says so.
+- c69b5c7: fix(cloud-connection): an installed app that needs a service the server does not run says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Installing an app whose `requires` list names a service this server does not run now answers a warning: which services, what does not work without them, and how to turn them on. Before, the install reported success, and the app's flows or approvals never ran. Nothing is refused, and the status is as before.
+  - `POST /api/v1/marketplace/install-local` carries it in `advisories`, as an entry of rule `required-capability-not-running` with the fields `packageId` and `capabilities` (`[{ capability, edition }]`). A dry run, an upgrade, a reinstall and an unmanaged copy answer the same. The answer about a package that lacks nothing is unchanged.
+  - `os package install` prints the warning, also with `--dry-run`. With `--dry-run` it now prints every advisory of the answer. The Console shows the warning where an install ends: on the package's page, in the Marketplace list and after an import in Studio's package list.
+  - At each start the server logs one line for each installed app that still lacks a service.
+  - A service of another edition of ObjectStack is named as that, with no advice to turn it on. In an environment that someone else hosts, the entry carries `hosted: true` and says that whoever provides the environment has to turn the services on.
+  - `@objectstack/core` exports `CLOUD_TIER_PROVIDER_IDENTITIES`, and `@objectstack/runtime` exports `EMPTY_BOOT_STUB_ID`. `@object-ui/i18n` gains the keys `marketplace.install.missingServices` in every console language.
+- b7ad9a0: feat(cli): a restart turns on the flows, triggers and approvals an installed app requires
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `os serve`, `os start` and `os dev` read the installed apps before they choose the services, and turn on `automation`, `triggers` and `approvals` if an installed app lists them in `requires`. Before, the flows and approvals of an app that was installed on a server without these services never ran, until somebody edited the server's own `requires` list. No other service is turned on this way.
+  - **After this update, the next start of such a server turns them on.** The scheduled flows of all its installed apps then run.
+  - A service that cannot be loaded for an installed app is one warning that names the app and the service. The server starts without it. The same holds for `job` and `queue`, which two of them bring under `--preset minimal`. A module of an app that is switched off does not count.
+  - The install answer asks for a restart in place of an edit: in the entry `required-capability-not-running` these services carry `atRestart: true`. The command line and the Console say the same. An unmanaged copy, and an environment that someone else hosts, answer as before. For `push` on a server with no control plane that is started from an app, the answer now says to add it to the list and to set up a push transport in that app.
+  - On a database server (PostgreSQL, MySQL, a remote libSQL database) the start asks the database which apps are installed, on one short connection that writes nothing, so a server with a new disk runs the same services. Without an answer in 5 seconds it turns on none of the three and logs one warning. A project that connects such a database with a driver plugin of its own cannot be asked before the start: there the install answer keeps asking for an edit of the `requires` list.
+  - `os migrate plan` and `os migrate apply` know the tables of these services on such a server.
+  - A server started with `--preset minimal` whose app requires `triggers` now gets `job` and `queue` too. Before, that server did not start. Every other server mounts what it did.
+  - `@objectstack/core` exports `INSTALLED_APP_CAPABILITIES`. `@objectstack/cloud-connection` exports `installedAppsRequiring`, `INSTALLED_APP_CAPABILITIES_SERVICE`, `PackageRecords` and `databaseIsShared`. `DefaultDatasourcePlugin` (`@objectstack/runtime`) gains `readBeforeStart`, and `hostNamedStorage` of `MarketplaceInstallLocalPlugin` is public. `@object-ui/i18n` gains `marketplace.install.missingServices.restart` and `.scheduled` in every console language.
+- 0556c9d: feat(metadata-protocol): code that holds records on a database that cannot is named when it is published or installed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A read with `lockRows: true` in an action or hook body is refused (`501 NOT_IMPLEMENTED`) where the database cannot hold records, and until now that showed at the first run. Saving or publishing an action, a hook or an object with actions now answers a warning for each such body, in `advisories`, under the rule `held-read-unsupported`. It names the object and says what to change. The save goes through.
+  - `POST /api/v1/marketplace/install-local` answers the same warning for a package, with a `packageId`, also in a dry run and an upgrade. `os package install` prints it. The server logs it at the install and at each start.
+  - Each read is judged by the database its object is stored in. On PostgreSQL, MySQL and SQLite nothing is said about an object on the default datasource. On Turso's remote transport with `shortTransactions: true`, a body is named when it holds records outside `ctx.api.transaction`, and a `before*` hook always. With that option off, every body that holds records is named.
+  - `os validate`, `os build` and `os lint` do not know the database. They add one note that names the bodies that hold records (`held-read-needs-database`). `os explain held-read-needs-database` says which databases can.
+  - `@objectstack/lint` exports the two rule ids, and `@objectstack/lint/runtime` exports the judgement for the two server doors.
+- 62daa73: fix(metadata-protocol)!: publishing a dashboard, a report or a list-view chart on a dataset its package cannot reach is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill says which package's dataset a chart may bind
+  
+  <!-- adr-0087: registered dataset-outside-closure-refused-at-publish -->
+  
+  **BREAKING** accept-set narrowing at the metadata doors of a running system (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP).
+  
+  A package could publish a dashboard or a report on a dataset of an app it does not declare as a dependency. The save and the publish answered `200`, and everybody who opened the item got `409 RESOURCE_CONFLICT`. A live save and a publish now ask the question the read asks. An install that writes through the save door, a package file's or a customization package's, asks it too. They refuse the item with `422 INVALID_METADATA`, under `widget-dataset-unknown` or `chart-dataset-unknown`, and the message names the package that holds the dataset and the dependency to declare. A name that two declared packages hold is refused too: only a user who may query exactly one of the two was ever answered with data. A user who may query both got the `409`, and one who may query neither was told that the dataset is not found.
+  
+  An override of an installed app's item is read as that app's item, so it is judged on what that app reaches.
+  
+  A draft still saves. A dataset the live item already binds is not refused, so an item published before this change can still be edited. A dataset that the same package publish writes resolves. Copying a package and moving an item into one carry the binding as it is. `os validate`, `os lint` and `os build` answer as before.
+  
+  FROM a dashboard, report or view on a dataset of an app that its package does not declare, TO the same item with that app under `dependencies` in the package's manifest.
+- caf4435: fix(metadata-protocol)!: a package that charts its own dataset in a list view installs unmanaged, installs as a customization package, and can be duplicated
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes the order in which an install writes the items of a package
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: what narrows is which customization files the install door takes, and nothing that is installed already is read or rewritten -->
+  
+  A list view, or an object's own `listViews`, may draw a chart from a dataset of
+  the same package. Three doors write a package's items one at a time, objects and
+  views before datasets, and refused that chart with `422 INVALID_METADATA`
+  (`chart-dataset-unknown`) because the dataset was not stored yet:
+  
+  - **The unmanaged install** (`POST /marketplace/install-local` with
+    `installMode: 'unmanaged'`) was rolled back.
+  - **The install of an app's customization package** (`<app>.custom`) was refused
+    by the check that runs before the first write.
+  - **`POST /packages/:id/duplicate`** answered `200` with the object in `failed[]`,
+    and the dataset and everything else on that object after it.
+  
+  Each of them now judges a chart with the datasets it is about to write, their
+  dimensions and measures included, as the publish of a package does.
+  
+  A chart on a dataset that neither the package nor the environment holds is
+  refused as before. So is one on a dimension or measure its dataset does not
+  declare, and the refusal now names that dimension or measure, where it named the
+  dataset before.
+  
+  **BREAKING** A chart of a list view is judged by the dataset the file or the copy
+  brings, also where a dataset of that name is stored already. What the new dataset
+  no longer gives is refused: a dimension, a measure, or the object it stands on.
+  
+  - **A customization package that replaces a dataset** is refused with
+    `422 INVALID_METADATA` when a list view in the same file, or an object's own,
+    still charts a dimension or measure the file takes away, or belongs to the
+    object the file moves the dataset away from. Before, it installed and the chart
+    was broken. A dashboard that reads a dimension or measure the file takes away
+    was refused already.
+  - **A duplicate made again over its earlier copy** names an object in `failed[]`
+    when it charts a dimension or measure the source's dataset has lost since, or
+    when that dataset now stands on another object. Before, the object was copied
+    with the broken chart.
+  
+  Point the chart at what the dataset gives, or keep it in the dataset, and install
+  or duplicate again.
+  
+  A duplicate that cannot copy a dataset takes back the copy of an object that
+  charts it, and names both in `failed[]`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [60ac6b8]
+- Updated dependencies [0c0078b]
+- Updated dependencies [05f252a]
+- Updated dependencies [87dad36]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [8b694a2]
+- Updated dependencies [36c3e54]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [4048c82]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [1e512c5]
+- Updated dependencies [404eae1]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [5cce92e]
+- Updated dependencies [ef51ba7]
+- Updated dependencies [2a5112e]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [0bda9a4]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [ae75db0]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [df1c347]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [a063e81]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [fc9f3a4]
+- Updated dependencies [d0f6000]
+- Updated dependencies [48a77b4]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [2e734d5]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [c254a68]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [4eba238]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [7791a05]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [e800a87]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [5a2a148]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [40cae63]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [d346cb3]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [d5ffe12]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [59a1ab3]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [f07a26f]
+- Updated dependencies [7067b7c]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [caf4435]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/lint@19.2.0
+  - @objectstack/metadata-protocol@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/runtime@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/rest@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/observability@19.2.0
+  - @objectstack/metadata@19.2.0
+  - @objectstack/service-cluster@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

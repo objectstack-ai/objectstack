@@ -1,5 +1,335 @@
 # @object-ui/components
 
+## 19.2.0
+
+### Patch Changes
+
+- 7e7c522: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A chart on a page loads when two installed packages each have a dataset of the same name.
+  
+  The server needs to know which package is asking before it can choose between the two datasets. A dashboard said so and a page did not, so a dataset chart on a page, ordinary or `kind: 'react'`, was answered `409` and showed "Couldn't load chart data". The page now names the package it belongs to, and its charts draw that package's dataset. A page made in the environment belongs to no package and asks as before.
+  
+  **Check after the upgrade: a chart that drew before can be refused now.** A page that named no package was served a dataset name with one holder, whoever held it. A page that a package ships now gets what that package may read, as its dashboards already do (ADR-0150 D3). Its chart is answered `409` and shows "Couldn't load chart data" when the dataset is held only:
+  
+  - by a package that the page's package does not declare in its `dependencies`, directly or through another. A dataset made in Studio is in such a package unless the page's package declares it;
+  - by the environment itself, bound to no package.
+  
+  The fix: ship the dataset in the page's package, or add the package that holds it to the `dependencies` of the page's package. When that package already depends on the page's package, the dependency would be a cycle: move the page into that package, or the dataset into the page's. For a dataset bound to no package there is nothing to depend on, so ship it in the page's package.
+  
+  For React code: `SchemaRendererProvider` takes an optional `packageId`, and the context carries it. A nested provider that leaves it out inherits it, and `null` says "no package". `ObjectChart` uses it when it is given no `packageId` of its own.
+- 19b3a05: fix(components): an action menu closes when one of its entries is chosen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action menu closes when an entry is chosen. This is the "More actions" menu of a list page, on a phone and on a desktop, and any `action:menu` or dropdown `action:group` on a page. Before, the menu stayed open behind the window the entry opened, and once that window was closed it still covered the page, which took no click until the menu was closed too. While a chosen action runs, the button that opens the menu is busy, as before, and when it ends the keyboard focus is back on that button unless the reader has moved it.
+- aa7ddab: fix(ui): a required field that a new record opens with a computed default can no longer be saved empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a form that creates a record, a field that is `required` (or whose `requiredWhen` holds) and has an expression as its `defaultValue`, such as `today()`, is marked as required when the form works the default out. A person who clears it gets the "is required" message, as with a fixed default. Before, the field had no mark, and a cleared one was filled again by the server without a word.
+  - It holds for every form that shows such a default: New in a dialog, drawer, tabs, wizard or page, a create opened by an action, quick create, a flow screen and a form block on a page.
+  - A default the form cannot work out, such as `NOW()`, stays the server's to fill, with "Set automatically when saved." under the field. A default that comes out empty is judged as before. Forms opened at `/forms/:name` and `/f/:slug` show no computed default and are unchanged.
+  - The server and the import are unchanged: a missing value is still filled from the default.
+  - An app that wants a default as a suggestion only leaves `required` off the field.
+- 6df145f: fix(form): a refused submit shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A record form no longer shows the browser's message bubble. One submit now writes every error the form can judge under its field, moves focus to the first one, and says beside the Save button how many fields are left to fix. This covers full pages, dialogs, drawers, wizards and forms with line items.
+  - Text a number box cannot read, too many decimal places and a color that is not a hex code are refused under the field. An edit with such text is not saved, so the stored value is kept.
+  - A server's reason stays under a field nobody has changed while other fields still have errors.
+  - `@object-ui/components` exports `FormErrorCount` and `FormErrorCountContext`, for a host that draws the Save bar outside the form.
+- 4193be5: feat(console): the condition of an assignment rule is built by picking fields
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Assignment Rules: an administrator builds a rule's condition, and what counts as open work, by picking a field of the rule's object, a comparison and a value. The expression can still be written as text, and a stored one opens unchanged. When the rule moves to another object, the condition stays and the form names the fields that object does not have.
+- 27aab87: fix(ui): a form says a wrong phone number before it is sent, and an untouched stored value no longer stops a save
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A `phone` field is checked in the browser by the pattern the server uses, on a record form, a public form, an inline grid cell and an action's dialog. A wrong number is told under its field on the first submit, together with the form's other errors, in the 11 languages of the console. What the server accepts and refuses has not changed. In an action's dialog the check comes before the action runs, as it does for an email and a web address, so the dialog also refuses a phone parameter that the action's API would take as plain text.
+  - On an edit form, a stored phone, email or web address that breaks its format no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, and a required field still has to be filled.
+  - `@objectstack/spec` exports `PHONE_FIELD_VALUE_RE`, from `./data` and `./browser-safe`.
+- 39a473a: fix(console): a public form shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A public form, and a form opened by an action, no longer shows the browser's message bubble. One submit now writes every error the page can judge under its field, moves focus to the first one, and says beside the button how many fields are left to fix. The "Required: …" banner and toast that repeated those messages are gone; the banner for a refusal by the server stays.
+  - A date or a location the box cannot read is refused. Before, the page showed the text and submitted the field as empty.
+  - Web addresses, text length and decimal places are checked before the form is sent, by the rules the record form uses. An edit does not check a stored value nobody changed.
+  - `@object-ui/components` exports `readControlRefusal`, its type `ControlRefusal`, and `INVALID_INPUT_REPORTING_WIDGET_TYPES`; `@object-ui/fields` exports `fieldRuleRefusals` and its type `FieldRuleRefusal`. They are for a form that draws its own rows.
+- 6ce4b47: fix(ui): a stored value outside a limit added later no longer stops a save of another field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On an edit form, a stored text or number that breaks its field's length or range limit no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, in the same words, and a required field still has to be filled.
+- 306d68e: fix(ui): a long text in a related list leaves room for the other columns and shows two lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - On a record page, a long-text column of a related list (text area, Markdown, HTML or rich text) no longer takes up to 400 px before the other columns get theirs. The other columns are sized first, the text takes what is left, and its cell shows at most two lines. This holds for a list shown as a tab and for one in the page's body, in every app, with nothing to set.
+  - A width the reader dragged still wins, and so do a width and a `wrap` set on a column of a `record:related_list` page block. An object's own list page and the editable line grid are unchanged.
+  - `@object-ui/components` exports `GridLongTextProvider`, through which the related list names its long-text columns to the table it draws. It is not a setting for app authors.
+- ae00e2e: Create form: a field whose computed default comes to nothing no longer says "Set automatically when saved.".
+  
+  A default such as `'some_position' in current_user.positions ? current_user.id : null` is worked out as the form opens. For a person without that position the field is rightly empty, but the form still promised a value, and the save stored none. The line is now left out wherever the form worked the default out and the save would leave the field empty too. That includes a default that cannot be evaluated over the values the form holds; the line comes back if a change gives it a value and the person clears the field.
+  
+  A default only the server can answer, such as `NOW()`, keeps the line. Which fields are required is judged as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 9f11e99: fix(form): a column condition of a grid field in an `object-form` reads the form as `parent`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A column of a `grid` field in an `object-form` can carry `visibleWhen`, `readonlyWhen` or `requiredWhen` that reads the form around it, such as `parent.status == 'paid'`. The form handed its grid nothing to read, so none of the three took effect: the column always showed, no cell locked and no cell was marked. The grid now gets the values of its form, edits that are not saved yet included, and follows them while the person types, as `record:line_items` and `object-master-detail-form` already did.
+  
+  `readonlyWhen` follows the rule of those two blocks: it locks a line that has an `id`. A line added in a grid field gets no `id`, so its cells stay editable.
+  
+  A condition that was written and did nothing now works, so a column may disappear or an empty cell may turn red on a form where it did not before.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 33b2c23: A child table that a field group places now follows the group's `visibleWhen` in the create and edit form, as the group's own fields do. Lines already typed are still saved when the table is hidden. The record page no longer shows a developer note about bulk writes above the save bar while you edit.
+- 540ddcb: feat(app-shell): an approval delegation with no end date says whose approvals go to whom before it is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Saving an approval delegation (Account → Inbox → Out of Office) with the end left empty used to store it at once, and it then rerouted every new approval until somebody noticed. The form now asks first: "From now on, every new approval assigned to Alice personally goes to Bob, until you end this delegation." Where the delegation starts later, it says from when. **Save without an end date** saves it; **Set an end date** saves nothing, keeps what was typed and puts the cursor in the end field.
+  - It asks on a new delegation, and on an edit that clears the end. Editing another field of a delegation that already has no end asks nothing. Nothing changes for the data API.
+  - `@object-ui/plugin-form` exports `FormSaveQuestionContext` (also from `/core`), with the types `FormSave`, `FormSaveQuestion`, `FormSaveQuestionHost` and `FormSaveQuestionProps`: a host can put a question before a record form saves. `ObjectForm`'s own layout and `ModalForm` ask it, on create and on edit. Without a host no form changes.
+  - A create form placed on a page clears itself after a save. It now keeps what was typed when its submit wrote nothing because the person went back to the form.
+- 750145f: fix(console): an amount typed with too many decimal places is refused, never stored rounded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) used to be stored as another number (11), without a word. A list cell, a form, a field edited in place on the record page and the record page's own edit state now all say how many places the amount takes, keep what was typed and send nothing.
+  - An amount stored with more places than that is the record's own: it is never refused while it is left as it is, so the other fields of the record still save.
+  - The places follow the currency: none for the yen, three for the Kuwaiti dinar. An amount whose record names no currency is not limited.
+  - `@object-ui/fields` exports `amountRefusals`, the one rule these editors share.
+- a6d7a1c: fix(console): a line table, a dialog and a timesheet no longer send an amount with too many decimal places
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) was still sent from a line table, from the dialog of an action, from the dialog that asks for required fields and from a timesheet. Each now says how many places the amount takes, keeps what was typed and sends nothing.
+  - In a line table the sentence stands under the line, and no line is saved until that one is corrected or removed: on a form with lines, in the lines of a record page, and in the page's own edit state.
+  - An amount stored with more places is never refused while it is left as it is, and neither is a dialog's default or the default of a new line nobody has edited. An amount whose record names no currency is not limited. Nothing is rounded.
+  - A form that pins its section navigation to the top no longer hides the reason a save was refused behind it.
+  - `@object-ui/fields` exports `lineAmountRefusals` and `refusedLinesText`, the same rule over the lines of a table. `BodyTableEditHandle` of `@object-ui/plugin-form` gains `refusedAmounts()`.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [d531fa0]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/core@19.2.0
+  - @objectstack/sdui-parser@19.2.0
+  - @object-ui/react-runtime@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

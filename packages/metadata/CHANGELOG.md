@@ -1,5 +1,199 @@
 # @objectstack/metadata
 
+## 19.2.0
+
+### Patch Changes
+
+- a063e81: fix(deps): glob moves to ^15.0.14, the release line that fixes four public advisories
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `@objectstack/metadata` finds metadata files with `glob`, and `@object-ui/cli` finds the files that `objectui check` reads and the packages of a workspace. Both now declare `glob` `^15.0.14`, so a fresh install takes a release with the fixes for GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v, GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3. The last two have no fix in 14.x, so an install under the old range could not get them.
+  
+  Neither package sets `includeChildMatches`, `windowsPathsNoEscape` or an ignore object, and the `ignore` patterns they bring are relative. The same files are found as before, but their order changes: files in one folder now come in name order, where they came in the reverse order. `objectui check` lists its findings in the new order. A host that reads metadata files from disk (`filesystemLoader: true`, or `NodeMetadataManager`) lists items in the new order too. `loadMany` keeps the first of two files that carry the same `name`, so if one folder holds two such files, the other one is now used: give each its own `name`. `loadMany` with a `limit` can return other items. Nothing else has to change in an app. `glob` 15 no longer brings `minipass` and `lru-cache` with it.
+- 3680894: fix(metadata,objectql)!: two metadata files that carry one name are refused, and a server with such a pair does not start
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and no stored row is read or rewritten by an upgrade. What narrows is which set of files on disk the file loader accepts; the fix is to delete or rename one file, which no conversion can choose. -->
+  
+  **BREAKING** for a host that reads its metadata from files (`filesystemLoader: true`, off by default, or `NodeMetadataManager` used directly). Two things that were accepted are refused, and one reload behaviour changes. No switch restores the old behaviour. It ships as `patch` because it is not a metadata-protocol change.
+  
+  - **Two files that carry one `name`.** With `object/sales/one.object.json` and `object/crm/two.object.json` both named `account`, one of them won by the speed of the disk, and the next start could pick the other. `loadMany`, `loadManyKeyed` and `list` now throw `AmbiguousMetadataStemError` (`AMBIGUOUS_METADATA_STEM`, `500`), and the message names both files.
+  - **The start, for that pair and for two files with one stem** (`twin.object.json` beside `twin.object.yml`). `MetadataManager.loadMany` and `loadManyKeyed` swallowed the refusal of one stem, so a server with such a pair started with no item of that type at all. Both now throw it, as `list` and `listNames` do, and a server that loads its files at start stops and names them. The engine's own reads of objects, views, apps, flows, hooks and actions at start let it through too, so this also holds with `bootstrap: 'lazy'`; a type the engine does not read at start is refused at its first read there.
+  - **On a running server nothing stops.** When a reload or a save makes the engine read its hooks or actions again and finds such a pair, it keeps the ones it has bound and logs an error that names both files. Nothing of that type saved since takes effect until the files are corrected.
+  
+  Fix: delete all but one of the files the message names, or give each its own `name` (its own file name, for one stem).
+  
+  Still accepted: one action or field name on two objects, one email template in two locales, two bodies that declare two locales, one name in two packages for a type stored per package, and files without a `name`. A file seen in two places while it is being moved is not refused: the loader looks again after 250 ms. Files are now read in path order, so a pair that is accepted is answered the same way every time. `limit` still bounds the items answered, but every matched file is read first.
+- b804e76: feat(cli): `os package install FILE` sends each action once, and `os build` writes the artifact without indentation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes the layout of the artifact file
+  
+  An action with an `objectName` stands twice in `dist/objectstack.json`, with its whole handler: in the top-level `actions` and in its object's `actions`. `os package install FILE` now sends it once to a server of 19.1.0 or newer, which puts it on its object. An older server still gets the file as before; the command reads the version from `GET /api/v1/discovery`, and a pre-release or an unreadable version counts as older. For HotERP, with 215 actions, the body goes from 21.3 MB to 14.6 MB. The file loses its indentation, which takes it from 25.6 MB to 21.3 MB, and keeps both copies.
+  
+  - An object is sent with its own `actions` when a server would not put back the same list: when it declares an action of its own, or when another action of the artifact has the same name.
+  - A dry run and an upgrade find no difference between an app installed from one shape and a file in the other.
+  - `os package publish` still sends the artifact as it is built.
+  - The general request limit of a server is unchanged, 10 MiB by default. A package install is read under a limit of its own, 32 MiB.
+  - **On a 19.1 server**, a button that an administrator customized moves behind the buttons of equal `order` at the next install. It works as before, and a declared `order` still decides. From this version on the server keeps its place.
+  - When an older server refuses the file for its size, the command names the upgrade.
+  - A server that boots from an artifact whose objects lack their bound actions now lists the actions on the objects in the metadata service too, not only in what it serves.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/metadata-fs@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

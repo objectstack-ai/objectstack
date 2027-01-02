@@ -1,5 +1,377 @@
 # @objectstack/plugin-sharing
 
+## 19.2.0
+
+### Minor Changes
+
+- 567fdbb: Clause-②: yes
+  Metadata-protocol: added
+  
+  The open work of an assignment rule may be a yes/no field alone, and a condition that cannot become a query filter now says what to write.
+  
+  An assignment rule that picks the least loaded member counts each member's open records by an expression. `!record.is_converted` was refused when the rule was saved, with `unsupported operator "."`, although the form writes it. It is now accepted, and so is `record.is_converted`. `!record.is_converted` counts the records answered "no"; a record nobody has answered yet is not counted. To count that one too, write `record.is_converted != true`. A field that is not a yes/no field still needs a comparison, and the refusal says which.
+  
+  Sharing rules and row-level rules still refuse a field that stands alone. Their refusal now names the part in the author's own words and gives the comparisons: `record.is_converted != true` ("not yes, or not answered") or `record.is_converted == false` ("answered no"). The other rows the condition builder writes are refused the same way: `size(record.tags) == 0` (write `record.tags == null`), `'a' in record.tags` (write `record.tags != null && record.tags.contains('a')`) and `date('2026-01-01')` (write `'2026-01-01'`).
+  
+  For code that calls the compiler: `compileCelToFilter`, `isPushdownableCel` and `lowerCelAst` accept a new option, `fields`, the declared columns of the object, as a record or a map of `{ type }` by field name (exported type `CelFilterFieldTypes`). With it, a field declared `boolean` or `toggle` may stand alone: `record.f` becomes `{ f: true }` and `!record.f` becomes `{ f: false }`, also under `&&`, `||` and `!( … )`. Without it a bare field is refused as before. `assignmentExpressionRefusals` takes the rule's object as an optional second argument, for the same purpose.
+- a78107c: Clause-②: yes
+  Metadata-protocol: added
+  
+  The condition of a sharing rule and of a row-level rule may be a yes/no field alone.
+  
+  `record.active` and `!record.active` were refused by `os validate` and enforced nothing at run time, although the same condition works in a validation rule and in an assignment rule. They are now accepted in a declared sharing rule's `condition`, in `using` and `check` of a row-level rule, in an object's `defaultRowScope`, in the `when` of a field permission and in the `filter` of a membership key, also under `&&`, `||` and `!( … )`. This replaces the sentence "Sharing rules and row-level rules still refuse a field that stands alone" in this release's entry on the open work of an assignment rule.
+  
+  | Condition | Means | A record with no answer |
+  |---|---|---|
+  | `record.active` | `record.active == true` | does not match |
+  | `!record.active` | `record.active == false` | does not match |
+  | `record.active != true` | as before | matches |
+  
+  Inside a negated group the field keeps that meaning: `!(record.active || record.score > 1)` never matches a record where either one is empty, while `!(record.active == true || record.score > 1)` can, as before.
+  
+  A rule that is already written with a comparison answers as before.
+  
+  Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, and the access it gave is withdrawn soon after the change, without a restart; a row-level rule matches no row and admits no write.
+  
+  `os validate` refuses a field alone where it cannot see the type: on an object that is not in the project, and in a policy on `object: '*'`. Compare the field with `true` or `false` there.
+  
+  For code that calls these functions: `isSupportedRlsExpression` takes `{ fields }` as an optional second argument, and `translateDeclaredSharingRule` takes the object's declared columns as one. Without them a field alone is refused as before.
+- d612182: feat(service-automation): a notification to a position can stay within the company of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group of companies, a `notify` step with a `position:NAME` recipient told the holders of the position in every company. With `withinRecordCompany: true` on the step, only the holders whose post is in the company of the record, in one of its departments or above it are told, the same people a sharing rule with that option shares the record with.
+  
+  - The record is the one `sourceObject` and `sourceId` name, else the one that started the run. When there is none, or it no longer exists, the step fails and sends nothing.
+  - A record marked with no company tells the holders at the top of the group. Somebody with two such posts gets one message. With fewer than two companies the key changes nothing.
+  - The key is refused beside a recipient that is not a position. The flow designer offers it as **Only within the record's company**.
+  - Without `@objectstack/plugin-sharing` a step with the key reaches nobody, and the server log says so. A step without the key works as before.
+  
+  For code: `EmitInput` takes an optional `positionsWithinCompany`, and `MessagingServiceContext` and `RecipientResolverOptions` an optional `getPositionCompanyHolders`. `@objectstack/spec/contracts` exports `POSITION_COMPANY_HOLDERS_SERVICE` and its contract.
+
+### Patch Changes
+
+- 41da329: refactor(core,objectql,plugin-security,plugin-sharing,service-knowledge,service-storage)!: the branches of the retired tenancy posture `group` are gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one optional input of an exported function of `@objectstack/core` and the branch that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that calls the code itself. `TenantLayer0Input` of `@objectstack/core` has no `accessibleOrgIds` any more, and `computeTenantLayer0Verdict` no longer answers `organizations`. Fix: delete `accessibleOrgIds` from the call. Under `single` and `isolated` it was never read, so the answer stays the same.
+  
+  Nothing changes for a deployment. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before, and `single` and `isolated` answer as before. A host that registers a `tenancy` service of its own and lets it answer `group` now gets the rule of `isolated`: the active organization. On such a host an API key that names no organization is refused with `organization_required`, and `servedOrganizations` answers the active organization alone. Fix: answer `isolated`; "Moving a `group` deployment" in the tenancy modes page says what to do with the organizations.
+  
+  The adapter contract of `@objectstack/service-knowledge/testing` runs its organization case under `isolated`, no longer under `group`. An adapter that passed before still passes.
+- 24c595b: Clause-②: no
+  Metadata-protocol: none
+  
+  Two business units can no longer be stored as each other's parent in two cases that were still open.
+  
+  - Seed data. An app or a package whose seed data puts two units under each other is refused while the server starts, with the sentence a person gets. The server starts and both units are stored. The parent that closes the loop is left empty, and the log says so at `error`. The refusal was in force only after the start, so such a loop was stored without a word.
+  - Two changes at the same moment. Where the database has row locks (PostgreSQL, MySQL), a change of a unit's parent waits for another one in the same organization. The one that comes second is judged against the tree the first one left, and is refused with `400 VALIDATION_FAILED` on `parent_business_unit_id` when it would close a loop. Before, both were stored.
+  
+  If your seed data holds such a loop: on a new database the start logs the refusal, and one of the units has no parent. A database that has the loop already starts as before and keeps it, because a unit that is there is skipped or saved with the parent it has. To repair it, set Parent Business Unit of one of the two units to a unit that is not below it, or leave it empty, and take the same parent out of the seed data.
+  
+  A save that leaves the parent alone sends no more statements than before, and neither does a change of parent: the lock on the organization was already taken in the same write, only after the check.
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 24b68c3: fix(plugin-sharing): deleting a business unit that is still somebody's primary unit says so
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Deleting such a unit was refused with `403 PERMISSION_DENIED` and a sentence about a field of `sys_user` that cannot be edited. It is still refused, now with `409 DELETE_RESTRICTED` (`dependentObject: 'sys_user'`), in the reader's language: how many people have it as their primary unit, and that they have to be moved first or the unit switched off.
+  - The answer gives the number only to a caller who can read every one of those people, and up to five names where the caller can read the names too.
+  - A system delete is judged as before.
+  - `@objectstack/spec`: the operation messages have three new keys, which a translation can override: `errors.unit_delete_primary_people`, `errors.unit_delete_primary_people_named` and `errors.unit_delete_primary_people_opaque`.
+- 739f3bb: fix(service-job): a server that stops leaves the platform's jobs active for the other servers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Several servers on one database share the list of background jobs (`sys_job`). When one of them stopped in the ordinary way, five jobs that the others still ran were shown as switched off: the approval deadline check, the two checks of sharing rules, the knowledge reconcile and the mailbox sync. *Run Again* was refused for them until a server started.
+  
+  A server that stops now takes these jobs off itself and leaves their rows as they are.
+  
+  - The rows also stay active after the last server has stopped.
+  - If you then take a feature out of the deployment, the row of its job stays active although no server runs it, as it did after a crash. *Run Again* answers there that the server has not loaded the job.
+  - New: `DbJobAdapter.disarmHere(name)` takes a job off this server only and writes nothing to its row. A plugin of your own that calls `cancel` on its job in `destroy()` still switches the job off for every server. It can call `disarmHere` on the `job` service instead, which is a `DbJobAdapter` where jobs are stored in the database. Take that service in a `kernel:ready` hook that the plugin registers in `start()`, and keep it for `destroy()`. The method is not part of `IJobService`, and the in-memory job services do not have it: check that it is there, and call `cancel` where it is not.
+- 99aab2b: fix(setup): five Setup screens say it in words instead of system strings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Audit log.** The details of an entry name the tenant, the person and the record. Their ids are no longer printed; a button beside each name copies the id. What you may not read, or what is gone, reads "record unavailable", and its id can still be copied. Where the browser does not copy it, as on a page served over plain `http`, the id is shown to be selected.
+  - **Background jobs.** The job that keeps sharing with business units up to date has a name in all 11 languages. The list showed `sharing_unit_row_upkeep`.
+  - **Data sources.** Test connection answered the driver's own words, such as `timeout expired`. A timeout, a refused connection, an unknown host, a refused sign-in and a missing database are now each a sentence in your language, with the host and port and what to check. Where the address in the settings cannot be read, the sentence names no address. Any other failure keeps the driver's text behind "Connection test failed", with passwords taken out.
+  - **Disabling a package.** The list of positions and permission sets that stop working shows a stored name only where two items of one kind share a label.
+  - **Public forms.** With no public form yet, the page links to the forms in App Studio. Someone who cannot open App Studio is told to ask an administrator who can.
+  - For hosts: `testConnection` of the `datasource-admin` and `external-datasource` services takes an optional last argument, `{ locale }`. With it a failure's `error` is that sentence; without it, the driver's text as before. The admin list's `statusReason` and the server log keep the driver's text.
+  - `@object-ui/i18n` gains `publicFormsSetup.emptyBodyNoStudio`, `publicFormsSetup.emptyAction`, and `console.system.auditLog.idNotCopied`.
+- 4193be5: feat(console): the condition of an assignment rule is built by picking fields
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Assignment Rules: an administrator builds a rule's condition, and what counts as open work, by picking a field of the rule's object, a comparison and a value. The expression can still be written as text, and a stored one opens unchanged. When the rule moves to another object, the condition stays and the form names the fields that object does not have.
+- a83771c: feat(setup): the pages the system keeps say what they govern and when they are needed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Descriptions.** Thirteen objects listed in Setup, such as Search Terms, Exchange Rates, Record Shares and Delivery Log, say what the page governs and whom or what it affects, in all eleven languages. The Approval Delegations description stays as it was.
+  - **Empty states.** An empty page says when it is needed or when to come back to it, in place of the general sentence about approvals, shares and invitations, which was wrong for most of these pages.
+  - **New list views.** `sys_search_term` declares `all_terms` and `sys_knowledge_sync_state` declares `all_sources`, with the columns their lists already showed, so that they can carry an empty state.
+- 5517ee6: A duration measure answers in a dataset that includes a person.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dataset that joins `sys_user` (a lookup to a person in `include`) refused every duration measure with `400 INVALID_FIELD`, also in a query that did not use the person. It answers now, and can be grouped by a field of the person, such as the department of the owner: how long an approval takes, per department. The reader still sees only the records and people they may read.
+  - `@objectstack/plugin-auth`, `@objectstack/plugin-sharing`: the session read cache and the rule on `manager_id` are registered as middlewares of every object, because they watch writes only. Registered for `sys_user` and `sys_session` by name, they read as a gate on reading those objects, and datasets that join a person left the SQL path.
+  - `@objectstack/service-analytics`: an object in `include` that only the engine may read takes a query off the SQL path only when the query reads that object.
+- b312b75: A save of a line on a remote database waits for fewer requests.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A save of a line also stores the totals above it, and each of those writes asked the database again whether its object has a sharing rule, and for the organization's home currency. Now all the totals one save moves are asked about together, once, after the last of them is stored, and the home currency is read once for the whole save. A home currency that is recorded costs no request at all.
+  
+  With 32 ms per request, one new line under an order and a project took 30 requests and now takes 25, and an import of 200 lines into 20 orders took 313 and now takes 230.
+  
+  Nothing is remembered from one save to the next: a sharing rule stored on another server is seen by the next write, as before.
+  
+  New for code that builds on the engine: `openRollUps` and its type `OpenRollUps` are exported, `HomeAmountServing` has an optional `currencyToRound`, and the resolver that `setHomeLocalizationResolver` takes can carry an optional `currencyAlone`, which answers the currency without the time zone. Code that gives neither works as before.
+- 667afd3: feat(setup): three Setup pages open from the list they belong to instead of the menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Queue Members, Failing Jobs and Standard Unit Decimals are no longer menu entries. Each opens from a button on its list: **All Members** on Work Queues, **Failing Jobs** on Job Runs, **Standard Unit Decimals** on Units of Measure. On a phone the button is in the list's ⋯ menu. The pages, their addresses and who may open them are unchanged, so a saved link still works.
+  - Searching for a former entry name, in each language, finds the list that now holds the button.
+  - A reader who may not open Queue Members or Failing Jobs is not shown its button. The members of a queue that an app declares, which has no record page, are reached through All Members.
+  - The ids `nav_queue_members`, `nav_settings_failing_jobs` and `nav_standard_unit_settings` are gone from the Setup app.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- 6be4052: Help texts name the choices of a list by their labels, and the sharing rule help names all of them
+  
+  The help of a sharing rule's **Recipient Type** left out the two choices that share with the business unit a record names. It now explains every choice the form can offer, in all eleven languages. The help of **Function in Business Unit** quoted stored values; the three functions now have labels (Member, Lead, Deputy; the stored values are unchanged) and the help uses them. It also no longer says that a deputy may stand in for the lead in approval routing, because approvals do not read this function. Six more help texts that quoted a stored value now say the same in words: when an email was sent (two objects), the status of a trusted key, the user of a setting, the addresses a share link works for, and where a record's access comes from. In Spanish, "Business unit and subordinates" now reads "Unidad de negocio y subordinadas", as elsewhere in the product. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 399297b: fix(plugin-sharing): a new database is recorded as new before its first boot ends, so stopping that boot early no longer makes the next one announce an upgrade
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first boot on a new database writes the `sharing-record-depths-apply` row of `sys_migration` before the boot ends. It was written after the boot, and a server stopped at once never wrote it: the next boot took the database for one an earlier release had made, and could log that the record depths `unit`, `unit_and_below` and `own_and_reports` "apply on this deployment from now on".
+  - When that row cannot be written, one warning names the row, the store's reason and what follows from it. Only the engine's own line about a failed insert was logged before. A row another replica wrote first is not such a failure.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

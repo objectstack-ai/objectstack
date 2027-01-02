@@ -1,5 +1,427 @@
 # @objectstack/driver-sql
 
+## 19.2.0
+
+### Patch Changes
+
+- 6441abf: fix(driver-sql): a create on an external MySQL table answers the stored row when its own number id is spelled otherwise than the column prints it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A create with the id `12` on a MySQL table whose key is a `decimal(10,2)` stored the row and then failed as a server fault, because MySQL prints that key as `12.00` and the two texts were compared. A person who tried again met a duplicate key. The same happened to `7.0` or `+7` in a `decimal(20,0)`, to `0012` in a `bigint`, and to a `zerofill` key, one record at a time or several. The create now answers the stored record, with its id as the database prints it, as PostgreSQL already did.
+- a207024: fix(datasource): a column of several bits is imported as text, and the SQL driver reads, filters and writes it as its digits
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for an external table with a column of several bits: for an import of it, and on MySQL for a text field already bound to one by hand.
+  
+  - **The import.** FROM: every `bit` column became a yes/no field, so `bit(8)` with `00000101` read as `true`. TO: a column of one bit is still yes/no. A wider one, and PostgreSQL's `bit varying`, becomes a text field, and its value reads `00000101`.
+  - **The driver.** It reports the width of such a column: `bit(8)`, where it said `bit`. A text field over it reads, filters, searches, sorts into groups and is written as its digits, on MySQL and on PostgreSQL. FROM, on MySQL: such a field, bound by hand, read raw bytes, a filter by the decimal number (`5`) found the row, and a write took a number. TO: it reads `00000101`, a filter by `00000101` finds the row and one by `5` does not, and a write takes the digits. So change such filters and writes to the digits. On PostgreSQL "contains" and "starts with" answered an error before. A write that is not exactly as many 0s and 1s as a `bit(n)` has is refused with the field's name, and so is `x05`, which PostgreSQL itself would read. A `bit varying` also takes fewer digits, and an empty text.
+  - **"Contains" and the other text filters on PostgreSQL** work on every external column that is not text, such as `uuid`. Before, they answered an error, and so did a search of the object.
+  - **The check of a binding.** A yes/no field over a column of several bits is now reported as lossy. It does not stop a start or a write. Two bindings that were refused are now lossy too: a yes/no field over `bit varying`, and a JSON field over `bit(8)`. `canonicalizeSqlType` answers a new class, `bits`, for these columns.
+  
+  An object imported before keeps its yes/no field and its answers, also when its table is imported again; the import's `review` then names the field. To read the digits, change that field's type to `text`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a yes/no field over such a column stays valid and answers as before; whether a field has one depends on the width of a column in the external database, which no rewrite of the metadata can read -->
+- 11ce6fe: Clause-②: no
+  Metadata-protocol: none
+  
+  An `increment` with an amount its field cannot take is answered `400 VALIDATION_FAILED` with the field named, as an ordinary write is, instead of 500 or the database's own words:
+  
+  - a decimal amount on a field that stores whole numbers, such as a rating (`invalid_number`);
+  - an amount or a sum past the range of the column, on PostgreSQL and MySQL (`max_value` or `min_value`). Where one write adds to several fields of one kind, PostgreSQL does not say which sum was too large, and no field is named.
+  
+  On MySQL a `min` or `max` past that range no longer fails the statement: it is always met, or never, as on the other databases.
+- 3a9ac08: Clause-②: no
+  Metadata-protocol: none
+  
+  The start log no longer advises dropping the column of a field added in Studio.
+  
+  At every start the log named the columns of fields that people had added in Studio, and the indexes of those fields, as "in the database but not in metadata", with `os migrate apply --allow-destructive` to drop them. The schema was compared before the saved changes were read. These findings now wait until the saved changes are in place. `os serve`, `os dev`, and the `os migrate` commands that start the app all behave the same.
+  
+  A column or an index that nothing declares is reported as before, once, with the same command.
+  
+  When a start cannot read all the changes saved in Studio, or the schema sync of a table fails, it is not known what uses the column. The line then says to keep it, gives the reason, and names no command.
+  
+  No table is changed by this, and `os migrate plan` and `os migrate apply` decide as they did.
+- 3259a5d: On MySQL, a count that is narrowed to a few records is fast again for a person with many shared records.
+  
+  Counting the orders of one customer read every record shared with the person first. With 50,000 shares that took about 0.12 s on 100,000 records, and it now takes less than 0.001 s. Other counts, sums and groups for such a person get slightly faster. The numbers are the same as before, and SQLite, PostgreSQL, SQL Server and Oracle send the same statements as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- f6cb7d3: `os migrate plan` lists a PostgreSQL index whose build stopped, and `os migrate apply` builds it again.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On PostgreSQL an index build that stops halfway leaves an INVALID index behind: no query uses it, and a UNIQUE one does not hold its rule over the rows that are there. The plan took it for a present index and said nothing was missing, and the apply answered "in sync" and left it. Only the next start built it again.
+  
+  - The plan now lists it as an index to create, says that it is INVALID, and for a UNIQUE one that the uniqueness is not enforced yet. The apply drops it and builds it, and the next plan is empty.
+  - An index another session is building at that moment (a second replica's start, an operator's `CREATE INDEX CONCURRENTLY`) is neither listed, dropped nor built twice. A line in the log names it. Before, a start that met such a build waited for it, dropped the finished index and built it again.
+  - An INVALID index under a name you chose yourself (`name` on a declared index) is listed too, with the `DROP INDEX CONCURRENTLY` statement to run first: ObjectStack drops only the names it generates. A start that met such a UNIQUE index failed with PostgreSQL's "index is not valid"; it now carries on and says what to do.
+- 224fb08: feat(objectql,driver-sql): a grouped query takes `orderBy`, `offset` and `limit` beside `having`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  "The top five regions with more than 10,000 in sales" is now one query, and one statement in the database: `POST /api/v1/data/OBJECT/query` with `groupBy`, `having`, `orderBy` and `limit` answered `400 INVALID_QUERY`, and so did an `offset` beside `having`. The order, the page, `total` and `hasMore` are of the groups `having` keeps.
+  
+  - It works for a `having` that compares number columns of the row (a count, a sum, an average, the smallest or largest number) with numbers, or tests any column for a value, under `$and`, `$or` and `$not`.
+  - Beside any other `having`, such as a condition on text, a date or another column, an `orderBy` or an `offset` is still refused, and the message names the condition. Put a condition on a grouped field in `where`.
+  - A `limit` alone beside a `having` of the first kind now answers the first groups by the grouped fields, ascending, as it does without `having`, so it agrees with the pages an `offset` reads after it. It answered them as the database gave them before.
+- e1bcb2f: fix(import): the dry run and the import refuse the same row for a taken value, and both name the field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **The same row is refused.** In an upsert, one row can create a record with a unique value and a later row can update a stored record to that value. Where a row between them, or the later row itself, named a record of the same object that had to be looked for twice, the import refused the later row and the dry run the first one. The dry run now judges the rows in the order the import writes them. The number of refused rows was right before, and no wrong value was written.
+  - **The field is named.** A taken value of a field that is unique inside a company (`unique: 'company'`) was refused with "A record with this value already exists" and no `field`. The refusal now names the field, on SQLite, PostgreSQL and MySQL, in an import and in every other write. A key of several fields is named by their labels in the sentence. The company itself is not named.
+  - On MySQL a field with another `unique` scope is still refused without a `field` by the import, because MySQL does not state the column.
+  - New exports: `uniqueViolationIndex(error)` in `@objectstack/types`, the name of the unique index a database refused; `buildIndexName` and `companyKeyColumns` in `@objectstack/core`, which `@objectstack/driver-sql` names its indexes with. No index gets another name.
+- d60ed85: fix(driver-sql)!: a lookup longer than its external MySQL column is refused before the write, and a missing number key is answered as missing
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what an external MySQL table does with a long lookup or a missing key
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a write whose lookup is longer than its text column in an external MySQL table, and the caller widens the column or sends a value that fits it -->
+  
+  **BREAKING** In an external MySQL table, a `lookup` (or another field that holds a related record's id) longer than its text column is refused with `400 VALIDATION_FAILED` and `max_length` on the field, and nothing is stored. This holds for `create`, `bulkCreate`, `upsert`, `update`, `updateMany`, `bulkUpdate` and `incrementById`. Without strict mode, MySQL stored the value cut to the column and the write answered success, so the record could point at another one. With strict mode, MySQL refused it already.
+  
+  FROM a column shorter than the ids it holds TO one that is long enough: widen the column (`ALTER TABLE … MODIFY … VARCHAR(…)`), or send an id that fits. The driver sees a widened column within ten seconds, without a reconnect. An id that the platform fills in, such as the one of the user in a declared `created_by` lookup, is judged too.
+  
+  - The length is counted as MySQL counts it: characters in a `char` or `varchar` column, bytes in a binary column (`varbinary`, `binary`, `blob`) and in a `text` one. The bytes are those of the connection's character set in a binary column, and of the column's own in a `text` one. They are counted for UTF-8; for another character set the characters are counted, so nothing that fits is refused. Spaces at the end of a text are not counted, but in a binary column they are.
+  - A lookup that holds several ids is stored as one text of JSON, and that text is judged.
+  - The same count now applies to a record's own `id`, so a number, or a text in a binary column, is judged as well.
+  
+  A create that leaves out a number `id` which has no `AUTO_INCREMENT`, no default and no trigger now answers `required` on `id` and says to send one. It answered `invalid_number`, about a value that nobody sent. The status is still 400, and nothing is stored, as before. An `id` that was sent and is no number is still answered with `invalid_number`.
+  
+  PostgreSQL, SQLite, Turso, SQL Server, Oracle and the tables that the platform makes are unchanged.
+- cf4d623: fix(import): an import into an external table gives a new row the id a create would give it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An import into an external table whose key is a text of 16 to 35 characters stores its rows. Each row without an id failed before, because the import gave it a UUID of 36 characters, while a create gave the platform's id of 16.
+  - A new row of any external table with a text key now gets that id of 16 characters from an import too, where it used to get a UUID. A UUID key column still gets a UUID. Tables the platform made, and keys the database makes, are imported as before.
+  - A row that is stored although its answer was lost is found again where PostgreSQL fills a `char(n)` key up with blanks. It was reported as failed.
+  - `IDataDriver` has a new optional member, `makeKeys(object, count, options?)`: the keys a create would make for so many new rows, or `undefined` where the driver has no form to ask for. A driver without it works as before, with UUIDs. The `protocol` service answers it under the same name.
+- dac45cc: Saving an object that newly sets `unique` over rows that already hold duplicates is refused before anything is stored.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for a save that used to be accepted: a field newly set to `unique`, or a new entry in `indexes` with `unique`, on an object whose stored rows already repeat that key now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding. Before, the save was stored and reported live, the unique index could not be built, and duplicates kept being accepted; only the server log said so. The finding gives the number of duplicate groups and rows, never a value. `force` does not lift it, because the rule could not hold. To save, change or delete the repeated rows first, or save without the unique rule. An invalid body is still answered as invalid first.
+  
+  Not asked, so saved as before:
+  
+  - a rule that is already declared; an object on an external, memory or MongoDB datasource; a table without rows;
+  - a write that carries a stored or packaged body over: installing a package or a customization package, copying a package or moving items into one, `os migrate meta --stored`, and changing an object's default visibility while an extension draft is pending. A rule that such a write leaves off is reported as before, by the `[schema-drift] … BLOCKED` log line once it is live and by `os migrate plan`.
+  
+  Studio tells this in its own words and offers no "Force save" for it. `os meta register` and `os push` no longer suggest `--force` or `--allow-data-loss` for it, and the `force` option of the SDK's `saveItem` documents it.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a save is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- ef83862: fix: a wrong MySQL password, the libSQL banner, two edits of one datasource and a stop during an audit seal say what happened
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MySQL sign-in without TLS:** the refusal now also says that the password may be wrong. MySQL gives a wrong password the same answer as a missing TLS connection, and the text named TLS only.
+  - **Start banner on a remote libSQL database:** it names the driver in use, `TursoDriver(libsql)`. It said `SqlDriver(better-sqlite3)`.
+  - **Two edits of one datasource at the same time:** `PATCH /datasources/:name` answers the later one `409 RESOURCE_CONFLICT` and asks to load the datasource again. It was `400 DATASOURCE_ADMIN_ERROR`, in some cases with "Duplicate record refused on 'Metadata History'". Nothing was saved for that edit before either.
+  - **Stopping a server during an audit seal:** the cluster service closes after the plugins that use it have stopped, so the seal in progress keeps its lock and no longer logs `AuditSealer: sealing 'sys_audit_log' FAILED`.
+- 2a37b2e: fix: five server answers name the right cause
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MCP over stdio:** when the owner of the key is banned during an open session, every call is refused with `401 UNAUTHENTICATED`, as REST refuses the same key. It was a bare error without a code, which a client read as a server failure. Nothing was served before either.
+  - **Analytics on a datasource that is not connected:** the answer is `503 ERR_DATASOURCE_UNAVAILABLE`, as the data API answers it. It was `500 ANALYTICS_QUERY_FAILED`. `DatasourceUnavailableError` now carries `status: 503`; the data API's answer is unchanged.
+  - **A condition on a column the table lacks:** when the request is not shown to have named the column, the `400 INVALID_FILTER` no longer tells the caller to correct their filter. It says that the condition may come from an access rule, and whom to ask. A column that the request did name is reported as before.
+  - **Update by id with no active organization:** it is refused with the `403 PERMISSION_DENIED` that a create gets, which names the missing organization. It was "not found", or "no access to this record". The answer is the same for every id. A delete answers as before (ADR-0123 D2).
+  - **`limit: 0` on a grouped query:** it answers no group, with `total` the number of all groups, as `limit: 0` on a list answers no record. It answered every group: a caller that sends `limit: 0` with groups and reads the rows gets none from now on, and leaves `limit` out to read them all.
+- e1792a8: fix(driver-sql): on SQLite, a server started with `OS_SKIP_SCHEMA_SYNC=1` writes the activity timeline
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - On SQLite the activity timeline (`sys_activity`) is one table per day behind a read-only view. A start that skips the schema sync did not look for those tables, so each new entry was refused with `cannot modify sys_activity because it is a view` and lost, until the hourly lifecycle sweep first ran. Changing or deleting an entry failed the same way. The start now finds the existing tables and writes to the newest one. It still creates and alters nothing; the lifecycle sweep creates the table of the current day, as before. When the tables or the view are missing, the start says so in the log and goes on.
+  - When the server was down for longer than the 14 days the timeline keeps, the sweep drops the table such a start wrote to. It now moves the new entries to the current table first.
+  - `SqlDriver` has a new method, `adoptRotationShards(objects)`, which the engine calls on such a start. It reads the SQLite catalog once per object that declares `lifecycle.storage`, and does nothing on PostgreSQL, MySQL and a remote Turso database.
+- 48a77b4: A new unique rule that the stored records already break is now also refused when a draft is published, for a renamed field and for a field with a constant default; an install names the unique rules it could not put in force.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for writes that used to be accepted. Each of these now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding that gives counts and no value, and `force` does not lift it:
+  
+  - **publishing a draft** whose new `unique` the records repeat by then. Before, the draft went live and the rule was not enforced. The draft stays a draft. Publishing a package checks all its drafts before it writes: one such draft fails the publish, none of the others is published, and the answer names the draft. A draft that makes nothing unique is published as before;
+  - **a new unique field with a constant `defaultValue`** when two records would share the key: two records of one organization, or any two under `'global'` or on an object without an organization column. The database writes that one value into all of them;
+  - **a field renamed with `renamedFrom` and made unique in the same save** when the old column repeats values. A rename that keeps a unique rule it already had is saved as before.
+  
+  To go through: change or delete the repeated records first, or take the unique rule out of the save or the draft. For the constant default, save the field without `unique`, give the records different values, then make it unique.
+  
+  An install, an upgrade, an unmanaged copy and the install of a customization package succeed as before. Each now names every unique rule the records keep out of force: a `unique-rule-not-in-force` warning in the answer's `advisories`, a line in the server log, and a line from `os package install`.
+  
+  `SqlDriver` has a new method, `upcomingUniqueConflicts`, which reads whether stored rows will break a unique rule over a column that is still to come. `@objectstack/metadata-protocol` exports `uniqueRulesNotInForce`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a write is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- dbe23c6: fix(objectql): a search finds a telephone number in any spelling
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47609
+  
+  - A search on a `phone` field compares digits: ordinary spaces, hyphens, brackets, dots and a leading `+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133` now finds a record that stores `+12025550133`. Records saved before this are found as well, and no stored value changes. A term with any other character, or with fewer than three digits, is still matched as text, and so is every field of another type.
+  - `DriverCapabilities` has a new optional bit, `phoneDigitsMatch`. A driver that declares it receives `{ $icontains: PhoneDigits }` on a `phone` field; the SQL drivers (`driver-sql`, `driver-sqlite-wasm`, `driver-turso`) declare it. A driver that does not gets the text clauses it got before: `driver-memory` and `driver-mongodb`, which are being retired (#47610), keep searching a phone number as text.
+  - `@objectstack/spec/data` exports `PhoneDigits`, `isPhoneDigits`, `isPhoneText`, `phoneDigitsOfText`, `PHONE_SIGNS` and `PHONE_DIGITS_BRAND`; `@objectstack/core` exports `phoneDigitsMatchSql`.
+  - A search on a `phone` field is faster on PostgreSQL and MySQL, and slower on SQLite: about 66 ms instead of 15 ms over 200,000 rows.
+- ee53bc9: chore(drivers)!: the in-memory driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a memory datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-memory` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/service-datasource` no longer install it.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `new InMemoryDriver()` from `@objectstack/driver-memory` | `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })` from `@objectstack/driver-sql` |
+  | `InMemoryDriver` with `persistence: 'file'` | `SqlDriver` on a database file: `connection: { filename: 'path/to/app.db' }` |
+  | `InMemoryDriver` with `persistence: 'local'` (browser `localStorage`) | no replacement |
+  | `InMemoryDriver` with `persistence: 'auto'` | on a server, `SqlDriver` on a database file; in a browser, no replacement |
+  | `InMemoryDriver` with a custom `persistence: { adapter }`, `FileSystemPersistenceAdapter`, `LocalStoragePersistenceAdapter` | no replacement for an adapter; `SqlDriver` keeps its data in the database file |
+  | `InMemoryDriver` with `initialData` | write the records with `create` after `syncSchema`; `SqlDriver` takes no `initialData` |
+  | `MemoryAnalyticsService`, `InMemoryStrategy` | `AnalyticsService` from `@objectstack/service-analytics`, over the SQL driver |
+  | `@objectstack/driver-memory` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MEMORY_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Two things differ when a host or a test builds the SQL driver itself. A table has to exist before the first write, so call `syncSchema(object, schema)` for each object first (a booted app does this for you). And the driver holds a connection, so call `disconnect()` when you are done.
+  
+  Data an `InMemoryDriver` saved to a file or to `localStorage` is not read by the SQL driver. Nothing deletes it.
+  
+  Two messages about a datasource config stop naming the in-memory driver as a choice: `memory` on a SQLite datasource, and `filename` on a memory one. Both point to SQLite.
+- 107b94e: fix(driver-sql): on PostgreSQL a text a bit column cannot hold is refused with the field's name before the statement runs
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for a write to a `bit(n)` or `bit varying` column of an external table on PostgreSQL. PostgreSQL judges the text as MySQL does. It concerns a column of more than one bit behind a field that is neither a yes/no nor a number, which before this release is a text field bound by hand. A `bit(1)` is left alone.
+  
+  - **A write.** FROM: an empty text or `B1` on a `bit(n)`, and too many digits on a `bit varying(n)`, answered a server error that named no field. `x05` and `b00000101` were stored as the digits they stand for, and so was a number whose digits are 0s and 1s, such as `10000101`. TO: a `bit(n)` takes exactly n characters of 0 and 1. A `bit varying` takes only 0s and 1s, at most as many as its length, and also an empty text. Anything else is refused with the field's name, and nothing is written: the driver answers `400 VALIDATION_FAILED`, which over HTTP is `422 EXTERNAL_WRITE_REFUSED`. Send the digits as a text: `00000101` in place of `x05`, and `"10000101"` in place of the number.
+  - **A record looked up by a `bit` key.** FROM: a text that is no value of the column, such as `5`, could answer a server error, and an update or a delete by `x05` reached the record `00000101`. TO: both find no record, in a filter, an update and a delete.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) only values sent in a write change, no metadata key or stored definition does, so there is nothing a rewrite of the metadata could carry -->
+- 7919127: fix(driver-sql): a search of a large list on PostgreSQL answers in a fraction of the time
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Searching a list, and the filters `$icontains` and `$ilike`, ignore upper and lower case for the letters A to Z only. On PostgreSQL that was written as `translate(column, 'ABC…', 'abc…')`, which is slow on a long text. It is now `lower((column) COLLATE "C")`. With 50,000 records, three searched fields and a text of 330 characters, the query for a page went from about 2.7 seconds to about 0.07, and so did the count. The same records are found: `É` and `é` stay different letters.
+  - Filters of dashboards and reports on PostgreSQL use the same expression.
+  - If you created an index of your own on the old `translate(…)` expression, create it again on the new one; the old one is no longer used. ObjectStack creates no such index.
+  - Oracle, SQL Server, MySQL and SQLite are unchanged.
+  - `@objectstack/core` exports `postgresAsciiLowerSql` and `oracleAsciiLowerSql`, the two expressions.
+- 170b083: Small data fixes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/driver-sql`: on an external MySQL table, a `VARBINARY` lookup beside a `BINARY(16)` key is compared as it is stored, so the database can use its index. The rows are the same as before.
+  - `@objectstack/driver-sql`: when the organization the platform writes on a new row does not fit its column in an external table, the message no longer tells the caller to send another key. It says to change the type of the column.
+  - `@objectstack/service-analytics`: when a date splits the rows only through its `timeDimensions` entry (with a `granularity`, and not named in `dimensions`), `drillRanges` and `compareDrillRanges` hold each row's own bucket. They held the whole period, so a click on one month listed the records of all of them.
+  - `@objectstack/core`: an import makes the id of a new row in an external object whose `id` is declared both `required` and `readonly`, as a create does. Only a `required` one that the caller may write has to be in the file.
+  - `@objectstack/objectql`: the note of `os migrate owning-companies` on a source object that is not loaded says that a record can take the company of its next source document or of its owner. It said that it does, which is not so where there is neither.
+- 62bc743: fix(driver-sql): a filter on a datetime field answers a list of any length with `$in` and `$nin`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view, report or API filter that matched a datetime field against a long list of values failed as a server fault: from about 1,000 values on SQLite, above 32,767 on PostgreSQL, and at 70,000 on MySQL too. It now answers the records. Each value still matches the millisecond it names, and a list of at most 500 values sends the statement it sent before.
+- 6e73814: fix(driver-sql)!: a lookup that is no member of its `enum` or `set` column in an external MySQL table is refused before the write
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what an external MySQL table does with a lookup in an `enum` or `set` column
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a write whose lookup is no member of its enum or set column in an external MySQL table, and the caller sends a member or changes the column -->
+  
+  **BREAKING** In an external MySQL table, a `lookup` (or another field that holds a related record's id), or a record's own `id`, whose column is an `enum` or a `set` is refused with `400 VALIDATION_FAILED` and `invalid_type` on the field when the column has no such member, and the row is not written. This holds for `create`, `bulkCreate`, `upsert`, `update`, `updateMany`, `bulkUpdate` and `incrementById`.
+  
+  - Without strict mode, MySQL stored an empty text for a value that is no member, left it out of a list in a `set`, and the write answered success. With strict mode, MySQL refused it already.
+  - In every mode, MySQL reads a number, and digits that are no member, as the place of a member: `2` in an `enum('a','b')` was stored as `b`, so the record pointed at another one. That is refused too, in strict mode as well.
+  
+  FROM a value the column has no member for TO one it has: send a member as the column spells it, or change the column (`ALTER TABLE … MODIFY …`) to hold the id. The driver sees a changed column within ten seconds, without a reconnect.
+  
+  Only a value that the column's collation cannot take for a member is refused, so `A` finds `a` where case does not count. What only the server can judge is left to it, and is answered as before: a value or a member with characters other than plain ASCII (`ß` finds `s` under `utf8mb4_general_ci`), a backtick or a `~`, and any text but digits in a Lithuanian, Latvian (`_lv_`), Hungarian, Roman, Romanian (`romanian`) or Latin collation or one of `macce`. A number is judged in every collation, and so are digits sent as text, unless a member has a number character outside plain ASCII (`½`). A column of the `binary` character set keeps the spaces at the end of a text. An empty text and `null` pass as before. PostgreSQL, SQLite, Turso, SQL Server, Oracle and the tables that the platform makes are unchanged.
+- 0bdd8e4: A sum or an average of amounts answers the exact number: 0.10 and 0.20 are 0.3, no longer 0.30000000000000004
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sum` and `avg` over a `number`, `currency`, `percent` or `summary` field added binary fractions on every
+  database, so a report, an export, a `having` and the total stored on a parent record carried digits that no
+  amount had. They now answer the number nearest to the exact result, the same one on SQLite, PostgreSQL and
+  MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` and a roll-up field:
+  
+  - PostgreSQL and MySQL add the decimals they store.
+  - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
+    an amount with more places than its currency keeps them.
+  - Where the amounts need more digits than a number holds (about 15), the last of them may still differ
+    between SQLite and the other two.
+  
+  A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+  at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+  `product`) is still computed in binary fractions and can carry such digits.
+  
+  What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
+  before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
+  change of a total does.
+  
+  `@objectstack/core` gains `aggregateCallSql`, the SQL of an aggregate per dialect, and `decimalTotal`, the same
+  sum for what is added in JavaScript. `aggregandOperandSql` now hands PostgreSQL and MySQL a decimal where it
+  handed a double.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/observability@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

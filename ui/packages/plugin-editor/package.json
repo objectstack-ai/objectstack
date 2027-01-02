@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/plugin-editor",
-  "version": "19.1.0",
+  "version": "19.2.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Rich text editor plugin for ObjectUI, powered by Monaco Editor",

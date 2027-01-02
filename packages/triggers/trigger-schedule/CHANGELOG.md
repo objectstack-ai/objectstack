@@ -1,5 +1,244 @@
 # @objectstack/plugin-trigger-schedule
 
+## 19.2.0
+
+### Minor Changes
+
+- 60618ea: feat(jobs): a cron schedule can run on its organization's clock, `timezone: 'organization'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48420
+  
+  A job or a scheduled flow could only name a fixed IANA zone, which an app that is
+  installed for many customers does not know. It now takes the reserved value
+  `'organization'` too:
+  
+  ```ts
+  schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+  ```
+  
+  The expression is read in the time zone of the one organization the job or flow
+  runs as, the zone a job body reads as `ctx.timezone`. When that organization's
+  Localization setting changes, the next run already follows it, on every server and
+  with no restart. Every due time inside the hours between the old and the new zone can
+  be missed or come again at that change, and at each further one. A schedule that names
+  a zone, or none, runs as before.
+  
+  `@objectstack/spec/system` exports the value as `ORGANIZATION_TIME_ZONE`. For an
+  implementation of `IJobService`: `JobSchedule` has an optional `organization`, and a
+  handler's context an optional `schedule`, the schedule as it is armed. One that does
+  not serve the value must reject the schedule.
+
+### Patch Changes
+
+- 3aeb26d: refactor(types,trigger-schedule,runtime)!: scheduled work no longer carries the rule of the retired tenancy posture `group`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one member of an exported type of `@objectstack/types` and the branches that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that builds a scheduled-work policy by hand. `ScheduledRunOwnership` of `@objectstack/types` is `'unscoped' | 'declared'`; `'per-record'` is gone. Fix: for a host with one organization write `posture: 'single'`, `requiresActingOrganization: false`, `runOwnership: 'unscoped'`; for a host with several write `posture: 'isolated'`, `runOwnership: 'declared'`, `requiresActingOrganization: true`, and declare `organization` on each scheduled flow and job. A policy that still says `'per-record'` is a type error; in plain JavaScript the value is no longer read: a scheduled flow or job that names no organization runs and carries none, one that names an organization runs as it.
+  
+  Nothing changes for a deployment. Under `single` a scheduled flow or job that names no organization runs and carries none. Under `isolated` it must name one or it is not scheduled. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before. `os doctor` no longer describes what a scheduled flow owes under `group`.
+- 302932b: fix(service-automation,trigger-schedule): a scheduled run that pauses and fails later no longer counts as a success
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A scheduled flow, or one that acts on records by date, whose run paused (for an approval, a screen or a `wait`) was written down as delivered at the pause. When the run failed afterwards, its job stayed green, no later job run named it, and no `replay()` started it again.
+  
+  - **While the run waits**, its row in `sys_flow_dispatch` has the new outcome `waiting` and names the run in the new column `paused_run_id`. No tick, sweep or replay starts a second run beside it, not even with `force`; a replay is `degraded` and says that the run still waits. Several servers on one database need a shared cluster driver for this: without one, a server that finds no trace of a run twice, a minute or more apart, takes it for gone although another server may be going on with it.
+  - **When it ends**, the automation service writes the result, on whatever server and however the run ended. Completed, cancelled or refused counts as done, as before.
+  - **When it fails**, the next job run of the flow is `degraded` and names the run, once, although the run's own window has passed. The job's count of failures in a row stays as it was. Within the window a plain `replay()` runs it again, as it does for a run that failed at once.
+  
+  For code: `FlowTrigger.start`'s callback takes the claimed keys as an optional second argument, and answers `{ outcome: 'waiting', runId }` only to a trigger that handed them over. `FlowDispatchClaim.outcome`, as `readDispatch()` and `readDispatches()` answer it, can be `waiting`. `AutomationEngine.takePausedRunFailures()` is new, and a `FlowDispatchStore` of your own may implement the optional `settlePausedRun`, `releasePausedRun` and `readPausedClaims`; they and `read` are needed together, and without them a pause counts as delivered, as before. The contract's text has the rule, and `settle` must then also clear `runId`. A `SuspendedRunStore` of your own may implement the optional `parkedIds`, which answers which runs are parked without loading them.
+  
+  Update every server of an installation together: a server of an earlier release starts no second run by a timer, but a plain `replay()` of a cron flow there does not know `waiting`.
+- 2d21b0b: fix(trigger-schedule): a restart no longer records a missed interval run when none was due
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A flow that runs every fixed interval could show a `missed` run in its history after a restart, although the restart fell between two runs. The check counted due times from round clock marks, and the timer counts from the server's start and from each run. Both now count from the same point.
+  - A run that was owed while no server was running is still recorded, now with the time it was due by that timer.
+  - Flows on a cron expression or a single date are unchanged.
+- 4aad016: fix(service-job): an interval flow or job runs on a server that restarts more often than the interval
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A flow or job that runs every fixed interval counted from the start of the server. On a server restarted more often than the interval it never ran, and nothing showed it. It now counts from the moment the job was first registered, so a restart, a run started by hand or a second server moves none of its times.
+  - A run that came due while no server was running is not made up for at the start. For a flow it stands in the run history as `missed`; the next one runs when it is due.
+  - After this update an existing interval job runs at times counted from its first registration, so its first run can come sooner than one interval after the start. A flow can show one `missed` run for the restart that brings the update.
+  - The in-memory job adapters keep nothing across a restart and count from each start, as before.
+- ee53bc9: chore(drivers)!: the in-memory driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a memory datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-memory` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/service-datasource` no longer install it.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `new InMemoryDriver()` from `@objectstack/driver-memory` | `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })` from `@objectstack/driver-sql` |
+  | `InMemoryDriver` with `persistence: 'file'` | `SqlDriver` on a database file: `connection: { filename: 'path/to/app.db' }` |
+  | `InMemoryDriver` with `persistence: 'local'` (browser `localStorage`) | no replacement |
+  | `InMemoryDriver` with `persistence: 'auto'` | on a server, `SqlDriver` on a database file; in a browser, no replacement |
+  | `InMemoryDriver` with a custom `persistence: { adapter }`, `FileSystemPersistenceAdapter`, `LocalStoragePersistenceAdapter` | no replacement for an adapter; `SqlDriver` keeps its data in the database file |
+  | `InMemoryDriver` with `initialData` | write the records with `create` after `syncSchema`; `SqlDriver` takes no `initialData` |
+  | `MemoryAnalyticsService`, `InMemoryStrategy` | `AnalyticsService` from `@objectstack/service-analytics`, over the SQL driver |
+  | `@objectstack/driver-memory` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MEMORY_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Two things differ when a host or a test builds the SQL driver itself. A table has to exist before the first write, so call `syncSchema(object, schema)` for each object first (a booted app does this for you). And the driver holds a connection, so call `disconnect()` when you are done.
+  
+  Data an `InMemoryDriver` saved to a file or to `localStorage` is not read by the SQL driver. Nothing deletes it.
+  
+  Two messages about a datasource config stop naming the in-memory driver as a choice: `memory` on a SQLite datasource, and `filename` on a memory one. Both point to SQLite.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

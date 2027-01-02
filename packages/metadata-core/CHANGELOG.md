@@ -1,5 +1,281 @@
 # @objectstack/metadata-core
 
+## 19.2.0
+
+### Minor Changes
+
+- 4955acc: feat(spec): an action can record that its handler was checked for a hidden field
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47662
+  
+  A handler runs as the system, so `os build` warns where a handler names a field that a permission set hides (`security-action-handler-reads-hidden-field`). An author who had read the handler and found its answer clean had no way to say so, and the warning came back on every build. The action now takes the field and the reason:
+  
+  ```ts
+  handlerReads: {
+    last_stocktake: 'Only checks that a count exists. The answer never carries the date.',
+  },
+  ```
+  
+  - An entry settles that warning for this action and this field, whichever permission set hides the field. A blank reason is refused.
+  - An entry that settles no warning is reported by a new warning, `security-action-handler-reads-unmatched`, so a mark goes when its reason goes.
+  - It changes nothing at run time: not who is offered the action, not who can read the field. It names a hidden field, so it is served with the handler's source, only to people who may author metadata.
+  - It is the author's word for the whole handler, shared code included. A later change of the handler is not checked again.
+  - A server or CLI older than this release does not know the key and refuses an app that carries it.
+  - `os explain security-action-handler-reads-hidden-field` names it as the third way to settle the warning, after taking the name out of the handler and `requiredPermissions`.
+- fc92fa5: feat(metadata-core,cloud-connection,runtime)!: an app can state the ObjectStack release it needs, and an older system refuses it with both versions
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no published skill teaches `engines.platform`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and an installed package is loaded as before; what narrows is the install of a package whose declared `engines.platform` excludes the running release -->
+  
+  **BREAKING** An install or update is refused with `422 OS_PLATFORM_INCOMPATIBLE` when the running ObjectStack release is outside the package's `engines.platform`, minor and patch included. Before, that range was not read beside `engines.protocol`, and was compared by major alone without it.
+  
+  - **Declare it** as `engines: { protocol: '^19', platform: '>=19.3.0' }`. In an app of several packages the range of every package counts. `19.3.0-next.3` meets `>=19.3.0`. The release is the version of the installed `@objectstack/*` packages, not the `OS_RUNTIME_VERSION` label.
+  - **The refusal** is the same at the marketplace install, `POST /api/v1/packages`, an unmanaged copy and a duplicate. The marketplace install gives it before it reads the content of the package; `POST /api/v1/packages` still answers `400` first for a body that is not valid. `error.details` holds `platformVersion`, `unmet` (each package and its range) and, when a newer release would do, `minimumVersion`.
+  - **Before the install**, the marketplace list marks the app and says "It needs ObjectStack 19.3.0 or later, and this system runs 19.2.0. Upgrade the platform first, then install.", in every language of the Console. Its page says the same and holds Install. `latest_version.protocol_check` carries the code and the versions. The list only reads the range of the app itself, so put it there and not on an inner package alone.
+  - **An installed app keeps loading** when the platform no longer meets its range. The start logs one line, `GET /api/v1/marketplace/install-local` gains `platformUnmet` on that app, and its page says so.
+  - A range that cannot be read is not enforced, as before. The install logs it, and `os validate` and `os build` name it.
+  
+  Releases up to 19.1 do not enforce the range and install the app whatever it says.
+  
+  If an install is refused now: upgrade the platform to the release named, or install a version of the app that supports yours. An author whose range is too narrow widens `engines.platform` and publishes again. `engines.protocol` and packages without `engines.platform` behave as before.
+
+### Patch Changes
+
+- 0c0078b: feat(rest): the audit trail of an item can be read by package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches the audit or the history read of a metadata item
+  
+  - `GET /api/v1/meta/:type/:name/audit` takes `?package=`, for the types `/history` takes it on: the records of that package's item, including the changes saved in its customization package, while they are still a draft and after they are removed too. `limit` counts those records. Where two packages hold an item of the same name, this is how to read either trail. Naming no package answers as before: for a dashboard, app, book, doc or view two packages hold it is refused `409` with both named.
+  - A record that names no package belongs to the item while one package holds the name, a package that ships it in code or stores only a draft of it included. Otherwise it is left out, unless it was recorded as the environment's own and that stored item is the one the package serves, and `omittedWithoutPackage` in the answer says how many were. Old records are never assigned to a package by guess.
+  - In Studio the audit log opens for the package the item is opened under. Two dashboards of the same name each show their own records, where the tab used to show an error, and the panel says how many records were left out.
+  - The record of a save refused because the item had changed meanwhile (`metadata_conflict`) now names the item's package. A delete that names an empty package records none.
+  - A record still names no package where it was written before records carried one, where a refused write named none, where the lock refused a write that named none, and where a draft save that named none was given a parent version by the caller. An item that belongs to no package is recorded as the environment's own.
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- 5b2dc44: fix(spec): after the upgrade from 19.0.0, an app of several packages keeps the related list columns it chose
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  19.1 retired `relatedListColumns` on a relationship field, and the platform converts it when an installed app loads: the columns move to the parent object. Where another package of the same app defines the parent, the columns were deleted instead, so the list showed its default columns. In HotCRM 7.1.0 that was 19 related lists, among them Quotes, Payment Plans, Invoices and Payments on an account.
+  
+  The conversion now sees the whole app and keeps the columns:
+  
+  - They go on a list placement of the package that brings the child object, as `os migrate meta` writes them. What the parent's own package declares in `relatedLists` is not changed, and columns it states there win.
+  - If the parent declares no `relatedLists`, its package gets the names of the lists in the order the page draws them, so no tab moves.
+  - A table that a field group of the parent places, and that has no tab, takes the columns as the group's `tableColumns`.
+  
+  Each package is still converted only inside the range it declares. A parent package built after the retirement is not rewritten. Its page then shows the default columns in two cases: it declares no `relatedLists`, or a field group places the list and it has no tab. The start log names the list and says what to write. If no package of the app defines the parent, the columns are deleted as before.
+  
+  On a parent that declares its lists, a list it does not name now stands at the end of the named tabs, before the lists of other packages that it does not name either.
+  
+  No action is needed. The stored copy of an app was never rewritten, so the columns come back at the next start, also when the app already ran on 19.1.0.
+- b81fad2: fix(spec): after the upgrade from 19.0.0, an app of several packages keeps the table titles, inline editing and body tables it chose
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  19.1 retired six layout values on a relationship field: `relatedListTitle`, `inlineEdit`, `inlineTitle`, `inlineColumns`, `inlineAmountField` and `relatedList: 'primary'`. The platform converts them when an installed app loads: each moves to the parent object. Where another package of the same app defines the parent, they were deleted instead, so the parent's page showed the default title, a table that is read only and has no total, or a tab in place of a table in the page. `relatedListColumns` was fixed the same way before.
+  
+  The conversion now sees the whole app and keeps the values:
+  
+  - `relatedListTitle` becomes the `label` of a list placement of the package that brings the child object.
+  - `inlineEdit`, `inlineColumns` and `inlineAmountField` go on the field group that places the child, in the package that holds that group.
+  - `inlineTitle` becomes the label of that group where a package places it on another package's object.
+  - `relatedList: 'primary'` becomes a field group. The package that defines the child places it on the parent. If the parent declares no field groups, its own package gets the group.
+  - The translated titles in the language packs of the app follow.
+  
+  What the parent's own package declares is not changed: a label, a column list or a total that it states stands. Two values are still lost:
+  
+  - `inlineTitle`, if the parent's own field group places the child: that group always has a label, which stands. The start log names the title. To show it, write it as the label of that group.
+  - `relatedListTitle` of a table that has no tab, because the parent's `relatedLists` has neither `'*'` nor an entry for it, also inside one package. To keep it, add `{ list, label }` to the parent's `relatedLists`, which also gives the table a tab.
+  
+  Each package is still converted only inside the range it declares. Where a parent package built after the retirement should have taken a value, the start log names the value and says what to write.
+  
+  No action is needed. The stored copy of an app was never rewritten, so the values come back at the next start, also when the app already ran on 19.1.0.
+- 69e679e: fix(spec): an order form on a page keeps its total after the upgrade to 19.1 where another package of the app defines the lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  19.1 sums nothing for an `object-master-detail-form` entry that names `totalField` and no `amountField`, unless the parent's field group that places the lines names the column (`amountField`). The platform writes the missing `amountField` when an app built for 19.0 or earlier loads. In an app of several packages it did not where another package of the app defines the child object: unless that group names the column, the form showed no total, and the new record was saved with that field empty.
+  
+  The conversion now reads the objects and extensions of every package of the app, by the rules it has for one package, and writes the column in the page's own package. An installed app gets its totals back at its next start. Its stored copy is not changed, and no package is rewritten outside its own protocol range.
+  
+  Where the app does not prove which column was summed, for example because no package of it defines the child object, the page stays as written, and its form saves no total unless the parent's field group that places the lines names the column. The start log now names each such page once, with its package and the total field, and says what to do: if that group names an `amountField`, change nothing; if it names none, set `amountField` on the page's entry to the numeric child column, or delete `totalField`. This holds for an app of one package too.
+  
+  **Records already saved without a total are not repaired.** To find them, list the records of the parent object created since the upgrade to 19.1.0 whose total field is empty while they have lines. Enter the total by hand or compute it from the lines. Where the page and the lines are in one package and the parent's field group in another package names a different column, 19.1.0 summed the lines' own column instead of the group's, so those records hold a wrong total and not an empty one; the page now sums the group's column.
+  
+  For code that reads the result: `applyArtifactForwardConversions` in `@objectstack/metadata-core` returns one more field, `unprovenTotals`, a list of the new type `ArtifactUnprovenTotal` (`conversionId`, `path`, `reason`) with the entries described above.
+- 60458d9: feat(studio): a Save keeps what went live since the editor was opened, and asks only where both changed the same place
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Studio's editors** of an object, a flow, a hook, the sharing defaults, a page, a view, an app, a dataset, an action and the like, the editor of public forms, and the pages whose drafts are published later: permission sets, positions, translations and email templates. When the item changed on the server since it was opened, by `os sync`, `os push` or another person, a Save puts the two together by the rules that the commands merge by, and a message says what came in. Before, the object editor asked to confirm "Field removed" for a field that an AI agent had just added, and most others asked whether to overwrite the item or to load it again.
+  - **The design mode of an app** does the same for a dashboard, a report, a shared list view, and an object's fields, header buttons, tabs, groups and highlights. Before, the Save was refused and the change had to be made again. An installed app's customization is refused as before.
+  - **Where both changed the same place**, a dialog lists each one with both values and asks which side counts; everything else of both sides is kept either way. Nothing is stored before the answer: going on with editing, or closing the page, leaves no draft behind. Such a draft used to stop `os push`.
+  - **In an app installed as an editable copy**, which also stores each name as a translation, the translation is saved with the name that the person settles on.
+  - **Where the two contradict each other**, such as a field that one side removed and the other uses, the server refuses the Save as it refuses any such item, and a message says what came in with it.
+  - An item whose draft is waiting to be published is saved as before.
+  - New exports of `@objectstack/metadata-core`: `mergeValues`, `sameValue`, `valueText`, `isOrderedMap`, `ORDERED_MAPS` and the type `Side`, which `@objectstack/cli` had for itself.
+- 76050a4: fix(apps)!: an app in which a person can open nothing is no longer offered to them
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for a person, or a client, that relied on `GET /api/v1/me/apps` to list every app the person may enter: a served-answer narrowing, shipped as `patch`. The list, and with it the app menu, the workbench and the app a sign-in lands on, leaves out an app whose menu holds nothing the person can open: an object they may not read, a dashboard or report they are refused all the data of, no menu at all. No request is refused, and `GET /api/v1/meta/app` is unchanged.
+  
+  - FROM: an app whose only entry is an object was listed for a member who may not read that object, and opening it said "No access yet".
+  - TO: it is not listed for them. To keep an app in front of everyone, give its menu one entry everyone can open, such as a page or a link. To keep it in front of the people who use it, grant them its objects; they see the app after they refresh the page.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is which apps one answer lists, and whether an app should be in front of everyone is its author's choice, which no rewrite of the metadata can read -->
+  
+  - **Administrators** keep every app. Whoever holds `setup.access` or `studio.access` is offered an app whatever its menu leaves them, so a newly installed app is there to be granted.
+  - **Hidden, not closed.** A link to the app still opens it.
+  - **Without `@objectstack/rest`** the list stays as it was: a host that mounts `@objectstack/plugin-hono-server` alone has nothing that reads the menus.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

@@ -1,5 +1,401 @@
 # @objectstack/core
 
+## 19.2.0
+
+### Patch Changes
+
+- 41da329: refactor(core,objectql,plugin-security,plugin-sharing,service-knowledge,service-storage)!: the branches of the retired tenancy posture `group` are gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one optional input of an exported function of `@objectstack/core` and the branch that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that calls the code itself. `TenantLayer0Input` of `@objectstack/core` has no `accessibleOrgIds` any more, and `computeTenantLayer0Verdict` no longer answers `organizations`. Fix: delete `accessibleOrgIds` from the call. Under `single` and `isolated` it was never read, so the answer stays the same.
+  
+  Nothing changes for a deployment. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before, and `single` and `isolated` answer as before. A host that registers a `tenancy` service of its own and lets it answer `group` now gets the rule of `isolated`: the active organization. On such a host an API key that names no organization is refused with `organization_required`, and `servedOrganizations` answers the active organization alone. Fix: answer `isolated`; "Moving a `group` deployment" in the tenancy modes page says what to do with the organizations.
+  
+  The adapter contract of `@objectstack/service-knowledge/testing` runs its organization case under `isolated`, no longer under `group`. An adapter that passed before still passes.
+- b7206da: fix(metadata-protocol)!: a permission set saved into a package is refused or lands the same way, whatever another package has stored under the name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes a permission set that the environment holds under no package
+  
+  **BREAKING** for a save of a new permission set into a package, where the environment has a set of that name that belongs to no package, and exactly one other package has stored a set of the name too. That save landed. It is now refused with `422 NAMESPACE_CONFLICT`, as it always was without the other package's set, and a disabled package makes no difference. Fix: save the set under another name.
+  
+  The same rule holds where a stored version goes live. A draft of such a set, saved in an earlier release and not yet published, can no longer be published, and a publish of all the drafts of its package stops at it. Fix: save the set under another name and discard the draft. A revert of a package's commit no longer brings such a set back after it was deleted.
+  
+  - The environment's set no longer stops a package from editing a set that the package has stored already. Before, such an edit was refused as soon as a second package had stored a set of the name.
+  - No grant reads another set than before. A set that the refused save stored in an earlier release stays, and its package can edit it again.
+  - The refusal offers to delete the environment's set only where no package has stored the name, because a delete that names no package removes the package's set first. Beside one package's set it now names the environment as well. Both hold for the refusal of a capability too.
+  - `@objectstack/core` exports the rule: `packagelessRowOwner` and `packagelessRowStandsAgainst`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is one save at the metadata door, and a set already stored is served and edited as before -->
+- 3ff5279: feat(core): one rule for the title a notice names a record by
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@objectstack/core` exports `recordTitleAsServed`: the title of one record as a given reader may see it. A field the reader may not read, or is served masked, is never the title.
+  - The approval notices and the approval inbox read the rule from there. What they show does not change.
+- 15ebac5: fix(objectql): the check before a save leaves a locked field out, as the save does
+  
+  An update takes out a value sent for a field that its `readonlyWhen` rule locks, and only then computes and checks the record. `validate()` and the dry run of an import kept the value. So they could refuse a record the update saves: a total computed from the locked field was over its limit, for example.
+  
+  - `validate()` in `update` mode now judges each `readonlyWhen` lock on the stored record, its header record and the values the update computes, before it checks the record. It names the field in `droppedFields` with the reason `readonly_when`, as the update does. The dry run of an import reports the same per row.
+  - A lock that cannot be evaluated is answered with the update's refusal.
+  - A lock that reads a stored value the caller cannot read, on the record or on its header record, is not judged. The field then stays in the check as sent and is not named in `droppedFields`, so the save may still leave it out.
+  
+  The primary-key strip is still not part of the check.
+  
+  Clause-②: yes
+  Metadata-protocol: none
+- 1bfadf1: fix(i18n): a translation a company stored is shown instead of the label it changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A company renames a field of an installed app to `Full name` and stores `姓名` as its Chinese name. The server answered `Full name` to every reader, Chinese ones too: in the object it serves, in the error for an empty field, in the header of an exported file. Now a reader of Chinese gets `姓名`, and every other reader `Full name`.
+  
+  | The field was renamed, and for the reader's language | Before | Now |
+  |---|---|---|
+  | nothing is stored | the new name | the new name |
+  | the package ships a translation of the old name | the new name | the new name |
+  | an installed package gave the new name and ships its translation, and nothing is stored | that package's translation | that package's translation |
+  | an installed package gave the new name, and a translation is stored in the environment | **that package's translation, or the new name where it ships none** | the stored translation |
+  | the company gave the new name, and a translation is stored in the environment | **the new name** | the stored translation |
+  | it is the language the object is written in | the new name | the new name |
+  
+  The same holds for the other changed texts of an object: its own name and description, a field's help, an option, a list view, a related list and the message of a validation rule. The error for a rejected write and the rule served with the object show one sentence.
+  
+  An object that was read in Chinese and saved back keeps `Full name` as its name. The translation is not written in its place.
+  
+  **What to do after the upgrade.** A translation that was stored before a later rename is shown again, for it is stored for that field, not for one wording. Where a renamed text now reads as an older name in some language, change the name in App Studio in that language, or delete the text from the `translation` item that holds it.
+  
+  **For code that provides the `i18n` service.** `II18nService` has a new optional method, `getAuthoredTranslations(locale)`: the stored translations of one language, without the shipped ones. Both engines of the platform have it. With a service that lacks it, a changed label is shown as written in every language, as before.
+- fef6f8c: fix(core): a request that sends no language is answered in the app's default language, not in English
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a request sends no `Accept-Language` and nobody set a language in the Localization setting, its language is now the app's declared `i18n.defaultLocale`. It was the setting's built-in `en-US`, so an app with `defaultLocale: 'zh-CN'` answered an API client's refused action in English beside texts in Chinese. Refusals, texts marked `locale: 'caller'`, validation messages and translated option labels now follow the app's default for such a request, over REST, over MCP, and for an AI client connected over stdio. A flow such a request starts keeps that language.
+  
+  Nothing changes for a request that sends `Accept-Language`, for an organization with a language set in Localization, for a deployment that sets `OS_LOCALIZATION_LOCALE`, or for an app that declares no default language or declares `en`: those read as before. To keep English for API clients of an app with another default, send `Accept-Language: en`.
+- e1bcb2f: fix(import): the dry run and the import refuse the same row for a taken value, and both name the field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **The same row is refused.** In an upsert, one row can create a record with a unique value and a later row can update a stored record to that value. Where a row between them, or the later row itself, named a record of the same object that had to be looked for twice, the import refused the later row and the dry run the first one. The dry run now judges the rows in the order the import writes them. The number of refused rows was right before, and no wrong value was written.
+  - **The field is named.** A taken value of a field that is unique inside a company (`unique: 'company'`) was refused with "A record with this value already exists" and no `field`. The refusal now names the field, on SQLite, PostgreSQL and MySQL, in an import and in every other write. A key of several fields is named by their labels in the sentence. The company itself is not named.
+  - On MySQL a field with another `unique` scope is still refused without a `field` by the import, because MySQL does not state the column.
+  - New exports: `uniqueViolationIndex(error)` in `@objectstack/types`, the name of the unique index a database refused; `buildIndexName` and `companyKeyColumns` in `@objectstack/core`, which `@objectstack/driver-sql` names its indexes with. No index gets another name.
+- cf4d623: fix(import): an import into an external table gives a new row the id a create would give it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An import into an external table whose key is a text of 16 to 35 characters stores its rows. Each row without an id failed before, because the import gave it a UUID of 36 characters, while a create gave the platform's id of 16.
+  - A new row of any external table with a text key now gets that id of 16 characters from an import too, where it used to get a UUID. A UUID key column still gets a UUID. Tables the platform made, and keys the database makes, are imported as before.
+  - A row that is stored although its answer was lost is found again where PostgreSQL fills a `char(n)` key up with blanks. It was reported as failed.
+  - `IDataDriver` has a new optional member, `makeKeys(object, count, options?)`: the keys a create would make for so many new rows, or `undefined` where the driver has no form to ask for. A driver without it works as before, with UUIDs. The `protocol` service answers it under the same name.
+- 8048c27: fix(core): a stopping server closes its database last, so the audit log keeps its last rows and the stop does not hang
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A server closed its database before every plugin had stopped. In a server that starts from a built app file (`os start --artifact`), or whose host config lists the plugins of `createStandaloneStack()`, the audit log stopped after the database. Two things followed:
+  
+  - **Lost rows.** With record-view auditing or dataset-query auditing switched on in such a host config, every stop lost the views and queries of the last two seconds. An app that switches them on in its own `objectstack.config.ts`, as the documentation shows, did not lose them.
+  - **A hang.** A stop that met a sealing pass of the audit log waited 60 seconds, logged `Shutdown timed out` and ended with exit code 1. No saved record was lost.
+  
+  The plugins that close a database are now stopped after all others, at a stop and when a failed start is undone, on `ObjectKernel` and on `LiteKernel`. What a plugin still writes in its `destroy()` is stored. Nothing has to be changed in an app or a plugin.
+  
+  The `Shutdown timed out` line now names what the server was waiting for, for example `Shutdown timed out waiting for plugin 'com.objectstack.audit' to stop — forcing exit`. The limit and the exit code are unchanged. A log filter on the full text `Shutdown timed out — forcing exit` has to match `Shutdown timed out` instead.
+- 27538f2: fix(messaging): a recipient named by email is found in any letter case
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A recipient of a `notify` step, of any other notification, and the `escalateTo` of an approval step whose escalation only notifies, given by email, names the account that carries the address, whatever the letter case. `Mail@Example.com` named nobody where the account was `mail@example.com`: an inbox step failed, a computed address failed on email too, and a step that names both channels sent the mail and left the inbox empty.
+  - An account spelled exactly as written comes first, then the one stored in lower case, as sign-up stores every address. An account stored in mixed case is sure to be found by its exact spelling only, as before.
+  - An address no account carries is answered as before. Where the notification belongs to an organization, an address of a user outside it gets the same answer as one nobody holds.
+  - The addresses of one notification are read together instead of one by one, so a step with many recipients is faster.
+  - An approver from a `field` or an `expression` given by email now follows that person's out-of-office delegation, as a `user` approver does.
+  - `@objectstack/core` exports `accountIdsByAddress` and its type `AccountsByEmailRead`: which account each address of a list names for a recipient.
+- dbe23c6: fix(objectql): a search finds a telephone number in any spelling
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47609
+  
+  - A search on a `phone` field compares digits: ordinary spaces, hyphens, brackets, dots and a leading `+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133` now finds a record that stores `+12025550133`. Records saved before this are found as well, and no stored value changes. A term with any other character, or with fewer than three digits, is still matched as text, and so is every field of another type.
+  - `DriverCapabilities` has a new optional bit, `phoneDigitsMatch`. A driver that declares it receives `{ $icontains: PhoneDigits }` on a `phone` field; the SQL drivers (`driver-sql`, `driver-sqlite-wasm`, `driver-turso`) declare it. A driver that does not gets the text clauses it got before: `driver-memory` and `driver-mongodb`, which are being retired (#47610), keep searching a phone number as text.
+  - `@objectstack/spec/data` exports `PhoneDigits`, `isPhoneDigits`, `isPhoneText`, `phoneDigitsOfText`, `PHONE_SIGNS` and `PHONE_DIGITS_BRAND`; `@objectstack/core` exports `phoneDigitsMatchSql`.
+  - A search on a `phone` field is faster on PostgreSQL and MySQL, and slower on SQLite: about 66 ms instead of 15 ms over 200,000 rows.
+- 86249f2: `query_dataset` says so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: none — the new key is on a tool's answer, no metadata author writes it, and the ask skill already says to do what `ifNotAnOption` says
+  
+  A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, `query_dataset` answered a plain 0 (or, with `$ne`, every row), and nothing said that the name was not understood, although the same dataset grouped by that field shows the name.
+  
+  - The answer now carries an entry in `notAnOption`, as it does for a choice field: the field as the filter spells it, the value, the object the field refers to in the new optional member `reference`, and in `storedValue` the id of the record when the value is the exact name of one record the caller can read, unless that object's `enable` block serves no `list`. `ifNotAnOption` says what to do about it. Fields of the dataset's object, dimension names and relationship paths (`owner_id.primary_business_unit_id`) are judged alike.
+  - The query still runs on the filter as sent: no filter is rewritten and none is refused.
+  - The records are read as the caller. An id or a name of a record the caller cannot read and a value that is nothing at all get the same words, and the text says that the answer stands if that id was meant.
+  - Nothing is read for a filter that names no reference field. Otherwise there is one read per referenced object, and up to two more when a value is no id.
+  - Answers about choice fields are unchanged.
+  - `@objectstack/core` exports `referenceValuesCompared`; `DimensionLabelDeps` in `@objectstack/service-analytics` takes an optional `readReferenceValues`.
+- ecadc4a: `query_records`, `aggregate_records` and the preview of `delete_records` say so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, the object tools answered a plain 0 (or, with `$ne`, every record), and nothing said that the name was not understood. The two read tools and the preview an unconfirmed `delete_records` answers now give the note `query_dataset` gives, in the same members and words.
+  
+  - The answer carries an entry in `notAnOption`: the field, the value, the object the field refers to in `reference`, and in `storedValue` the id of the record when the value is the exact name of one record the caller can read. `ifNotAnOption` says what to do about it. The `filter` of a single aggregation is judged beside `where`.
+  - The query still runs on the filter as sent: no filter is rewritten, none is refused, and the rows and figures are what they were. Answers about choice fields are unchanged.
+  - The preview still deletes nothing. A confirmed `delete_records` is unchanged: no note, no refusal, no extra read.
+  - The records are read as the caller, through the same door and checks as `aggregate_records` itself, over HTTP and over stdio. An id or a name of a record the caller cannot read and a made-up value get the same words.
+  - Nothing is read for a filter that compares no reference field with a value. Otherwise there are at most three reads per referenced object, for at most 500 values of it.
+  - `query_dataset`: a select filtered by an option's label under the name of its dimension, where that differs from the field's own name, gets the note the field's own spelling already got.
+  - `@objectstack/core` exports the shared reading: `referenceValuesNotRecords`, `readReferenceValues` and `REFERENCE_VALUES_MAX`, with their types.
+- 30a1b49: fix(security): permissions on an object the customization package created are not listed as changes to the app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An app's `.custom` package can hold an object of its own, and permissions on it. `GET /api/v1/security/access-adjustment-findings`, the `accessAdjustments` of an upgrade and its dry run, and the report at a start listed those permissions as changes to the app, some with `requiresAcknowledgement: true`. They no longer do. Permissions on an object of the app, or of another package, are listed as before, also where the `.custom` package adds fields to that object.
+  - An adjustment of a permission set the new version no longer ships is judged as before: when it withholds access, on whatever object, the upgrade asks for a confirmation.
+  - `@objectstack/core` exports `objectsOwnedByPair(registry)`, the one reading of "an object the `.custom` package itself created", and its type `ObjectOwnedByPair`. `classifyAccessAdjustments` and `classifyAccessUpgradeAdjustments` take it as an optional `ownedByPair`; without it they judge every cell as before.
+- fd8c895: feat(core,rest,client,app-shell): the ban dialog counts the approval requests waiting on the person and can hand them over
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who bans a leaver now sees how many approval requests wait for that person, beside the records they hold, and the optional hand-over moves both to somebody else. Each request is reassigned under the rules of the Reassign action: the administrator needs the authority to reassign it, the new approver is notified, and the history records it. A request that may not go to the chosen person stays and is listed with the reason.
+  
+  `GET /api/v1/security/users/:id/assigned-work` and `security.assignedWork.count` report them as one more row (`object: 'sys_approval_request'`, `field: 'pending_approvers'`), included in `total`; the transfer call moves them, and its `objects` filter takes that name. Its answer gains `unreadable`, which names `sys_approval_request` when the approvals could not be read. A client that treats every `object` in the answer as an app object will meet this one. A deployment without the approvals plugin answers as before.
+- c69b5c7: fix(cloud-connection): an installed app that needs a service the server does not run says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Installing an app whose `requires` list names a service this server does not run now answers a warning: which services, what does not work without them, and how to turn them on. Before, the install reported success, and the app's flows or approvals never ran. Nothing is refused, and the status is as before.
+  - `POST /api/v1/marketplace/install-local` carries it in `advisories`, as an entry of rule `required-capability-not-running` with the fields `packageId` and `capabilities` (`[{ capability, edition }]`). A dry run, an upgrade, a reinstall and an unmanaged copy answer the same. The answer about a package that lacks nothing is unchanged.
+  - `os package install` prints the warning, also with `--dry-run`. With `--dry-run` it now prints every advisory of the answer. The Console shows the warning where an install ends: on the package's page, in the Marketplace list and after an import in Studio's package list.
+  - At each start the server logs one line for each installed app that still lacks a service.
+  - A service of another edition of ObjectStack is named as that, with no advice to turn it on. In an environment that someone else hosts, the entry carries `hosted: true` and says that whoever provides the environment has to turn the services on.
+  - `@objectstack/core` exports `CLOUD_TIER_PROVIDER_IDENTITIES`, and `@objectstack/runtime` exports `EMPTY_BOOT_STUB_ID`. `@object-ui/i18n` gains the keys `marketplace.install.missingServices` in every console language.
+- b7ad9a0: feat(cli): a restart turns on the flows, triggers and approvals an installed app requires
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `os serve`, `os start` and `os dev` read the installed apps before they choose the services, and turn on `automation`, `triggers` and `approvals` if an installed app lists them in `requires`. Before, the flows and approvals of an app that was installed on a server without these services never ran, until somebody edited the server's own `requires` list. No other service is turned on this way.
+  - **After this update, the next start of such a server turns them on.** The scheduled flows of all its installed apps then run.
+  - A service that cannot be loaded for an installed app is one warning that names the app and the service. The server starts without it. The same holds for `job` and `queue`, which two of them bring under `--preset minimal`. A module of an app that is switched off does not count.
+  - The install answer asks for a restart in place of an edit: in the entry `required-capability-not-running` these services carry `atRestart: true`. The command line and the Console say the same. An unmanaged copy, and an environment that someone else hosts, answer as before. For `push` on a server with no control plane that is started from an app, the answer now says to add it to the list and to set up a push transport in that app.
+  - On a database server (PostgreSQL, MySQL, a remote libSQL database) the start asks the database which apps are installed, on one short connection that writes nothing, so a server with a new disk runs the same services. Without an answer in 5 seconds it turns on none of the three and logs one warning. A project that connects such a database with a driver plugin of its own cannot be asked before the start: there the install answer keeps asking for an edit of the `requires` list.
+  - `os migrate plan` and `os migrate apply` know the tables of these services on such a server.
+  - A server started with `--preset minimal` whose app requires `triggers` now gets `job` and `queue` too. Before, that server did not start. Every other server mounts what it did.
+  - `@objectstack/core` exports `INSTALLED_APP_CAPABILITIES`. `@objectstack/cloud-connection` exports `installedAppsRequiring`, `INSTALLED_APP_CAPABILITIES_SERVICE`, `PackageRecords` and `databaseIsShared`. `DefaultDatasourcePlugin` (`@objectstack/runtime`) gains `readBeforeStart`, and `hostNamedStorage` of `MarketplaceInstallLocalPlugin` is public. `@object-ui/i18n` gains `marketplace.install.missingServices.restart` and `.scheduled` in every console language.
+- d399068: "My" filtered with `{current_user_id}` on a lookup that stores another record's id, such as an employee's, is no longer a plain 0: the answer says that no record has that id
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app that keeps people apart from logins stores an employee record in a field such as `claimant`, and the login in a field of that employee. `{"claimant": "{current_user_id}"}` compares the employee's id with the login and matches nothing. Sent as the login id itself, that filter already got a note; sent as the placeholder, it did not.
+  
+  - `query_dataset`, `query_records`, `aggregate_records` and the preview of an unconfirmed `delete_records` now judge `{current_user_id}` on a reference field (`lookup`, `master_detail`, `user`, `tree`) as the id it stands for, and give the `notAnOption` entry and the `ifNotAnOption` text that the written-out id gets. The entry shows the placeholder as it was sent, never the id.
+  - A field that does hold the login, a lookup to the user object, gets no note.
+  - The filter that answers "my" goes through the field that holds the login: `{"claimant": {"user": "{current_user_id}"}}`.
+  - Every other placeholder is judged as before: `{current_org_id}`, the dates, the instants and the week key get no such note.
+  - The query runs on the filter as sent, and the rows and figures are what they were. The bound of three reads per referenced object stays; a right filter on `{current_user_id}` costs one of them.
+  - `@objectstack/core`: `ReferenceTargetReads.rowsBy` takes an optional third argument, `mark`, and answers in `_m` how many of a row's records match it too. A reader that ignores it still answers as before for every value but the placeholder.
+- 2c590e0: fix(automation): a packaged flow or action switched off on one replica stops on every replica
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - With several replicas over the redis cluster driver, switching a packaged flow or action off or on took effect only on the replica that served the request; the others kept the old state until they restarted. Every replica now follows within seconds, with no restart: a flow's trigger is unbound or armed there too, and a switched-off action answers `ACTION_DISABLED` there too.
+  - Each replica also reads the switches from the database again every 30 seconds, whether or not Redis is reachable, so a switch made during a Redis outage reaches every replica within 30 seconds of being made. When the connection returns, each replica reads them at once.
+  - One replica, or the in-process cluster driver, works as before: no message, no timer, no extra read.
+  - `@objectstack/core` exports `MetadataActivationClusterSync`, with its option and payload types, and the constants `METADATA_ACTIVATION_CLUSTER_CHANNEL` and `METADATA_ACTIVATION_REREAD_MS`. `AutomationEngine` has `attachFlowActivationPubSub()` and `resyncFlowActivationPubSub()`, and `ObjectQL` has `attachActionActivationPubSub()` and `resyncActionActivationPubSub()`; `MetadataClusterBridgePlugin` calls them.
+- 7919127: fix(driver-sql): a search of a large list on PostgreSQL answers in a fraction of the time
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Searching a list, and the filters `$icontains` and `$ilike`, ignore upper and lower case for the letters A to Z only. On PostgreSQL that was written as `translate(column, 'ABC…', 'abc…')`, which is slow on a long text. It is now `lower((column) COLLATE "C")`. With 50,000 records, three searched fields and a text of 330 characters, the query for a page went from about 2.7 seconds to about 0.07, and so did the count. The same records are found: `É` and `é` stay different letters.
+  - Filters of dashboards and reports on PostgreSQL use the same expression.
+  - If you created an index of your own on the old `translate(…)` expression, create it again on the new one; the old one is no longer used. ObjectStack creates no such index.
+  - Oracle, SQL Server, MySQL and SQLite are unchanged.
+  - `@objectstack/core` exports `postgresAsciiLowerSql` and `oracleAsciiLowerSql`, the two expressions.
+- 170b083: Small data fixes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/driver-sql`: on an external MySQL table, a `VARBINARY` lookup beside a `BINARY(16)` key is compared as it is stored, so the database can use its index. The rows are the same as before.
+  - `@objectstack/driver-sql`: when the organization the platform writes on a new row does not fit its column in an external table, the message no longer tells the caller to send another key. It says to change the type of the column.
+  - `@objectstack/service-analytics`: when a date splits the rows only through its `timeDimensions` entry (with a `granularity`, and not named in `dimensions`), `drillRanges` and `compareDrillRanges` hold each row's own bucket. They held the whole period, so a click on one month listed the records of all of them.
+  - `@objectstack/core`: an import makes the id of a new row in an external object whose `id` is declared both `required` and `readonly`, as a create does. Only a `required` one that the caller may write has to be in the file.
+  - `@objectstack/objectql`: the note of `os migrate owning-companies` on a source object that is not loaded says that a record can take the company of its next source document or of its owner. It said that it does, which is not so where there is neither.
+- 0bdd8e4: A sum or an average of amounts answers the exact number: 0.10 and 0.20 are 0.3, no longer 0.30000000000000004
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sum` and `avg` over a `number`, `currency`, `percent` or `summary` field added binary fractions on every
+  database, so a report, an export, a `having` and the total stored on a parent record carried digits that no
+  amount had. They now answer the number nearest to the exact result, the same one on SQLite, PostgreSQL and
+  MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` and a roll-up field:
+  
+  - PostgreSQL and MySQL add the decimals they store.
+  - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
+    an amount with more places than its currency keeps them.
+  - Where the amounts need more digits than a number holds (about 15), the last of them may still differ
+    between SQLite and the other two.
+  
+  A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+  at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+  `product`) is still computed in binary fractions and can carry such digits.
+  
+  What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
+  before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
+  change of a total does.
+  
+  `@objectstack/core` gains `aggregateCallSql`, the SQL of an aggregate per dialect, and `decimalTotal`, the same
+  sum for what is added in JavaScript. `aggregandOperandSql` now hands PostgreSQL and MySQL a decimal where it
+  handed a double.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [76050a4]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

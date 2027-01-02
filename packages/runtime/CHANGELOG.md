@@ -1,5 +1,833 @@
 # @objectstack/runtime
 
+## 19.2.0
+
+### Minor Changes
+
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- 479b934: feat(metadata): the object read names the references a delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `GET /meta/object/:name`, and an object in the app bundle, serve `clearedReferences` beside `cascadeDeleteObjects`: one `{ object, field }` for each field of another object that a delete of one of its records empties while the record holding it stays (a `lookup` or `tree` by default). A client can then say what a delete unlinks without a copy of the delete rule. A `restrict` relation and a required single-value field are not named, because they refuse the delete, and the list covers the deleted record only, not the records its cascade deletes.
+  
+  The list is filtered for the caller. A reference held in an object or a field they may not read is left out, and when that cannot be evaluated the key is absent. So a list, `[]` included, is what that caller may be told, not everything the delete clears, and an absent key never means that nothing is cleared.
+  
+  `IObjectQLEngine` gains the optional `getClearedReferences(objectName)`, which answers the unfiltered list. A door that serves it must filter it first. `MetaItemAnswerSources` in `@objectstack/rest` gains the optional `resolveClearedReferences`. A transport of your own that calls `createMetaItemAnswer` keeps compiling and serves no list until it supplies it.
+- 00da482: feat(datasource)!: a MongoDB database, and an in-memory datasource, are refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the published skills are updated for this removal on their own card (#47621)
+  
+  <!-- adr-0087: registered datasource-mongodb-and-memory-drivers-refused -->
+  
+  **BREAKING** ObjectStack no longer opens MongoDB, and no longer opens the in-memory (mingo) driver as a datasource. Nothing is opened in place of either one, and the data in MongoDB is not touched.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `OS_DATABASE_URL=mongodb://…` or `mongodb+srv://…` | `OS_DATABASE_URL=postgres://…` or `mysql://…`, after moving the data |
+  | `OS_DATABASE_DRIVER=mongodb`, `--database-driver mongodb` | `postgres` or `mysql`, or leave it out and let the URL decide |
+  | the `databaseDriver: 'mongodb'` option of the standalone stack | `'postgres'` or `'mysql'`, or leave it out |
+  | a datasource with `driver: 'mongodb'`, managed or external | the same datasource on `driver: 'postgres'` or `driver: 'mysql'`, after moving the data |
+  | a datasource with `driver: 'memory'` | `driver: 'sqlite'` with `config: { filename: ':memory:' }` |
+  
+  To move the data first, follow https://objectstack.ai/docs/deployment/move-from-mongodb
+  
+  - The URL, the variable and the flag get one refusal. It names PostgreSQL and MySQL and links the page above. It shows no address and no credentials.
+  - A datasource **declared in code** that an object is bound to stops the start, as any declared datasource that cannot be opened does. A managed one that nothing is bound to never stops it: with `autoConnect: true` the refusal is reported and the server starts, and without it the datasource is not opened at all. An external one (`schemaMode: 'external'` or `'validate-only'`) is opened with or without `autoConnect`, so the refusal stops the start when `external.validation.onMismatch` is `'fail'`, the default. With `'warn'` or `'ignore'`, and nothing bound to it, the refusal is reported and the server starts.
+  - A datasource **stored from Setup** never stops the start. It is still listed, with its credentials withheld. It can be edited, switched off, moved to another driver and deleted.
+  - Setup no longer offers either driver. Setup and the `/api/v1/datasources` API refuse to create a datasource on one, to move one onto one, and to test a connection on one. One saved through the metadata API is stored and not opened: its connection gives the same refusal.
+  - `objectstack verify` no longer runs a datasource on either driver on an in-memory stand-in. It refuses it as `objectstack start` does. This is also the rule in this release for `driver: 'memory'`, which the note on development and verify running on SQLite only still describes as running on a stand-in under verify and opening outside it. `objectstack db clean` refuses a URL of either one in the same words. The messages of `os db clean` name the database without its credentials.
+  - Removed from `@objectstack/service-datasource`: `missingMongodbDriverMessage`, `MONGODB_DRIVER_PACKAGE`, `MONGODB_DRIVER_INSTALL_COMMAND`, `POOL_UNREAD_KEYS_BY_DRIVER`, `unreadPoolKeys` and `unreadPoolKeysMessage`. They described the driver that is no longer opened, and nothing replaces them.
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- fc92fa5: feat(metadata-core,cloud-connection,runtime)!: an app can state the ObjectStack release it needs, and an older system refuses it with both versions
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no published skill teaches `engines.platform`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and an installed package is loaded as before; what narrows is the install of a package whose declared `engines.platform` excludes the running release -->
+  
+  **BREAKING** An install or update is refused with `422 OS_PLATFORM_INCOMPATIBLE` when the running ObjectStack release is outside the package's `engines.platform`, minor and patch included. Before, that range was not read beside `engines.protocol`, and was compared by major alone without it.
+  
+  - **Declare it** as `engines: { protocol: '^19', platform: '>=19.3.0' }`. In an app of several packages the range of every package counts. `19.3.0-next.3` meets `>=19.3.0`. The release is the version of the installed `@objectstack/*` packages, not the `OS_RUNTIME_VERSION` label.
+  - **The refusal** is the same at the marketplace install, `POST /api/v1/packages`, an unmanaged copy and a duplicate. The marketplace install gives it before it reads the content of the package; `POST /api/v1/packages` still answers `400` first for a body that is not valid. `error.details` holds `platformVersion`, `unmet` (each package and its range) and, when a newer release would do, `minimumVersion`.
+  - **Before the install**, the marketplace list marks the app and says "It needs ObjectStack 19.3.0 or later, and this system runs 19.2.0. Upgrade the platform first, then install.", in every language of the Console. Its page says the same and holds Install. `latest_version.protocol_check` carries the code and the versions. The list only reads the range of the app itself, so put it there and not on an inner package alone.
+  - **An installed app keeps loading** when the platform no longer meets its range. The start logs one line, `GET /api/v1/marketplace/install-local` gains `platformUnmet` on that app, and its page says so.
+  - A range that cannot be read is not enforced, as before. The install logs it, and `os validate` and `os build` name it.
+  
+  Releases up to 19.1 do not enforce the range and install the app whatever it says.
+  
+  If an install is refused now: upgrade the platform to the release named, or install a version of the app that supports yours. An author whose range is too narrow widens `engines.platform` and publishes again. `engines.protocol` and packages without `engines.platform` behave as before.
+- 60618ea: feat(jobs): a cron schedule can run on its organization's clock, `timezone: 'organization'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48420
+  
+  A job or a scheduled flow could only name a fixed IANA zone, which an app that is
+  installed for many customers does not know. It now takes the reserved value
+  `'organization'` too:
+  
+  ```ts
+  schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+  ```
+  
+  The expression is read in the time zone of the one organization the job or flow
+  runs as, the zone a job body reads as `ctx.timezone`. When that organization's
+  Localization setting changes, the next run already follows it, on every server and
+  with no restart. Every due time inside the hours between the old and the new zone can
+  be missed or come again at that change, and at each further one. A schedule that names
+  a zone, or none, runs as before.
+  
+  `@objectstack/spec/system` exports the value as `ORGANIZATION_TIME_ZONE`. For an
+  implementation of `IJobService`: `JobSchedule` has an optional `organization`, and a
+  handler's context an optional `schedule`, the schedule as it is armed. One that does
+  not serve the value must reject the schedule.
+- b3a08cb: feat(runtime): a script body reads the working days of a span
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48193
+  
+  A hook, action or job body can now ask for the working days of a span, on the organization's working calendar:
+  
+  ```js
+  const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+  ```
+  
+  It needs the new capability `calendar.read`. The answer is `{ code, maintained_from, maintained_through, days }`: holidays are out, and a Saturday worked in exchange for one is in. `calendar` names a calendar by its code; left out, it is the organization's default. Until now only a formula and the approval clock could count with the calendar, so a script that planned many dates, such as a material requirement run, had to skip weekends by itself and knew no holiday.
+  
+  - **Whose calendar.** The platform decides: the caller's organization in an action, the job's declared one, the record's own in a hook. The user who starts the script needs no right to read the calendar's records.
+  - **Refusals.** The calendar service's own codes. A span past the one the calendar is maintained for is refused with `ERR_WORK_CALENDAR_NOT_MAINTAINED`, and the error carries `maintained_from` and `maintained_through`, so the script can ask again for that part.
+  - **Limits.** One call covers at most 1,827 days (five years). It answers days, not hours. Inside `ctx.api.transaction` it is refused: read the days before it.
+  - **A flow's `script` step** still takes only `log` and `crypto.uuid`, and its refusal of `calendar.read` says what to use instead.
+  
+  `os build` infers the capability from the call, `os validate` and the publish check name it when it is missing, and the Console offers it in the list of a script's capabilities.
+
+### Patch Changes
+
+- 3aeb26d: refactor(types,trigger-schedule,runtime)!: scheduled work no longer carries the rule of the retired tenancy posture `group`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one member of an exported type of `@objectstack/types` and the branches that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that builds a scheduled-work policy by hand. `ScheduledRunOwnership` of `@objectstack/types` is `'unscoped' | 'declared'`; `'per-record'` is gone. Fix: for a host with one organization write `posture: 'single'`, `requiresActingOrganization: false`, `runOwnership: 'unscoped'`; for a host with several write `posture: 'isolated'`, `runOwnership: 'declared'`, `requiresActingOrganization: true`, and declare `organization` on each scheduled flow and job. A policy that still says `'per-record'` is a type error; in plain JavaScript the value is no longer read: a scheduled flow or job that names no organization runs and carries none, one that names an organization runs as it.
+  
+  Nothing changes for a deployment. Under `single` a scheduled flow or job that names no organization runs and carries none. Under `isolated` it must name one or it is not scheduled. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before. `os doctor` no longer describes what a scheduled flow owes under `group`.
+- 87dad36: fix(runtime): two answers about packages say what an administrator can really do, and what really changes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Switching off one of two actions that share a name.** `POST /api/v1/actions/_activation/OBJECT/ACTION` still refuses with `409 RESOURCE_CONFLICT`, in the same cases. Its advice was always to give the actions distinct names, also to a person who cannot. It now depends on who owns them. Two apps: the author of one of them changes the name. One is the environment's own: save it under a new name and remove the old one. One is stored in no package while an app ships an action item of that name: nothing changes it while the app is installed, so the app's author has to. Beside an app's action it also says that disabling the whole app stops that action, where Setup → Packages offers Disable.
+  - **What disabling or deleting a `.custom` package does to access.** `GET /api/v1/security/package-access-census?package=APP.custom` listed permission cells on an object that the `.custom` package itself created as adjustments of the app that stop applying. Those cells go together with the object, so they are now only counted, in `otherAdjustments`, as a cell on a field the package adds already was. A cell on an object of the app stays listed, also where the package extends that object.
+- 2a8516c: fix(http): every request has one id, and a settings change or reset records it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A setting changed or reset over HTTP never recorded which request did it:
+  `request_id` on `sys_setting_audit` and `sys_platform_setting_audit` stayed
+  empty, and the `config_change` row of `sys_audit_log` carried no `requestId`.
+  The request had no id to record, because only the runtime dispatcher's own
+  routes got one.
+  
+  - `@objectstack/plugin-hono-server` now makes the id, once per request, for
+    every route it serves. Every answer carries `X-Request-Id` (the settings and
+    data APIs, raw mounts, refusals and 404s included), and a handler or a
+    middleware reads it as `req.requestId`. An app built with `createHonoApp`
+    (`@objectstack/hono`) answers `X-Request-Id` by the same rule, always on that
+    header. A request that passes both keeps one id, except on a runtime whose
+    request headers cannot be written, where the outer one's id is answered.
+  - Both settings audits record that id, and so does the log line of a settings
+    route that fails with a 5xx.
+  - `IHttpRequest.requestId` and `IHttpServer.configureRequestId` are new and
+    optional in `@objectstack/spec/contracts`. A transport that implements
+    neither is served as before: the dispatcher makes ids for its own routes.
+  - `observability.requestIdHeader` and `observability.generateRequestId` now
+    apply to every route of the main server, not only to the dispatcher's.
+  
+  Which ids are accepted does not change: a caller's `X-Request-Id` up to 200
+  characters, and what a custom `generateRequestId` returns. In
+  `sys_setting_audit` and `sys_platform_setting_audit` the audit row keeps a
+  valid request id of up to 128 characters, or none.
+  
+  A handler that reads the `x-request-id` request header now finds the id of the
+  request there, also when the caller sent none or an invalid one. A
+  `generateRequestId` that throws no longer fails the request, and a
+  `requestIdHeader` that is no valid header name falls back to `X-Request-Id` and
+  is logged once at the start.
+- 404eae1: fix(runtime,cloud-connection)!: installing a package is refused when one of its hooks has a `body` that cannot run
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches what a package install refuses for a hook
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or stored row changes; the hooks an install refuses now are hooks that `os validate` already refuses and that never ran -->
+  
+  **BREAKING** A managed install (`os package install`, `POST /api/v1/marketplace/install-local`) answers `422 VALIDATION_ERROR` when a hook of the package has a `body` that does not bind, and installs nothing of the package. Before, it answered 200, the other hooks worked, and this hook never fired, with only a line in the server log to say so. The answer names each such hook and where its body is wrong, and repeats nothing else of the hook. An install already refused a hook with no `body`, and a job whose `body` does not bind, in the same way.
+  
+  A hook is refused in these cases, all of which `os validate` refuses too:
+  
+  - the `body` is not a declared hook body, for example it has no `source`. A package exported by someone who may not read the code of its hooks holds such hooks;
+  - the hook targets a table of stored metadata, for example `sys_metadata`;
+  - the `body` is granted `email.send`.
+  
+  Fix: correct the hook and install again. Where the `source` is missing because of the export, export the package again as a user who may read the code of its hooks. To install without the hook, remove it from the package.
+  
+  A package that is already installed with such a hook still loads at a start, and its other hooks run as before. An upgrade or a reinstall of it is refused until the hook is corrected, and the installed version stays as it was.
+  
+  `collectHooksWithoutBody` of `@objectstack/runtime` also names the hooks whose `body` does not bind, each with a `bodyRefusal`.
+- 8c1dfcb: fix(packages): Installed Apps shows a published package before the restart that loads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `GET /packages/summary` serves the same packages as `GET /packages`. It left out a package that `POST /packages/publish` stored and the running server had not loaded, so Setup → Installed Apps did not show it until the next restart. The list now shows it as waiting for a restart, or as refused with the server's reason.
+  - Opening such a package in App Studio says that it waits for a restart, or was refused, instead of "Package not found".
+  - Uninstalling an app whose `.custom` package holds changes is refused with a `409`. When the server has not loaded that `.custom` package, the refusal no longer sends you to an export that answers `404`: it says to restart the server first, or, for one the server refused to load, to publish a version it can load.
+  - `@object-ui/i18n`: the `studio` language pack has eight new keys: `engine.packages.notLoaded.waiting`, `engine.packages.notLoaded.refused`, `engine.packages.notLoaded.waitingDetail`, `engine.packages.notLoaded.refusedDetail`, `engine.packages.notLoaded.reason`, `engine.studio.notLoaded.waiting`, `engine.studio.notLoaded.refused` and `engine.studio.notLoaded.openInSetup`.
+- 2a5112e: feat(mcp): `import_object` takes `rename`, so an assistant can give an external table its key
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The MCP tool `import_object` takes the optional `rename` that `POST …/external/tables/NAME/import` takes: an object of remote column name to field name, such as `{ "order_no": "id" }`. Where no column of a table could be saved as `id`, the import's `review` says to import again with a `rename`; an assistant can now do that itself. Where an object of the table is saved already, it gives a new `name` too. The tool's description and the served `SKILL.md` say so.
+  
+  A `rename` that is no object of names is refused before anything is read. Every other refusal is the REST import's own.
+- 63a5c22: fix(runtime): approving an AI agent's form answer a second time, or late, no longer fills the next form of the flow when both forms have the same node id
+  
+  Two forms of one run often share a node id: a flow and the flow it calls, both drawn in Studio, or a flow that comes back to its form. An approval of a handed-off `resume_run` was held to the node id alone, so the same approval sent again put the same values into the next form and moved the run on.
+  
+  - `ActionConfirmationHandOff.run` carries the optional `screenVisitId`: the one showing of the screen the run was on when the call was handed off (`ScreenSpec.visitId`), whether the agent's call named it or not.
+  - `dispatchActionResume` takes it back as `screenVisitId`, beside `screenNodeId`. When that showing is over the call is refused `409 RESOURCE_CONFLICT`, nothing resumes and the run stays where it is. That holds as well for a run that was restored after the flow it called had ended and only needs to be continued: an approval of the called flow's first form still continues it, one of an earlier form with the same node id does not. A run stored before forms had such an id is judged by the node id there.
+  - `IAutomationService.isSuspendedRunReadyToContinue` takes an optional third argument, `screenVisitId`. An automation service of your own that does not read it keeps judging such a run by the node id. MCP `resume_run` asks it too, so a late answer of the agent is refused there in the same way.
+  
+  **What a host does.** A host that serves in-app approvals (`IActionConfirmationService`) stores `run.screenVisitId` with the item and passes it back: `dispatchActionResume(kernel, { …, screenNodeId: run.screenNodeId, screenVisitId: run.screenVisitId })`. Until it does, and for an item stored without the id, the approval is held to `screenNodeId` alone, as before. Omit the key where the item has none: `null` and the empty string are refused `400`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 4f30195: An approver is told why the flow stopped in their own language, no longer in that of the person who started it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The answer to a decision, to a screen's next step or to any other resume is in the language of whoever sent it: a hook's or an action's refusal, a text marked `locale: 'caller'`, a refusing `end`, the flow's closing message, the next screen. Before, a person who approved in English a step of a flow started in Chinese was told in Chinese why the next step stopped. On a run a record change started, an approver used to read the declared sentence and now reads its translation.
+  
+  The run's history keeps such a sentence as it was told: the refusal of an `end`, and a refused write's message in the run's error and step log, are in the language of whoever resumed that leg, for every later reader of the run. They used to be in the starter's.
+  
+  Who the run acts for and what it may read stay as they were, and it keeps the language of the person who started it for what comes later: a screen it waits at is stored in that language, and so is what it does later with nobody waiting for an answer, such as the steps after a timed wait.
+  
+  `ResumeSignal.locale` is new and optional. The resume route, `resume_run` and the approval doors send the request's language in it; a request body cannot. Code that calls `automation.resume()` for a person passes `ExecutionContext.locale`; without it the answer is in the run's own language, as before.
+- 8048c27: fix(core): a stopping server closes its database last, so the audit log keeps its last rows and the stop does not hang
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A server closed its database before every plugin had stopped. In a server that starts from a built app file (`os start --artifact`), or whose host config lists the plugins of `createStandaloneStack()`, the audit log stopped after the database. Two things followed:
+  
+  - **Lost rows.** With record-view auditing or dataset-query auditing switched on in such a host config, every stop lost the views and queries of the last two seconds. An app that switches them on in its own `objectstack.config.ts`, as the documentation shows, did not lose them.
+  - **A hang.** A stop that met a sealing pass of the audit log waited 60 seconds, logged `Shutdown timed out` and ended with exit code 1. No saved record was lost.
+  
+  The plugins that close a database are now stopped after all others, at a stop and when a failed start is undone, on `ObjectKernel` and on `LiteKernel`. What a plugin still writes in its `destroy()` is stored. Nothing has to be changed in an app or a plugin.
+  
+  The `Shutdown timed out` line now names what the server was waiting for, for example `Shutdown timed out waiting for plugin 'com.objectstack.audit' to stop — forcing exit`. The limit and the exit code are unchanged. A log filter on the full text `Shutdown timed out — forcing exit` has to match `Shutdown timed out` instead.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 1241145: An app whose own default datasource cannot be connected no longer writes its records into the main database.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: while the connect of the datasource that a package names as its `defaultDatasource` has failed, or the host's connect policy refuses it, every read and write of the package's objects now answers `503 ERR_DATASOURCE_UNAVAILABLE`, as for an object bound to that datasource by name. Before, the main database took them, without a word, and the app showed none of those records once its own database was back.
+  
+  - The server still starts. The package's tables are not created in the main database, and its seed records are refused and logged. They load at the next start that reaches the datasource.
+  - The same `503` covers the moment in which an edit in Setup replaces the connection of a datasource. Before, a package's objects went to the main database in that moment, and mapped objects got a plain error. When the new connection fails, the previous one stays in use, as before.
+  - A datasource that connects gets the tables of the packages that name it as their default. Before, neither one declared with `autoConnect: true` nor one created in Setup got them, and the objects answered "no such table". The seed records of an app now load after the datasources made in Setup have been tried.
+  - A `defaultDatasource` that no datasource has, or that nothing connects, keeps the objects in the main database as before. One warning in the server log now names the package, the datasource and the objects.
+  - A package whose default datasource is the main database answers as before. So do the platform's own packages when the datasource they name failed to connect or was refused by the policy: they stay in the main database. While an edit replaces the connection of that datasource, they get the same `503`.
+  
+  **If the datasource of one of your apps was ever down while the server ran**, look for records left behind. Nothing moves them. The tables to look at carry the names of the objects of that package that have no `datasource` of their own and no mapping rule. Open each of them in the main database: an empty or missing table means that nothing was left. For one that holds rows, compare its `id` values with the same table in the app's own database. A row whose `id` is only in the main database was written while the other was down; `created_at` gives the time. Copy those rows over yourself, and only then empty the table in the main database. Seed records can be in both, with different ids: compare them by the key the seed names.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: the same defaultDatasource stays valid, and what narrows is the answer while that datasource is not connected, which depends on the deployment and no rewrite of the source can settle. -->
+- 0dba0fb: feat(service-datasource,plugin-dev,verify)!: development and verify run on SQLite only, and refuse when it cannot load
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill names `databaseDriver: 'memory'`, the third engine of the SQLite fallback, or the database `DevPlugin` assembles
+  
+  Development used to have a third database behind the two builds of SQLite: an in-memory document store that treats filters, types and unwritten columns differently, so an app could pass there and fail on its real database. It is gone from `os dev`, from `DevPlugin` and from `@objectstack/verify`.
+  
+  **BREAKING**
+  
+  - **A development start where neither build of SQLite loads is refused.** Before, it ran on the document store with a warning. The refusal gives both load failures and the commands that repair them, `npm rebuild better-sqlite3` (`pnpm rebuild better-sqlite3`) or `npm install @objectstack/driver-sqlite-wasm`. `os db clean` and `DevPlugin` refuse the same way. A direct caller of `resolveSqliteDriver` gets it as `SqliteEngineUnavailableError`, exported by `@objectstack/service-datasource`; a boot throws the connection service's error with the same text. Native SQLite still comes first, with WASM SQLite behind it.
+  - **`bootStack(config, { databaseDriver: 'memory' })` of `@objectstack/verify` is refused** with `INVALID_REQUEST` (400), and the type no longer admits it.
+    - FROM `bootStack(config, { databaseDriver: 'memory' })`
+    - TO `bootStack(config)`
+  - **A managed datasource an app declares with `driver: 'memory'` runs on SQLite under verify**, as every other managed datasource already did. The declaration stays valid, and outside verify it still opens the in-memory driver.
+  - **`NATIVE_SQLITE_MEMORY_FALLBACK_WARNING` is no longer exported** by `@objectstack/service-datasource`, and `SqliteFallbackEngine` no longer has `'memory'`. FROM a check on `resolved.engine === 'memory'` TO a catch of `SqliteEngineUnavailableError`.
+  
+  `DevPlugin` keeps its data in an in-memory SQLite database, empty at every start, and closes it when the stack stops. It now has a database under the `isolated` tenancy posture too, where the document store refused to be built and the stack ran without one. `@objectstack/plugin-dev` no longer installs `@objectstack/driver-memory`: an app that imports it has to declare it. The kernel service `driver.com.objectstack.driver.memory` is gone with it: the engine's default driver is the one to ask for. `DevPlugin` opens no database where the host mounts a `DefaultDatasourcePlugin`, before it, after it or in `extraPlugins`, and puts none in its place when that one cannot be opened: the boot is refused. It opens none either where a driver service is registered before it, other than an OData service or the `telemetry` store. A host whose driver is registered later turns DevPlugin's database off with `services: { driver: false }`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or stored value changes, and `driver: 'memory'` in a datasource stays valid; what narrows is a test-harness option, one exported constant and one union member, which the compiler reports at the caller, and a development start with no loadable SQLite, which names its own repair -->
+- 0c0f484: chore(runtime): the package no longer depends on `@objectstack/driver-memory`
+  
+  Nothing in `@objectstack/runtime` loaded the in-memory driver; only two of its tests did. The dependency is gone from the package, and the README's examples register `SqlDriver` on SQLite instead. No option or export changed.
+  
+  A host that imports `InMemoryDriver` itself while declaring only `@objectstack/runtime` adds `@objectstack/driver-memory` to its own `package.json`, or moves to `SqlDriver` from `@objectstack/driver-sql` with `filename: ':memory:'`. The driver package is removed in 19.2, so the second is the one that lasts.
+  
+  `@objectstack/spec`: only comments changed; two of them no longer cite the deleted `examples/embed-objectql`.
+  
+  `@objectstack/objectql`: only a comment changed, on who issues an autonumber.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 558c373: chore(drivers)!: the MongoDB driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a MongoDB datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-mongodb` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/runtime` no longer install it, and `@objectstack/service-datasource` no longer lists it as an optional peer.
+  
+  | FROM | TO |
+  | --- | --- |
+  | an app that runs on MongoDB | PostgreSQL or MySQL, after moving the data: https://objectstack.ai/docs/deployment/move-from-mongodb |
+  | `import { MongoDBDriver } from '@objectstack/driver-mongodb'` in a host | `SqlDriver` from `@objectstack/driver-sql` |
+  | `@objectstack/driver-mongodb` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MONGODB_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Your data in MongoDB is not touched.
+  
+  The messages of `os db clean` name the database without its credentials.
+  
+  A `memory` datasource that names a file is now answered like every other one on that driver, with the refusal that names SQLite. It used to be able to meet the rule about the files a datasource may open first.
+- 2d9df1c: fix(lint,runtime): a script whose last line is a `//` comment is accepted and runs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The body of a hook, an action, a job or a flow's `script` step is placed inside an async function, and the closing brace stood on the script's last line. A script that ended in a `//` comment commented that brace out, so Studio, `os push`, `os validate` and `os build` refused it with `SyntaxError: Unexpected end of input`. The brace now has a line of its own. A script that really ends too early is still refused, and the line named is one of its own.
+- 774578e: Duplicating a package names each unique rule that is not in force in the copy
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A copy can be written over an object that holds records already: a second copy over the first one, or a table that an earlier package left behind. Where those records repeat a value the copy declares unique, the database cannot build the index, so the rule is stored and further repeats are accepted. The answer of `POST /api/v1/packages/:id/duplicate` did not say so.
+  
+  It now has one entry per such rule in `notes`, with the new code `unique_rule_not_in_force` and a `uniqueRule` (the field and its label where the rule is on one field, and a sentence that gives counts, never a value). Correct the repeated records, then save the item again: the rule is then in force. The copy itself is made as before. A client that reads `notes` by code ignores the new one.
+  
+  `@objectstack/metadata-protocol` exports `withUniqueRuleNotes`, which adds these entries to the answer of `duplicatePackage`; the route calls it.
+- c254a68: Clause-②: no
+  Metadata-protocol: none
+  
+  An AI client that names no language is now answered over HTTP MCP in the language of the person or the company, before the app's default.
+  
+  Claude Code and most other MCP clients send no `Accept-Language`. Their answers used to come in the language the app was built with, so in a company whose language in Setup is Chinese, `list_datasets` did not find a metric asked for by the Chinese name that the product's own screens show. The order is now: the language of the request (`Accept-Language`, then `?locale=`; `*` names none), the language the person saved for themselves, the company's language when somebody set it in Setup, the app's default.
+  
+  All tools of the door read that one language: the dataset tools with the values in their rows, `list_objects`, `describe_object`, the record tools' labels and source lines, the manual pages, and the sentences a saved draft is judged with. These answers change besides:
+  
+  - With `?locale=` or a language from that order, the rows of `query_dataset` name a select value, an empty value (`nullLabel`) and a standard unit in the language of the rest of the answer, and a sort by such a label follows it. They used to follow the header and the company setting alone, so a Chinese answer could hold English stages.
+  - A manual page asked for with no language is served in its translation for the language above. It used to be served as its author wrote it.
+  - With `?locale=`, the sentences of the record tools are in the same language as the labels.
+  
+  An app whose company never chose a language keeps its own default. `/meta`, REST and the stdio MCP server answer as before. To have one client answered in another language, send `Accept-Language` or add `?locale=` to the server address.
+- 4eba238: fix(mcp): an amount names the organization's currency, or says that none is set
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An assistant that asked for an amount got a number without its currency, and left the currency out or guessed one.
+  
+  - `query_dataset`: `sourceLine` now writes each measure that is an amount with its currency, such as `Total Amount (EUR)`. The columns already carried the code. When the organization has set no default currency, the line says so.
+  - `aggregate_records`: `currencies` now also names the organization's default currency for a sum, average, minimum or maximum of an amount that has no currency of its own. It is `null` when the organization has set none. `source.line` states the same beside each measure.
+  - `query_records`: the answer gains `currencies`, by field name, for the amounts its records hold, and `source.line` states them.
+  - An amount with a fixed currency keeps its own. An amount whose records each carry a currency answers as before, as do counts, percentages and plain numbers.
+  - When the default currency cannot be read, the answer says nothing about it.
+  
+  A client that reads `currencies` of `aggregate_records` may now meet `null` there. The REST answers and the Console do not change.
+- 7791a05: A server can start its apps without their seed data: set `OS_SKIP_SEED_DATA=1`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Before, every start loaded the seed data of the apps the server starts itself, and the only way around it was a seed locale no dataset names, which printed a warning and counted an error at every start. With the setting none of it is loaded, and the start says so in one line: `Seeds:   not loaded, OS_SKIP_SEED_DATA is set (<app>)`. `GET /api/v1/ready` answers `seed: "settled"`, as after a seed that loaded.
+  
+  - It covers the start, the rows a new organization gets, and objects added while `os dev` runs. A package somebody installs works as before.
+  - Rows already in the database are neither deleted nor updated, not even by an `upsert` dataset.
+  - Keep it set: the first start without it loads the seed data. It leaves out every dataset but those with `sample: false`, the key for rows an app needs to work.
+  - `os verify` reports such a seed as not run, with the name of the setting.
+  - The refusal of an `OS_SEED_LOCALE` no dataset names now also names this setting.
+  
+  Without the setting nothing changes.
+- 30a1b49: fix(security): permissions on an object the customization package created are not listed as changes to the app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An app's `.custom` package can hold an object of its own, and permissions on it. `GET /api/v1/security/access-adjustment-findings`, the `accessAdjustments` of an upgrade and its dry run, and the report at a start listed those permissions as changes to the app, some with `requiresAcknowledgement: true`. They no longer do. Permissions on an object of the app, or of another package, are listed as before, also where the `.custom` package adds fields to that object.
+  - An adjustment of a permission set the new version no longer ships is judged as before: when it withholds access, on whatever object, the upgrade asks for a confirmation.
+  - `@objectstack/core` exports `objectsOwnedByPair(registry)`, the one reading of "an object the `.custom` package itself created", and its type `ObjectOwnedByPair`. `classifyAccessAdjustments` and `classifyAccessUpgradeAdjustments` take it as an optional `ownedByPair`; without it they judge every cell as before.
+- 43bc4f3: feat(packages): an app can say which of its seed rows are no sample data
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - New optional key `sample: false` on a seed dataset: the app needs these rows on every installation, such as a settings record. A dataset without the key is sample data, as before.
+  - A package marks as needed only data of its own objects. `os validate`, `os build` and `os lint` refuse the key on a dataset of any other object (`seed-needed-object-not-own`), and the install answers `422 VALIDATION_ERROR`. Leave the key away there.
+  - The marketplace's install preview names what comes without asking: how many records the app needs, and for which objects, also when the sample data is left out. The dialog for a cloud environment does so for an unmanaged copy only.
+  - "Purge sample data" leaves the rows of such a dataset, and the sample-data counts leave them out. An upgrade after a purge loads the missing ones, and an install without sample data loads them too: an unmanaged copy, an install that holds its samples because an earlier one left some, and an app restored into an empty database.
+  - An organization that purged before its app declared the key gets the rows back with the next version, with the values of the seed. A row a person had deleted before that purge comes back once as well.
+  - A server started with `OS_SKIP_SEED_DATA=1` loads these rows, and leaves out every other dataset. The banner then says `sample data not loaded`.
+  - `os validate`, `os build` and `os lint` warn when such a row links to a sample row (`seed-needed-row-names-sample`). After a purge, and on a load without the sample data, an optional link stays empty and is no error.
+  - An earlier server refuses the key: it installs the package and loads none of its seed data, or does not start on the app's artifact. Set `engines.platform` to the first version that has the key. Servers enforce that range from 19.2.0 on, so name the needed release in your release notes for an older one.
+  - In the install answer, `seeded.objects` marks these rows with `sample: false`, and an unmanaged copy's answer carries `objects` when it has any.
+- fdbb6d1: fix(cloud-connection): installed apps and switched-off packages are in the database every replica shares
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says where an install record is kept
+  
+  - On a database server (PostgreSQL, MySQL or a remote libSQL database) an app installed with `os package install` or in Setup, and a package somebody switched off, are now records of the default database (`sys_package_record`, one row per package). Every server of that database starts with the same apps, and so does a container whose disk is new. Before, both were files under one server's `OS_HOME`: after an install in a maintenance window the other replicas did not have the app, and on a platform that gives a container a new disk nobody had it after the next restart. This holds with one replica too.
+  - The files under `OS_HOME/installed-packages` stay, as each server's copy of the records, and are brought up to date when it starts. A removed app keeps its row, marked removed, so an old file on another disk does not bring it back. A file the server cannot write or delete is an error in the log that names the app and the directory.
+  - Nothing to migrate. The first start of this release stores the installs and the switched-off packages it finds under its `OS_HOME`; start the server that holds them first. A record copied into the directory by hand is taken when its install is the later one and the app was not removed since; a file the database held before is an old copy, whatever time it carries.
+  - `os migrate` and `os audit verify` find the installed apps from a machine that does not have the deployment's `OS_HOME`. Under `--json`, `installedPackages.readFrom` then says where the records came from.
+  - A start on a new disk no longer reports an installed app's columns as orphaned, and a start pinned to an artifact no longer refuses over them. A project that mounts its own database driver plugin is not covered: there the report runs before the database is connected.
+  - The refusal of a package change while several replicas are declared (`MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`) no longer asks for one shared directory. Its steps are the same: one replica, the change, then every replica again.
+  - On a SQLite file, and where a host names its own install directory, the files stay the only record. A switch made on this release is not written to the file an older release reads: after going back to one, switch the package off again.
+  - For a host that builds its own server: `SharedPackageStatePlugin` (`@objectstack/cloud-connection`) keeps the switches in the shared database, and `FILE_PACKAGE_STATE_STORE` (`@objectstack/runtime`) is the file store it starts from. `os serve` composes the first one unless the host brings a store. A project that mounts its own database driver plugin keeps its switches in the file, and the server logs a warning that says so.
+- c69b5c7: fix(cloud-connection): an installed app that needs a service the server does not run says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Installing an app whose `requires` list names a service this server does not run now answers a warning: which services, what does not work without them, and how to turn them on. Before, the install reported success, and the app's flows or approvals never ran. Nothing is refused, and the status is as before.
+  - `POST /api/v1/marketplace/install-local` carries it in `advisories`, as an entry of rule `required-capability-not-running` with the fields `packageId` and `capabilities` (`[{ capability, edition }]`). A dry run, an upgrade, a reinstall and an unmanaged copy answer the same. The answer about a package that lacks nothing is unchanged.
+  - `os package install` prints the warning, also with `--dry-run`. With `--dry-run` it now prints every advisory of the answer. The Console shows the warning where an install ends: on the package's page, in the Marketplace list and after an import in Studio's package list.
+  - At each start the server logs one line for each installed app that still lacks a service.
+  - A service of another edition of ObjectStack is named as that, with no advice to turn it on. In an environment that someone else hosts, the entry carries `hosted: true` and says that whoever provides the environment has to turn the services on.
+  - `@objectstack/core` exports `CLOUD_TIER_PROVIDER_IDENTITIES`, and `@objectstack/runtime` exports `EMPTY_BOOT_STUB_ID`. `@object-ui/i18n` gains the keys `marketplace.install.missingServices` in every console language.
+- b7ad9a0: feat(cli): a restart turns on the flows, triggers and approvals an installed app requires
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `os serve`, `os start` and `os dev` read the installed apps before they choose the services, and turn on `automation`, `triggers` and `approvals` if an installed app lists them in `requires`. Before, the flows and approvals of an app that was installed on a server without these services never ran, until somebody edited the server's own `requires` list. No other service is turned on this way.
+  - **After this update, the next start of such a server turns them on.** The scheduled flows of all its installed apps then run.
+  - A service that cannot be loaded for an installed app is one warning that names the app and the service. The server starts without it. The same holds for `job` and `queue`, which two of them bring under `--preset minimal`. A module of an app that is switched off does not count.
+  - The install answer asks for a restart in place of an edit: in the entry `required-capability-not-running` these services carry `atRestart: true`. The command line and the Console say the same. An unmanaged copy, and an environment that someone else hosts, answer as before. For `push` on a server with no control plane that is started from an app, the answer now says to add it to the list and to set up a push transport in that app.
+  - On a database server (PostgreSQL, MySQL, a remote libSQL database) the start asks the database which apps are installed, on one short connection that writes nothing, so a server with a new disk runs the same services. Without an answer in 5 seconds it turns on none of the three and logs one warning. A project that connects such a database with a driver plugin of its own cannot be asked before the start: there the install answer keeps asking for an edit of the `requires` list.
+  - `os migrate plan` and `os migrate apply` know the tables of these services on such a server.
+  - A server started with `--preset minimal` whose app requires `triggers` now gets `job` and `queue` too. Before, that server did not start. Every other server mounts what it did.
+  - `@objectstack/core` exports `INSTALLED_APP_CAPABILITIES`. `@objectstack/cloud-connection` exports `installedAppsRequiring`, `INSTALLED_APP_CAPABILITIES_SERVICE`, `PackageRecords` and `databaseIsShared`. `DefaultDatasourcePlugin` (`@objectstack/runtime`) gains `readBeforeStart`, and `hostNamedStorage` of `MarketplaceInstallLocalPlugin` is public. `@object-ui/i18n` gains `marketplace.install.missingServices.restart` and `.scheduled` in every console language.
+- a3f0ded: Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset keeps answering in every language when one translated member description is too long. A translation of a dimension's or measure's `description` over 500 characters made the whole dataset "not found" for an assistant that asks in that language, and refused the dashboard tiles on it. The next language of the fallback chain is shown now, else the description as written.
+  
+  When only the translation of a dataset is refused, the server's warning names the language and no longer says that every caller is refused.
+- d346cb3: fix(runtime)!: a start from a built artifact alone puts the app's `server` block in force
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what a start from an artifact alone does with the `server` block
+  
+  <!-- adr-0087: not-required (already-registered trust-proxy-true-refused, trust-proxy-range-floor) those entries prescribe the same rewrite; this asks the same rule at one more start, and nothing stored changes -->
+  
+  `os start --artifact <file>` (and `os serve`) in a directory with no
+  `objectstack.config.ts` left the artifact's `server` block out of the config
+  it runs on, and said nothing about it. Behind a reverse proxy every caller was
+  then judged by the proxy's address, although the app names its proxy in
+  `server.trustProxy`: all people shared one sign-in limit, and the IP
+  allow-list and the login audit read the proxy's address. The inbound limit
+  declared in `server.security.rateLimit` was never applied either.
+  
+  `createDefaultHostConfig` now returns the artifact's `server` block, so that
+  start applies it as a start in the project directory does.
+  
+  **BREAKING** for a server started this way whose artifact declares a
+  `server.trustProxy` the platform refuses: the bare `true`, or a malformed or
+  too wide network. That start ignored the value and now stops with the message
+  a start in the project directory already gives. FROM
+  `server: { trustProxy: true }` TO
+  `server: { trustProxy: { networks: ['10.20.0.0/28'] } }`, listing your own
+  proxies' addresses; then build the artifact again. Leave the key out when no
+  proxy stands in front of the server.
+  
+  Also new on such a server: `server.security.rateLimit` begins to answer `429`
+  over the declared budget, and the networks an app names are trusted. Every
+  address inside them can state its client address, so read the `server` block of
+  an app somebody else built before you run it.
+  
+  A start in the project directory is unchanged: it reads the block from the
+  project's own config, never from the compiled artifact beside it.
+- 14ccb4f: fix(packages): uninstalling a package removes its tables in the datasource their records are in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Uninstalling a package, or deleting an object with its data, drops the object's table in the datasource its records are in. Before, a table in a named datasource stayed there with its records while the answer said success, and an object of that name created again showed the old records. "Structure only" (`?keepData=true`) still keeps every table, and a table of an external datasource is never dropped.
+  - A table that could not be dropped, because its datasource cannot be reached for example, is named in the answer: one `object-storage-left` entry, severity `warning`, in the `advisories` of `DELETE /api/v1/packages/:id`, with the table and the datasource it is still in. Studio and Setup show it as a warning that stays on the screen until it is closed.
+  - A package that brings its own datasource now has its tables dropped before the datasource goes.
+  - For a host that calls the engine: `ObjectQL` has a new method `objectStorageOf(name)`, which answers where an object's records are. `dropObjectSchema(name, storage?)` takes that answer for an object that has since left the registry; without it, such a name still goes to the default database. It now rejects when the table could not be dropped, where it returned without a word before.
+- edbb3a9: A datasource created in Setup whose host does not answer no longer keeps the server from starting
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At every start the server connected the datasources created in Setup one after the other and waited
+  for each. A host that accepts a connection and never answers takes about ten seconds to give up, so
+  three of them passed the 30-second limit of a start and the server exited.
+  
+  Their connects now run beside the start, eight at a time, and nothing waits for them. Until a connect
+  has a result:
+  
+  - queries against the datasource's objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, saying that the
+    server is still connecting to it;
+  - the Datasources page shows `unvalidated`, and a Test says the same;
+  - the boot check of external objects leaves the datasource out and runs once it has connected. A
+    mismatch found then is logged as an error; it cannot refuse a start that is over.
+  
+  An edit or a delete made meanwhile takes effect at once, and a stop of the server does not wait.
+  
+  The start still waits for a Setup-created datasource that holds the app's own data: one that an object
+  of a code package is bound to, one that a package names as its `defaultDatasource`, or the one named
+  `telemetry`. Datasources declared in code connect as before.
+  
+  Also fixed: changing the connection settings of an external datasource in Setup made its imported
+  objects answer `500` until the next restart.
+  
+  Creating a managed datasource in Setup, or changing its connection settings there, now also creates the
+  tables of the objects that a `datasourceMapping` rule routes to it. A change also creates those of a
+  package that names it as its `defaultDatasource`; creating the datasource does not. Before, only
+  objects bound by `object.datasource` got their tables.
+- ef16051: fix(objectql): a package created in Studio or through `POST /packages` uses the `defaultDatasource` it names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Its objects were served by the main database whatever the key said, also after a restart. They are now in the named datasource, at once and after a restart, and the delete guard of that datasource counts them.
+  
+  No record moves by itself. A package that already has records in the main database stays there: the `/packages` answers carry the new `defaultDatasourceNotFollowed` (`datasource`, `objects`, `message`) to a deployment administrator, and the server log says the same. To change that, stop every server process, move the records to the named datasource, remove them from the main database and start again. An install that names another datasource, or none, over a package whose records are in the one it has keeps that one and says so.
+  
+  A package without records in the main database changes at the next start: its tables are created in the named datasource, and while that datasource cannot be reached its objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, as those of a package from code do. Leave `defaultDatasource` out of the package to keep it in the main database.
+  
+  While the server could not read yet where the records of such a package are, its objects answer the same `503`, and nothing is read from or written to either database. It asks again on a later request, without a restart.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [60ac6b8]
+- Updated dependencies [0c0078b]
+- Updated dependencies [05f252a]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [8b694a2]
+- Updated dependencies [36c3e54]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [6441abf]
+- Updated dependencies [a207024]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [4048c82]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [5cce92e]
+- Updated dependencies [ef51ba7]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3259a5d]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [0bda9a4]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [f6cb7d3]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [ae75db0]
+- Updated dependencies [6928055]
+- Updated dependencies [46476b7]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [df1c347]
+- Updated dependencies [92555c9]
+- Updated dependencies [d60ed85]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [a063e81]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [9d3e216]
+- Updated dependencies [c2488a8]
+- Updated dependencies [99aab2b]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [fc9f3a4]
+- Updated dependencies [d0f6000]
+- Updated dependencies [48a77b4]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [2e734d5]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [05736ae]
+- Updated dependencies [8b894cb]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [5517ee6]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [e870cd7]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [107b94e]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [e492bc6]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [e800a87]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [83fbcb3]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [5a2a148]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [40cae63]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [d5ffe12]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [59a1ab3]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [f07a26f]
+- Updated dependencies [7067b7c]
+- Updated dependencies [170b083]
+- Updated dependencies [62bc743]
+- Updated dependencies [dd23f16]
+- Updated dependencies [1825048]
+- Updated dependencies [6e73814]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [caf4435]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/service-datasource@19.2.0
+  - @objectstack/spec@19.2.0
+  - @objectstack/lint@19.2.0
+  - @objectstack/metadata-protocol@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/plugin-security@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/rest@19.2.0
+  - @objectstack/driver-sql@19.2.0
+  - @objectstack/observability@19.2.0
+  - @objectstack/plugin-auth@19.2.0
+  - @objectstack/driver-turso@19.2.0
+  - @objectstack/formula@19.2.0
+  - @objectstack/service-i18n@19.2.0
+  - @objectstack/metadata@19.2.0
+  - @objectstack/service-cluster@19.2.0
+  - @objectstack/driver-sqlite-wasm@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

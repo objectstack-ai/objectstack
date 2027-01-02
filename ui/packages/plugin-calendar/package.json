@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/plugin-calendar",
-  "version": "19.1.0",
+  "version": "19.2.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Calendar view plugins for ObjectUI - includes both ObjectQL-integrated and standalone calendar components",

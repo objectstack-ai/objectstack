@@ -1,5 +1,205 @@
 # @object-ui/types
 
+## 19.2.0
+
+### Minor Changes
+
+- fd5087b: feat(spec)!: `{data}` in a menu entry's `filters` or a page entry's `params` is refused, and so is a context selector named after a session variable
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  **BREAKING**: two inputs that parsed before are refused now.
+  
+  1. An `object` navigation entry whose `filters` value contains `{data}`, and a `page` navigation entry whose top-level string `params` value does. Nothing fills `{data}` there, with or without a `dataSource` on the entry: the console dropped the condition and opened the list without it (every record, when it was the only one), or opened the page without the parameter.
+  2. A context selector whose `id` is `current_user_id` or `current_org_id`. Navigation entries read those names from the session, so the selector was shown and its choice never used.
+  
+  FROM → TO:
+  
+  - `filters: { owner_id: '{data}' }` → a literal value, `{current_user_id}`, `{current_org_id}`, or a context selector's `{ID}`; or remove the key. Adding a `dataSource` does not help: only `recordId` reads `{data}`.
+  - `contextSelectors: [{ id: 'current_org_id', … }]` → another id, for example `active_org`, written as `{active_org}` in the entries that were meant to read the selector.
+  
+  `component` and `action` params are not judged. `@object-ui/types` chains the same rule, exported from `@objectstack/spec/ui` as `navItemFiltersParamsReadNoData`.
+  
+  <!-- adr-0087: registered nav-item-filters-params-data-refused, app-context-selector-id-session-variable-reserved -->
+
+### Patch Changes
+
+- 9c6edae: fix(spec)!: the batch request schema refuses a `matchFields` inside `options` or on a row, as the server does
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  `BatchUpdateRequestSchema` and its published JSON Schema now say what `POST /api/v1/data/:object/batch` already answered: `matchFields` stands beside `operation` and `records`, and inside `options` or on a row of `records` it is refused. Before, the schema dropped the key there without a word, so the API reference did not mention the rule and another implementation of the protocol would not know it.
+  
+  The refusal is one issue at the place of the key, with the repair in its message and `params.code` `INVALID_REQUEST`. The rule is exported as `misplacedMatchFieldsRefusal` from `@objectstack/spec/api`, and the protocol asks the same function, so the HTTP door and a caller in process get one code and one sentence: `400 INVALID_REQUEST`, as in 19.1.0.
+  
+  **BREAKING** for code that parses a batch request with `BatchUpdateRequestSchema` itself: a body with the key in one of these places no longer parses, and the `BatchUpdateRequest` type refuses it. Over HTTP it was refused already. A request that has this fault and a second one is now told of this one first, with `INVALID_REQUEST`: where the second is an empty `matchFields` on the request, or one on another operation, a row with an `id` beside it, too many rows, an empty `expectedVersion`, a bad `Idempotency-Key` on an atomic batch, or an object that is not registered (`404` before). An unknown `operation` or a value of the wrong type still answers `VALIDATION_FAILED`.
+  
+  FROM `{ "operation": "upsert", "records": [...], "options": { "matchFields": ["erp_ref"] } }` TO `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [...] }`. On any other operation, or where the key already stands beside `operation` and `records`, delete the stray one.
+  
+  `@object-ui/types` keeps the `not` of such a field on the schemas it derives from the spec.
+  
+  <!-- adr-0087: not-required (already-registered batch-record-external-id-retired) that entry prescribes the same destination, the request-level matchFields; this key was never declared in the two places, nothing stored carries a batch request, and no rewrite tool has anything to do -->
+- 6df145f: fix(form): a refused submit shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A record form no longer shows the browser's message bubble. One submit now writes every error the form can judge under its field, moves focus to the first one, and says beside the Save button how many fields are left to fix. This covers full pages, dialogs, drawers, wizards and forms with line items.
+  - Text a number box cannot read, too many decimal places and a color that is not a hex code are refused under the field. An edit with such text is not saved, so the stored value is kept.
+  - A server's reason stays under a field nobody has changed while other fields still have errors.
+  - `@object-ui/components` exports `FormErrorCount` and `FormErrorCountContext`, for a host that draws the Save bar outside the form.
+- 75a9c93: fix(setup): the queue, assignment rule and approval history pages name things the way a person reads them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A queue's record page lists its members by name. It showed the stored id of a position or a person, where the member list page showed the name. Every related list now hands its cells the row they stand in, as the grid does.
+  - The object picker of an assignment rule lists the apps' own objects first and the platform's after them. `DataSource.getObjects()` answers `isSystem: true` for an object the registry marks as the platform's.
+  - Setup's menu entry for `sys_approval_action` and the page it opens carry one name in every language: Approval History, where the menu said Action History and the page Approval Actions.
+  - **Acting As** (`sys_approval_action.acted_as_label`) is empty when a person acted for themselves. It repeated the person's own name on every such decision. It still names a slot that is not the person's own, such as a position, and `acted_as` is unchanged. Rows written before this release keep the name they hold: an approval history is not rewritten.
+- 5b4ba4c: feat(objectql): a currency field can refuse an amount with more decimals than its currency has
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill says what a typed amount with too many decimals gets; the field rules list the keys of `currencyConfig`, and the new one is optional
+  
+  A `currency` field takes a new key, `currencyConfig.maxDecimals`:
+  
+  - `'currency'`: a write of an amount with more decimals than its currency has is refused, `VALIDATION_FAILED` with a `max_scale` error on the field, such as 10.005 in USD or 10.5 in JPY. The rule is the same for the API, an import, a flow, a hook, an action and sample data. The amount is never rounded.
+  - `'any'`: more decimals are meant, such as a unit price of 0.0125 USD, and the amount is stored as sent.
+  
+  With `'currency'`, a save that changes only the currency is refused too when the new one cannot hold the stored amount: 10.125 KWD does not become 10.125 JPY. An amount that stays as it is stored passes, so a record from before the declaration can still be edited and restored.
+  
+  A field that does not declare the key works as before: the server stores the amount as sent. The key is refused on a formula, on a roll-up and on a field with an `expression`, whose amounts the server computes.
+- c446666: An action whose flow is refused shows the refusal only, no longer an empty result dialog after it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action of `type: 'flow'` that declares a `resultDialog` opened that dialog on every run that did not fail. A
+  run that ended refused (`outcome: 'refused'`) has no result, so the person read the refusal, closed it, and was
+  left with a second, empty dialog. The same empty dialog opened together with the screen of a flow that asks for
+  input, and for a flow that waits for an approval or a timer.
+  
+  The result dialog now opens only when the run has completed by the time the action answers. A flow that waits
+  says the action's `successMessage` or the standard waiting notice, as it does without a `resultDialog`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

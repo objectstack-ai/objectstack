@@ -1,5 +1,85 @@
 # @object-ui/plugin-map
 
+## 19.2.0
+
+### Patch Changes
+
+- 0ba0e49: fix(ui): kanban, gantt, timeline and map views whose title field points at another record name their items by that record
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A kanban board whose `cardTitle` or `titleField` is a lookup or a person field opens. Before, the whole board was an error ("Objects are not valid as a React child") for everybody who may read the related record.
+  - Cards, gantt bars, timeline entries and map markers are named by the related record's own name field. Before, a gantt bar read `[object Object]`, a timeline entry had no title, and a map marker had its own record's name.
+  - Where the reader may not read the related record, or it is deleted, the item has its own record's name. Before, it showed the stored id. The heading of a card or bar opened in a side panel follows the same rule.
+  - A card title field that holds a list, such as a multi-select, leaves the card its own record's name. Before, the values were drawn run together.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the reference that is stored.
+  - `@object-ui/core` exports `recordTitleResolver` and `titleReferenceObject` (and the type `RecordTitleResolverOptions`): the naming rule the calendar follows, now one helper for all five views. The calendar names its events as before.
+- 3808ddb: fix(ui): kanban, gantt, timeline, map and calendar views titled by a select show the option's label
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A card, bar, entry, marker or event whose title field is a select or a radio field shows the option's label, in the reader's language. Before, it showed the stored value, such as `in_progress`. The heading of a record opened from one in a side panel follows the same rule, and so does an object whose name field is a select.
+  - A stored value that is none of the field's options is shown as it is stored.
+  - A timeline entry whose select is empty has its own record's name, as in the other views. Before, it had no title.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the field.
+  - `recordTitleResolver` in `@object-ui/core` takes an optional `fieldOptionLabel`, which translates an option's label. Without it the declared label is used.
+- Updated dependencies [fd5087b]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [19b3a05]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [556bb39]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [9c6edae]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [75a9c93]
+- Updated dependencies [5441211]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [306d68e]
+- Updated dependencies [9e695fb]
+- Updated dependencies [98454d1]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [6403dff]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [9f11e99]
+- Updated dependencies [c559465]
+- Updated dependencies [665a296]
+- Updated dependencies [0151091]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [3d54f13]
+- Updated dependencies [a89456d]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [540ddcb]
+- Updated dependencies [3808ddb]
+- Updated dependencies [c446666]
+- Updated dependencies [750145f]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [78ab109]
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes
