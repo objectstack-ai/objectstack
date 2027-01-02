@@ -37,7 +37,7 @@
  * find hooks inside it.
  *
  * Where no lock can be held the row is still read again, unlocked: a driver
- * without row locks or transactions (memory, MongoDB, remote libSQL), a
+ * without row locks or transactions (remote libSQL), a
  * federated object (its remote role may hold no privilege to lock,
  * `DriverCapabilities.lockRows`), and an object whose write runs outside a
  * transaction that is open on another datasource. That closes the time the

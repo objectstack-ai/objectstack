@@ -1847,7 +1847,7 @@ export class InsertFacet {
           : withDeclaredColumnsOnly(result, declaredInsertColumns);
         // [#29538] …and answered on every stored declared column, as the next
         // read of the row answers it (#29408): a column the driver did not
-        // echo (driver-mongodb and driver-memory store only written keys) is
+        // echo (one that stores only written keys) is
         // `null`. A write names no projection, so it selects the whole stored
         // record. Before the formulas, so a formula over an unwritten column
         // evaluates against `null` as the read's does; inside the verb, so the

@@ -45,9 +45,11 @@
  *
  * ## Where no lock is taken
  *
- * - The object's driver does not declare `supports.lockRows` (the in-memory and
- *   MongoDB drivers): the comparison is only a read there, as it is for a
- *   cascading versioned delete (`DriverCapabilities.lockRows`).
+ * - The object's driver does not declare `supports.lockRows`: the comparison is
+ *   only a read there, as it is for a cascading versioned delete
+ *   (`DriverCapabilities.lockRows`). Where it declares
+ *   `supports.lockRowsInShortTransaction`, the short transaction itself holds
+ *   what that read answered.
  * - The object lives on another datasource than the one the engine opens the
  *   batch's transaction on: the handle is not that driver's, and the engine
  *   refuses the operation's write itself. {@link lockingDriver} asks the engine

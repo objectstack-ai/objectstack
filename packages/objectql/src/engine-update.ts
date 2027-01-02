@@ -1435,7 +1435,7 @@ export class UpdateFacet {
        // mechanisms agree the wrong way: the recorder's `set` trap counts it as
        // a hook write, the hand-back below skips the key because `k in target`,
        // and the strip keeps it on that record — so a driver is handed
-       // `{ x: undefined }`. On the memory driver that ERASES the stored
+       // `{ x: undefined }`. On a driver that stores what it is handed that ERASES the stored
        // read-only value; on a knex-backed one `formatInput` does not drop
        // `undefined` and `builder.update(payload)` hands knex an undefined
        // binding, a bare compile-time `Error` OUTSIDE the ADR-0112 envelope.

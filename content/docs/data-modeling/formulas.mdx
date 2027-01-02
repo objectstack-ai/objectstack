@@ -797,8 +797,7 @@ is stored at that moment, so `difference` agrees with both fields.
   derive a value from several fields, declare the `expression`. A hook that
   computes it from `previous` can still work from an old value.
 - The record is held from the second read to the write where the database can
-  lock a row: SQLite, PostgreSQL and MySQL. On the memory and MongoDB drivers,
-  on a remote libSQL database, and for an external object, it is read again
+  lock a row: SQLite, PostgreSQL and MySQL. On a remote libSQL database, and for an external object, it is read again
   without a lock, so two saves within the same few milliseconds can still
   disagree.
 - An update with `increment` holds the record in the same way. Where it cannot
