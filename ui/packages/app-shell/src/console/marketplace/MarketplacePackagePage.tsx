@@ -63,6 +63,7 @@ import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { useAdapter, useHasNotificationProvider } from '@object-ui/react';
 import { PackageIcon } from './PackageIcon.js';
 import { MarkdownText } from './MarkdownText.js';
+import { VersionReleaseNotes } from './VersionReleaseNotes.js';
 import { PluginDisclosure } from './PluginDisclosure.js';
 import { ObjectExtensionDisclosure, needsPlatformAcknowledgment, type ObjectExtensionsReading } from './ObjectExtensionDisclosure.js';
 import { MarketplaceAccessDenied } from './MarketplaceAccessDenied.js';
@@ -2464,9 +2465,7 @@ function MarketplacePackagePageBody() {
                           {t('marketplace.detail.notInstallableHostedReason')}
                         </p>
                       )}
-                      {v.release_notes && v.release_notes.trim() && (
-                        <MarkdownText source={v.release_notes.trim()} size="compact" className="ps-5" />
-                      )}
+                      <VersionReleaseNotes text={v.release_notes} />
                     </li>
                   ))}
                 </ul>

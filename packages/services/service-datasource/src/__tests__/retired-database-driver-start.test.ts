@@ -63,6 +63,7 @@ async function start(rows: Array<{ name: string; driver: string } & Record<strin
       return services.get(n);
     },
     registerService: (n: string, s: unknown) => void services.set(n, s),
+    hook: () => undefined,
     trigger: async () => {},
     logger: { info: log, warn: log, error: log, debug: log },
   };

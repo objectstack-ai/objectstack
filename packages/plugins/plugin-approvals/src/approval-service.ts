@@ -117,7 +117,7 @@ import {
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
 import {
-  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
+  reassignAlreadyPendingUserMessage, reassignFromNotPendingRefusal, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
   type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
@@ -6622,7 +6622,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * slate holds no real user — an unstaffed-position literal — by handing the
    * whole request to a real approver, rescuing it from the locked dead-end.
    * An administrator who holds no slot and names no `from` hands over every
-   * pending slot, never one of their own.
+   * pending slot, never one of their own. A named `from` that is not on the
+   * slate is refused: it never replaces approvers the call did not name.
    * Audits `reassign`, one row per slot handed over, and notifies the new
    * approver.
    */
@@ -6698,6 +6699,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         );
       }
     } else if (isOverride) {
+      // [#48053] The caller names a slot the slate does not hold: the list
+      // changed after they read it. The rescue below replaces everyone on it,
+      // so it is only for a call that names nobody.
+      const named = String(input.from ?? '').trim();
+      if (named) throw reassignFromNotPendingRefusal(named, this.display.readerLabels(context)?.sentence);
       // Admin rescue (#3424): the caller holds no slot — the slate is an
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.

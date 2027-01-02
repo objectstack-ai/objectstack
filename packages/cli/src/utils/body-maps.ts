@@ -57,6 +57,20 @@ export interface LocatedBody {
 const AT_RE = /\b(?:hook|action|job|flow) '[^']*' line \d+, column \d+(?: \(called from [^)]*\))?/;
 const CHECKSUM_RE = /\bchecksum\W{1,5}([0-9a-f]{12})\b/;
 
+/**
+ * A source map's `sources` entry as the path on disk. esbuild writes the entry
+ * as a URL path: a letter outside ASCII, a parenthesis and the like become
+ * `%XX`, and a percent sign in the real name is always `%25`. An entry that is
+ * no such encoding is answered as it stands.
+ */
+export function decodedMapSource(source: string): string {
+  try {
+    return decodeURIComponent(source);
+  } catch {
+    return source;
+  }
+}
+
 /** Every failed body that `log` names, once each, in the log's order. */
 export function locateBodies(log: string, ...folders: string[]): LocatedBody[] {
   const maps = folders.flatMap((folder) => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((file) => MAP_FILE_RE.test(file)).map((file) => path.join(folder, file)) : []));

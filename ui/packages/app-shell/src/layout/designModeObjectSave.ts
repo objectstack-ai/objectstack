@@ -31,9 +31,12 @@
  * the server refuses discards the draft this save wrote. A landed publish
  * announces itself (`refreshed`), and the console reads the object again.
  * The publish is pinned, too, to the published row read when the change was
- * first staged, or its form opened (objectstack#39372, {@link readObjectPublishPin}): when another
- * admin published the object since, nothing goes live over theirs, and the
- * change fails with that reason and stays staged.
+ * first staged, or its form opened (objectstack#39372, {@link readObjectPublished}). What another
+ * admin published of an app's own object since is put into the document first
+ * (ADR-0171 D5), and where both changed the same place the administrator is
+ * asked which side counts. Left undecided, and for an installed object,
+ * nothing goes live over theirs: the change fails with that reason and stays
+ * staged.
  *
  * Each part is composed as its own save composed it before:
  *
@@ -66,7 +69,7 @@ import * as React from 'react';
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { draftReceiptVersion, isDraftVersionConflict, type DraftPin, loadDraftPinSchemas } from '../views/metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, loadDraftPinSchemas } from '../views/metadata-admin/draftVersionGuard.js';
 import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
 import { saveObjectExtensionArrangement, type ExtensionArrangementPatch } from '../views/objectExtensionArrangementSave.js';
 import { recordTabsEntries } from '../views/recordTabsConfigModel.js';
@@ -80,9 +83,10 @@ import {
 import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { designModeChangedElsewhere, useDesignModeChange } from './designMode.js';
 import { publishedPinAt } from '../views/inPlacePublishPin.js';
+import { putTogether, refusedTogether, sayOnAppPage, type AskClash } from '../views/metadata-admin/liveMerge.js';
 import { OBJECT_EXTENSION_TYPE } from '../views/studio-design/customizeOverride.js';
 import { actionLayoutValue, changedScopes, pinsRefusal } from './designModeHeaderPinsModel.js';
-import { changesDocument, saveFieldTranslations, showTranslatedNames, withFieldEdits, withFieldPatches, type TranslatedNames } from './designModeFieldEdits.js';
+import { changesDocument, namesAsSaved, saveFieldTranslations, showTranslatedNames, withFieldEdits, withFieldPatches, type TranslatedNames } from './designModeFieldEdits.js';
 import {
   objectChangeKey,
   objectChangeLabel,
@@ -93,6 +97,7 @@ import {
   type ObjectChangePart,
   type ObjectFieldGroupsPart,
   type ObjectNewFieldsPart,
+  type ObjectPublishedRead,
 } from './designModeObjectChange.js';
 
 /** The doors the write goes through; the defaults are the console's own ({@link consoleObjectChangeDoors}). */
@@ -110,6 +115,10 @@ export interface ObjectChangeSaveDoors {
   readonly refreshed: () => void;
   /** Takes the names just written as the reader's language's. */
   readonly translated?: (objectName: string, fields: TranslatedNames) => void;
+  /** ADR-0171 D5 — asks which side counts where somebody else changed the same place since; absent, the save is refused. */
+  readonly askClash?: AskClash;
+  /** ADR-0171 D5 — `saved` is live: `edit`, and what somebody else had published of the object since. `refused`: the server refused it with that in. */
+  readonly cameIn?: (edit: Record<string, unknown>, saved: Record<string, unknown>, refused?: boolean) => void;
 }
 
 /** The sentences a refused save is said with, in the viewer's language. */
@@ -206,6 +215,20 @@ export function withNewFields(fields: unknown, added: ObjectNewFieldsPart['added
   return { ...((fields ?? {}) as Record<string, unknown>), ...added };
 }
 
+/**
+ * ADR-0171 D5 — `opened`, the object a change was started on, with each of
+ * the fields `names` that it lacks as `live` has it: one published since, and
+ * changed here as it came.
+ */
+function withFieldsSince(opened: Record<string, unknown>, live: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
+  const since = names.filter((name) => !holdsField(opened.fields, name));
+  if (since.length === 0) return opened;
+  const fields = Array.isArray(live.fields)
+    ? [...(asList(opened.fields) ?? []), ...live.fields.filter((def) => since.some((name) => holdsField([def], name)))]
+    : withNewFields(opened.fields, Object.fromEntries(since.map((name) => [name, (live.fields as Record<string, Record<string, unknown>>)[name]])));
+  return { ...opened, fields };
+}
+
 /** The customization package an installed object's changes are written to; refused when it takes none. */
 async function pairOf(
   packageId: string,
@@ -258,16 +281,21 @@ export async function saveObjectChange(
   const listed = manifests.get(packageId);
   if (!listed) throw new Error(texts.notListed);
   // objectstack#39372 — the published row read when the change was first staged, or its form opened.
-  const publishPin = change.publishedRead ? await change.publishedRead : null;
+  const opened = change.publishedRead ? await change.publishedRead : null;
+  let publishPin = opened?.pin ?? null;
 
   const edited = fieldEdits?.edited ?? {};
   const fieldGone = (name: string) => new Error(texts.fieldGone?.(name) ?? name);
-  const saveNames = async () => {
+  const saveNames = async (saved?: unknown) => {
     if (!Object.values(edited).some((edit) => edit.translation)) return;
-    const now = publishPin && changesDocument(change) ? await readObjectPublishPin(objectName, packageId, doors) : null;
-    if (now && JSON.stringify(now) !== JSON.stringify(publishPin)) throw new Error(texts.changedElsewhere);
+    const now = publishPin && changesDocument(change) ? await readObjectPublished(objectName, packageId, doors) : null;
+    if (now && JSON.stringify(now.pin) !== JSON.stringify(publishPin)) throw new Error(texts.changedElsewhere);
     await saveFieldTranslations(
-      { objectName, edited, target: async () => (listed.writable ? packageId : (await pairOf(packageId, texts, doors)).packageId) },
+      {
+        objectName,
+        edited: saved ? namesAsSaved(edited, saved) : edited,
+        target: async () => (listed.writable ? packageId : (await pairOf(packageId, texts, doors)).packageId),
+      },
       texts,
       doors,
     );
@@ -313,7 +341,7 @@ export async function saveObjectChange(
           return patch;
         },
         publishPin,
-        beforePublish: saveNames,
+        beforePublish: () => saveNames(),
       },
       {
         notListed: texts.notListed,
@@ -328,23 +356,40 @@ export async function saveObjectChange(
 
   const layers = (await doors.client.layered('object', objectName, { packageId })) as AuthoredLayers | null;
   if (layers && 'draft' in layers && layers.draft) throw new Error(texts.pendingDraft);
-  const authored = authoredDocument(layers);
-  let body: Record<string, unknown> = { ...authored, name: objectName };
-  if (pins && pinScopes.length > 0) body = withKey(body, 'actionLayout', actionLayoutValue(authored.actionLayout, pins.pins, pinScopes));
-  if (tabs) body = withKey(body, 'relatedLists', recordTabsEntries(tabs.draft, asList(authored.relatedLists), tabs.catalog, tabs.initial));
-  if (fieldGroups) {
-    const groups = composeFieldGroups(asList(authored.fieldGroups) ?? [], fieldGroups);
-    const keys = new Set(groups.map(groupKeyOf).filter((key): key is string => key !== undefined));
-    body = withKey(body, 'fieldGroups', groups);
-    if (body.fields !== undefined) body = { ...body, fields: withoutGroupMarks(body.fields, keys) };
+  /** Every part over `authored`. */
+  const composed = (authored: Record<string, unknown>): Record<string, unknown> => {
+    let body: Record<string, unknown> = { ...authored, name: objectName };
+    if (pins && pinScopes.length > 0) body = withKey(body, 'actionLayout', actionLayoutValue(authored.actionLayout, pins.pins, pinScopes));
+    if (tabs) body = withKey(body, 'relatedLists', recordTabsEntries(tabs.draft, asList(authored.relatedLists), tabs.catalog, tabs.initial));
+    if (fieldGroups) {
+      const groups = composeFieldGroups(asList(authored.fieldGroups) ?? [], fieldGroups);
+      const keys = new Set(groups.map(groupKeyOf).filter((key): key is string => key !== undefined));
+      body = withKey(body, 'fieldGroups', groups);
+      if (body.fields !== undefined) body = { ...body, fields: withoutGroupMarks(body.fields, keys) };
+    }
+    if (newFields) body = withKey(body, 'fields', withNewFields(body.fields, newFields.added));
+    if (fieldEdits) body = withKey(body, 'fields', withFieldEdits(body.fields, edited, fieldGone));
+    if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);
+    return body;
+  };
+  const live = authoredDocument(layers);
+  // Another package's fields are on the served object alone.
+  if (newFields) refuseTaken(live.fields, (layers?.effective as { fields?: unknown } | null | undefined)?.fields);
+  let edit = composed(live);
+  let body = edit;
+  if (opened?.body) {
+    const from = withFieldsSince(opened.body, live, Object.keys(edited));
+    edit = composed(from);
+    const put = await putTogether(
+      { body: from, pin: opened.pin },
+      edit,
+      async () => ({ body: live, pin: publishedPinAt(await loadDraftPinSchemas(), layers) }),
+      async (clash) => (await doors.askClash?.({ ...clash, type: 'object', name: objectName })) ?? 'cancel',
+    );
+    if (!put) throw new Error(texts.changedElsewhere);
+    body = put.body;
+    publishPin = put.live.pin;
   }
-  if (newFields) {
-    // Another package's fields are on the served object alone.
-    refuseTaken(authored.fields, (layers?.effective as { fields?: unknown } | null | undefined)?.fields);
-    body = withKey(body, 'fields', withNewFields(body.fields, newFields.added));
-  }
-  if (fieldEdits) body = withKey(body, 'fields', withFieldEdits(body.fields, edited, fieldGone));
-  if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);
 
   let draftVersion: string | undefined;
   try {
@@ -353,6 +398,7 @@ export async function saveObjectChange(
     );
   } catch (err) {
     if (isDraftVersionConflict(err)) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
+    refusedTogether(err, edit, body, doors.cameIn);
     throw err;
   }
   // objectstack#37440 — the publish is pinned to the draft this save wrote
@@ -360,7 +406,7 @@ export async function saveObjectChange(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
-    await saveNames();
+    await saveNames(body.fields);
     await doors.client.publish('object', objectName, { packageId, ...(publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the
@@ -383,35 +429,42 @@ export async function saveObjectChange(
     if (publishPin && texts.changedElsewhere && isDraftVersionConflict(err)) {
       throw Object.assign(new Error(texts.changedElsewhere), { cause: err });
     }
+    refusedTogether(err, edit, body, doors.cameIn);
     throw err;
   }
   doors.refreshed();
+  if (body !== edit) doors.cameIn?.(edit, body);
 }
 
 /**
  * objectstack#39372 — the published row of the object `objectName` of the
- * package `packageId` where its write publishes, as the pin that publish is
+ * package `packageId` where its write publishes, with the pin that publish is
  * sent with: the object's own row when the server lists its package
  * writable, else its extension in the customization pair the list names
  * (`If-None-Match: *` while no pair is listed: nothing is published there).
  * Read when the object's change is first staged, or before. A read that fails, or a
  * package the list does not name, pins nothing: the write judges those.
  */
-export async function readObjectPublishPin(
+export async function readObjectPublished(
   objectName: string,
   packageId: string,
   doors: Pick<ObjectChangeSaveDoors, 'listPackages' | 'client'>,
   failed: 'unpinned' | 'throws' = 'unpinned',
-): Promise<DraftPin | null> {
+): Promise<ObjectPublishedRead | null> {
   try {
     const manifests = await doors.listPackages();
     const listed = manifests.get(packageId);
     if (!listed) return null;
     const pinSchemas = await loadDraftPinSchemas();
-    if (listed.writable) return publishedPinAt(pinSchemas, await doors.client.layered('object', objectName, { packageId }));
+    if (listed.writable) {
+      const layers = (await doors.client.layered('object', objectName, { packageId })) as AuthoredLayers | null;
+      const pin = publishedPinAt(pinSchemas, layers);
+      return pin && { pin, body: authoredDocument(layers) };
+    }
     const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageSummary>, packageId);
-    if (!pair) return { ifNoneMatch: '*' };
-    return publishedPinAt(pinSchemas, await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
+    if (!pair) return { pin: { ifNoneMatch: '*' } };
+    const pin = publishedPinAt(pinSchemas, await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
+    return pin && { pin };
   } catch (err) {
     if (failed === 'throws') throw err;
     return null;
@@ -433,7 +486,7 @@ export function consoleObjectChangeDoors(client: ObjectChangeSaveDoors['client']
  * as staged, and `stagePart`, which sets that part (`undefined` takes it off)
  * and stages the whole change again with the one write that saves it, every
  * other part kept as staged. `client` is the metadata client the write goes
- * through, from the surface (which may load it lazily); `published`, a pin read as it opened.
+ * through, from the surface (which may load it lazily); `published`, what the surface read as it opened.
  */
 export function useDesignModeObjectChange(objectName: string): {
   readonly value: ObjectChange | undefined;
@@ -442,7 +495,7 @@ export function useDesignModeObjectChange(objectName: string): {
     part: P,
     value: ObjectChange[P] | undefined,
     client: ObjectChangeSaveDoors['client'],
-    published?: DraftPin | null,
+    published?: ObjectPublishedRead | null,
   ) => void;
 } {
   const { t, i18n } = useObjectTranslation();
@@ -475,7 +528,7 @@ export function useDesignModeObjectChange(objectName: string): {
   );
   const { value, stage, unstage } = change;
   const stagePart = React.useCallback(
-    <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client'], published?: DraftPin | null) => {
+    <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client'], published?: ObjectPublishedRead | null) => {
       const parts = withObjectChangePart(value, { objectName, packageId }, part, next);
       if (!parts || objectChangeParts(parts).length === 0) {
         unstage();
@@ -484,13 +537,14 @@ export function useDesignModeObjectChange(objectName: string): {
       const doors: ObjectChangeSaveDoors = {
         ...consoleObjectChangeDoors(client),
         translated: (name, fields) => showTranslatedNames(i18n, name, fields),
+        cameIn: (edit, saved, refused) => void sayOnAppPage('object', edit, saved, i18n.language, refused),
       };
       // objectstack#39372 — the first stage reads the published row its write
       // will be pinned to, unless the form did as it opened; every later part keeps that read.
       const merged: ObjectChange = parts.publishedRead
         ? parts
-        : { ...parts, publishedRead: published === undefined ? readObjectPublishPin(objectName, packageId, doors) : Promise.resolve(published) };
-      stage(merged, (staged) => saveObjectChange(staged, texts, doors), {
+        : { ...parts, publishedRead: published === undefined ? readObjectPublished(objectName, packageId, doors) : Promise.resolve(published) };
+      stage(merged, (staged, askClash) => saveObjectChange(staged, texts, { ...doors, askClash }), {
         label: objectChangeLabel(merged, t),
         ...objectChangeNotes(merged, t),
       });

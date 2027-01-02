@@ -219,6 +219,9 @@ const BAL_TAGS = { name: 'bal', fields: { ...BAL.fields, tags: { type: 'tags', l
 const HOP_LIST: Fixture = { objects: [REQ, BAL_TAGS], expression: "record.balance.tags == 'x'", severity: 'error', names: 'record.balance.tags' };
 const BODY_HOP: Fixture = { objects: [REQ, BAL], expression: "record.meta.name == 'x'", severity: 'error', names: 'sys_metadata' };
 const ANCHOR: Fixture = { objects: [EXT], expression: "record.owner_id == 'u1'", severity: 'warning', names: 'owner_id' };
+// [#47728] A part an address does not have.
+const WITH_HOME = { ...REQ, fields: { ...REQ.fields, home: { type: 'address', label: 'Home', required: true } } };
+const ADDRESS_PART: Fixture = { objects: [WITH_HOME, BAL], expression: "record.home.cty == 'x'", severity: 'error', names: '`cty`' };
 const asValue = (f: Fixture): Fixture => ({ ...f, expression: `${f.expression} ? 1 : 0` });
 
 const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
@@ -232,6 +235,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: BODY_HOP },
     refuseUndeclaredHopField: { kind: 'pass', fixture: HOP_FIELD },
     refuseHopListEquality: { kind: 'pass', fixture: HOP_LIST },
+    refuseAddressPartReads: { kind: 'pass', fixture: ADDRESS_PART },
     warnUnprovisionedAnchors: { kind: 'pass', fixture: ANCHOR },
     atSlot: { kind: 'plumbing', why: "sets the judged slot's key path on the findings" },
     celSourceOf: { kind: 'plumbing', why: 'reads the CEL source off the slot' },
@@ -282,12 +286,13 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: asValue(BODY_HOP) },
     refuseUndeclaredHopField: { kind: 'pass', fixture: asValue(HOP_FIELD) },
     refuseHopListEquality: { kind: 'pass', fixture: asValue(HOP_LIST) },
+    refuseAddressPartReads: { kind: 'pass', fixture: asValue(ADDRESS_PART) },
     unknownFieldText: { kind: 'plumbing', why: "the names an unknown-field finding's user-facing sentence interpolates" },
     locateOnFields: { kind: 'plumbing', why: "sets the field's key path on the findings already made" },
-    // [#35356] ADR-0157 D4: a working-day call whose calendar code is not a quoted literal.
+    // [#35356] ADR-0157 D4: a working-day call whose calendar code is computed.
     computedCalendarCodeMessage: {
       kind: 'pass',
-      fixture: { objects: [REQ, BAL], expression: 'addWorkingDays(today(), 3, record.title)', severity: 'error', names: 'addWorkingDays()' },
+      fixture: { objects: [REQ, BAL], expression: "addWorkingDays(today(), 3, 'cn_' + record.title)", severity: 'error', names: 'addWorkingDays()' },
     },
     warnUnprovisionedAnchors: { kind: 'pass', fixture: asValue(ANCHOR) },
     // [#33100] The formula-cycle pass, after the fields loop. It locates each
@@ -609,6 +614,10 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
     kind: 'pass-silent-here',
     why: 'runs only where a relationship hop is hydrated (a rule condition, a formula); nothing hydrates one at a flow condition',
     fixture: { objects: [FLOW_OBJ, BAL], expression: 'record.balance.nope > 1' },
+  },
+  refuseAddressPartReads: {
+    kind: 'pass',
+    fixture: { objects: [{ ...FLOW_OBJ, fields: WITH_HOME.fields }], expression: "record.home.cty == 'x'", severity: 'error', names: '`cty`' },
   },
   refuseHopListEquality: {
     kind: 'pass-silent-here',

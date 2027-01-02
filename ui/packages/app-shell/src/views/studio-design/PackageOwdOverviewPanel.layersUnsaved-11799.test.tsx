@@ -27,8 +27,9 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-// The first load is paid at collection, not inside a case's timeout.
+// The first loads are paid at collection, not inside a case's timeout.
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -112,7 +113,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       } else [status, body] = [404, { error: { code: 'NO_DRAFT', message: 'absent' } }];
     } else if (seg.length === 3 && seg[2] === 'layers') {
       const row = server.active.get(`${seg[0]}/${seg[1]}`);
-      if (row) body = { code: null, overlay: row.body, overlayScope: 'env', effective: row.body };
+      if (row) body = { code: null, overlay: row.body, overlayScope: 'env', overlayVersion: `of ${JSON.stringify(row.body)}`, effective: row.body };
       else [status, body] = [404, { error: { code: 'NOT_FOUND', message: 'absent' } }];
     } else if (seg.length === 2 && method === 'PUT') {
       sent = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
@@ -213,8 +214,8 @@ describe('PackageOwdOverviewPanel — an unsaved object is not asked for /layers
     expect(layersAsked(FRESH.name) - before.fresh).toBe(1);
     // The edit landed on the draft as-is: every draft key kept, the model replaced.
     expect(draftPuts(FRESH.name)[0]).toEqual({ ...FRESH, sharingModel: 'public_read' });
-    // CONTROL: the published object is read as before: once for the save, and
-    // once by the reload after it.
+    // CONTROL: the published object is read as before: once for the save, which
+    // looks for what went live since, and once by the reload after it.
     expect(layersAsked(ACCOUNT.name) - before.account).toBe(2);
     expect(draftPuts(ACCOUNT.name)[0]).toEqual({ ...ACCOUNT, sharingModel: 'private' });
     expect(server.requests.filter((r) => r.status === 404).map((r) => `${r.path}${r.search}`)).toEqual([]);

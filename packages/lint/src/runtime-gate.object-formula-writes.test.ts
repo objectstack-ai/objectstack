@@ -113,6 +113,19 @@ describe('#22019 — the object door dispatches the build\'s expression rule', (
     expect(atDoor).toEqual(asAtDoor(atBuild, stack.objects));
   });
 
+  it.each([
+    ['record.addr.?cty.orValue(null)', 'no part `cty`'],
+    ['record.addr.?city', '`.orValue(null)`'],
+  ])('#47728: a stored field that reads an address part wrong is refused at both doors: %s', (expression, says) => {
+    const body = fxSqrt('', { fields: { name: { type: 'text', label: 'Name' }, addr: { type: 'address', label: 'Address' }, score: { type: 'text', label: 'Score', expression } } });
+    const atDoor = expressionFindings(gateObject(body).errors);
+    const atBuild = expressionFindings(runAuthoringRules('build', { normalized: { objects: [body] }, parsed: { objects: [body] } }));
+
+    expect(atDoor).toHaveLength(1);
+    expect(atDoor[0]!.message).toContain(says);
+    expect(atDoor).toEqual(asAtDoor(atBuild, [body]));
+  });
+
   it('a stored sibling\'s broken formula is not this write\'s to answer for (the differential)', () => {
     const sibling = { ...fxSqrt('sqrt(record.amount)'), name: 'fx_sibling' };
     const result = runRuntimeAuthoringRules({

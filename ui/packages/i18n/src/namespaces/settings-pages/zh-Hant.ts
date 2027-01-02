@@ -403,6 +403,13 @@ const zhHant = {
       connect: '連線',
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "組織",
+    nameHelp: "邀請郵件和邀請頁上顯示這個名稱。系統裡有多個組織時，控制台也顯示它。",
+    logoHelp: "組織自己的徽標。登入頁和首頁頂部的徽標是另一項設定。",
+    noLogo: "沒有徽標",
+  },
 };
 
 export default zhHant;

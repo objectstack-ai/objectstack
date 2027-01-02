@@ -54,6 +54,8 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { t as say, tFormat, translateMetadataType } from '../../metadata-admin/i18n.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
+import { sayWhatCameIn, useLiveClash } from '../../metadata-admin/LiveClashDialog.js';
+import type { LiveDocument } from '../../metadata-admin/liveMerge.js';
 import { definitionsDiffer, isHighPrivilege } from '../../setup/permission-sets/permissionSetsModel.js';
 import { HighPrivilegeTag } from '../../setup/permission-sets/permissionSetsUi.js';
 import { ConfirmWriteDialog } from '../../setup/positions/ConfirmWriteDialog.js';
@@ -101,7 +103,7 @@ type Body = Record<string, unknown>;
 
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean; changes?: DraftChange[] | null; removable?: boolean }
+  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean; live?: LiveDocument; changes?: DraftChange[] | null; removable?: boolean }
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
@@ -139,6 +141,7 @@ export function StudioAccessPositionPage({
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<'pick' | 'discard' | 'delete' | null>(null);
+  const clash = useLiveClash(locale);
   const tools = useAccessToolTabs();
   const review = useAccessDraftReview(client, { type: 'position', name, packageId });
 
@@ -232,9 +235,10 @@ export function StudioAccessPositionPage({
     if (!edit || loaded.kind !== 'read') return;
     setSaving(true);
     setSaveError(null);
-    const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, type: 'position' });
+    const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, type: 'position', live: loaded.live, askClash: clash.ask });
+    if (outcome.kind !== 'saved') setSaving(false);
+    if (outcome.kind === 'undecided') return;
     if (outcome.kind === 'refused') {
-      setSaving(false);
       if (isWriteConflict(outcome.error)) {
         setSaveError(c('pos.conflict'));
         readAgain();
@@ -245,6 +249,7 @@ export function StudioAccessPositionPage({
       return;
     }
     toast.success(c('save.saved'));
+    sayWhatCameIn('position', edit, outcome.body, locale);
     onDraftSaved?.();
     await data.refresh();
     setSaving(false);
@@ -426,6 +431,7 @@ export function StudioAccessPositionPage({
         </p>
       )}
       {review.sheet}
+      {clash.dialog}
       {dialog === 'delete' && (
         <ConfirmWriteDialog
           title={tFormat('engine.edit.deleteConfirm', locale, {

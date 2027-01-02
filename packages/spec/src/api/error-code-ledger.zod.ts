@@ -162,7 +162,7 @@
  * unregistered by #8035) is a BOOT refusal — the CLI rethrows it pre-HTTP and
  * aborts, and the one request-reachable trigger sits inside a documented
  * best-effort catch that logs and continues. Its throw site and constant
- * (`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) live on:
+ * (`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) lived on:
  * host boot matching is not wire vocabulary.
  * ⚠️ That SECOND ground is superseded by #16404 ("Door or no door" above): a
  * boot refusal that ships in `dist` is owed a row, so the codes left out or
@@ -173,7 +173,8 @@
  * `MONGODB_MULTI_TENANT_UNSUPPORTED` itself, back under
  * `@objectstack/driver-mongodb` with the #8035 removal reversed on the
  * record. What still retires a row is the FIRST ground only: no producer
- * left anywhere in `packages/**` source.
+ * left anywhere in `packages/**` source. That is how this one left for good:
+ * its package was deleted (#47615).
  * Before deleting a row, check that no producer remains repo-wide AND
  * that no consumer — including `objectui` and `cloud` — reads the literal;
  * tests that merely CONSTRUCT the code are not producers, and a test pinned to
@@ -2058,33 +2059,11 @@ export const ERROR_CODE_LEDGER = {
     // is not wire vocabulary" (#8035) no longer exempts a shipped code.
     // `door: 'none'` on this tree — the reading its `boot-refusal` row in
     // `dispatcher-error-vocabulary.ts` recorded and this row ratchets out:
-    // the driver-memory twin of the `driver-mongodb` row below, same guard
-    // shape, same constant name, same pre-HTTP abort. Not a synonym of any
+    // the driver-memory twin of the `driver-mongodb` row that left with its
+    // package, same guard shape, same constant name, same pre-HTTP abort. Not a synonym of any
     // standard member (`MEMORY`, `TENANT`, `UNSUPPORTED` are tokens none
     // carries).
     'MEMORY_MULTI_TENANT_UNSUPPORTED',
-  ],
-  '@objectstack/driver-mongodb': [
-    // [commit 613bfbd3d] The MongoDB driver's tenancy refusal —
-    // `MongoDBMultiTenantUnsupportedError` (`mongodb-tenancy-guard.ts`)
-    // carries this code as `code` via the exported
-    // `MULTI_TENANT_UNSUPPORTED_CODE`, no `status`; thrown by
-    // `assertSingleTenantPosture` and `assertObjectsNotTenantScoped`, which
-    // `mongodb-driver.ts` calls. Registered by #3724, UNregistered by #8035
-    // on "host boot matching is not wire vocabulary" (this owner key came
-    // out with it, the package's only row), and re-registered here under the
-    // #16404 ruling, which supersedes exactly that ground — a deliberate
-    // reversal on the record, not drift; the header's "Retiring a code"
-    // section carries both halves. The code ships in this package's
-    // `dist/index.js` (measured). `door: 'none'` on this tree — the reading
-    // its `boot-refusal` row in `dispatcher-error-vocabulary.ts` recorded and
-    // this row ratchets out, re-checked at the host: `packages/cli/src/commands/serve.ts`
-    // matches `e?.code === 'MONGODB_MULTI_TENANT_UNSUPPORTED'` and RETHROWS,
-    // so `os serve` aborts pre-HTTP rather than booting with no driver.
-    // #8035's reading of the one request-reachable trigger (a documented
-    // best-effort catch that logs and continues) is that ruling's, not
-    // re-measured here. Not a synonym of any standard member.
-    'MONGODB_MULTI_TENANT_UNSUPPORTED',
   ],
   '@objectstack/driver-sql': [
     // [#11991] The #11756 ruling's refusal (maintainer, 2026-08-25, verbatim

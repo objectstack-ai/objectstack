@@ -130,9 +130,8 @@
  * its `body`, its `handler` and its `pull` alike — judged here, at bind, by the
  * deployment-posture rule scheduled flows already use
  * (`resolveScheduledWorkPolicy`, `@objectstack/types`): required under
- * `isolated` (a job that declares none is NOT scheduled, at `error`), optional
- * under `group` (an undeclared job runs with no organization, said once at
- * `warn`), not required under `single`. Each run's execution context is
+ * `isolated` (a job that declares none is NOT scheduled, at `error`), not
+ * required under `single`. Each run's execution context is
  * `{ isSystem: true, tenantId: <organization> }`, or `{ isSystem: true }` for a
  * job that declares none ({@link jobExecutionContext}) — except a `pull`, which
  * runs as the organization its writes would be stamped with where the engine
@@ -1831,9 +1830,8 @@ export interface AppArtifactJobSchedulingOptions {
      * jobs half of #19834, the same source the automation engine and both
      * schedule triggers take. Present, it is read ONCE per call in place of
      * both zero-argument deployment reads: `enabled` gates the call, and
-     * `requiresActingOrganization` / `runOwnership` are the per-job
-     * organization rule. Off, nothing is scheduled, the app's previously
-     * scheduled jobs are cancelled, and the info line carries
+     * `requiresActingOrganization` is the per-job organization rule. Off,
+     * nothing is scheduled, the app's previously scheduled jobs are cancelled, and the info line carries
      * `scheduledWorkDisabledReason(policy)` — the host's own reason when it
      * gave one (#21110).
      *
@@ -1886,8 +1884,7 @@ export interface AppArtifactJobScheduling {
     /**
      * [#20281 stage ③] Enabled jobs NOT scheduled because they declare no
      * `organization` on a deployment whose posture requires one, with scheduled
-     * work switched on: any run form under `isolated`, and [ADR-0153 D8] a
-     * `pull` job under `group` too.
+     * work switched on: any run form under `isolated`.
      */
     missingOrganization: string[];
     /**
@@ -1927,7 +1924,7 @@ export interface AppArtifactJobScheduling {
  *     door this fires only on the rehydrate of an entry an earlier build
  *     installed;
  *   - (ADR-0153 D8) a `pull` job with no `organization` under a walled posture
- *     (`isolated` or `group`) → NOT scheduled, at `error`
+ *     (`isolated`) → NOT scheduled, at `error`
  *     ({@link judgePullJobOrganization}); under
  *     `pullWithoutOrganization: 'refuse'` the whole call throws instead, before
  *     this loop;
@@ -1958,9 +1955,7 @@ export interface AppArtifactJobScheduling {
  * the body's `ctx.api`, the handler's `executionContext`, the pull's
  * `context`. A pull of a job that declares none runs as the organization its
  * writes would be stamped with, where the engine derives one
- * ({@link resolveJobPullOrganization}); otherwise as none. Under `group`, the
- * `body` and `handler` jobs that declare none are named once at `warn`: they are
- * armed, and a tenant-scoped write they make is refused.
+ * ({@link resolveJobPullOrganization}); otherwise as none.
  *
  * The schedule is lowered to the boundary tier (`toBoundaryJobSchedule`), and
  * the job's `retryPolicy` / `timeoutMs` are threaded to the adapter. For a body
@@ -2067,7 +2062,7 @@ export async function scheduleAppArtifactJobs(
     // [#20281 stage ③] The posture half of the scheduled-work policy — read
     // once per call, AFTER the switch: whether a job must declare its
     // organization is the rule scheduled flows bind by
-    // (`requiresActingOrganization`, `runOwnership`), and it is only asked of
+    // (`requiresActingOrganization`), and it is only asked of
     // a deployment that runs scheduled work at all. An unrecognized tenancy
     // posture makes the resolver throw (a typo must not resolve to `single`
     // and drop the requirement with it), so this fails CLOSED: nothing is
@@ -2144,10 +2139,6 @@ export async function scheduleAppArtifactJobs(
             ...(packageId ? { originPackageId: packageId } : {}),
         })(job);
     const metrics = resolveMetrics(ctx);
-    // [#20281 stage ③] Jobs armed with NO organization on a posture whose
-    // writes need one (`group`): legal, and refused at their first
-    // tenant-scoped write — said once below, with the remedy.
-    const armedWithoutOrganization: string[] = [];
     // [ADR-0150 D3, #32071] Which package declares each job: a pull reads its
     // mapping from it.
     const declaringPackageOf = jobDeclaringPackages(bundle, appId);
@@ -2180,10 +2171,9 @@ export async function scheduleAppArtifactJobs(
 
         // [#20281 stage ③] The organization the job runs as, judged by the
         // scheduled flows' posture rule. ⛔ No limb picks one for a job that
-        // declares none: under `isolated`, and for a pull under `group`
-        // too (ADR-0153 D8), it is not scheduled, and elsewhere it runs with
-        // none — a wrong `organization_id` is worse than a refusal, because it
-        // is silently authoritative to every reader.
+        // declares none: under `isolated` it is not scheduled, and elsewhere
+        // it runs with none — a wrong `organization_id` is worse than a
+        // refusal, because it is silently authoritative to every reader.
         const organization = resolveJobOrganization(job);
         const pullRefusal = judgePullJobOrganization(job, policy.posture);
         if (pullRefusal) {
@@ -2204,9 +2194,6 @@ export async function scheduleAppArtifactJobs(
             });
             out.missingOrganization.push(jobName);
             continue;
-        }
-        if (organization === undefined && policy.runOwnership === 'per-record') {
-            armedWithoutOrganization.push(jobName);
         }
 
         let run: JobHandler;
@@ -2357,21 +2344,6 @@ export async function scheduleAppArtifactJobs(
         logger,
         tag,
     );
-
-    // [#20281 stage ③] Said once, at `warn`, the way the scheduled flows'
-    // bind line says it for a record-less flow under `group`: armed and legal,
-    // and its first tenant-scoped write is refused — boot is where an operator
-    // is reading, so the remedy is given here rather than only at that tick.
-    const armed = new Set([...out.bodies, ...out.handlers, ...out.pulls]);
-    const unscoped = armedWithoutOrganization.filter((name) => armed.has(name));
-    if (unscoped.length > 0) {
-        logger.warn(
-            `${tag} ${unscoped.length} job(s) scheduled with NO acting organization (tenancy posture '${policy.posture}'): `
-            + `${unscoped.join(', ')}. A job has no record to derive one from, so any tenant-scoped row it writes is REFUSED `
-            + 'at the write. Declare `organization` on the job if it writes per-organization data.',
-            { appId, jobs: unscoped, posture: policy.posture },
-        );
-    }
 
     const scheduled = out.bodies.length + out.handlers.length + out.pulls.length;
     logger.info(`${tag} Scheduled background jobs`, {

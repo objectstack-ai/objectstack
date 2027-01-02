@@ -39,7 +39,9 @@ export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
     '`os validate`, `os build` and `os lint` report it as a warning when another package of the same artifact holds ' +
       'the object and this one does not declare it: the page works where both are installed, and its next save into ' +
       'the package may be refused.',
-    'To fix it, declare a dependency on the package that defines the object in the `dependencies` of the written ' +
+    'An object of the page\'s own package that is still a draft is refused under this id too, and the message says so: ' +
+      'publish the object before the page, or together with it.',
+    'To fix it for any other object, declare a dependency on the package that defines it in the `dependencies` of the written ' +
       'package\'s manifest, or bind the block to an object inside the closure. Where that package already depends on ' +
       'this one, the page belongs in that package instead.',
   ],

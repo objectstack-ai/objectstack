@@ -6,10 +6,14 @@
  * method boundary.
  */
 
+import '@objectstack/metadata-core';
 import '@objectstack/spec/security';
 import { describe, expect, it, vi } from 'vitest';
+import '@object-ui/i18n/namespaces/studio';
 import type { MetadataClient } from '@object-ui/data-objectstack';
-import { deleteAccessItem, readSetForDraft } from './studioAccessWrites.js';
+import { draftPublishDoor } from '../../__tests__/draftPublishDoor-37440.js';
+import type { AskClash } from '../../metadata-admin/liveMerge.js';
+import { deleteAccessItem, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
 
 const PKG = 'com.acme.crm';
 const LEAD = { name: 'crm_lead', label: '销售主管', permissionSets: ['crm_rep'] };
@@ -42,6 +46,75 @@ describe('readSetForDraft', () => {
   ])('says whether it can be deleted: %s', async (_name, layers, removable) => {
     const client = reader({ code: layers.overlay ? null : LEAD, effective: LEAD, draft: null, ...layers }, null);
     expect(await readSetForDraft(client, 'crm_lead', PKG, 'position')).toMatchObject({ fromDraft: false, changes: null, removable });
+  });
+});
+
+describe('saveSetDraft, the first draft of a published set (ADR-0171 D5)', () => {
+  const REP = { name: 'crm_rep', label: '销售代表', objects: { crm_account: { allowRead: true } } };
+  const AT = ['permission', 'crm_rep'] as const;
+  const PUSHED = { ...REP, objects: { ...REP.objects, crm_lead: { allowRead: true } } };
+  const EDIT = { ...REP, label: '销售' };
+
+  /** A page that has read the set, or its pending draft, and the `pushed` that went live since. */
+  async function opened({ pushed, draft }: { pushed?: Record<string, unknown>; draft?: Record<string, unknown> } = {}) {
+    const door = draftPublishDoor();
+    const client = door.client as unknown as MetadataClient;
+    door.seedLive(...AT, PKG, REP);
+    if (draft) await door.client.save(...AT, draft, { mode: 'draft', packageId: PKG });
+    const read = await readSetForDraft(client, 'crm_rep', PKG);
+    if (read.kind !== 'read') throw new Error(read.kind);
+    if (pushed) door.seedLive(...AT, PKG, pushed);
+    door.calls.length = 0;
+    const askClash = vi.fn<AskClash>(async () => 'cancel');
+    return {
+      door,
+      askClash,
+      save: (body: Record<string, unknown>) => saveSetDraft(client, { name: 'crm_rep', packageId: PKG, body, pin: read.pin, live: read.live, askClash }),
+      draft: () => door.draftOf(...AT, PKG),
+    };
+  }
+
+  it('holds what went live since the page read the set', async () => {
+    const page = await opened({ pushed: PUSHED });
+    const both = { ...PUSHED, label: '销售' };
+    expect(await page.save(EDIT)).toMatchObject({ kind: 'saved', body: both });
+    expect(page.draft()).toEqual(both);
+    expect(page.askClash).not.toHaveBeenCalled();
+  });
+
+  it('is the edit as it is when nothing went live, and when a draft was pending: that one is pinned', async () => {
+    const page = await opened();
+    await page.save(EDIT);
+    expect(page.draft()).toBe(EDIT);
+
+    const onDraft = await opened({ pushed: PUSHED, draft: { ...REP, description: '草稿' } });
+    await onDraft.save(EDIT);
+    expect(onDraft.draft()).toBe(EDIT);
+    expect(onDraft.door.calls.map(([call, , , options]) => [call, options.ifMatch])).toEqual([['save', 'draft-2']]);
+  });
+
+  it('asks about what both changed before anything is written, and takes the answer', async () => {
+    const page = await opened({ pushed: { ...PUSHED, label: '业务员' } });
+    expect(await page.save(EDIT)).toEqual({ kind: 'undecided' });
+    expect(page.askClash).toHaveBeenCalledExactlyOnceWith({
+      type: 'permission',
+      name: 'crm_rep',
+      ours: { ...PUSHED, label: '销售' },
+      theirs: { ...PUSHED, label: '业务员' },
+    });
+    expect(page.draft()).toBeUndefined();
+
+    page.askClash.mockResolvedValue('theirs');
+    await page.save(EDIT);
+    expect(page.draft()).toEqual({ ...PUSHED, label: '业务员' });
+  });
+
+  it('is refused when it cannot see what is live: the publish of a draft would not notice', async () => {
+    const page = await opened({ pushed: PUSHED });
+    const error = new Error('offline');
+    page.door.client.layered = () => Promise.reject(error);
+    expect(await page.save(EDIT)).toEqual({ kind: 'refused', error });
+    expect(page.draft()).toBeUndefined();
   });
 });
 

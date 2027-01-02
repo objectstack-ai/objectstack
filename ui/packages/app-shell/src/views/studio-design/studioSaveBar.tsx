@@ -417,7 +417,8 @@ export async function publishSavedItem(
   const { draftVersion } = item;
   // objectstack#37440 — the publish names the draft the Save wrote; a discard removes only that draft.
   const publishScope = draftVersion ? { ...scope, draftVersion } : scope;
-  const discardScope = { state: 'draft' as const, ...scope, ...(draftVersion ? { ifMatch: draftVersion } : {}) };
+  let written = draftVersion;
+  const discardScope = () => ({ state: 'draft' as const, ...scope, ...(written ? { ifMatch: written } : {}) });
   // The refusal is the draft pin's: the guard said so (rule 10), or no other
   // pin was sent that a `409 METADATA_CONFLICT` could be.
   const draftMoved = (error: unknown): boolean =>
@@ -426,7 +427,7 @@ export async function publishSavedItem(
   const discardSavedDraft = async (): Promise<void> => {
     if (hadDraft) return;
     try {
-      await client.reset(item.type, item.name, discardScope);
+      await client.reset(item.type, item.name, discardScope());
       draftDiscarded = true;
     } catch (discardError) {
       // The draft stays pending, listed under Changes, where it can be discarded.
@@ -444,7 +445,7 @@ export async function publishSavedItem(
   // pinned to the published version the conflict was raised on.
   const discardBeforeReload = async (): Promise<BeforeReloadOutcome> => {
     if (hadDraft) return 'kept';
-    await client.reset(item.type, item.name, discardScope);
+    await client.reset(item.type, item.name, discardScope());
     draftDiscarded = true;
     return 'discarded';
   };
@@ -459,6 +460,10 @@ export async function publishSavedItem(
         item.name,
         publishScope,
         discardBeforeReload,
+        // ADR-0171 D5 — the guard wrote the draft anew, with what had gone live meanwhile.
+        (version) => {
+          written = version;
+        },
       );
       if (outcome === 'reloaded') {
         settleHeldAdvisories(item, false);

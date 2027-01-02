@@ -43,6 +43,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import { MetadataCtx } from '@object-ui/react';
 // Paid during collection, not inside a case's clock: Studio's card panel
 // reaches `@objectstack/lint` through a dynamic import (check:test-source-alias),
@@ -1128,37 +1129,62 @@ describe('a Studio list click lands in the design mode with the dashboard select
  * publish is pinned to the published row read when the dashboard was opened
  * for the mode, so another admin's publish since refuses it. Nothing is
  * written over theirs, the draft this save wrote is taken back, and the edit
- * stays staged with the reason in the result list.
+ * stays staged with the reason in the result list. What they published before
+ * the save is saved with the edit, where both changed something else.
  */
-describe('a dashboard published by someone else since it was opened is refused at Save, and stays staged (objectstack#39372)', () => {
-  it('change the published dashboard after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
-    let live = 'live-1';
-    const conflict = (currentVersion: string) =>
-      Object.assign(new Error('the version token sent is not the current version'), {
-        status: 409,
-        code: 'METADATA_CONFLICT',
-        body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion },
-      });
+describe('a dashboard published by someone else since it was opened (objectstack#39372)', () => {
+  /** What is live, and the version a publish has to name; `whileSaving` runs once, when the draft has been written. */
+  const live = { body: stored as Record<string, unknown>, version: '', whileSaving: null as (() => void) | null };
+  /** Another admin publishes the dashboard. */
+  const publishTheirs = (change: Record<string, unknown>) => Object.assign(live, { body: { ...stored, ...change }, version: 'live-2' });
+
+  beforeEach(() => {
+    Object.assign(live, { body: stored, version: 'live-1', whileSaving: null });
+    vi.mocked(toast.info).mockClear();
     client.value = makeClient({
-      layered: vi.fn(async () => ({ code: null, overlay: stored, effective: stored, overlayVersion: live })),
-      save: vi.fn(async () => ({ version: 'draft-1' })),
+      layered: vi.fn(async () => ({ code: null, overlay: live.body, effective: live.body, overlayVersion: live.version })),
+      save: vi.fn(async () => {
+        live.whileSaving?.();
+        return { version: 'draft-1' };
+      }),
       publish: vi.fn(async (_t: string, _n: string, options: { ifMatch?: string }) => {
-        if (options.ifMatch !== live) throw conflict(live);
-        return { version: 'live-9' };
+        if (options.ifMatch === live.version) return { version: 'live-9' };
+        throw Object.assign(new Error('the version token sent is not the current version'), {
+          status: 409,
+          code: 'METADATA_CONFLICT',
+          body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live.version },
+        });
       }),
     });
+  });
+
+  async function stageRename(): Promise<void> {
     mount();
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
-    // Another admin publishes the dashboard after this edit was staged.
-    live = 'live-2';
-    await act(async () => {
+  }
+  const save = () =>
+    act(async () => {
       fireEvent.click(barSave());
     });
 
+  async function expectRefusedAndStaged(): Promise<void> {
     const line = await screen.findByTestId(`design-mode-result-${designModeItemKey('dashboard', 'ops_board')}`);
     expect(line).toHaveAttribute('data-outcome', 'failed');
     expect(line).toHaveTextContent('Changed by someone else since you opened it');
+    // Still in the mode, the edit still staged.
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(barSave()).not.toBeDisabled();
+    expect(screen.getByTestId('stub-draft-label')).toHaveTextContent('Renamed (36372)');
+    expect(toast.info).not.toHaveBeenCalled();
+  }
+
+  it('while the save is being written: refused, nothing overwritten, the edit still staged', async () => {
+    await stageRename();
+    live.whileSaving = () => void publishTheirs({ description: 'Watched daily' });
+    await save();
+
+    await expectRefusedAndStaged();
     // Pinned to the row read at the selection, beside the draft it wrote.
     expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', {
       packageId: 'crm',
@@ -1168,10 +1194,52 @@ describe('a dashboard published by someone else since it was opened is refused a
     // Nothing went live over theirs, and the draft this save wrote is taken back, pinned to itself.
     expect(client.value.publish).toHaveBeenCalledTimes(1);
     expect(client.value.reset).toHaveBeenCalledWith('dashboard', 'ops_board', { state: 'draft', ifMatch: 'draft-1', packageId: 'crm' });
-    // Still in the mode, the edit still staged.
-    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
-    expect(barSave()).not.toBeDisabled();
+  });
+
+  it('with the same part changed: asked before anything is written. Undecided, the edit stays staged, and "mine" goes live (ADR-0171 D5)', async () => {
+    await stageRename();
+    publishTheirs({ label: 'Operations (theirs)' });
+    await save();
+    await waitFor(() => expect(screen.getByTestId('live-clash-places')).toHaveTextContent('Operations (theirs)'), { timeout: 8000 });
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    await expectRefusedAndStaged();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+
+    await save();
+    fireEvent.click(await screen.findByTestId('live-clash-ours', {}, { timeout: 8000 }));
+    await waitFor(() => expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', {
+      packageId: 'crm',
+      ifMatch: 'live-2',
+      draftVersion: 'draft-1',
+    }));
+    expect(client.value.save.mock.calls[0][2]).toEqual({ ...stored, label: 'Renamed (36372)' });
+  });
+
+  it('with another part changed: both go live, and a line says what came in (ADR-0171 D5)', async () => {
+    await stageRename();
+    publishTheirs({ description: 'Watched daily' });
+    await save();
+
+    await waitFor(() => expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', {
+      packageId: 'crm',
+      ifMatch: 'live-2',
+      draftVersion: 'draft-1',
+    }));
+    expect(client.value.save.mock.calls[0][2]).toEqual({ ...stored, label: 'Renamed (36372)', description: 'Watched daily' });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Saved together with changes made elsewhere', { description: 'Description (added)' }));
+    expect(screen.queryByTestId('design-mode-bar')).toBeNull();
+  });
+
+  it('refused over what both put together say: the edit stays staged, and a line says what came in (ADR-0171 D5)', async () => {
+    await stageRename();
+    publishTheirs({ description: 'Watched daily' });
+    client.value.publish.mockRejectedValueOnce(Object.assign(new Error('widgets[0]: no such field'), { status: 422 }));
+    await save();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('What was refused also held changes made elsewhere', { description: 'Description (added)' }));
     expect(screen.getByTestId('stub-draft-label')).toHaveTextContent('Renamed (36372)');
+    expect(barSave()).not.toBeDisabled();
   });
 });
 

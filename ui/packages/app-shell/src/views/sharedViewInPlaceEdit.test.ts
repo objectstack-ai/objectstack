@@ -8,8 +8,11 @@
  */
 
 import '@objectstack/spec/kernel'; // paid here, not inside the first case that saves
+import '@objectstack/metadata-core'; // the merge, the same
 import { describe, it, expect } from 'vitest';
-import { sameStoredView, sharedViewBody } from './sharedViewInPlaceEdit';
+import '@object-ui/i18n/namespaces/studio';
+import { sameStoredView, saveSharedView, sharedViewBody } from './sharedViewInPlaceEdit';
+import { draftPublishDoor } from './__tests__/draftPublishDoor-37440';
 
 const OBJECT = 'crm_lead';
 const BODY = {
@@ -64,5 +67,34 @@ describe('sharedViewBody', () => {
     const body = sharedViewBody(OBJECT, sharedViewBody(OBJECT, bare, { ...edited, sort: undefined }, edited), edited, back);
     expect(sameStoredView(body, bare)).toBe(true);
     expect(sameStoredView({ ...body, label: 'Other' }, bare)).toBe(false);
+  });
+});
+
+describe('saveSharedView holds what went live since the view was read (ADR-0171 D5)', () => {
+  const NAME = BODY.name;
+  const save = async (stored: Record<string, unknown>, theirs: Record<string, unknown>) => {
+    const door = draftPublishDoor();
+    const pin = { ifMatch: door.seedLive('view', NAME, null, stored) };
+    door.seedLive('view', NAME, null, theirs);
+    const body = sharedViewBody(OBJECT, stored, SHOWN, { ...SHOWN, columns: ['name', 'owner'] });
+    const outcome = await saveSharedView(NAME, { pin, stored, body }, { metadataClient: door.client }, { noVersion: 'no version' });
+    return { outcome, live: door.liveOf('view', NAME) };
+  };
+
+  it('a filter that the AI added beside the columns changed here: both are live', async () => {
+    const { outcome, live } = await save(BODY, { ...BODY, config: { ...BODY.config, filter: [{ field: 'open', operator: 'equals', value: true }] } });
+    expect(outcome).toBe('published');
+    expect(live).toMatchObject({ label: 'Open leads', config: { columns: ['name', 'owner'], filter: [{ field: 'open', operator: 'equals', value: true }] } });
+  });
+
+  it('other columns from the AI: nothing is written over them', async () => {
+    const theirs = { ...BODY, config: { ...BODY.config, columns: ['name', 'amount'] } };
+    await expect(save(BODY, theirs)).resolves.toEqual({ outcome: 'published-moved', live: theirs });
+  });
+
+  it('a view stored flat is not put together: its publish is pinned, as before', async () => {
+    const flat = { name: NAME, label: 'Open leads', type: 'grid', columns: ['name'] };
+    const theirs = { ...flat, description: 'Theirs' };
+    await expect(save(flat, theirs)).resolves.toEqual({ outcome: 'published-moved', live: theirs });
   });
 });

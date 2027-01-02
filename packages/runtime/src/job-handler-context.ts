@@ -109,7 +109,7 @@ export interface JobHandlerContext {
      * for byte), so a handler writes as the job's organization by passing this
      * as each call's `context` — `ql.insert('task', row, { context:
      * executionContext })`. A call that passes none carries no organization,
-     * and under the `group` / `isolated` postures a tenant-scoped system write
+     * and under the `isolated` posture a tenant-scoped system write
      * without one is refused at the write.
      *
      * Always set when the binder invokes the handler; optional in the type only

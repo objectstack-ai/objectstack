@@ -821,6 +821,7 @@
     "data/ObjectFieldGroup:columns",
     "data/ObjectFieldGroup:defaultExpanded",
     "data/ObjectFieldGroup:description",
+    "data/ObjectFieldGroup:detailEditableWhilePendingReason",
     "data/ObjectFieldGroup:fields",
     "data/ObjectFieldGroup:formColumns",
     "data/ObjectFieldGroup:icon",
