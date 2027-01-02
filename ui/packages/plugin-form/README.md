@@ -1190,16 +1190,34 @@ A host can ask the person something before a record form sends its save. Provide
 without loading the form renderers):
 
 ```tsx
-import { FormSaveQuestionContext } from '@object-ui/plugin-form/core';
+import type { ReactNode } from 'react';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@object-ui/components';
+import { FormSaveQuestionContext, type FormSaveQuestionHost, type FormSaveQuestionProps } from '@object-ui/plugin-form/core';
 
-const host = {
-  // `null` sends the save at once. `save` is { objectName, mode, values, before }.
-  ask: (save) => save.objectName === 'contract' && save.values.end_date == null
-    ? import('./OpenEndedQuestion').then((m) => ({ Content: m.OpenEndedQuestion, returnToField: 'end_date' }))
-    : null,
+function OpenEndedQuestion({ onSave, onReturn }: FormSaveQuestionProps) {
+  return (
+    <>
+      <AlertDialogTitle>Save without an end date?</AlertDialogTitle>
+      <AlertDialogDescription>The contract then runs until somebody ends it.</AlertDialogDescription>
+      <AlertDialogFooter>
+        <AlertDialogCancel onClick={onReturn}>Set an end date</AlertDialogCancel>
+        <AlertDialogAction onClick={onSave}>Save</AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+const host: FormSaveQuestionHost = {
+  // `null` sends the save at once.
+  ask: ({ objectName, mode, values }) =>
+    objectName === 'contract' && mode === 'create' && values.end_date == null
+      ? Promise.resolve({ Content: OpenEndedQuestion, returnToField: 'end_date' })
+      : null,
 };
 
-<FormSaveQuestionContext.Provider value={host}>{app}</FormSaveQuestionContext.Provider>
+export function WithSaveQuestion({ children }: { children: ReactNode }) {
+  return <FormSaveQuestionContext.Provider value={host}>{children}</FormSaveQuestionContext.Provider>;
+}
 ```
 
 `Content` draws the title, the description and the two answers inside the form's

@@ -31,7 +31,7 @@ const asks = () => vi.fn<FormSaveQuestionHost['ask']>(async () => ({ Content, re
 
 const STORED = { id: 'd1', name: 'Kick-off', reason: 'Leave' };
 
-async function submitted(formType: 'modal' | 'simple', mode: 'create' | 'edit', ask: FormSaveQuestionHost['ask'] | null) {
+async function submitted(formType: 'modal' | 'simple', mode: 'create' | 'edit', ask: FormSaveQuestionHost['ask'] | null, inPage = false) {
   const ds = {
     getObjectSchema: vi.fn(async () => ({ name: 'thing', fields: { name: { type: 'text', label: 'Name' }, reason: { type: 'text', label: 'Reason' } } })),
     findOne: vi.fn(async () => STORED),
@@ -40,7 +40,7 @@ async function submitted(formType: 'modal' | 'simple', mode: 'create' | 'edit', 
     update: vi.fn(async () => STORED),
   };
   const onSuccess = vi.fn();
-  const schema = { type: 'object-form', formType, objectName: 'thing', mode, recordId: mode === 'edit' ? 'd1' : undefined, fields: ['name', 'reason'], open: true, onSuccess };
+  const schema = { type: 'object-form', formType, objectName: 'thing', mode, recordId: mode === 'edit' ? 'd1' : undefined, fields: ['name', 'reason'], open: true, ...(inPage ? {} : { onSuccess }) };
   const form = <ObjectForm schema={schema as never} dataSource={ds as never} />;
   const view = render(ask ? <FormSaveQuestionContext.Provider value={{ ask }}>{form}</FormSaveQuestionContext.Provider> : form);
   const name = await waitFor(() => {
@@ -107,5 +107,23 @@ describe.each(['modal', 'simple'] as const)('the question before a save, on a %s
     const { writes } = await submitted(formType, 'create', ask);
     await waitFor(() => expect(writes()).toBe(1));
     expect(screen.queryByText('Sure?')).toBeNull();
+  });
+});
+
+// It clears itself after a save, since nothing else says what follows one.
+describe('the question before a save, on a create form placed on a page', () => {
+  it('going back keeps what was typed', async () => {
+    const { writes } = await submitted('simple', 'create', asks(), true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(document.activeElement).toBe(field('reason')));
+    expect(field('name')!.value).toBe('Typed');
+    expect(writes()).toBe(0);
+  });
+
+  it('a save still clears it', async () => {
+    const { writes } = await submitted('simple', 'create', asks(), true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Go' }));
+    await waitFor(() => expect(writes()).toBe(1));
+    await waitFor(() => expect(field('name')!.value).toBe(''));
   });
 });
