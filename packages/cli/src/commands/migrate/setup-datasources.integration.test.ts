@@ -21,6 +21,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { LocalCryptoProvider } from '@objectstack/service-settings';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { readStoredDatasources } from '../../utils/setup-datasources.js';
 import MigrateFilesToReferences from './files-to-references.js';
 import MigrateValueShapes from './value-shapes.js';
 
@@ -183,11 +184,13 @@ describe('value-shapes over a datasource made in Setup', () => {
     await put();
     await fill(object, { spot: BAD });
     const before = readFileSync(made);
+    const mainBefore = readFileSync(db);
 
     const dry = await run(MigrateValueShapes);
     expect(dry.payload).toMatchObject({ gatePassed: false, incomplete: null, scan: { blocking: 1, findings: [expect.objectContaining({ object, field: 'spot' })] } });
     expect(dry.exitCode).toBe(1);
     expect(readFileSync(made).equals(before)).toBe(true);
+    expect(readFileSync(db).equals(mainBefore)).toBe(true);
     expect((await run(MigrateValueShapes, '--apply', '--yes')).exitCode).toBe(1);
     expect(await flag()).toEqual([{ verified_at: null, blocking: 1 }]);
 
@@ -210,19 +213,61 @@ describe('value-shapes over a datasource made in Setup', () => {
     expect(await flag()).toEqual(notVerified);
   }, CASE_TIMEOUT_MS);
 
-  it('a dry run does not create a database that is not there yet, and --apply creates its table there, as the server would', async () => {
+  it.each(PLACED)('%s, and its file is not there: named with the file, nothing is recorded and no file is made', async (_case, object, put) => {
     await makeInSetup();
-    await placeOwn();
-    const dry = await run(MigrateValueShapes);
-    expect(dry.payload).toMatchObject({ gatePassed: true, incomplete: null });
-    expect(dry.exitCode).toBe(0);
-    expect(existsSync(made)).toBe(false);
-    expect((await run(MigrateValueShapes, '--apply', '--yes')).exitCode).toBe(0);
-    expect(await sql(made, `SELECT name FROM sqlite_master WHERE name = '${OWN}'`)).toHaveLength(1);
-    expect(await sql(db, `SELECT name FROM sqlite_master WHERE name = '${OWN}'`)).toHaveLength(0);
+    await put();
+    for (const args of [[], ['--apply', '--yes']]) {
+      const ran = await run(MigrateValueShapes, ...args);
+      expect(ran.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object, datasource: 'made_ds' }] });
+      if (args.length > 0) expect(JSON.stringify(ran.payload)).toContain(`its database file ${made} is not there`);
+      expect(ran.exitCode).toBe(1);
+      expect(existsSync(made)).toBe(false);
+    }
+    expect(await flag()).toEqual(notVerified);
   }, CASE_TIMEOUT_MS);
 
-  it.each(PLACED.slice(0, 3))('%s, and it is switched off: named as such, and nothing is recorded', async (_case, object, put) => {
+  it('a table the datasource lacks: a dry run leaves it out, and --apply creates it there, as the server would', async () => {
+    await makeInSetup();
+    await placeOwn();
+    await fill('other_rows');
+    const tables = (file: string) => sql(file, `SELECT name FROM sqlite_master WHERE name = '${OWN}'`);
+    expect((await run(MigrateValueShapes)).exitCode).toBe(0);
+    expect(await tables(made)).toHaveLength(0);
+    expect((await run(MigrateValueShapes, '--apply', '--yes')).exitCode).toBe(0);
+    expect(await tables(made)).toHaveLength(1);
+    expect(await tables(db)).toHaveLength(0);
+  }, CASE_TIMEOUT_MS);
+
+  it('a definition the server cannot connect either is named, and closes a flag that was verified', async () => {
+    await makeInSetup({ pool: { max: 5 } });
+    await placeOwn();
+    await fill(OWN);
+    await sql(db, "INSERT INTO sys_migration (id, verified_at, blocking) VALUES ('adr-0104-value-shapes', '2026-01-01T00:00:00.000Z', 0)");
+    const applied = await run(MigrateValueShapes, '--apply', '--yes');
+    expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object: OWN }] });
+    expect(await flag()).toEqual(notVerified);
+  }, CASE_TIMEOUT_MS);
+
+  // The server reads the remote table the object names, in a datasource this platform manages too.
+  it('an object with an external block in a managed datasource is read from its remote table', async () => {
+    await makeInSetup();
+    await store('object', OWN, place(OWN, { datasource: 'made_ds', external: { remoteName: 'far_rows' } }));
+    await fill('far_rows', { spot: BAD });
+    await fill(OWN, { spot: GOOD });
+    expect((await run(MigrateValueShapes)).payload).toMatchObject({ incomplete: null, scan: { blocking: 1, findings: [expect.objectContaining({ object: OWN, field: 'spot' })] } });
+  }, CASE_TIMEOUT_MS);
+
+  it('a stored row under a name the project defines in code counts for nothing: the code is connected', async () => {
+    const inCode = join(dir, `code-${cases}.db`);
+    compile(app('com.example.sdh', 'sdh'), app('com.example.sdp', 'sdp', { objects: [place('sdp_place', { datasource: 'made_ds' })],
+      datasources: [{ name: 'made_ds', driver: 'sqlite', autoConnect: true, config: { filename: inCode } }] }));
+    await makeInSetup();
+    await fill('sdp_place', { spot: GOOD });
+    await fill('sdp_place', { spot: BAD }, inCode);
+    expect((await run(MigrateValueShapes)).payload).toMatchObject({ incomplete: null, scan: { blocking: 1, findings: [expect.objectContaining({ object: 'sdp_place' })] } });
+  }, CASE_TIMEOUT_MS);
+
+  it.each(PLACED)('%s, and it is switched off: named as such, and nothing is recorded', async (_case, object, put) => {
     await makeInSetup({ active: false });
     await put();
     await fill(object, { spot: BAD });
@@ -246,9 +291,67 @@ describe('value-shapes over a datasource made in Setup', () => {
     const [, object, put] = PLACED[3]!;
     await makeInSetup();
     await put();
+    await fill('other_rows');
     await fill(object, { spot: BAD }, db);
     const dry = await run(MigrateValueShapes);
     expect(dry.payload).toMatchObject({ gatePassed: false, scan: { blocking: 1, findings: [expect.objectContaining({ object, field: 'spot' })] } });
+    expect(dry.payload).not.toHaveProperty('objectsOutOfReach');
+  }, CASE_TIMEOUT_MS);
+
+  // They may be copies left behind: the datasource has the newer ones then, and it cannot be asked.
+  it('an app made in Studio with records in the default database, and the datasource is down: named, and nothing is recorded', async () => {
+    const [, object, put] = PLACED[3]!;
+    await makeInSetup(DOWN);
+    await put();
+    await fill(object, { spot: GOOD }, db);
+    const applied = await run(MigrateValueShapes, '--apply', '--yes');
+    expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object, package: 'com.example.sdw', datasource: 'made_ds' }] });
+    expect(await flag()).toEqual(notVerified);
+  }, CASE_TIMEOUT_MS);
+
+  // The server restores these rows in its own routine (`DatasourceAdminServicePlugin.start()`).
+  it('the same stored rows are connected by the server and by this boot', async () => {
+    const other = (name: string): string => join(dir, `${name}-${cases}.db`);
+    const row = (name: string, extra: object = {}) => ({ name, label: name, driver: 'sqlite', origin: 'runtime', schemaMode: 'managed', config: { filename: other(name) }, ...extra });
+    const rows: Array<[string, object]> = [['ds_plain', row('ds_plain')], ['ds_off', row('ds_off', { active: false })], ['ds_legacy', row('ds_legacy')], ['ds_old', row('ds_old', { driver: 'mongo' })]];
+    await sql(db, 'ALTER TABLE sys_metadata ADD COLUMN organization_id TEXT').catch(() => undefined);
+    for (const [name, body] of rows) {
+      await store('datasource', name, body);
+      await store('object', `on_${name}`, place(`on_${name}`, { datasource: name }));
+      await fill(`on_${name}`, {}, other(name));
+    }
+    await store('datasource', 'ds_broken', {});
+    await sql(db, "UPDATE sys_metadata SET metadata = '{' WHERE name = 'ds_broken'");
+    await sql(db, "UPDATE sys_metadata SET organization_id = 'org_old' WHERE name = 'ds_legacy'");
+    const names = [...rows.map(([name]) => name), 'ds_broken'];
+    const connected = (kernel: { getService(name: string): any }): string[] =>
+      names.filter((name) => kernel.getService('datasource-connection').getConnectionState(name)?.availability === 'available');
+
+    const { Runtime, DriverPlugin } = await import('@objectstack/runtime');
+    const { ObjectQLPlugin } = await import('@objectstack/objectql');
+    const { DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } = await import('@objectstack/service-datasource');
+    const copy = join(dir, `server-${cases}.db`);
+    copyFileSync(db, copy);
+    const kernel = new Runtime({ cluster: false }).getKernel();
+    await kernel.use(new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: copy }, useNullAsDefault: true })) as never);
+    await kernel.use(new ObjectQLPlugin() as never);
+    await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory() }) as never);
+    await kernel.bootstrap();
+    await vi.waitFor(() => expect(connected(kernel as never)).toContain('ds_plain'), 10_000);
+    const byServer = connected(kernel as never);
+    await (kernel as unknown as { shutdown(): Promise<void> }).shutdown();
+
+    const stack = await bootSchemaStack({ jsonOutput: true, databaseUrl: `file:${db}`, projectRoot: dir, composeHostStack: true, composeInstalledPackages: true,
+      composeDeclaredDatasources: true, connectSetupDatasources: true, deferSchemaDdl: true, readOnlyProbe: true });
+    try {
+      expect(connected(stack.kernel as never)).toEqual(byServer);
+      const engine = stack.kernel.getService('objectql') as Parameters<typeof readStoredDatasources>[0];
+      const read = await readStoredDatasources(engine);
+      expect([...read.keys()].sort()).toEqual(['ds_off', 'ds_old', 'ds_plain']);
+      expect(read.get('ds_old')).toMatchObject({ driver: 'mongodb' });
+    } finally {
+      await stack.shutdown();
+    }
   }, CASE_TIMEOUT_MS);
 
   describe('with a stored credential', () => {

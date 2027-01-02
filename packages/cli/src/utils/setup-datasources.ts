@@ -20,7 +20,10 @@
  *  - its credential is opened from `sys_secret` with the provider that sealed it.
  *    ⛔ No key is ever minted here (`./one-shot-settings.ts`).
  *
- * One is this boot's: a datasource that no object is placed on is left alone.
+ * Two are this boot's. A datasource that no object is placed on is left alone. And
+ * one whose SQLite file is not there is not connected: the server made that file
+ * when the datasource was saved, so this is not where the server runs, and an empty
+ * database in its place would be recorded as checked.
  * One that another system owns (`schemaMode`) is handed over like the rest, and
  * the connect policy blocks it, as it blocks a declared one. So its objects are
  * out of reach here, never read in the default database.
@@ -36,6 +39,8 @@
  * "which database holds the rows?", places its objects.
  */
 
+import { existsSync } from 'node:fs';
+import { resolveDriverId } from '@objectstack/spec/data';
 import { isMissingTableError } from '@objectstack/types';
 import { CODE_DATASOURCE_NAMES_SERVICE } from './one-shot-env-credentials.js';
 
@@ -90,6 +95,7 @@ interface PlacingEngine extends StoredRowsEngine {
   resolveEffectiveDatasource?(object: string): string | undefined;
   convertPackageBodyForward?(body: unknown): unknown;
   syncObjectSchema?(object: string): Promise<void>;
+  markDatasourceUnavailable?(info: { name: string; kind: 'failed'; publicDetail?: string }): void;
 }
 
 interface ConnectionService {
@@ -153,8 +159,22 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
       notConnected.set(name, 'it is switched off in Setup');
       continue;
     }
+    const file = await absentFileOf(record);
+    if (file !== undefined) {
+      const why = `its database file ${file} is not there. Run this where the server runs, from the directory it runs in`;
+      engine.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: why });
+      notConnected.set(name, why);
+      continue;
+    }
     // Degrades on a failure, as the server's connect of a stored datasource does: the verdict is kept and named.
-    await connection.connect(record, { context: { origin: 'runtime', trigger: 'runtime-admin' } });
+    try {
+      await connection.connect(record, { context: { origin: 'runtime', trigger: 'runtime-admin' } });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      engine.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: why });
+      notConnected.set(name, why);
+      continue;
+    }
     const state = connection.getConnectionState(name);
     if (state?.availability !== 'available') notConnected.set(name, state?.reason ?? 'it could not be connected');
   }
@@ -162,15 +182,32 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
   const placement = (engine as Record<symbol, any>)[Symbol.for('objectstack.objectql.packageDatasourcePlacement')] as
     { settle(packageId?: string, options?: { sync?: boolean }): Promise<void> } | undefined;
   await placement?.settle(undefined, { sync: false });
-  // The engine routes here only now, so each object is handed to the driver it is in: this DDL is held back.
-  const { isFederatedObject } = await import('@objectstack/core');
+  // The engine routes here only now, so each object is handed to the driver it is in: this DDL is held back. A
+  // federated one too, as on the server: its sync writes nothing, and tells the driver which remote table it reads.
   for (const object of engine.registry?.getAllObjects?.() ?? []) {
-    if (typeof object.name !== 'string' || isFederatedObject(object)) continue;
+    if (typeof object.name !== 'string') continue;
     const at = engine.resolveEffectiveDatasource?.(object.name);
     if (at !== undefined && stored.has(at) && connection.getConnectionState(at)?.availability === 'available') {
-      await engine.syncObjectSchema?.(object.name);
+      try {
+        await engine.syncObjectSchema?.(object.name);
+      } catch (error) {
+        notConnected.set(at, `object '${object.name}' could not be read there: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
+}
+
+/** The file a stored SQLite datasource names, where it is absent. One that another system owns is not asked: it is never opened here. */
+async function absentFileOf(record: StoredDatasourceRecord): Promise<string | undefined> {
+  const { driver, config, schemaMode } = record as { driver?: unknown; config?: Record<string, unknown>; schemaMode?: unknown };
+  if (typeof driver !== 'string' || schemaMode === 'external' || schemaMode === 'validate-only') return undefined;
+  const { resolveTursoUrl } = await import('@objectstack/service-datasource');
+  const kind = resolveDriverId(driver);
+  let named: unknown;
+  if (kind === 'sqlite' || kind === 'sqlite-wasm') named = config?.filename;
+  else if (kind === 'turso') named = /^file:(.*)$/is.exec(resolveTursoUrl({ driver, config: config ?? {} }))?.[1];
+  const file = typeof named === 'string' ? named.trim() : '';
+  return file === '' || file.startsWith(':') || existsSync(file) ? undefined : file;
 }
 
 /** Every datasource name an object can be placed on here: its own, a mapping rule's, its package's default, and the platform logs'. */
@@ -189,7 +226,9 @@ function placedOn(engine: PlacingEngine): Set<string> {
  * Register the packages of `sys_packages` whose `defaultDatasource` is one of
  * `stored`, as the package service's start does: the latest version of each, never
  * over one that is registered, and not one this release does not load. Every
- * other package routes nothing, so it is left as these boots leave it.
+ * other package is left as these boots leave it. ⚠ One whose default is a
+ * datasource the project defines in code is among those: its objects are looked
+ * for in the default database here, and the server keeps them in that datasource.
  */
 async function registerStudioPackages(
   engine: PlacingEngine,
@@ -220,7 +259,8 @@ async function readPackageManifests(driver: unknown): Promise<unknown[]> {
   const columns = await (driver as { listPhysicalColumns?(table: string): Promise<string[]> } | undefined)?.listPhysicalColumns?.('sys_packages');
   if (!exec || columns?.length === 0) return [];
   const latest = new Map<unknown, unknown>();
-  const rows = await exec('SELECT id, manifest FROM sys_packages ORDER BY updated_at ASC', [])
+  const rows = await exec('SELECT id, manifest FROM sys_packages '
+    + 'WHERE (id, updated_at) IN (SELECT id, MAX(updated_at) FROM sys_packages GROUP BY id)', [])
     .catch((error: unknown) => { if (isMissingTableError(error, 'sys_packages')) return []; throw error; });
   for (const row of normalizeRows(rows)) {
     try {
@@ -248,7 +288,7 @@ export function setupDatasourceSecrets(ctx: { getServices?(): Map<string, unknow
     const { oneShotCrypto } = await import('./one-shot-settings.js');
     const { declaredBy, key } = await oneShotCrypto();
     if (declaredBy !== null) throw new Error(`the plugin '${declaredBy}' provides the key of this deployment, and this command did not start it`);
-    if (!key?.provider) throw new Error(`no data key is available to this run (${key?.unavailable ?? 'none found'}). Run it with the OS_SECRET_KEY, or the key file, of the server`);
+    if (!key?.provider) throw new Error(`no data key is available to this run. Run it with the OS_SECRET_KEY, or the key file, of the server`);
     return key.provider;
   };
   return {

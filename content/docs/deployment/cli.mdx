@@ -1811,9 +1811,18 @@ text and under `--json`, except in the cases named below:
   converts file values there, and `--apply` of either command creates a table or
   column that the server would create at its next start.
   One that is down, switched off or cannot be opened makes the second row apply, and
-  the message gives the reason. If it has a stored password, run the command with the
-  server's `OS_SECRET_KEY` or key file: these commands never make a key. One stored as
+  the message gives the reason. So does one whose SQLite file is not there: run the
+  command where the server runs, from the directory it runs in. While such a
+  datasource is not connected, an app made in Studio that names it as its
+  `defaultDatasource` is named too, even if it has records in the default database.
+  If the datasource has a stored password, run the command with the server's
+  `OS_SECRET_KEY` or key file: these commands never make a key. Where a plugin
+  provides the key instead, `value-shapes` cannot open it, and no verified run can be
+  recorded while an object it checks is kept there. One stored as
   external stops nothing, like any other external datasource.
+  One difference from the server: if an installed app declares a datasource of the same
+  name, these commands connect the app's, and the server connects the one made in Setup.
+  Give one of them another name before you rely on the recorded run.
   The other `os migrate` commands do not connect one, and do not check what it holds.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,

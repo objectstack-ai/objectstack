@@ -573,9 +573,25 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
     getDriverForObject?: (name: string) => unknown;
   } | undefined;
   const datasource = engine?.resolveEffectiveDatasource?.(objectName);
+  const owner = engine?.registry?.getObjectOwner?.(objectName)?.packageId;
+  // [#47949] One made in Setup that this boot did not connect holds what the server serves of it, also where an
+  // app made in Studio has records in the default database: whether the datasource has newer ones is not known here.
+  const tried = setupNotConnectedOf(kernel);
+  const byPackage = typeof owner === 'string' ? engine?.registry?.getPackage?.(owner)?.manifest?.defaultDatasource : undefined;
+  const meant = datasource === undefined || datasource === 'default' ? byPackage : datasource;
+  if (typeof meant === 'string' && tried?.has(meant)) return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource: meant };
   if (datasource === undefined || engine?.getDriverForObject === undefined || engine.getDriverForObject(objectName)) return null;
-  const owner = engine.registry?.getObjectOwner?.(objectName)?.packageId;
   return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
+}
+
+/** What {@link SETUP_DATASOURCES_SERVICE} says, on a boot that connects the datasources made in Setup. */
+function setupNotConnectedOf(kernel: MeasuredBoot['kernel']): SetupDatasourcesNotConnected | undefined {
+  try {
+    const tried = kernel.getService(SETUP_DATASOURCES_SERVICE);
+    return tried instanceof Map ? tried : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What `sys_metadata` holds of the datasources an object is out of reach in ({@link storedDatasources}). */
@@ -619,8 +635,8 @@ async function storedDatasources(kernel: MeasuredBoot['kernel'], datasources: re
       for (const { id, name, metadata } of rows) if (!legacy.has(String(id))) modes.set(name, schemaModeOf(metadata));
     }
   } catch { /* unanswered: no stored mode counts, and what is out of reach closes the check */ }
-  const tried = service<SetupDatasourcesNotConnected>(SETUP_DATASOURCES_SERVICE);
-  if (!(tried instanceof Map)) return { madeInSetup, modes };
+  const tried = setupNotConnectedOf(kernel);
+  if (tried === undefined) return { madeInSetup, modes };
   // A row with no verdict is one this boot did not take up: the server restores none of those.
   const setupNotConnected = new Map([...tried].filter(([name]) => asked.has(name)));
   for (const name of madeInSetup) if (!tried.has(name)) setupNotConnected.set(name, 'its stored definition is one that the server does not restore');
