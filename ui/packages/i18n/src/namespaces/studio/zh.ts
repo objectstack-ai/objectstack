@@ -5025,6 +5025,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celRefusal.optionalReadNullTest': '请写成 {nullTest}。',
   'engine.celRefusal.optionalReadGuarded': '可以先判断有没有值：{guarded}，括号里填原来的表达式，并把其中的 {reference} 改成 {plain}。',
   'engine.celRefusal.optionalReadDefault': '带默认值的写法是：{defaulted}。没有值，或者字段里存的是 null，都用默认值。',
+  'engine.celRefusal.optionalReadUnresolved': '在这里换别的写法也读不到：{unresolvedReference} 是引用字段，这里不会带出它关联的记录。请直接用 {unresolvedReference} 与一个记录 ID 比较。',
+  'engine.celRefusal.optionalReadFilter': '这个条件要转换成查询筛选，改成普通读取也转换不了。请用记录自己的字段与一个值比较：{filterComparison}。',
   'engine.celRefusal.invalidCel': '这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{detail}',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',

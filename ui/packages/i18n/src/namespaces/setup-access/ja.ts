@@ -1185,6 +1185,8 @@ const ja = {
         celOptionalNullTest: "{{nullTest}} と書いてください。",
         celOptionalGuard: "先に値があるかを確かめることができます：{{guarded}}。括弧の中に元の式を入れ、その中の {{reference}} を {{plain}} に変えてください。",
         celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値は、値がない場合にも、項目に null が入っている場合にも使われます。",
+        celOptionalUnresolved: "ここでは、ほかの書き方でも読み取れません。{{unresolvedReference}} は参照で、関連するレコードはここでは読み込まれません。{{unresolvedReference}} 自体をレコード ID と比較してください。",
+        celOptionalFilter: "この条件はクエリのフィルターに変換されますが、通常の読み取りに変えても変換できません。レコード自体の項目を値と比較してください：{{filterComparison}}。",
       },
     },
     sharingRule: {

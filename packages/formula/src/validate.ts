@@ -2017,7 +2017,7 @@ function optionalReadHint(
         `${lead}No other spelling reads it here either: \`${reference}\` is a reference, and this site does ` +
           `not resolve it to the related record. Compare \`${reference}\` itself with an id.`,
       );
-      spellings.push({ reference: written });
+      spellings.push({ reference: written, unresolvedReference: reference });
       break;
     }
     const withDefault = `coalesce(${optional}.orValue(null), <default>)`;
@@ -2029,10 +2029,11 @@ function optionalReadHint(
       }).ok;
       const test = `${plain} ${symbol} null`;
       const guarded = `${plain} != null && (…)`;
-      spellings.push({ reference: written, ...(!lowers ? {} : nullTest ? { nullTest: test } : { plain, guarded }) });
+      const comparison = 'record.<field> == <value>';
+      spellings.push({ reference: written, ...(!lowers ? { filterComparison: comparison } : nullTest ? { nullTest: test } : { plain, guarded }) });
       sentences.push(lead + (!lowers
         ? 'The condition compiles to a query filter, and it does not compile with the plain read either: compare a ' +
-          'field of the record itself with a value, `record.<field> == <value>`.'
+          `field of the record itself with a value, \`${comparison}\`.`
         : nullTest
           ? `Test the plain read, \`${test}\`.`
           : `Write the plain read \`${plain}\` behind its guard: \`${guarded}\`, with the condition in the parentheses.`));

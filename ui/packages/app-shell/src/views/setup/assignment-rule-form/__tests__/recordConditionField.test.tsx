@@ -333,4 +333,19 @@ describe("the condition's words", () => {
     const ELSEWHERE = /previousField|op\.(?:becomes|changed)|flowVariable|perm\.cel\.(?:insertField|searchFields|noMatchingFields|type)|inspector\.optionValue\.|engine\.(?:celTest|flowSim)\./;
     expect([...new Set(asked)].filter((key) => !ELSEWHERE.test(key) && !mapped.includes(key))).toEqual([]);
   });
+
+  it('keep every hole of a refusal for the expression editor to fill', async () => {
+    const source = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../RecordConditionField.tsx'), 'utf8');
+    const kept = new Set([.../HOLES[\s\S]*?\[([\s\S]*?)\]/.exec(source)![1].matchAll(/'(\w+)'/g)].map(([, hole]) => hole));
+    for (const language of ['en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'ar'] as const) {
+      const words = await wordsIn(language);
+      const holes = (word: string) => [...word.matchAll(/\{\{(\w+)\}\}/g)].map(([, hole]) => hole);
+      expect(new Set(holes(words.celOptionalUnresolved)), language).toEqual(new Set(['unresolvedReference']));
+      expect(holes(words.celOptionalFilter), language).toEqual(['filterComparison']);
+    }
+    for (const [key, word] of Object.entries(await wordsIn('en'))) {
+      if (!key.startsWith('cel')) continue;
+      for (const [, hole] of word.matchAll(/\{\{(\w+)\}\}/g)) expect(kept, key).toContain(hole);
+    }
+  });
 });

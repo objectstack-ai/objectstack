@@ -1292,6 +1292,8 @@ const ru = {
         celOptionalNullTest: "Напишите {{nullTest}}.",
         celOptionalGuard: "Можно сначала проверить, есть ли значение: {{guarded}}. Поместите исходное выражение в скобки и замените в нём {{reference}} на {{plain}}.",
         celOptionalDefault: "Можно задать значение по умолчанию: {{defaulted}}. Оно используется, когда значения нет, а также когда в поле хранится null.",
+        celOptionalUnresolved: "Другая запись здесь тоже не поможет: {{unresolvedReference}} — это ссылка, и связанная запись здесь не загружается. Сравните само значение {{unresolvedReference}} с ID записи.",
+        celOptionalFilter: "Это условие преобразуется в фильтр запроса, и с обычным чтением это тоже невозможно. Сравните поле самой записи со значением: {{filterComparison}}.",
       },
     },
     sharingRule: {

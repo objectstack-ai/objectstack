@@ -1257,6 +1257,8 @@ const es = {
         celOptionalNullTest: "Escriba {{nullTest}}.",
         celOptionalGuard: "Puede comprobar antes si hay un valor: {{guarded}}. Ponga la expresión original entre los paréntesis y cambie en ella {{reference}} por {{plain}}.",
         celOptionalDefault: "Puede darle un valor predeterminado: {{defaulted}}. Se usa cuando no hay valor y también cuando el campo contiene null.",
+        celOptionalUnresolved: "Aquí tampoco funciona ninguna otra forma de escribirlo: {{unresolvedReference}} es una referencia y su registro relacionado no se carga aquí. Compare {{unresolvedReference}} directamente con un ID de registro.",
+        celOptionalFilter: "Esta condición se convierte en un filtro de consulta, y eso tampoco es posible con la lectura normal. Compare un campo del propio registro con un valor: {{filterComparison}}.",
       },
     },
     sharingRule: {

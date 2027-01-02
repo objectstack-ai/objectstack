@@ -1222,6 +1222,8 @@ const de = {
         celOptionalNullTest: "Schreiben Sie {{nullTest}}.",
         celOptionalGuard: "Sie können zuerst prüfen, ob ein Wert vorhanden ist: {{guarded}}. Setzen Sie den ursprünglichen Ausdruck in die Klammern und ersetzen Sie darin {{reference}} durch {{plain}}.",
         celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt, wenn kein Wert vorhanden ist, und auch, wenn das Feld null enthält.",
+        celOptionalUnresolved: "Auch keine andere Schreibweise funktioniert hier: {{unresolvedReference}} ist ein Verweis, und der verknüpfte Datensatz wird hier nicht geladen. Vergleichen Sie {{unresolvedReference}} selbst mit einer Datensatz-ID.",
+        celOptionalFilter: "Diese Bedingung wird in einen Abfragefilter umgewandelt, und das gelingt auch mit dem einfachen Lesezugriff nicht. Vergleichen Sie ein Feld des Datensatzes selbst mit einem Wert: {{filterComparison}}.",
       },
     },
     sharingRule: {
