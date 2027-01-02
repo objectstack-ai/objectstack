@@ -268,6 +268,9 @@ const REGISTRAR_QUERY_SLOT_FLOORS: Readonly<Record<RestServerRegistrarFile, numb
     // [#37770] The record lock read's doors: no slot (the readability read is
     // built inside `@objectstack/objectql`'s `getRecordLock` / `getRecordLocks`).
     'record-lock-routes.ts': 0,
+    // [#48394] The record history read: no slot (the ledger query is built in
+    // `@objectstack/plugin-audit`'s `record-history.ts`).
+    'record-history-routes.ts': 0,
     // [#42690] The loose-item counts read: no slot (it takes no query, and hands
     // the metadata list chain an empty one).
     'meta-loose-counts-route.ts': 0,

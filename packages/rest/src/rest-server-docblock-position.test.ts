@@ -277,6 +277,9 @@ const MOVED_FILE_FLOORS: Readonly<Record<Exclude<RestServerRegistrarFile, typeof
     // the protocol reader's, the host interface's, the body reader's, the
     // answer shaper's and the function's.
     'record-lock-routes.ts': 9,
+    // [#48394] The module header, the closed parameter set's, the service
+    // slice's, the host interface's, the page reader's and the function's.
+    'record-history-routes.ts': 6,
     // [#42690] The module header, the closed parameter set's, the host
     // interface's, the writable-type reader's and the function's.
     'meta-loose-counts-route.ts': 5,
@@ -348,6 +351,7 @@ describe('[#23050 slice 3] the registrar list this pin reads', () => {
         // [#37770] 139 + 9 = 148: `record-lock-routes.ts`, a new registrar.
         // [#42690] 148 + 5 = 153: `meta-loose-counts-route.ts`, a new registrar.
         // [#44086] 153 + 11 = 164: `move-company-routes.ts`, a new registrar.
-        expect(MOVED_FILES.reduce((n, { minBlocks }) => n + minBlocks, 0)).toBe(164);
+        // [#48394] 164 + 6 = 170: `record-history-routes.ts`, a new registrar.
+        expect(MOVED_FILES.reduce((n, { minBlocks }) => n + minBlocks, 0)).toBe(170);
     });
 });

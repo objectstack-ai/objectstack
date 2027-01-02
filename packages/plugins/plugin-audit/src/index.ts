@@ -43,6 +43,8 @@ export type {
   ExportFilterSummary,
   ExportFilterTerm,
 } from './data-export-audit.js';
+// [#48394] The record history read the REST door reaches through the `audit` slot.
+export type { RecordHistoryAnswer, RecordHistoryReader, RecordHistoryRequest } from './record-history.js';
 // [#31186] The `package_uninstall` row writer the uninstall verb reaches
 // through the `audit` slot; [#30964] the same writer records an unmanaged
 // install's copy as `package_unmanaged_import`.

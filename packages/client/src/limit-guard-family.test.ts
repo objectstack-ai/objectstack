@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ObjectStackClient } from './index';
+// The client loads this module on first use; its first load is paid here, outside the clocked cases.
+import '@objectstack/spec/api';
 
 /**
  * The `limit` query-parameter emitters of this SDK, pinned as ONE family (#19567).
@@ -46,6 +48,8 @@ const EMITTERS: readonly Emitter[] = [
   { label: 'ai.pendingActions.list', call: (c, limit) => c.ai.pendingActions.list({ limit }) },
   { label: 'data.listImportJobs', call: (c, limit) => c.data.listImportJobs({ limit }) },
   { label: 'data.export', call: (c, limit) => c.data.export('task', { limit }) },
+  // [#48394] One record's history: the same rule.
+  { label: 'data.getRecordHistory', call: (c, limit) => c.data.getRecordHistory('task', 't1', { limit }) },
   // [#30237] The recycle-bin listing: sent as written, for the door to refuse.
   { label: 'recycleBin.list', call: (c, limit) => c.recycleBin.list('task', { limit }) },
   // [#39474] The overview across objects: the same door family, the same rule.

@@ -352,8 +352,15 @@ export const ObjectCapabilities = strictObject({
    * `trackHistory` (ADR-0052 §5b, #36290). Audit *capture* into `sys_audit_log` is
    * a compliance ledger and stays on regardless of this flag; retention is
    * governed by data lifecycle (ADR-0057), not by hiding the UI.
+   *
+   * [#48394] `true` also offers the `history` operation to every reader of a
+   * record of the object who may read the activity stream: its changes as far
+   * back as the ledger is kept online, field by field as that reader may read
+   * them (`GET /data/{object}/{id}/history`, `RecordHistoryResponseSchema`),
+   * with no right to the ledger itself. {@link activities} does not turn that
+   * read off. An object the platform ships does not offer it.
    */
-  trackHistory: z.boolean().default(false).describe('Show the record\'s field changes (audit-trail UI): on the default record page they join the record\'s one timeline stream, under its Changes filter. On an authored page, a record:history or record:activity block shows the record\'s field changes from its own activity, and neither reads this flag. Whether the activity stream shows a changed field\'s old → new values is enable.fieldHistory\'s question, not this flag\'s; audit capture itself is always on for compliance'),
+  trackHistory: z.boolean().default(false).describe('Show the record\'s field changes (audit-trail UI): on the default record page they join the record\'s one timeline stream, under its Changes filter. On an authored page, a record:history or record:activity block shows the record\'s field changes from its own activity, and neither reads this flag. Whether the activity stream shows a changed field\'s old → new values is enable.fieldHistory\'s question, not this flag\'s; audit capture itself is always on for compliance. true also lets everyone who can read a record and the activity stream read that record\'s whole history by API (GET /data/{object}/{id}/history), including changes older than the activity stream keeps and made before the flag was set, each field as that reader may read it; activities: false does not turn that off. To keep changes from members, leave trackHistory off'),
 
   /**
    * Field-change values on the record's activity stream — on unless turned off
@@ -447,7 +454,7 @@ export const ObjectCapabilities = strictObject({
    * and hides the timeline merge in the console. The off-switch is also the
    * per-object lever for activity-row growth (ADR-0057).
    */
-  activities: z.boolean().default(true).describe('Record activity timeline (sys_activity mirror of CRUD). Default on; explicit false stops mirroring and hides the timeline'),
+  activities: z.boolean().default(true).describe('Record activity timeline (sys_activity mirror of CRUD). Default on; explicit false stops mirroring and hides the timeline. It does not hide the record\'s history: with trackHistory: true, readers of a record still get its changes by API (GET /data/{object}/{id}/history)'),
 
   /** Allow cloning records */
   clone: z.boolean().default(true).describe('Allow record deep cloning'),

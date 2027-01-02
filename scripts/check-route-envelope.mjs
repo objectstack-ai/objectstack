@@ -259,6 +259,8 @@ const MODULES = {
   // #37770 (ADR-0162 D9): the record lock read's two doors answer only through
   // the shared writers and `handleRouteError`.
   'packages/rest/src/record-lock-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // #48394: the record history read, through the same writers.
+  'packages/rest/src/record-history-routes.ts': { responses: 0, ok: 0, err: 0 },
   // #3636 put the right envelope on this module's three read routes but built it
   // inline in four places, so it carried a ratchet at 5 / 4 / 1 until those
   // collapsed behind a local `sendOk` — and then onto the shared one.

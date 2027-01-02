@@ -827,6 +827,17 @@ describe('Approvals namespace (ADR-0019)', () => {
         expect(opts?.method ?? 'GET').toBe('GET');
     });
 
+    it('[#48394] reads a page of a record\'s history off the envelope, path and cursor encoded', async () => {
+        const page = { entries: [], nextCursor: 'c 2' };
+        const { client, fetchMock } = createMockClient({ success: true, data: page });
+        expect(await client.data.getRecordHistory('order', 'rec/1', { limit: 20, cursor: 'c 1' })).toEqual(page);
+        await client.data.getRecordHistory('order', 'rec_2');
+        expect(fetchMock.mock.calls.map(([url]: any[]) => String(url))).toEqual([
+            'http://localhost:3000/api/v1/data/order/rec%2F1/history?limit=20&cursor=c+1',
+            'http://localhost:3000/api/v1/data/order/rec_2/history',
+        ]);
+    });
+
     it('reads the approval locks of a page of records in one POST, object segment encoded', async () => {
         const records = [
             { recordId: 'rec_1', locked: true, lockSource: 'master' },

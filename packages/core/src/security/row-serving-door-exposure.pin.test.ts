@@ -208,6 +208,14 @@ const CALLERS: Record<string, Classification> = {
       + "the object); it only removes or masks "
       + 'fields of the row the share-link route already read, and it serves no row of its own',
   },
+  // [#48394] The record history reader.
+  'packages/plugins/plugin-audit/src/record-history.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the reader behind `GET /data/:object/:id/history`: the route (`packages/rest/src/record-history-routes.ts`, '
+      + '`enforceApiAccess`) asks the exposure decision of the addressed object for `history` before anything is read; this '
+      + 'reader asks the admission of `sys_activity` only as a condition of answering, and it serves no row of that object',
+  },
 };
 
 /**

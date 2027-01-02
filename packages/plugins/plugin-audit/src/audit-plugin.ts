@@ -90,6 +90,7 @@ import { installAuditLogReadVisibility, LEDGER_AUDIT_CAPABILITY } from './audit-
 import type { FieldVisibilitySource } from './served-fields.js';
 import { installParentFieldQueryGuards } from './parent-field-query-guard.js';
 import type { ParentObjectReadAdmission } from './parent-record-read-gate.js';
+import { createRecordHistoryReader } from './record-history.js';
 
 /**
  * [#8992] Read/view audit configuration — the per-object opt-in, closed.
@@ -628,6 +629,19 @@ export class AuditPlugin implements Plugin {
       // The activity door's writer: one timeline entry an app adds through
       // `ctx.activity.append` (`app-activity-door.ts`).
       ...createAppActivityWriter({ getEngine: getLedgerEngine, getActorSnapshot: () => this.actorSnapshotOf }),
+      // [#48394] The one READ on this slot: a record's own history, for a
+      // caller who may read that record (`GET /data/:object/:id/history`).
+      ...createRecordHistoryReader({
+        getEngine: getLedgerEngine,
+        getSecurity: () => {
+          try {
+            return ctx.getService<ISecurityService>('security');
+          } catch {
+            return undefined; // No security plugin: nothing narrows a read of the record either.
+          }
+        },
+        logger: ctx.logger,
+      }),
     });
 
     // [#36469] The comment doors on the `comments` slot, transport-neutrally

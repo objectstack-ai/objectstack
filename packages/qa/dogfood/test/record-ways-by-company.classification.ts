@@ -19,10 +19,11 @@
 // `/*`, `/ai/*` and `/share-links/*`, behind which nothing answers records here.
 // A door of the vendor's that is new behind `/auth/*` is therefore not seen.
 //
-// The audit log has no door of its own and so no line. Its rows are read through
-// the data doors: a row about a record by who reads that record, and every row by
-// a holder of `view_all_audit_log`, whom the note under ADR-0117 D6 does not
-// narrow by company.
+// The audit log as an object has no door of its own and so no line. Its rows are
+// read through the data doors: a row about a record by who reads that record, and
+// every row by a holder of `view_all_audit_log`, whom the note under ADR-0117 D6
+// does not narrow by company. The changes of ONE record have a door, `/:id/history`
+// (#48394), and it is asked: it answers who reads that record.
 //
 // ── A new door ──────────────────────────────────────────────────────────────
 //
@@ -59,7 +60,7 @@ export const ROUTES: readonly Family[] = [
     doors: `
       GET,POST  GET,PATCH,DELETE /:id  POST /query  POST /batch  POST /createMany  POST /updateMany  POST /deleteMany
       GET,POST /export  POST /import  POST /import/jobs  POST /:id/page  POST /:id/clone
-      GET /:id/lock  POST /locks  GET /:id/field-access  GET,POST /:id/shares  DELETE /:id/shares/:shareId
+      GET /:id/lock  POST /locks  GET /:id/field-access  GET /:id/history  GET,POST /:id/shares  DELETE /:id/shares/:shareId
       POST /:id/change-owner  POST /change-owner
       POST /move-company  POST /move-company/preview  POST /move-company/default`,
   },
