@@ -556,6 +556,49 @@ describe('#46475: a package\'s save beside the environment\'s own set has one an
         expect(storedSets(h).filter((r) => r.state === 'active').map((r) => r.binding).sort()).toEqual(['app.d', 'app.x', 'app.y', null].sort());
     });
 
+    it('a draft app.x saved there in an earlier release is refused at its publish and stops the publish of the package, and the draft stays', async () => {
+        const h = makeProtocol();
+        for (const binding of [null, 'app.d']) await seedSet(h, binding);
+        await stagedBeforeTheHardening(h, () => save(h, 'app.x', 'draft'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const { error } = await attempt(() => h.protocol.publishMetaItem({ type: 'permission', name: SET, packageId: 'app.x' }));
+        expectConflict(error);
+        expect(error.message).toContain('it is already held by the environment catalog.');
+
+        const batch = await h.protocol.publishPackageDrafts({ packageId: 'app.x' });
+        expect(batch).toMatchObject({ success: false, publishedCount: 0 });
+        expect(batch.failed.find((f: any) => f.name === SET)).toMatchObject({ type: 'permission', code: 'NAMESPACE_CONFLICT' });
+        expect(storedSets(h)).toContainEqual({ row: SET, state: 'draft', binding: 'app.x' });
+
+        // The way out: the set under another name, and the draft discarded.
+        const other = `${SET}_2`;
+        await h.protocol.saveMetaItem({ type: 'permission', name: other, item: perm(other), packageId: 'app.x', mode: 'draft' });
+        await h.protocol.deleteMetaItem({ type: 'permission', name: SET, packageId: 'app.x', state: 'draft' });
+        expect((await h.protocol.publishPackageDrafts({ packageId: 'app.x' })).success).toBe(true);
+        expect(storedSets(h).map((r) => `${r.row} ${r.state} ${r.binding}`).sort()).toEqual(
+            [`${SET} active app.d`, `${SET} active null`, `${other} active app.x`].sort(),
+        );
+    });
+
+    it('the revert of an app.x commit does not bring back a set app.x has deleted since', async () => {
+        const h = makeProtocol();
+        for (const binding of [null, 'app.d']) await seedSet(h, binding);
+        await stagedBeforeTheHardening(h, () => save(h, 'app.x'));
+        const version = h.historyRows.find((row) => row.name === SET && typeof row.metadata === 'string')!.version;
+        await h.protocol.deleteMetaItem({ type: 'permission', name: SET, packageId: 'app.x' });
+        h.serveCommit({
+            id: 'c_x', package_id: 'app.x', operation: 'apply', organization_id: null, item_count: 1,
+            items: JSON.stringify([{ type: 'permission', name: SET, existedBefore: true, prevVersion: version }]),
+        });
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const reverted = await h.protocol.revertCommit({ commitId: 'c_x' });
+
+        expect(reverted.failed).toEqual([expect.objectContaining({ type: 'permission', name: SET, code: 'NAMESPACE_CONFLICT' })]);
+        expect(storedSets(h).map((r) => r.binding)).toEqual([null, 'app.d']);
+    });
+
     it('CONTROL: with no row of the environment\'s, app.x saves its own set beside the other packages\'', async () => {
         const h = makeProtocol();
         for (const binding of ['app.d', 'app.y']) await seedSet(h, binding);
