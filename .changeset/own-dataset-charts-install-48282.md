@@ -9,6 +9,8 @@ Clause-②: no (narrowing)
 Metadata-protocol: none
 Skills-docs: none — no published skill describes the order in which an install writes the items of a package
 
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: what narrows is which customization files the install door takes, and nothing that is installed already is read or rewritten -->
+
 A list view, or an object's own `listViews`, may draw a chart from a dataset of
 the same package. Three doors write a package's items one at a time, objects and
 views before datasets, and refused that chart with `422 INVALID_METADATA`
