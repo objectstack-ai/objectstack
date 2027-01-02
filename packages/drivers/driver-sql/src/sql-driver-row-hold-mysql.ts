@@ -41,6 +41,12 @@
  *   takes the record first and the lock row after it. Beside a delete of that
  *   record, one of the two is refused with `LOCK_CONFLICT` and can be sent again.
  *
+ * - One transaction takes at most {@link REMOVED_AT_ONCE} lock rows alone. A
+ *   delete of more records locks the rest as it did before there were holds: the
+ *   records themselves, and a save that names one of those does not wait.
+ * - A lock row that is not free is waited for a few seconds ({@link WAIT_MS})
+ *   and not as long as the server allows. The request then ends in `LOCK_CONFLICT`.
+ *
  * ## Where it promises nothing
  *
  * Where `objectLockFor` gives no lock: a server that is not MySQL itself from
@@ -58,6 +64,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { runWithLockWaitLimit } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
@@ -77,6 +84,13 @@ type Row = Record<string, unknown>;
 export function recordLockRow(object: string, id: unknown): number {
   return OBJECT_LOCK_ROWS + (createHash('sha256').update(`${object}\0${String(id)}`, 'utf8').digest().readUInt32BE(0) & (RECORD_LOCK_ROWS - 1));
 }
+
+/** The lock rows one transaction takes alone, at most. */
+export const REMOVED_AT_ONCE = 4096;
+/** The ones each open transaction took alone, or asked for: a lock outlives the statement that failed after it. */
+const takenAlone = new WeakMap<object, Set<number>>();
+/** How long one lock row is waited for. The driver rounds it down to whole seconds. */
+const WAIT_MS = 5_000;
 
 /** How long a table that could not be made is left alone. Every save asks, and each try is a statement or two. */
 const RETRY_MS = 60_000;
@@ -133,17 +147,40 @@ export function mysqlRowHoldFor(
     const skip = options.skipLockedRows === true;
     const { skipLockedRows: _skip, lockRows: _lock, ...plain } = options;
 
-    /** The lock rows asked for, and those of them this transaction has. */
+    const opened = await openMysqlTransaction(trx);
+    /** The lock rows asked for, and those of them this transaction has, or goes on without. */
     const asked = new Set<number>();
     const had = new Set<number>();
-    const take = async (numbers: number[]): Promise<void> => {
-      let found: Array<{ number: number }>;
-      try {
-        [found] = await trx.raw<[Array<{ number: number }>]>(
+    /** Those of `numbers` a `remove` may still take. It goes on without the others. */
+    const withinLimit = (numbers: number[]): number[] => {
+      if (hold !== 'remove') return numbers;
+      const taken = takenAlone.get(opened ?? trx) ?? new Set<number>();
+      takenAlone.set(opened ?? trx, taken);
+      return numbers.filter((number) => {
+        if (taken.has(number) || taken.size < REMOVED_AT_ONCE) return taken.add(number);
+        asked.add(number);
+        had.add(number);
+        return false;
+      });
+    };
+    const take = async (wanted: number[]): Promise<void> => {
+      const numbers = withinLimit(wanted);
+      if (numbers.length === 0) return;
+      const ask = async (how: string): Promise<Array<{ number: number }>> => {
+        const [rows] = await trx.raw<[Array<{ number: number }>]>(
           `select number from ${OBJECT_LOCK_TABLE} where number in (${numbers.map(() => '?').join(', ')}) order by number ` +
-            `${hold === 'remove' ? 'for update' : 'for share'}${skip ? ' skip locked' : ''}`,
+            `${hold === 'remove' ? 'for update' : 'for share'}${how}`,
           numbers,
         );
+        return rows;
+      };
+      let found: Array<{ number: number }>;
+      try {
+        // Free in almost every case, and then nothing is set on the session.
+        found = await ask(skip ? ' skip locked' : ' nowait').catch((error: unknown) => {
+          if ((error as { code?: unknown } | null | undefined)?.code !== 'ER_LOCK_NOWAIT') throw error;
+          return runWithLockWaitLimit(Date.now() + WAIT_MS, () => ask(''));
+        });
       } catch (error) {
         if ((error as { code?: unknown } | null | undefined)?.code !== 'ER_NO_SUCH_TABLE') throw crud.backendStatementFault(object, error);
         forgetLockTable(knex);
@@ -165,7 +202,7 @@ export function mysqlRowHoldFor(
     const withId = idAdded ? { ...query, fields: [...fields, 'id'] } : query;
     // A plain read shows what is committed at read committed only. Above it, a
     // `keep` reads the record under a shared lock: it stops an update, and it is current.
-    const keepsPlainly = hold === 'keep' && (await openMysqlTransaction(trx))?.level === 'read_committed';
+    const keepsPlainly = hold === 'keep' && opened?.level === 'read_committed';
     // A shared lock cannot skip in the spelling knex has for MySQL, so a `keep` that skips takes the lock of a `change`.
     const read = (): Promise<Row[]> => (keepsPlainly ? driver.find(object, withId, plain) : locked(withId, options, skip && hold === 'keep' ? 'change' : hold));
 

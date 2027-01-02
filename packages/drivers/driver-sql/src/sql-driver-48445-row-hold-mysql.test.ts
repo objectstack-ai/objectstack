@@ -14,7 +14,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { LOCK_TABLE_ROWS, OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE } from './sql-driver-object-lock-mysql.js';
-import { recordLockRow } from './sql-driver-row-hold-mysql.js';
+import { REMOVED_AT_ONCE, recordLockRow } from './sql-driver-row-hold-mysql.js';
 import { MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os48445_hold';
@@ -93,7 +93,7 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
   it('costs a save two statements, and locks no row of the object', async () => {
     const trx = await begin(one);
     const sent = await sentBy(one, () => take(one, 'keep', byId({ $in: ['r1', 'r2'] }), trx));
-    expect(sent).toEqual([expect.stringMatching(/^select number from _objectstack_object_lock .* for share$/), expect.not.stringMatching(/for (share|update)|lock in/)]);
+    expect(sent).toEqual([expect.stringMatching(/^select number from _objectstack_object_lock .* for share nowait$/), expect.not.stringMatching(/for (share|update)|lock in/)]);
   });
 
   it('a save that waited for the delete does not find the record', async () => {
@@ -155,6 +155,46 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
     await one.commit(save);
     expect(await waits.asked).toEqual([{ id: 'r1' }]);
   });
+
+  it('waits a few seconds for a lock row, and then ends in LOCK_CONFLICT and leaves no setting behind', async () => {
+    await take(one, 'remove', byId('r1'), await begin(one));
+    const save = await begin(other);
+    const from = Date.now();
+    await expect(take(other, 'keep', byId('r1'), save)).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+    expect(Date.now() - from).toBeGreaterThan(2_000);
+    expect(Date.now() - from).toBeLessThan(10_000);
+    // The transaction goes on, and its next lock waits as the server says.
+    expect(await take(other, 'change', byId('r2'), save)).toEqual([{ id: 'r2' }]);
+    const [[{ session, server }]] = await save.raw('select @@session.innodb_lock_wait_timeout as session, @@global.innodb_lock_wait_timeout as server');
+    expect(session).toBe(server);
+  }, 20_000);
+
+  it('a delete of very many records holds the first ones, locks all of them, and keeps the other lock rows free', async () => {
+    const many = Array.from({ length: REMOVED_AT_ONCE + 1500 }, (_, i) => ({ id: `m${i}`, status: 'many' }));
+    for (let i = 0; i < many.length; i += 500) await one.bulkCreate(T, many.slice(i, i + 500));
+    const removal = await begin(one);
+    const answered: unknown[] = [];
+    // As the engine asks: in parts, here one of them through a savepoint's handle.
+    for (let i = 0; i < many.length; i += 2000) {
+      const query = byId({ $in: many.slice(i, i + 2000).map(({ id }) => id) });
+      answered.push(...(i === 2000 ? await removal.transaction((nested) => take(one, 'remove', query, nested)) : await take(one, 'remove', query, removal)));
+    }
+    expect(answered).toHaveLength(many.length);
+    const free = await begin(other);
+    const [rows] = await free.raw(`select number from ${OBJECT_LOCK_TABLE} where number >= ${OBJECT_LOCK_ROWS} for share skip locked`);
+    expect(LOCK_TABLE_ROWS - OBJECT_LOCK_ROWS - rows.length).toBe(REMOVED_AT_ONCE);
+    // A save that names one of the last does not wait. The record itself is locked.
+    const last = [...many].reverse().find(({ id }) => rows.some(({ number }: { number: number }) => number === recordLockRow(T, id)))!.id;
+    expect(await take(other, 'keep', byId(last), free)).toEqual([{ id: last }]);
+    expect(await take(other, 'change', { where: { id: last }, fields: ['id'] }, free, { skipLockedRows: true })).toEqual([]);
+    await other.rollback(free);
+    // The first ones are held.
+    const waits = watch(take(other, 'keep', byId('m0'), await begin(other)));
+    await pause(SETTLE_MS);
+    expect(waits.ended).toBe(false);
+    await one.rollback(removal);
+    expect(await waits.asked).toEqual([{ id: 'm0' }]);
+  }, 60_000);
 
   describe('where the lock table is not whole', () => {
     it('one that an earlier release made gets the rows for records at the start, also while its own are locked', async () => {
