@@ -16,4 +16,6 @@ A line can move the totals of several records: its order, the region it names, a
 
 What can now be refused, and was stored before: a record is deleted while a save in a transaction moves a total from a record below it (a region is deleted while one of its orders changes). One of the two can answer `LOCK_CONFLICT` (409). Nothing of it is stored, and it can be sent again. On PostgreSQL the save waited before. On MySQL it was seen with many people at once, and not with two.
 
+The code of a refused save changes in one case. A save that was rolled back because its totals lost their locks to another save answered `INTERNAL_ERROR` (500), which says that sending it again does not help. It answers `LOCK_CONFLICT` (409) now. It stays 500 where there was no transaction to roll back, or where a total failed for any other reason.
+
 Not changed: a transaction that changes an order and then adds a line with an automatic number can still meet another numbered line saved on that order.
