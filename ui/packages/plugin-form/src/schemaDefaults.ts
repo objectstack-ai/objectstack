@@ -343,8 +343,12 @@ export function isCreateFormMode(
  * user really is not required to provide the value. The form renderer says
  * THAT the server supplies it — "Set automatically when saved." under the
  * empty control (objectui#12108), keyed on the same classifier. WHAT it will
- * supply is shown for a CEL default the form can work out (objectstack#44589);
- * the rule stays lowered there too, since a cleared one is filled again on save.
+ * supply is shown for a CEL default the form can work out (objectstack#44589),
+ * and there the rule stands, as for a static default: the field opened filled,
+ * so a cleared one is a value somebody removed (objectstack#47129). Only the
+ * form renderer knows that, from the live values, so this package's builders
+ * publish `required` as declared and leave the verdict to it. This function is
+ * the answer for a host that shows no computed default.
  *
  * The CONDITIONAL spelling (`requiredWhen`) reaches the same verdict, ruled
  * identically in #4085 — but it cannot be decided here, because it is resolved
@@ -352,10 +356,7 @@ export function isCreateFormMode(
  * that resolves it, `resolveFieldRuleState`, which reads the same fact off
  * `@object-ui/core`'s `isServerOwnedValue` (and therefore the same
  * {@link isRuntimeDefault} classifier this function reads). That evaluator
- * subsumes this function on every path that threads the fact; this static
- * answer stays because it is also the one the containers publish as the
- * FormField's `required` flag, and because it is what re-runs when a form VIEW
- * restates `required` over the object field (see `normalizeSectionField`).
+ * subsumes this function on every path that threads the fact.
  */
 export function isRequiredInForm(
   field: { required?: unknown; defaultValue?: unknown } | null | undefined,

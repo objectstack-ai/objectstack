@@ -75,7 +75,6 @@ import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploa
 import {
   schemaDefaultValues,
   isCreateFormMode,
-  isRequiredInForm,
 } from './schemaDefaults';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
@@ -1016,12 +1015,10 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           // label must be associated by IDREF — a fact declared per WIDGET, so
           // the widget id has to carry the arity (objectui#3986).
           type: mapFieldTypeToFormType(field.type, { multiple: field.multiple }),
-          // Mode-aware: a CREATE form does not enforce `required` on a field
-          // whose `defaultValue` is a runtime instruction the server resolves
-          // at insert (#4069). The control is left empty on purpose so the
-          // server resolves it — refusing the submit would leave the user with
-          // nothing sensible to type.
-          required: isRequiredInForm(field, isCreateFormMode(schema)),
+          // As declared. Whether a create form may leave it empty for the
+          // server to fill depends on the live values, so the form renderer
+          // decides it (#4069, objectstack#47129).
+          required: !!field.required,
           // `_draftOnly`: a field only the draft declares, under the console's
           // draft preview — drawn, never fillable (see `fromObjectSchema`).
           // `uiReadonly` is the hand lock: drawn, never filled by a person.

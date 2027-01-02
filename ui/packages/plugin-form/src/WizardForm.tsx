@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useCallback, useMemo } from 'react';
+import type { ComputedDefaultsForm } from '@object-ui/components';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
 import { Button, cn, toast, ComputedDefaultsContext, FormErrorCount, FormErrorCountContext } from '@object-ui/components';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
@@ -504,7 +505,12 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const [errorCount, setErrorCount] = useState(0);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
-  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The step form says which of them somebody emptied (objectstack#47129).
+  const stepFormRef = React.useRef<ComputedDefaultsForm | null>(null);
+  const computedDefaults = useComputedDefaultsSource(
+    { ...schema, connectComputedDefaults: (form) => { stepFormRef.current = form; } },
+    objectSchema,
+  );
   // The company of a new record, as the last field (objectstack#44086).
   const withCompany = useFormCompanyField(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -1022,6 +1028,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         for (const [name, reading] of untouchedReadingsRef.current) seeded[name] ??= reading;
       }
       const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
+      const workedOut: Record<string, unknown> = computedDefaults?.resolve(record) ?? {};
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
           const name = field?.name;
@@ -1067,7 +1074,13 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               // above — this gate passes no `previous` in EITHER mode, so
               // inferring create-ness from it would drop a `requiredWhen` an
               // EDIT wizard is supposed to enforce.
-              serverOwnedValue: isServerOwnedValue(field, isCreateWizard),
+              // Except one emptied over the default the step form worked out:
+              // that form refuses it, and so does this gate for a step left
+              // without its check (objectstack#47129). A step never opened has
+              // nothing emptied on it.
+              serverOwnedValue:
+                isServerOwnedValue(field, isCreateWizard) &&
+                !(stepFormRef.current?.isEmptied(name) && !isEmptyValue(workedOut[name])),
             },
             undefined,
             // The host predicate scope, so `current_user` resolves here exactly
@@ -1115,7 +1128,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       });
       return { missing: out, faultedVisibleWhen };
     },
-    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan, untouchedFields],
+    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan, untouchedFields, computedDefaults],
   );
 
   // Back to a fresh step 1 for the next entry — "fresh" means the same opening
