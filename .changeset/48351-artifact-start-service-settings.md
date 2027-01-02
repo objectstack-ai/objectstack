@@ -25,7 +25,7 @@ start builds the services as a start in the project directory does. The
 **BREAKING** for a server started this way whose artifact names a mail provider
 and gives it no way to deliver, for example `email: { provider: 'resend' }` with
 `OS_EMAIL_API_KEY` unset. Before, that start used the default provider, which
-records mail and delivers none. Now, when the stack requires `email` or `auth`,
+records mail and delivers none. Now, when the stack lists `email` in `requires`,
 it stops with the message a start in the project directory already gives;
 otherwise it starts without the mail service and prints that message. Set the
 variable the message names, or `OS_EMAIL_PROVIDER=log` where no mail should be
