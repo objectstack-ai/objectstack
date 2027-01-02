@@ -14,8 +14,11 @@
  *     dataset), the synonym limits and the description limit hold on a card
  *     exactly as they hold on a build.
  *   - `normalizeDatasetTerm`: the one normalization the dataset tools match a
- *     term under (ADR-0149 D3 rule 1), so "matches" means here what it means
- *     to `list_datasets`.
+ *     term under (ADR-0149 D3 rule 1). A word matches here when it equals a
+ *     member's word under it, which is the FIRST comparison `list_datasets`
+ *     makes. Its second one, with 多少 and 的 left out of both sides for a term
+ *     that equals nothing, is not applied here. No card's words carry either
+ *     of the two; a card that adds one needs the second comparison here first.
  */
 
 import { DatasetSchema, normalizeDatasetTerm } from '@objectstack/spec/ui';

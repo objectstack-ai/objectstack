@@ -3302,3 +3302,135 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
     expect(list.description.indexOf('A word whose candidates are all dimensions is at most a possible grouping')).toBeGreaterThan(at);
   });
 });
+
+/**
+ * [#48225, ruling record 8300029900] The decision a term gets when the quantity
+ * word stands inside the phrase, or the declared word's 的 is left out.
+ */
+describe('[#48225] list_datasets nextStep on a phrase with its quantity word', () => {
+  const MINE = {
+    name: 'my_reimbursement',
+    label: 'My Reimbursement',
+    object: 'crm_opp',
+    dimensions: [{ name: 'stage', label: 'Stage', field: 'stage', type: 'string' }],
+    measures: [{ name: 'owed_to_me', label: 'Amount Owed to Me', aggregate: 'sum', field: 'amount', synonyms: ['欠我的报销款', '没拿到的报销款'] }],
+  };
+  const COMPANY = {
+    name: 'reimbursement',
+    label: 'Reimbursement',
+    object: 'crm_opportunity',
+    dimensions: [],
+    measures: [
+      { name: 'owed_to_employees', label: 'Amount Owed to Employees', aggregate: 'sum', field: 'amount', synonyms: ['欠员工的报销款'] },
+      { name: 'paid_back', label: 'Amount Paid Back', aggregate: 'sum', field: 'amount', synonyms: ['付给员工的报销款'] },
+    ],
+  };
+  async function ask(term: string, datasets: unknown[] = [MINE, COMPANY]) {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: async () => datasets }).listDatasets({ terms: [term] }, ADMIN);
+    expectNextStepInvariants(out, [term]);
+    return {
+      decision: out.nextStep!.decision,
+      measures: out.datasets.flatMap((d) => (d.matches ?? []).map((m) => m.member)),
+      candidates: (out.candidates ?? []).map((c) => c.member),
+      note: out.nextStep!.note,
+    };
+  }
+
+  it.each([
+    ['欠我多少报销款', 'owed_to_me', 'Amount Owed to Me'],
+    ['欠员工多少报销款', 'owed_to_employees', 'Amount Owed to Employees'],
+    ['欠员工报销款', 'owed_to_employees', 'Amount Owed to Employees'],
+  ])('%s ⇒ one_measure, its own', async (term, measure, label) => {
+    const got = await ask(term);
+    expect(got).toMatchObject({ decision: 'one_measure', measures: [`measures.${measure}`], candidates: [] });
+    expect(got.note).toContain(`"${term}" equals one measure: ${label}`);
+  });
+
+  it('the noun alone is still asked about, with or without its quantity word, and offered the same members', async () => {
+    for (const term of ['报销款', '多少报销款']) {
+      expect(await ask(term), term).toMatchObject({
+        decision: 'candidates_only',
+        measures: [],
+        candidates: ['measures.owed_to_me', 'measures.owed_to_employees', 'measures.paid_back'],
+      });
+    }
+  });
+
+  it.each([
+    ['付了多少报销款', 'no_measure', []],
+    ['还欠我多少报销款', 'candidates_only', ['measures.owed_to_me']],
+    ['没到手的报销款', 'no_measure', []],
+    ['欠我几笔报销款', 'no_measure', []],
+  ])('%s has no match: %s', async (term, decision, candidates) => {
+    expect(await ask(term)).toMatchObject({ decision, measures: [], candidates });
+  });
+
+  it('two measures equal only once the words are off ⇒ several_measures, asked about', async () => {
+    const other = { ...COMPANY, measures: [{ ...COMPANY.measures[1], synonyms: ['欠我报销款'] }] };
+    const got = await ask('欠我多少报销款', [MINE, other]);
+    expect(got).toMatchObject({ decision: 'several_measures', measures: ['measures.owed_to_me', 'measures.paid_back'], candidates: [] });
+    expect(got.note).toContain('Ask the user which one they mean');
+  });
+
+  it('a word one dataset declares as written is that one alone, though another equals it without the words', async () => {
+    const other = { ...COMPANY, measures: [{ ...COMPANY.measures[1], synonyms: ['欠我多少报销款'] }] };
+    for (const datasets of [[MINE, other], [other, MINE]]) {
+      expect(await ask('欠我多少报销款', datasets)).toMatchObject({ decision: 'one_measure', measures: ['measures.paid_back'] });
+    }
+  });
+
+  /** 多少 asks for a number: a dimension reached only without it is no hit, and the term is read for candidates. */
+  describe('a 多少 term that reaches only a dimension', () => {
+    const customers = (...synonyms: string[]) => ({
+      name: 'customer_metrics',
+      label: 'Customer Metrics',
+      object: 'crm_opp',
+      dimensions: [{ name: 'customer', label: '客户', field: 'stage', type: 'string' }],
+      measures: [{ name: 'customer_count', label: '客户数', aggregate: 'count', ...(synonyms.length > 0 ? { synonyms } : {}) }],
+    });
+
+    it.each([
+      ['with the synonyms 有多少客户 and 客户数量', ['有多少客户', '客户数量']],
+      ['without them', []],
+    ])('多少客户 is asked about, offered the count first: %s', async (_, synonyms) => {
+      const got = await ask('多少客户', [customers(...synonyms)]);
+      expect(got).toMatchObject({
+        decision: 'candidates_only',
+        measures: [],
+        candidates: ['measures.customer_count', 'dimensions.customer'],
+      });
+      expect(got.note).toContain('客户数 (dataset: Customer Metrics)');
+      expect(got.note).not.toContain('equals a grouping');
+    });
+
+    it('的 alone asks for nothing: 开票的状态 is the dimension 开票状态', async () => {
+      const billing = {
+        name: 'billing', label: 'Billing', object: 'crm_opp',
+        dimensions: [{ name: 'billing_status', label: '开票状态', field: 'stage', type: 'string' }],
+        measures: [{ name: 'billed', label: '开票金额', aggregate: 'sum', field: 'amount' }],
+      };
+      const got = await ask('开票的状态', [billing]);
+      expect(got).toMatchObject({ decision: 'no_measure', measures: ['dimensions.billing_status'], candidates: [] });
+      expect(got.note).toContain('equals a grouping');
+    });
+
+    it('a measure reached in another dataset is the match, whichever is listed first', async () => {
+      const other = { ...COMPANY, measures: [{ name: 'active', label: 'Active', aggregate: 'count', synonyms: ['客户'] }] };
+      for (const datasets of [[customers(), other], [other, customers()]]) {
+        const got = await ask('多少客户', datasets);
+        expect(got.decision).toBe('one_measure');
+        expect([...got.measures].sort()).toEqual(['dimensions.customer', 'measures.active']);
+        expect(got.candidates).toEqual([]);
+        expect(got.note).toContain('equals one measure: Active');
+      }
+    });
+
+    it('with no measure near, the dimension is offered as a possible grouping, and the person is asked for the number', async () => {
+      const got = await ask('多少客户', [{ ...customers(), measures: [{ name: 'revenue', label: 'Revenue', aggregate: 'sum', field: 'amount' }] }]);
+      expect(got).toMatchObject({ decision: 'candidates_only', measures: [], candidates: ['dimensions.customer'] });
+      expect(got.note).toContain('it may name a grouping: 客户 (dataset: Customer Metrics)');
+      expect(got.note).toContain('A grouping alone is no answer: ask the user which number they mean.');
+    });
+  });
+});

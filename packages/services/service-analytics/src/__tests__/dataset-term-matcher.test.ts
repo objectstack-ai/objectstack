@@ -12,7 +12,14 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import type { AnalyticsService } from '../analytics-service.js';
-import { findDatasetTermCandidates, isNearDatasetTerm, matchDatasetTerms, readDatasetTerms } from '../dataset-term-matcher.js';
+import {
+  findDatasetTermCandidates,
+  isNearDatasetTerm,
+  matchDatasetTerms,
+  matchListedDatasetTerms,
+  readDatasetTerms,
+  type CandidateDataset,
+} from '../dataset-term-matcher.js';
 
 const members = {
   dimensions: [
@@ -638,5 +645,127 @@ describe('[#47687] a term is near a target on whole words, and never by a filler
         }
       }
     }
+  });
+});
+
+/**
+ * [#48225, ruling record 8300029900] A term with no hit in any dataset listed
+ * is compared once more without 多少 and 的, on both sides: 欠我多少报销款 is the
+ * declared 欠我的报销款. Nothing else comes off, and nothing looser is a hit.
+ */
+describe('[#48225] the second comparison: 多少 and 的 come off both sides', () => {
+  const REIMBURSEMENT = {
+    name: 'reimbursement',
+    dimensions: [{ name: 'claim_status', label: '报销状态' }],
+    measures: [
+      { name: 'owed_to_me', label: 'Amount Owed to Me', synonyms: ['欠我的报销款', '没拿到的报销款'] },
+      { name: 'owed_to_employees', label: 'Amount Owed to Employees', synonyms: ['欠员工的报销款'] },
+      { name: 'paid_back', label: 'Amount Paid Back', synonyms: ['付给员工的报销款'] },
+    ],
+  };
+  const one = (name: string, ...synonyms: string[]) => ({ name, dimensions: [], measures: [{ name: `${name}_m`, label: 'M', synonyms }] });
+  const hits = (term: string, datasets: Parameters<typeof matchListedDatasetTerms>[1]) =>
+    matchListedDatasetTerms([term], datasets).flat().map((m) => `${m.member} ${m.matchedOn}`);
+
+  it('reaches the one declared word, also for a term that carries neither word', () => {
+    for (const [term, measure] of [
+      ['欠我多少报销款', 'owed_to_me'],
+      ['没拿到多少报销款', 'owed_to_me'],
+      ['欠员工多少报销款', 'owed_to_employees'],
+      ['欠员工报销款', 'owed_to_employees'],
+      ['付给员工多少报销款', 'paid_back'],
+    ]) {
+      expect(hits(term, [REIMBURSEMENT]), term).toEqual([`measures.${measure} synonym`]);
+      expect(findDatasetTermCandidates([term], [REIMBURSEMENT]), term).toEqual([]);
+    }
+  });
+
+  it('nothing looser is a hit: the noun alone, a word more, another verb, 几', () => {
+    for (const term of ['报销款', '多少报销款', '还欠我多少报销款', '付了多少报销款', '没到手的报销款', '欠我几笔报销款']) {
+      expect(hits(term, [REIMBURSEMENT]), term).toEqual([]);
+    }
+  });
+
+  it('a term that is only these words, or keeps one code point, matches nothing', () => {
+    const tiny = one('tiny', '款', '的款', '多少款');
+    for (const term of ['多少', '的', '多少的', '多多少少', '款多少', '的 款']) expect(hits(term, [tiny, REIMBURSEMENT]), term).toEqual([]);
+  });
+
+  it('an exact hit in ANY dataset listed stops the second comparison in every one, whichever is listed first', () => {
+    const exact = one('exact', '欠我多少报销款');
+    for (const datasets of [[REIMBURSEMENT, exact], [exact, REIMBURSEMENT]]) {
+      expect(hits('欠我多少报销款', datasets)).toEqual(['measures.exact_m synonym']);
+    }
+    // A hit on a dimension is an exact hit too.
+    const grouping = { name: 'g', dimensions: [{ name: 'd', label: '欠员工报销款' }], measures: [] };
+    expect(hits('欠员工报销款', [REIMBURSEMENT, grouping])).toEqual(['dimensions.d label']);
+    // Without the exact one, the same term is the other dataset's.
+    expect(hits('欠我多少报销款', [REIMBURSEMENT, one('other', '回款')])).toEqual(['measures.owed_to_me synonym']);
+  });
+
+  it('two measures equal only without the words are both reported', () => {
+    expect(hits('欠我多少货款', [one('a', '欠我的货款'), one('b', '欠我货款')])).toEqual(['measures.a_m synonym', 'measures.b_m synonym']);
+  });
+
+  it('a word holding 的 inside keeps its exact hit, and is no other word', () => {
+    const trips = { name: 'trips', dimensions: [{ name: 'destination', label: '目的地' }], measures: [] };
+    expect(hits('目的地', [trips])).toEqual(['dimensions.destination label']);
+    expect(hits('目的', [trips])).toEqual([]);
+  });
+
+  it('matchDatasetTerms is the same rule over one dataset', () => {
+    const terms = ['欠我多少报销款', '报销状态', '报销款', '多少报销状态'];
+    expect(matchDatasetTerms(terms, REIMBURSEMENT)).toEqual(matchListedDatasetTerms(terms, [REIMBURSEMENT])[0]);
+    expect(matchDatasetTerms(terms, REIMBURSEMENT).map((m) => m.term)).toEqual(['欠我多少报销款', '报销状态']);
+  });
+
+  it('a term with 多少 that reaches only dimensions is no hit; with a measure anywhere, every one it reaches is', () => {
+    const grouping = { name: 'g', dimensions: [{ name: 'customer', label: '客户' }], measures: [] };
+    expect(hits('多少客户', [grouping])).toEqual([]);
+    expect(matchDatasetTerms(['多少客户'], grouping)).toEqual([]);
+    expect(findDatasetTermCandidates(['多少客户'], [grouping]).map((c) => c.member)).toEqual(['dimensions.customer']);
+    for (const datasets of [[grouping, one('active', '客户')], [one('active', '客户'), grouping]]) {
+      expect(hits('多少客户', datasets).sort()).toEqual(['dimensions.customer label', 'measures.active_m synonym']);
+      expect(findDatasetTermCandidates(['多少客户'], datasets)).toEqual([]);
+    }
+    // Written in the dimension's own word, it is an exact hit, as before.
+    expect(hits('多少客户', [{ ...grouping, dimensions: [{ name: 'd', label: '多少客户' }] }])).toEqual(['dimensions.d label']);
+    // 的 alone asks for no number.
+    expect(hits('报销的状态', [REIMBURSEMENT])).toEqual(['dimensions.claim_status label']);
+  });
+
+  it('a term reads as the same term without the two words: same hits, same candidates, same named field', () => {
+    const pending: CandidateDataset = {
+      name: 'claims',
+      dimensions: [{ name: 'expense_type', label: '报销的类型' }],
+      measures: [
+        // 报销 is inside 多少报销款, and 报销款 is inside 欠供应商的报销款: both readings of one term.
+        { name: 'claimed', label: '报销' },
+        { name: 'supplier', label: '欠供应商的报销款' },
+        { name: 'pending_amount', label: '待审的报销金额', filter: { status: 'pending' }, aggregatedField: { object: 'claim', name: 'amount', labels: ['报销的金额'] } },
+      ],
+    };
+    const datasets: CandidateDataset[] = [REIMBURSEMENT, pending];
+    const strip = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'term' ? undefined : v))) as unknown;
+    for (const [term, without] of [
+      ['多少报销款', '报销款'],
+      ['还欠我多少报销款', '还欠我报销款'],
+      ['欠员工多少报销款', '欠员工报销款'],
+      ['没到手的报销款', '没到手报销款'],
+      ['付了多少报销款', '付了报销款'],
+      ['报销多少金额', '报销金额'],
+      ['多少报销款合计', '报销款合计'],
+      ['报销的状态', '报销状态'],
+      ['多少', ''],
+    ]) {
+      expect(strip(matchListedDatasetTerms([term], datasets)), term).toEqual(strip(matchListedDatasetTerms([without], datasets)));
+      expect(strip(readDatasetTerms([term], datasets)), term).toEqual(strip(readDatasetTerms([without], datasets)));
+      // The host-side read stays as wide as the offer.
+      for (const measure of datasets.flatMap((d) => d.measures)) {
+        expect(isNearDatasetTerm(term, measure), `${term} ~ ${measure.name}`).toBe(isNearDatasetTerm(without, measure));
+      }
+    }
+    expect(readDatasetTerms(['报销多少金额'], datasets).namedFields).toEqual([expect.objectContaining({ field: 'amount' })]);
+    expect(findDatasetTermCandidates(['多少报销款'], datasets).map((c) => c.member)).toContain('measures.supplier');
   });
 });
