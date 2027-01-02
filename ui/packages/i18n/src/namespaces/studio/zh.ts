@@ -330,6 +330,7 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.fieldHistory': '字段修改值',
   'designer.field.fieldHistoryObjectOff': '该对象已对所有字段关闭修改值，所以无论这里怎么选，该字段的修改都只写出字段名。',
   'designer.field.showOnCreate': '新建时显示',
+  'designer.field.clone': '随记录复制',
   'designer.field.showOnCreateRequired': '必填字段新建时总要填写，所以「新建时显示」保持开启。',
   'designer.field.placeholder': '占位符',
   'designer.field.basePatchOnly': '此字段属于已安装的包：你只能修改它的{properties}，修改会保存为你的定制，其余属性保持包中的定义。',

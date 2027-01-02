@@ -243,6 +243,13 @@
       "evidence": "ui/packages/app-shell/src/utils/recordFormNavigation.ts#isFieldAskedOnFlow (the rule: a create leaves out a `showOnCreate: false` field, an edit lists it); ui/packages/app-shell/src/utils/recordFormFields.ts#recordFormFieldNames (the one field list every Console create surface hands its form: the create dialog in ui/packages/app-shell/src/console/AppContent.tsx, the full-page create in ui/packages/app-shell/src/views/RecordFormPage.tsx, an action-opened create in ui/packages/app-shell/src/hooks/useActionModal.tsx); packages/spec/src/data/field.zod.ts#showOnCreate (the parse refuses `showOnCreate: false` beside `required: true`, at every door that parses a field)",
       "note": "renderer: every create surface of the Console leaves a `showOnCreate: false` field out, read through one list, since the change that stopped those surfaces loading internal form views and laid them out by field groups; editing, the record page and lists ignore the key by contract. The Studio field inspector offers the switch, locked on for a required field."
     },
+    "clone": {
+      "status": "live",
+      "verifiedAt": "2027-01-02",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/metadata-protocol/src/protocol-data-crud.ts#cloneData (a `clone: false` column is left out of the insert, before `overrides` are applied); ui/packages/app-shell/src/utils/recordDuplicate.ts#buildRecordDuplicate (the record page's Duplicate does not carry it into the create form); ui/packages/plugin-form/src/fieldWriteGate.ts#lineFieldAccess answers it as `leftOutOfCopy`, which ui/packages/fields/src/widgets/GridField.ts#cellsNotCopied reads for the line grid's Duplicate row",
+      "note": "the field-level half of the object's `enable.clone`: a copy starts on that field as a new record does, with its default or empty. Not reported in `droppedFields`, because leaving it out is the author's declaration. The Studio field inspector offers the switch."
+    },
     "internal": {
       "status": "live",
       "verifiedAt": "2026-08-12",

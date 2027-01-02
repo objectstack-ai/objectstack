@@ -1156,6 +1156,13 @@ export class ProtocolDataCrudFacet {
         const blanks = blankAsNullColumns(schema);
         for (const [name, def] of Object.entries(fields)) {
             if (!def) continue;
+            // [#48461] The author keeps this value to the source record: the copy
+            // starts as a new record does (the insert fills the default), and
+            // `overrides` below may still set it. Not reported as dropped.
+            if ((def as any).clone === false) {
+                delete data[name];
+                continue;
+            }
             // Engine-/automation-owned values: injected system/audit columns,
             // engine-generated autonumbers, and computed formula/summary fields.
             if ((def as any).system === true

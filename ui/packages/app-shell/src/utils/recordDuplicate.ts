@@ -16,8 +16,10 @@
  * person cannot see is saved, and of those only the ones it would save
  * (`createKeepsField`), which leaves out what the server numbers, computes or
  * owns, what the author locked, and what this caller may not write on create.
- * Two rules are the copy's own:
+ * Three rules are the copy's own:
  *
+ *  - a field its author keeps out of copies (`clone: false`) opens as on a new
+ *    record, as in the server's clone (objectstack#48461);
  *  - a unique field is left empty, because the source already holds the value;
  *  - a field a state machine governs starts over at its create-time value,
  *    whatever state the source reached.
@@ -58,6 +60,7 @@ interface FieldDef {
   name?: string;
   type?: string;
   unique?: unknown;
+  clone?: unknown;
   maskingRule?: unknown;
   reference?: unknown;
   defaultValue?: unknown;
@@ -164,7 +167,8 @@ function startingState(object: DuplicableObject, name: string, def: FieldDef): {
  * The records a copy of `record` becomes a child of (objectstack#45676): the
  * ones its `master_detail` fields point at, which own it. With none declared,
  * the ones its form's single-value lookups point at, less those whose related
- * list is off. The first rule is `findRelationshipField`'s preference
+ * list is off. A field a copy does not take (`clone: false`) names no parent of
+ * the copy. The first rule is `findRelationshipField`'s preference
  * (`@object-ui/plugin-form`), the second the related lists' own. An unset
  * field names no parent.
  */
@@ -178,7 +182,7 @@ export function duplicateParents(
     ? owning
     : recordFormFieldNames(object.fields, 'create').filter((name) =>
         defs[name]?.type === 'lookup' && defs[name].multiple !== true && defs[name].relatedList !== false);
-  return names.flatMap((name) => {
+  return names.filter((name) => defs[name]?.clone !== false).flatMap((name) => {
     const target = defs[name].reference;
     const id = storedReference(record[name]);
     return typeof target === 'string' && target !== '' && (typeof id === 'string' || typeof id === 'number') && id !== ''
@@ -209,7 +213,7 @@ export function buildRecordDuplicate(opts: {
 
   for (const name of recordFormFieldNames(object.fields, 'create')) {
     const def = defs[name];
-    if (!def) continue;
+    if (!def || def.clone === false) continue;
     const kept = () => createKeepsField(object, object.name, name, perms);
 
     if (isStateMachineField(object, name)) {

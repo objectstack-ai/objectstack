@@ -2137,6 +2137,15 @@ export function ObjectFieldInspector({
               onCommit={(v) => (v ? unsetDefKey('showOnCreate') : patchDef({ showOnCreate: false }))}
               disabled={locked || (def.required === true && def.showOnCreate !== false)}
             />
+            {/* objectstack#48461 — whether a copy of a record takes the value.
+                On is the default and is written as no key; off writes
+                `clone: false`. */}
+            <InspectorCheckboxField
+              label={tr('designer.field.clone')}
+              value={def.clone !== false}
+              onCommit={(v) => (v ? unsetDefKey('clone') : patchDef({ clone: false }))}
+              disabled={locked}
+            />
           </div>
           {def.required === true && (
             <p data-testid="field-show-on-create-required" className="text-[11px] leading-snug text-muted-foreground">

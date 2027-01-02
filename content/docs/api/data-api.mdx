@@ -606,6 +606,11 @@ is written. The same answer meets a caller who names such a field in `overrides`
 with any value or `null`. A field the caller may not read is never copied, and
 the answer does not mention it.
 
+A field that declares [`clone: false`](/docs/data-modeling/fields#values-a-copy-does-not-take-clone) is never copied.
+The new record starts there as on a create that leaves the field out: with its `defaultValue`, or empty. `overrides` may
+still set it. `droppedFields` does not name it, and a `required` field without a default is refused unless `overrides`
+gives a value.
+
 Gated by the object's `enable.clone` capability (default `true`); an object with
 `enable.clone: false` returns `403 CLONE_DISABLED`.
 

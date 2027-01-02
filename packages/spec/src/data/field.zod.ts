@@ -3355,6 +3355,23 @@ export const FieldSchema = lazySchema(() => {
   showOnCreate: z.boolean().optional().meta({ default: true }).describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
 
   /**
+   * Whether a copy of a record takes this field's value, named after the
+   * object's own switch for copying (`enable.clone`). Absent, as `true`: it
+   * does. `false`: the value is true of the source record alone (when this
+   * customer asked, which articles solved it), so the copy holds what a new
+   * record holds there, its `defaultValue` or nothing.
+   *
+   * Every door that copies a record keeps to it: `cloneData`
+   * (`POST /data/:object/:id/clone`, whose `overrides` still set the field),
+   * the record page's Duplicate, and the line grid's Duplicate row. Nothing is
+   * reported as dropped: leaving the value out is what the author declared.
+   *
+   * Accepted beside `required: true`: the field is then asked for again, as on
+   * any new record. `liveness/field.json` carries its row.
+   */
+  clone: z.boolean().optional().meta({ default: true }).describe('Take this field\'s value along when a record is copied. Absent or `true`: a copy holds the source\'s value. `false`: a copy starts as a new record does there, with the field\'s `defaultValue` or empty, for a value that is true of one record alone. Binds `POST /data/:object/:id/clone`, the record page\'s Duplicate and the line grid\'s Duplicate row. The `overrides` of a clone call still set the field. On a `required: true` field without a `defaultValue` the value has to be given again: Duplicate asks for it, and a clone call without an override for it is refused. To switch copying off for the whole object, use `enable: { clone: false }`.'),
+
+  /**
    * [#7728] "The declared value is never returned on the generic data path."
    *
    * Opt-in, and deliberately NOT a synonym for anything already here. `hidden`
