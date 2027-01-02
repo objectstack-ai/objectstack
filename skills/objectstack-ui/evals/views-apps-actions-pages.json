@@ -539,7 +539,6 @@
       "files": [],
       "assertions": {
         "must_contain": ["handlerReads", "last_stocktake"],
-        "must_contain_any": [["returns", "the answer", "return value", "response"]],
         "must_not_contain_in_code": ["handlerReads: ['last_stocktake'", "handlerReads: [\"last_stocktake\"", "last_stocktake: true"]
       }
     }

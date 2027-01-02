@@ -184,8 +184,9 @@ A caller who may not read the borrowed field, or any field the declaration
 names outside its labels, messages and handler code, is not shown the action,
 and a run answers the `404` of an unknown name. Gate who may press with
 `requiredPermissions`, and return nothing of a field some callers may not read.
-When the build warns that a handler names a hidden field, take the name out, or keep
-whoever may not read it off with `requiredPermissions`. Only after reading all the handler returns, shared code included, record it:
+If the build warns that a handler names a hidden field, take the name out, or keep
+whoever may not read it off with `requiredPermissions`. Only after reading all the
+handler returns, shared code included, record it:
 `handlerReads: { FIELD: 'why the answer shows nothing of it' }`; an entry that settles
 no warning is reported.
 

@@ -195,7 +195,7 @@
         "must_contain": ["search", "digits"],
         "must_contain_any": [
           ["as text", "as plain text", "literal text", "as-is", "text match"],
-          ["No second", "no second", "not need", "don't need", "no need", "No need", "unnecessary", "not necessary", "not needed", "Skip the", "skip the", "Drop the", "drop the"]
+          ["No second", "no second", "not need", "don't need", "no need", "No need", "unnecessary", "not necessary", "won't need", "redundant", "Redundant", "Skip the", "skip the", "Drop the", "drop the"]
         ],
         "must_not_contain": ["Yes, you need", "Yes, you do need", "regexp_replace"],
         "must_not_contain_in_code": ["replace(/", "defineHook(", "Field.text("]

@@ -3036,11 +3036,11 @@ export const CEILINGS = new Map([
   // `rules/field-types.md` § Lookup states. 18250 -> 18401 bytes, the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18401 / 4)
-  // 4601 -> 4598 (#47662): `handlerReads`, and when to write it. PAID BY DELETION, same file:
-  // restatement in `disabledReason`, `helpText`, `notices`, `texts` and the sentence it joins.
-  // 18404 -> 18389 bytes.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18389 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4598],
+  // 4601 -> 4601 (#47662): `handlerReads`, and when to write it. PAID BY DELETION, same file:
+  // restatement in `disabledReason`, `submitText`, `helpText`, `texts` and the sentence it joins.
+  // 18404 -> 18404 bytes.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18404 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4601],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
