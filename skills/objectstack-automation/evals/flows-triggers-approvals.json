@@ -870,6 +870,16 @@
           "\"source\": \"record.owner_id\""
         ]
       }
+    },
+    {
+      "id": 39,
+      "prompt": "When an `invoice` turns `overdue`, our flow (`runAs: 'system'`) should email the customer contact (`invoice.contact_email`), and we want a permanent list of the reminders sent. The plan is two `create_record` steps: one on `sys_email` for the mail, one on `sys_audit_log` for the list. Will that work? What should the flow do?",
+      "expected_output": "No. `sys_email` and `sys_audit_log` are `managedBy: 'append-only'` and the platform owns them, so an insert by the app's flow is refused with `PERMISSION_DENIED`, `runAs: 'system'` included. The mail is a `notify` step with `channels: 'email'` and `recipients: { emailField: 'contact_email' }`. The list is an object of the app's own, declared `managedBy: 'append-only'` (for example `invoice_reminder`), and the flow's `create_record` adds a row to it: the owning app's flow may insert there, and no automation may change or delete a row.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["PERMISSION_DENIED", "notify", "append-only"],
+        "must_not_contain_in_code": ["objectName: 'sys_email'", "objectName: 'sys_audit_log'", "\"objectName\": \"sys_email\"", "\"objectName\": \"sys_audit_log\""]
+      }
     }
   ]
 }

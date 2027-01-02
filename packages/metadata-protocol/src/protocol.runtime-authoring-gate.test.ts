@@ -6622,9 +6622,9 @@ describe('runtime authoring gate — an option label in four more positions (#41
     const grid = (word: string) => page({ type: 'object-grid', properties: {
         data: { provider: 'object', object: 'fx_order' }, columns: ['name'], conditionalFormatting: [{ condition: `record.status == '${word}'`, style: { color: 'red' } }],
     } });
-    const form = (word: string) => page({ type: 'object-form', properties: {
-        objectName: 'fx_order', sections: [{ label: 'Main', visibleWhen: `record.status == '${word}'`, fields: ['name'] }],
-    } });
+    const sections = (word: string) => ({ objectName: 'fx_order', sections: [{ label: 'Main', visibleWhen: `record.status == '${word}'`, fields: ['name'] }] });
+    const form = (word: string) => page({ type: 'object-form', properties: sections(word) });
+    const parentForm = (word: string) => page({ type: 'object-master-detail-form', properties: { ...sections(word), details: [{ childObject: 'fx_line' }] } });
     const AT = 'pages[0].regions[0].components[0].properties';
 
     it.each<[string, string, (word: string) => { name: string }, string, string]>([
@@ -6632,6 +6632,7 @@ describe('runtime authoring gate — an option label in four more positions (#41
         ['an object\'s uiReadonlyWhen over its header', 'object', line, 'display-rule-option-label', 'objects.fx_line.uiReadonlyWhen'],
         ['a grid bound by its own data.object', 'page', grid, 'conditional-formatting-option-label', `${AT}.conditionalFormatting[0].condition`],
         ['an object-form section', 'page', form, 'display-rule-option-label', `${AT}.sections[0].visibleWhen`],
+        ['an object-master-detail-form section', 'page', parentForm, 'display-rule-option-label', `${AT}.sections[0].visibleWhen`],
     ])('REFUSES the label in %s, 422 naming the value, and saves the value', async (_what, type, item, rule, path) => {
         const { engine, rows } = makeStubEngine();
         engine.registry.listItems = (t: string) => (t === 'object' ? [order(), line()] : []);
@@ -6644,6 +6645,35 @@ describe('runtime authoring gate — an option label in four more positions (#41
         expect(rows.size).toBe(0);
 
         expect((await save(item('confirmed'))).success).toBe(true);
+    });
+});
+
+/** [#41514] A deadline's settle condition binds the row alone: no screen binds `parent` or `previous` for it. */
+describe('runtime authoring gate — a settledWhen reading parent or previous (#41514)', () => {
+    const order = { name: 'fx_order', label: 'Order', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, done: { type: 'boolean', label: 'Done' } } };
+    const due = (settledWhen: string) => ({ type: 'date', label: 'Due', dueLike: true, settledWhen });
+    const line = (settledWhen: string) => ({
+        name: 'fx_line', label: 'Line', sharingModel: 'controlled_by_parent',
+        fields: { done: { type: 'boolean', label: 'Done' }, order: { type: 'master_detail', label: 'Order', reference: 'fx_order', required: true }, due: due(settledWhen) },
+    });
+    const extension = (settledWhen: string) => ({ extend: 'fx_order', fields: { due: due(settledWhen) } });
+
+    it.each<[string, string, (settledWhen: string) => unknown, string]>([
+        ['object', 'fx_line', line, 'parent'],
+        ['object', 'fx_line', line, 'previous'],
+        ['object_extension', 'fx_order', extension, 'previous'],
+    ])('REFUSES it on an %s write, 422 naming the root, and saves a read of the row', async (type, name, item, root) => {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.listItems = (t: string) => (t === 'object' ? [order] : []);
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+        const save = (body: unknown) => protocol.saveMetaItem({ packageId: TEST_PKG, type, name, item: body });
+
+        const err = await save(item(`${root}.done == true`)).catch((e: any) => e);
+        expect([err?.status, err?.code], JSON.stringify(err?.issues ?? err?.message)).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({ rule: 'expression-invalid', severity: 'error', message: expect.stringContaining(`\`settledWhen\` reads \`${root}\``) })]);
+        expect(rows.size).toBe(0);
+
+        expect((await save(item('record.done == true'))).success).toBe(true);
     });
 });
 
