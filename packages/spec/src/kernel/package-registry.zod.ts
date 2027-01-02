@@ -203,14 +203,15 @@ export const InstalledPackageSchema = lazySchema(() => z.object({
    * Set while the server does not place the objects of a package created at
    * runtime where its manifest's `defaultDatasource` says, because their
    * records are somewhere else. Nothing moves them: the key is followed after
-   * somebody did. Worked out by the server, never stored.
+   * somebody did. Worked out by the server, never stored. The `/packages` doors
+   * answer it to a deployment administrator.
    */
   defaultDatasourceNotFollowed: z.object({
     datasource: z.string().describe('The datasource asked for and not used; empty when an install asked for none'),
     objects: z.array(z.string()).describe('The objects whose records keep them in the default database; empty when the package keeps the datasource it had'),
     message: z.string().describe('What is the case and what to do, in one or two sentences'),
   }).optional()
-    .describe('Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere'),
+    .describe('Present while objects of this package are not in the datasource its manifest (or the last install) names, because their records are elsewhere. Answered to a deployment administrator'),
 }).describe('Installed package with runtime lifecycle state'));
 export type InstalledPackage = z.input<typeof InstalledPackageSchema>;
 /** Post-parse shape of {@link InstalledPackage} — defaults applied, transforms run (ADR-0122). */

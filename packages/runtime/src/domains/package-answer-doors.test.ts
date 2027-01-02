@@ -82,8 +82,8 @@ const answerOf = (status: number | undefined, body: any): Answer => ({
     status: status ?? 0, text: JSON.stringify(body ?? null), data: body?.data ?? body,
 });
 
-function dispatcher(registry: SchemaRegistry) {
-    const qlService: any = { registry, manifests: new Map() };
+function dispatcher(registry: SchemaRegistry, engine: object = {}) {
+    const qlService: any = { registry, manifests: new Map(), ...engine };
     const services: Record<string, unknown> = { objectql: qlService, protocol: protocolOver(registry) };
     const kernel: any = { context: { getService: (name: string) => services[name] ?? null } };
     return new HttpDispatcher(kernel);
@@ -166,6 +166,38 @@ describe('the `/packages` doors', () => {
         expect(one.data).toMatchObject({ writable: true, disableable: expect.any(Boolean) });
         const list = await driveDispatcher('GET /packages', SETUP);
         expect(list.data.packages[0]).toMatchObject({ writable: true });
+    });
+});
+
+describe('`defaultDatasourceNotFollowed`', () => {
+    const FIELD = 'defaultDatasourceNotFollowed';
+    const held = { datasource: 'own_db', objects: ['mybase_lead'], message: 'The records of mybase_lead are in the default database.' };
+    /** The engine as `package-datasource-placement.ts` extends it. */
+    const placement = {
+        [Symbol.for('objectstack.objectql.packageDatasourcePlacement')]: { notFollowed: (id: string) => (id === PKG ? held : undefined) },
+    };
+    const drive = async (route: string, caller: Record<string, unknown>): Promise<Answer> => {
+        const door = PACKAGE_DOORS[route];
+        const context = { ...contextOf(AUTHOR), executionContext: { ...callerOf(AUTHOR), ...caller } };
+        const r = await dispatcher(installed(), placement).handlePackages(door.path, route.split(' ')[0], door.body as any, {}, context);
+        return answerOf(r.response?.status, r.response?.body);
+    };
+    const RECORD_DOORS = Object.keys(PACKAGE_DOORS).filter((route) => !route.endsWith('/export'));
+
+    it.each(RECORD_DOORS)('%s: the field is answered to a deployment administrator', async (route) => {
+        const { status, data } = await drive(route, { posture: 'PLATFORM_ADMIN' });
+        expect([200, 201]).toContain(status);
+        expect((data.packages?.[0] ?? data)[FIELD]).toEqual(held);
+    });
+
+    it.each(Object.keys(PACKAGE_DOORS))('%s: the field is not answered to an organization administrator', async (route) => {
+        for (const caller of [{ posture: 'TENANT_ADMIN' }, { posture: 'MEMBER' }, {}]) {
+            const { status, text } = await drive(route, caller);
+            expect([200, 201]).toContain(status);
+            expect(text).toContain(PKG);
+            expect(text).not.toContain(FIELD);
+            expect(text).not.toContain(held.message);
+        }
     });
 });
 

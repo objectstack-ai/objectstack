@@ -7,7 +7,8 @@
 //
 //  - a package without records: what both organizations save is in its datasource;
 //  - a package in which one organization has a record: nothing moves, and the
-//    package's answer says so to the administrator.
+//    package's answer says so to the deployment administrator, and not to an
+//    organization administrator who reads the same package.
 //
 // Which cases the judge tells apart is pinned with the real plugins in
 // `packages/runtime/src/package-default-datasource-api-48003.test.ts`.
@@ -132,4 +133,29 @@ describe('the default datasource of a package created over HTTP, organizations k
     expect(b).toBeTruthy();
     expect(a).not.toBe(b);
   }, 240_000);
+
+  it('the field is answered to a deployment administrator, and not to an organization administrator', async () => {
+    const token = await stack.signUp('plc-reader@dogfood.test');
+    const as = async (method: string, path: string, body?: unknown) => {
+      const res = await stack.apiAs(token, method, path, body);
+      const text = await res.text();
+      expect(res.status, `${method} ${path}: ${text}`).toBe(200);
+      return text;
+    };
+    const organization = JSON.parse(await as('POST', '/auth/organization/create', { name: 'plc-c', slug: 'plc-c' })).id;
+    await as('POST', '/auth/organization/set-active', { organizationSlug: 'plc-c' });
+    await call('PUT', '/meta/permission/fresh_reader?package=app.fresh', { name: 'fresh_reader', label: 'Reader', objects: {}, systemPermissions: ['setup.access'] });
+    const ql: any = await stack.kernel.getServiceAsync('objectql');
+    const system = { isSystem: true, positions: [], permissions: [] };
+    const [user] = await ql.find('sys_user', { where: { email: 'plc-reader@dogfood.test' }, limit: 1, context: system });
+    await ql.insert('sys_user_permission_set', { user_id: user.id, permission_set: 'fresh_reader', organization_id: organization },
+      { context: { ...system, tenantId: organization } });
+
+    expect(await notFollowed(USED.id)).toMatchObject({ datasource: DATASOURCE, objects: [USED.object] });
+    for (const path of [`/packages/${USED.id}`, '/packages', `/meta/package/${USED.id}`, '/meta/package']) {
+      const text = await as('GET', path);
+      expect(text, path).toContain(USED.id);
+      expect(text, path).not.toContain('defaultDatasourceNotFollowed');
+    }
+  }, 120_000);
 });

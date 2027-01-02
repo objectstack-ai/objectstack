@@ -6,10 +6,12 @@
 //
 //  - no records in the default database: the objects are in the package's own,
 //    at once and after a restart, whichever of the two was saved first;
-//  - records there: everything stays, the package's answer and the log say so,
-//    and the key is followed once the records have been moved;
+//  - records there: everything stays, the engine and the log say so, and the key
+//    is followed once the records have been moved;
 //  - an install that names another datasource over a package with records keeps
-//    the one it has.
+//    the one it has;
+//  - where the records are could not be read: the objects are refused, and served
+//    again without a restart once it can be.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +31,7 @@ const ID = 'com.example.own';
 const asSystem = { context: { isSystem: true } };
 
 interface EngineView {
-  registry: { getPackage(id: string): { manifest: { defaultDatasource?: string }; defaultDatasourceNotFollowed?: { datasource: string; objects: string[]; message: string } } | undefined };
+  registry: { getPackage(id: string): { manifest: { defaultDatasource?: string } } | undefined };
   getDriverByName(name: string): any;
   find(object: string, options: unknown): Promise<Array<{ title?: string }>>;
   insert(object: string, row: unknown, options: unknown): Promise<unknown>;
@@ -44,9 +46,11 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function boot() {
+/** `prepare`: what happens to the main database before the start. */
+async function boot(prepare?: (main: SqlDriver) => void) {
   await stop();
   const main = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'main.db') }, useNullAsDefault: true });
+  prepare?.(main);
   const kernel = new Runtime({ cluster: false }).getKernel();
   kernels.push(kernel as never);
   await kernel.use(new DriverPlugin(main));
@@ -61,6 +65,7 @@ async function boot() {
   return {
     main, ql, admin, protocol,
     said: () => warn.mock.calls.map(([message]) => String(message)).filter((line) => line.includes(`'${ID}'`) && line.includes('default datasource')),
+    unread: () => warn.mock.calls.map(([message]) => String(message)).filter((line) => line.includes(`'${ID}'`) && line.includes('could not be read')),
     install: (defaultDatasource?: string) => protocol.installPackage({
       manifest: { id: ID, name: 'Own', version: '1.0.0', type: 'app', namespace: 'own', ...(defaultDatasource ? { defaultDatasource } : {}) },
     }),
@@ -88,6 +93,9 @@ async function stored(driver: any, object = 'own_note'): Promise<string[] | null
   return tables.length === 0 ? null : (await run(`SELECT title FROM ${object}`)).map((row) => row.title);
 }
 const own = (ql: EngineView) => ql.getDriverByName('own_db');
+/** What the engine holds for the package doors (`packages/runtime/src/domains/packages.ts`). */
+const notFollowed = (ql: EngineView): { datasource: string; objects: string[]; message: string } | undefined =>
+  (ql as unknown as Record<symbol, { notFollowed(id: string): never }>)[Symbol.for('objectstack.objectql.packageDatasourcePlacement')].notFollowed(ID);
 
 describe('[#48003] the default datasource of a package created at runtime', () => {
   it.each(['package first', 'datasource first'])('%s, no records yet: its objects are there, at once and after a restart', async (order) => {
@@ -99,7 +107,7 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await a.add('one');
     expect(await stored(own(a.ql))).toEqual(['one']);
     expect(await stored(a.main)).toBeNull();
-    expect(a.ql.registry.getPackage(ID)).not.toHaveProperty('defaultDatasourceNotFollowed');
+    expect(notFollowed(a.ql)).toBeUndefined();
 
     const b = await boot();
     await vi.waitFor(async () => expect(await b.titles()).toEqual(['one']));
@@ -123,8 +131,10 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await a.object('own_task');
     await a.add('old');
     await a.create();
-    const kept = (view: typeof a) => view.ql.registry.getPackage(ID)?.defaultDatasourceNotFollowed;
+    const kept = (view: typeof a) => notFollowed(view.ql);
     expect(kept(a)).toMatchObject({ datasource: 'own_db', objects: ['own_note', 'own_task'], message: expect.stringContaining('stay there') });
+    // The record is what every other reader of a package is handed.
+    expect(a.ql.registry.getPackage(ID)).not.toHaveProperty('defaultDatasourceNotFollowed');
     await a.add('new');
     expect(await a.titles()).toEqual(['old', 'new']);
     expect(a.said()).toHaveLength(1);
@@ -169,8 +179,8 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await own(a.ql).execute('DELETE FROM own_note');
     await a.install();
     await a.add('main');
-    const { package: answer } = await a.install('own_db');
-    expect(answer.defaultDatasourceNotFollowed).toMatchObject({ datasource: 'own_db', objects: ['own_note'] });
+    await a.install('own_db');
+    expect(notFollowed(a.ql)).toMatchObject({ datasource: 'own_db', objects: ['own_note'] });
     expect(await a.titles()).toEqual(['main']);
   }, TIMEOUT);
 
@@ -183,7 +193,7 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await a.add('one');
     const { package: answer } = await a.install(next);
     expect(answer.manifest.defaultDatasource).toBe('own_db');
-    expect(answer.defaultDatasourceNotFollowed).toMatchObject({ datasource: next ?? '', objects: [], message: expect.stringContaining("keeps 'own_db'") });
+    expect(notFollowed(a.ql)).toMatchObject({ datasource: next ?? '', objects: [], message: expect.stringContaining("keeps 'own_db'") });
     expect(await a.titles()).toEqual(['one']);
 
     const b = await boot();
@@ -207,7 +217,7 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     const check = async (view: typeof a) => {
       await vi.waitFor(async () => expect(await view.titles()).toEqual(['one']));
       expect(await view.titles('own_loose')).toEqual(['loose']);
-      expect(view.ql.registry.getPackage(ID)?.defaultDatasourceNotFollowed).toMatchObject({ objects: ['own_loose'] });
+      expect(notFollowed(view.ql)).toMatchObject({ objects: ['own_loose'] });
     };
     await check(a);
     const b = await boot();
@@ -232,7 +242,7 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     const b = await boot();
     await vi.waitFor(async () => expect(await b.titles()).toEqual(['there']));
     await vi.waitFor(() => expect(b.said()).toEqual([expect.stringContaining('Records of own_note are in the default database too')]));
-    expect(b.ql.registry.getPackage(ID)).not.toHaveProperty('defaultDatasourceNotFollowed');
+    expect(notFollowed(b.ql)).toBeUndefined();
     expect(await stored(b.main)).toEqual(['left behind']);
   }, TIMEOUT);
 
@@ -249,5 +259,115 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     expect(await stored(b.main) ?? []).toEqual([]);
     await b.admin.updateDatasource('own_db', { active: true } as never);
     expect(await b.titles()).toEqual(['one']);
+  }, TIMEOUT);
+
+  /** The reads of the package's own objects fail in a database until `heal()`; everything else of it works. */
+  function unreadable(driver: any) {
+    const real = { columns: driver.listPhysicalColumns.bind(driver), find: driver.find.bind(driver) };
+    const gate = (read: (...args: any[]) => Promise<any>) => async (table: string, ...rest: any[]) => {
+      if (/^own_/.test(table)) throw new Error('the database does not answer');
+      return read(table, ...rest);
+    };
+    const spies = [
+      vi.spyOn(driver, 'listPhysicalColumns').mockImplementation(gate(real.columns) as never),
+      vi.spyOn(driver, 'find').mockImplementation(gate(real.find) as never),
+    ];
+    return { asked: () => spies[0].mock.calls.filter(([table]) => /^own_/.test(String(table))).length, heal: () => spies.forEach((spy) => spy.mockRestore()) };
+  }
+  const refused = { code: 'ERR_DATASOURCE_UNAVAILABLE', status: 503 };
+  /** The pause between two questions is over. */
+  const later = () => { const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + 6_000); };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('records in its own database, and the default one cannot be read for a whole start: refused, nothing written, served again without a restart', async () => {
+    const a = await boot();
+    await a.install('own_db');
+    await a.create();
+    await a.object();
+    await a.add('one');
+
+    let broken!: ReturnType<typeof unreadable>;
+    const b = await boot((main) => { broken = unreadable(main); });
+    await vi.waitFor(() => expect(own(b.ql)).toBeDefined());
+    expect(broken.asked()).toBeGreaterThan(0);
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    await expect(b.add('lost')).rejects.toMatchObject(refused);
+
+    // Asked again after the pause, not with every request, and the log says it once.
+    const before = broken.asked();
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    expect(broken.asked()).toBe(before);
+    later();
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    await vi.waitFor(() => expect(broken.asked()).toBeGreaterThan(before));
+    await expect(b.add('lost')).rejects.toMatchObject(refused);
+    expect(b.unread()).toHaveLength(1);
+
+    broken.heal();
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 6_000);
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    await vi.waitFor(async () => expect(await b.titles()).toEqual(['one']));
+    await b.add('two');
+    expect(await stored(own(b.ql))).toEqual(['one', 'two']);
+    expect(await stored(b.main) ?? []).toEqual([]);
+  }, TIMEOUT);
+
+  it('records in the default database, and it cannot be read for a whole start: refused, then served there, a new object included', async () => {
+    const a = await boot();
+    await a.install('own_db');
+    await a.object();
+    await a.add('old');
+    await a.create();
+
+    let broken!: ReturnType<typeof unreadable>;
+    const b = await boot((main) => { broken = unreadable(main); });
+    await vi.waitFor(() => expect(own(b.ql)).toBeDefined());
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    // Its table is owed until it is known where it goes.
+    await b.object('own_task');
+    await expect(b.add('lost', 'own_task')).rejects.toMatchObject(refused);
+
+    broken.heal();
+    later();
+    await expect(b.titles()).rejects.toMatchObject(refused);
+    await vi.waitFor(async () => expect(await b.titles()).toEqual(['old']));
+    await vi.waitFor(() => b.add('task', 'own_task'));
+    expect(await stored(b.main, 'own_task')).toEqual(['task']);
+    expect(await stored(own(b.ql))).toBeNull();
+    expect(await stored(own(b.ql), 'own_task')).toBeNull();
+  }, TIMEOUT);
+
+  it('its own database is connected and cannot be read: an object with records in the default one is served there, the others are refused until it can', async () => {
+    const a = await boot();
+    await a.create();
+    await a.install();
+    await a.object();
+    await a.object('own_task');
+    await a.add('here', 'own_task');
+    const broken = unreadable(own(a.ql));
+    await a.install('own_db');
+    expect(await a.titles('own_task')).toEqual(['here']);
+    await expect(a.titles()).rejects.toMatchObject(refused);
+    await expect(a.add('lost')).rejects.toMatchObject(refused);
+
+    broken.heal();
+    later();
+    await expect(a.titles()).rejects.toMatchObject(refused);
+    await vi.waitFor(async () => expect(await a.titles()).toEqual([]));
+    expect(notFollowed(a.ql)).toMatchObject({ objects: ['own_note', 'own_task'] });
+  }, TIMEOUT);
+
+  it('while its place is not known, an install that names another datasource keeps the one it has', async () => {
+    const a = await boot();
+    await a.install('own_db');
+    await a.create();
+    await a.create('other_db');
+    await a.object();
+    await a.add('one');
+
+    const b = await boot((main) => { unreadable(main); });
+    await vi.waitFor(() => expect(own(b.ql)).toBeDefined());
+    await b.install('other_db');
+    expect(b.ql.registry.getPackage(ID)?.manifest.defaultDatasource).toBe('own_db');
   }, TIMEOUT);
 });

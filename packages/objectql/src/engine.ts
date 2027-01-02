@@ -3421,6 +3421,8 @@ export class ObjectQL implements IObjectQLEngine {
     via: 'explicit' | 'mapping' | 'lifecycle' | 'package' | 'default';
     /** Owning package, on `via: 'package'` only — for the debug line. */
     packageId?: string;
+    /** Where the object's records are is not known: `getDriver` throws what this answers. */
+    refusal?: () => Error;
   } | undefined {
     // [#29986 codemod] The body moved to `engine-secrets-and-routing.ts`, its docblock with it (see `SecretsAndRoutingHost`).
     return SecretsAndRoutingFacet.resolveDatasourceBinding.call(secretsAndRoutingHost.of(this), objectName);

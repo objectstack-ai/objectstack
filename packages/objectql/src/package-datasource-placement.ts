@@ -17,10 +17,17 @@
  *    off): an object with records in the default one stays, and the others are
  *    refused as those of a package from code are, until it answers.
  *
+ * Until the question has an answer, the object is refused with `503`, whether or
+ * not the named database serves. ⛔ It is never served from either database on a
+ * guess: a read would list nothing where there are records, and a write would
+ * put a record where nobody looks for it. A refused request asks again, at most
+ * once in {@link ASK_AGAIN_AFTER_MS}, so a failed read does not last until a
+ * restart.
+ *
  * Nothing is stored: the records are the answer, so once somebody has moved
  * them, the next start follows the key. {@link settlePackageDatasource} asks,
  * at the moments an object can change its place; the routing only looks up
- * ({@link authoredPackageDatasource}), so no read of a record pays for it.
+ * ({@link authoredPackageRoute}), so no read of a record pays for it.
  *
  * `index.ts` re-exports nothing from this module. Other packages reach it
  * through {@link PACKAGE_DATASOURCE_PLACEMENT_SLOT} on the engine.
@@ -30,6 +37,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import type { InstalledPackage } from '@objectstack/spec/kernel';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { ObjectQL } from './engine.js';
+import { DATASOURCE_UNAVAILABLE_CODE } from './driver-connect-errors.js';
 import { isFederatedObject } from './federated-object.js';
 import { packageDefaultRefuses } from './package-default-datasource.js';
 import type { SchemaRegistry } from './registry.js';
@@ -50,6 +58,32 @@ export interface PackageDatasourcePlacement {
    * names another place. `undefined`: nothing to keep.
    */
   held(manifest: { id: string; defaultDatasource?: unknown }): Promise<string | undefined>;
+  /**
+   * What the package's `defaultDatasource` is not followed for, if anything. It
+   * is not on the package's record: the `/packages` doors ask for it, and
+   * answer it to a deployment administrator.
+   */
+  notFollowed(packageId: string): DefaultDatasourceNotFollowed | undefined;
+}
+
+/** The field the package doors answer. */
+type DefaultDatasourceNotFollowed = NonNullable<InstalledPackage['defaultDatasourceNotFollowed']>;
+
+/** How long a refused request waits before it asks again where the records are. */
+const ASK_AGAIN_AFTER_MS = 5_000;
+
+/** A request for an object whose records' place is not known yet. Same code and status as a datasource that is down. */
+class RecordsPlaceUnknownError extends Error {
+  readonly code = DATASOURCE_UNAVAILABLE_CODE;
+  readonly status = 503;
+
+  constructor(readonly objectName: string) {
+    super(
+      `[ObjectQL] Object '${objectName}' cannot be served right now: the server could not read yet which datasource it is `
+        + 'in. Nothing was read or written. Retry in a few seconds; the server log has the cause.',
+    );
+    this.name = 'RecordsPlaceUnknownError';
+  }
 }
 
 /** The engine as this module reads it: two of the members are not public on the class. */
@@ -71,6 +105,13 @@ interface Placement {
   readonly waiting: Set<string>;
   /** Objects whose records keep them in the default database. */
   readonly stays: Set<string>;
+  /** Objects in none of the three sets that something asked for: their table may be owed since. */
+  readonly refused: Set<string>;
+  /** When a refused request may ask the question again; unset while none was refused. */
+  askAgainAt?: number;
+  /** The log has said that the question failed, and it has not been answered since. */
+  failureSaid?: boolean;
+  notFollowed?: DefaultDatasourceNotFollowed;
   /** What an install asked for instead of `datasource` and did not get (`''`: no key). */
   refusedChange?: string;
   said?: string;
@@ -99,16 +140,57 @@ export function installPackageDatasourcePlacement(engine: ObjectQL, registry: Sc
   const placement: PackageDatasourcePlacement = {
     settle: (packageId, options) => settlePackageDatasource(registry, packageId, options),
     held: (manifest) => heldDatasource(registry, manifest),
+    notFollowed: (packageId) => HELD.get(registry)?.packages.get(packageId)?.notFollowed,
   };
   (engine as unknown as Record<symbol, unknown>)[PACKAGE_DATASOURCE_PLACEMENT_SLOT] = placement;
 }
 
-/** The `defaultDatasource` that places `object` of the runtime package `packageId`, for the routing. */
-export function authoredPackageDatasource(registry: SchemaRegistry, packageId: string, object: string): string | undefined {
-  const placement = HELD.get(registry)?.packages.get(packageId);
-  if (!placement || !(placement.placed.has(object) || placement.waiting.has(object))) return undefined;
+/** What is known of the package for `datasource`; started afresh when its manifest names another one. */
+function placementOf(held: Held, packageId: string, datasource: string): Placement {
+  const known = held.packages.get(packageId);
+  if (known?.datasource === datasource) return known;
+  const fresh: Placement = { datasource, placed: new Set(), waiting: new Set(), stays: new Set(), refused: new Set() };
+  held.packages.set(packageId, fresh);
+  return fresh;
+}
+
+/**
+ * Where the default of the runtime package `packageId` routes `object`, for the
+ * routing; `undefined`: to the default database. With `refusal`, where its
+ * records are is not known: whoever would serve it throws what that answers.
+ */
+export function authoredPackageRoute(
+  registry: SchemaRegistry,
+  packageId: string,
+  object: { name: string },
+): { datasource: string; refusal?: () => Error } | undefined {
+  const held = HELD.get(registry);
+  const datasource = namedDatasource(registry.getPackage(packageId)?.manifest);
+  if (!held || !datasource) return undefined;
+  const known = held.packages.get(packageId);
   // An install that names another one is judged again before anything follows it.
-  return namedDatasource(registry.getPackage(packageId)?.manifest) === placement.datasource ? placement.datasource : undefined;
+  if (known?.datasource === datasource) {
+    if (known.stays.has(object.name)) return undefined;
+    if (known.placed.has(object.name) || known.waiting.has(object.name)) return { datasource };
+  }
+  // Nobody asks about an external object, whose records are the remote's.
+  if (isFederatedObject(object)) return undefined;
+  return { datasource, refusal: () => refuseUnknownPlace(held, registry, packageId, datasource, object.name) };
+}
+
+/** The refusal of a request for `object`, which asks again when the last question is long enough ago. */
+function refuseUnknownPlace(held: Held, registry: SchemaRegistry, packageId: string, datasource: string, object: string): Error {
+  const placement = placementOf(held, packageId, datasource);
+  placement.refused.add(object);
+  const now = Date.now();
+  if (placement.askAgainAt !== undefined && now >= placement.askAgainAt) {
+    // Not again while this one is under way.
+    placement.askAgainAt = Infinity;
+    void settlePackageDatasource(registry, packageId);
+  }
+  // The first one waits too: a start asks by itself once every object is registered.
+  placement.askAgainAt ??= now + ASK_AGAIN_AFTER_MS;
+  return new RecordsPlaceUnknownError(object);
 }
 
 /** Does the log already say why this package's objects are in the default database? */
@@ -155,27 +237,32 @@ export async function settlePackageDatasource(
   for (const id of ids) {
     if (held.engine.manifests.has(id)) continue;
     if (!namedDatasource(registry.getPackage(id)?.manifest)) { held.packages.delete(id); continue; }
-    let moved: string[] = [];
-    const turn = held.asking.then(async () => { moved = await settleOne(held, registry, id); });
+    let owed: string[] = [];
+    const turn = held.asking.then(async () => { owed = await settleOne(held, registry, id, sync); });
     held.asking = turn.catch(() => undefined);
     try {
       await turn;
     } catch (error) {
+      const placement = held.packages.get(id);
+      if (!placement) continue;
+      placement.askAgainAt = Date.now() + ASK_AGAIN_AFTER_MS;
+      // Asked again every few seconds while requests come in: one line until it is answered.
+      if (placement.failureSaid) continue;
+      placement.failureSaid = true;
       held.engine.logger.warn(
-        `Where the records of package '${id}' are could not be read, so its objects stay where they are served now. `
-          + 'It is asked again at the next start, and when its datasource connects.',
+        `Where the records of package '${id}' are could not be read. Its objects whose place is not known are refused `
+          + 'with 503 until it is, so that nothing is written to the wrong database. A later request asks again.',
         { package: id, error: error instanceof Error ? error.message : String(error) },
       );
       continue;
     }
-    if (!sync) continue;
-    for (const object of moved) {
+    for (const object of owed) {
       if (object === except) continue;
       try {
         await held.engine.syncObjectSchema(object);
       } catch (error) {
         held.engine.logger.error(
-          `The table of object '${object}' was NOT created in its package's default datasource: the object is served, and its `
+          `The table of object '${object}' was NOT created in the datasource it is served from: the object is served, and its `
             + 'records cannot be saved. Fix the driver error below and restart, or save the object again.',
           error instanceof Error ? error : new Error(String(error)),
           { object, package: id },
@@ -185,18 +272,26 @@ export async function settlePackageDatasource(
   }
 }
 
-/** Judge one package; answers the objects that now follow its key and have a driver there. */
-async function settleOne(held: Held, registry: SchemaRegistry, id: string): Promise<string[]> {
+/**
+ * Judge one package; answers the objects whose table is owed now: those that
+ * follow its key from here on and have a driver there (unless `syncMoved` is
+ * false), and those of the default database that were refused until now.
+ * Rejects when the question could not be answered for every object.
+ */
+async function settleOne(held: Held, registry: SchemaRegistry, id: string, syncMoved: boolean): Promise<string[]> {
   const { engine } = held;
   const row = registry.getPackage(id);
   const datasource = namedDatasource(row?.manifest);
   if (!row || !datasource) return [];
-  let placement = held.packages.get(id);
-  if (placement?.datasource !== datasource) {
-    placement = { datasource, placed: new Set(), waiting: new Set(), stays: new Set() };
-    held.packages.set(id, placement);
-  }
-  const { placed, waiting, stays } = placement;
+  const placement = placementOf(held, id, datasource);
+  const { placed, waiting, stays, refused } = placement;
+  const answered = (): string[] => {
+    const owed = [...refused].filter((name) => !placed.has(name) && !waiting.has(name));
+    refused.clear();
+    delete placement.askAgainAt;
+    delete placement.failureSaid;
+    return owed;
+  };
   const own = engine.getDriverByName(datasource);
   const defaultName = engine.getDefaultDriverName();
   const main = defaultName === undefined ? undefined : engine.getDriverByName(defaultName);
@@ -204,8 +299,8 @@ async function settleOne(held: Held, registry: SchemaRegistry, id: string): Prom
   if (!own && !packageDefaultRefuses(engine, datasource, row.manifest)) {
     waiting.clear();
     stays.clear();
-    delete (row as PackageRow).defaultDatasourceNotFollowed;
-    return [];
+    delete placement.notFollowed;
+    return answered();
   }
 
   const objects = objectsByDefault(held, registry, id);
@@ -216,11 +311,18 @@ async function settleOne(held: Held, registry: SchemaRegistry, id: string): Prom
     if (await holdsRecords(main!, object)) left.push(object.name);
   }
   let whole = false;
+  let unread: { error: unknown } | undefined;
   if (own && left.length > 0) {
-    const there = new Set<string>();
-    for (const object of objects) if (await holdsRecords(own, object)) there.add(object.name);
-    whole = there.size === 0 && placed.size === 0;
-    both.push(...left.filter((name) => there.has(name)));
+    try {
+      const there = new Set<string>();
+      for (const object of objects) if (await holdsRecords(own, object)) there.add(object.name);
+      whole = there.size === 0 && placed.size === 0;
+      both.push(...left.filter((name) => there.has(name)));
+    } catch (error) {
+      // Connected, and it cannot be asked: the objects with records in the default database are served there, as
+      // while it is down, and the others stay unknown.
+      unread = { error };
+    }
   }
 
   const moved: string[] = [];
@@ -228,23 +330,23 @@ async function settleOne(held: Held, registry: SchemaRegistry, id: string): Prom
   waiting.clear();
   for (const { name } of open) {
     if (whole || (left.includes(name) && !both.includes(name))) stays.add(name);
+    else if (unread) continue;
     else if (own || left.length === 0) { placed.add(name); moved.push(name); }
     else waiting.add(name);
   }
-  state(engine, row, id, placement, both);
-  return own ? moved : [];
+  state(engine, id, placement, both);
+  if (unread) throw unread.error;
+  const owed = answered();
+  return own && syncMoved ? [...moved, ...owed] : owed;
 }
-
-/** The package's record, with the field `state` keeps on it. */
-type PackageRow = Pick<InstalledPackage, 'defaultDatasourceNotFollowed'>;
 
 /** How many object names one sentence spells out before it counts the rest. */
 const OBJECTS_NAMED = 5;
 const named = (objects: readonly string[]): string =>
   objects.slice(0, OBJECTS_NAMED).join(', ') + (objects.length > OBJECTS_NAMED ? `, and ${objects.length - OBJECTS_NAMED} more` : '');
 
-/** Put what is not followed on the package's record, which the package doors serve, and say it once in the log. */
-function state(engine: PlacementEngine, row: object, id: string, placement: Placement, both: readonly string[]): void {
+/** Keep what is not followed, for the package doors, and say it once in the log. */
+function state(engine: PlacementEngine, id: string, placement: Placement, both: readonly string[]): void {
   const { datasource, stays, refusedChange } = placement;
   const objects = [...stays].sort();
   const message = objects.length > 0
@@ -254,9 +356,8 @@ function state(engine: PlacementEngine, row: object, id: string, placement: Plac
       ? `The package keeps '${datasource}' as its default datasource, because its records are there. To change it, move the `
         + 'records first, then install the package again.'
       : undefined;
-  const target = row as PackageRow;
-  if (message === undefined) delete target.defaultDatasourceNotFollowed;
-  else target.defaultDatasourceNotFollowed = { datasource: objects.length > 0 ? datasource : refusedChange!, objects, message };
+  if (message === undefined) delete placement.notFollowed;
+  else placement.notFollowed = { datasource: objects.length > 0 ? datasource : refusedChange!, objects, message };
 
   const line = [
     ...(message === undefined ? [] : [message]),
@@ -280,7 +381,10 @@ async function heldDatasource(
   const asked = namedDatasource(manifest);
   if (asked === placement.datasource) { delete placement.refusedChange; return undefined; }
   const own = held.engine.getDriverByName(placement.datasource);
-  const there = registry.getAllStorageObjects().filter(({ name }) => placement.placed.has(name) || placement.waiting.has(name));
+  // An object whose place is not known may have its records there as well.
+  const routed = own !== undefined || packageDefaultRefuses(held.engine, placement.datasource, registry.getPackage(manifest.id)?.manifest);
+  const there = objectsByDefault(held, registry, manifest.id).filter(({ name }) =>
+    placement.placed.has(name) || placement.waiting.has(name) || (routed && !placement.stays.has(name)));
   let keep = there.length > 0 && !own;
   for (const object of own ? there : []) {
     if (keep) break;
