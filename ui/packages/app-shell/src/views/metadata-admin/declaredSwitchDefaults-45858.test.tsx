@@ -26,6 +26,7 @@ import { InterfacePageConfigSchema, KanbanConfigSchema, ListViewSchema, viewForm
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import { isObjectExportOffered } from '@object-ui/core';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { RECORD_PAGE_PIN_MIN_WIDTH, recordPagePinsDetails } from '@object-ui/plugin-detail';

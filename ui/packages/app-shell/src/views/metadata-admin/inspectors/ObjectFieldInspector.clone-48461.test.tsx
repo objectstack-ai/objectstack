@@ -24,6 +24,9 @@ vi.mock('../previews/useObjectFields', () => ({
 // Paid at collection, not inside a case's clock (check:test-source-alias).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { ObjectFieldInspector } from './ObjectFieldInspector';
 
 afterEach(cleanup);
