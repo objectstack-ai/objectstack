@@ -1438,7 +1438,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "ビジネスユニット内の職能",
-        help: "`lead` は日常の責任者、`deputy` は承認ルーティングでリードの代理を務める場合があります。",
+        help: "このビジネスユニットでの役割です。「リード」は日常の責任者、「代理担当」はそれに次ぐ責任者、それ以外の人は「メンバー」です。",
         options: {
           member: "メンバー",
           lead: "リード",
@@ -3651,7 +3651,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3659,7 +3659,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3737,7 +3737,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3745,7 +3745,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -4513,7 +4513,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "ユーザー",
-        help: "scope=user の場合のオーナーユーザー。それ以外は null。"
+        help: "「スコープ」が「ユーザー」の場合に、この設定が属するユーザー。それ以外は空です。"
       },
       value: {
         label: "値",
@@ -4977,7 +4977,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "ステータス",
-        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        help: "「有効」のキーはプラグインの署名を検証します。「失効済み」のキーは名指しで拒否され、再び有効になることはありません。",
         options: {
           active: "有効",
           revoked: "失効済み"
@@ -5098,7 +5098,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "投入日時",
-        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+        help: "初期データの読み込みが、この組織でこのキーのレコードを最後に作成した日時、または既にあったレコードを最初に見つけた日時。"
       }
     }
   },

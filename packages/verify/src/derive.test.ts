@@ -118,16 +118,16 @@ describe('deriveCrudCases — objects on an external datasource are not exercise
   });
 
   // Every managed datasource on an engine the platform ships runs on verify's
-  // stand-in, `mongodb` included, so its objects are exercised
+  // stand-in, so its objects are exercised
   // (`verify.managed-datasource-stand-in.test.ts`), and so is an object that
   // requires one. A managed datasource on a plugin's driver id never reaches
   // derive in a run: `bootStack` refuses that boot before it composes, so
   // derive carries no second gate for it.
-  it('exercises objects on managed datasources of every shipped engine, mongodb included', () => {
+  it('exercises objects on managed datasources of every engine the platform opens', () => {
     const config = {
       datasources: [
         { name: 'pg', driver: 'postgres', schemaMode: 'managed' },
-        { name: 'docs', driver: 'mongodb' },
+        { name: 'docs', driver: 'turso' },
         { name: 'plug', driver: 'acme-plugin-driver', schemaMode: 'managed' },
       ],
       objects: [

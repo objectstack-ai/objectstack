@@ -734,7 +734,7 @@ describe('the flow after an approval goes on', () => {
   it('with an engine that asks nothing', async () => {
     const executors: any[] = [];
     registerApprovalNode({ registerNodeExecutor: (e: any) => executors.push(e) } as any, svc, logger);
-    expect(executors.map((e) => e.type).sort()).toEqual(['approval', 'approval_revise']);
+    expect(executors.map((e) => e.type).sort()).toEqual(['approval', 'approval_reassign', 'approval_revise']);
   });
 
   it('reads the approvals twice where it goes on, once between two steps, and never without an approval or a closing object', async () => {

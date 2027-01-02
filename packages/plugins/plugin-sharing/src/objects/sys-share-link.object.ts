@@ -220,7 +220,7 @@ export const SysShareLink = ObjectSchema.create({
 
     email_allowlist: Field.json({
       label: 'Email Allowlist',
-      description: 'Lowercased addresses checked when audience=email',
+      description: 'Only for the “Specific emails” audience: the addresses this link works for.',
       group: 'Access Policy',
     }),
 
