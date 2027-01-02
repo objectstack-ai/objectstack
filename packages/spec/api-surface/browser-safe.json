@@ -77,6 +77,7 @@
     "IMPORT_REQUIRED_HEADER_MARK (const)",
     "INSTALL_MODES (const)",
     "INSTANT_TYPES (const)",
+    "ISO_3166_ALPHA2_ENGLISH_NAMES (const)",
     "InjectedSystemColumnName (type)",
     "InjectedSystemColumnPlan (interface)",
     "LIST_VIEW_DECLARED_KEYS (const)",

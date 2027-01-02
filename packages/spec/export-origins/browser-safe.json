@@ -77,6 +77,7 @@
     "IMPORT_REQUIRED_HEADER_MARK": "src/data/import-coercion.ts#IMPORT_REQUIRED_HEADER_MARK (const)",
     "INSTALL_MODES": "src/kernel/install-modes.ts#INSTALL_MODES (const)",
     "INSTANT_TYPES": "src/data/field-value-types.ts#INSTANT_TYPES (const)",
+    "ISO_3166_ALPHA2_ENGLISH_NAMES": "src/shared/value-domain-membership.ts#ISO_3166_ALPHA2_ENGLISH_NAMES (const)",
     "InjectedSystemColumnName": "src/data/injected-system-columns.ts#InjectedSystemColumnName (type)",
     "InjectedSystemColumnPlan": "src/data/injected-system-columns.ts#InjectedSystemColumnPlan (interface)",
     "LIST_VIEW_DECLARED_KEYS": "src/ui/list-view-declared-keys.ts#LIST_VIEW_DECLARED_KEYS (const)",

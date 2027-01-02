@@ -48,6 +48,7 @@
     "HttpRequestParsed (type)",
     "HttpRequestSchema (const)",
     "ISO_3166_ALPHA2_CODES (const)",
+    "ISO_3166_ALPHA2_ENGLISH_NAMES (const)",
     "IsolationLevel (type)",
     "IsolationLevelEnum (const)",
     "KeySetGuidance (interface)",

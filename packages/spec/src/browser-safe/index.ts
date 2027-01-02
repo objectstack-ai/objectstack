@@ -304,7 +304,7 @@ export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
 export { previousWindow, windowBoundMs, windowDays, type PreviousWindow, type WindowDays } from '../shared/previous-window';
 export { currencyForLocale } from '../shared/region-currency';
 export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
-export { isValueDomainMember } from '../shared/value-domain-membership';
+export { ISO_3166_ALPHA2_ENGLISH_NAMES, isValueDomainMember } from '../shared/value-domain-membership';
 
 // ── system ──────────────────────────────────────────────────────────────────
 export { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '../system/constants/platform-object-names';

@@ -1030,10 +1030,10 @@ A `required` address needs at least one filled part. An address whose parts are 
 
 The form picks the country from the ISO 3166-1 list, searchable and named in the reader's language. The other parts are typed.
 
-- A picked country writes two keys: `countryCode` (`NO`) and `country`, its English name (`Norway`) whatever the reader's language. The form, lists and record pages show it in the reader's language.
+- A picked country writes two keys: `countryCode` (`NO`) and `country`, its English name (`Norway`) whatever the reader's language. The name comes from one fixed list, `ISO_3166_ALPHA2_ENGLISH_NAMES` in `@objectstack/spec/shared`, so it is the same in every browser. The form, lists and record pages show it in the reader's language.
 - A country the list does not have can be typed. It is stored in `country`, without a `countryCode`.
 - Clearing the country removes both keys.
-- Stored addresses are not rewritten. An address with only `country` is shown as stored, and so is one whose `country` is neither the code nor the English name of its `countryCode`.
+- Stored addresses are not rewritten. An address with only `country` is shown as stored, and so is one whose `country` is neither the code nor the English name of its `countryCode`. Before the list was fixed, a browser could store another English name for Hong Kong, Macao, Palestine and the Falkland Islands (`Hong Kong SAR China`). Such an address still shows the country in the reader's language. Filter by `countryCode`, which is one value per country.
 - `countryCode` must be an ISO 3166-1 alpha-2 code in capitals. Every write that puts another value there is refused with the field code `value_domain`, and the message names the part: `UK`, `fr`, `FRA`. An address without a code is accepted. An import whose file holds such values translates them with a [`valueMap`](/docs/data-modeling/import-mappings), for example `UK` to `GB`.
 - A wrong code stored before stays as it is, and the record stays editable, its address too. Only a new wrong code is refused. An update of many records by a condition is refused whatever they hold.
 - The server does not compare the two keys, so an API client or an import that writes both keeps them in step itself.

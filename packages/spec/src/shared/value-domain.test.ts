@@ -18,6 +18,7 @@ import { z } from 'zod';
 import {
   ValueDomainSchema,
   ISO_3166_ALPHA2_CODES,
+  ISO_3166_ALPHA2_ENGLISH_NAMES,
   VALUE_DOMAIN_FIELD_NAMES,
   isValueDomainMember,
   type ValueDomain,
@@ -165,6 +166,20 @@ describe('isValueDomainMember — iso_3166_alpha2 is the explicit 249-code list'
     // "the display name differs from the input" admits both of these.
     expect(regionNames.of('ZZ')).not.toBe('ZZ');
     expect(regionNames.of('UK')).not.toBe('UK');
+  });
+});
+
+describe('ISO_3166_ALPHA2_ENGLISH_NAMES — one fixed English name per code (#47901)', () => {
+  it('names every code of the domain and no other, each under its own name', () => {
+    expect(Object.keys(ISO_3166_ALPHA2_ENGLISH_NAMES).sort()).toEqual([...ISO_3166_ALPHA2_CODES].sort());
+    const names = Object.values(ISO_3166_ALPHA2_ENGLISH_NAMES);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.filter((name) => name !== name.trim() || name.length < 3)).toEqual([]);
+  });
+
+  it('gives the codes the runtimes disagree on one name', () => {
+    const { FK, HK, MO, PS } = ISO_3166_ALPHA2_ENGLISH_NAMES;
+    expect({ FK, HK, MO, PS }).toEqual({ FK: 'Falkland Islands', HK: 'Hong Kong', MO: 'Macao', PS: 'Palestine' });
   });
 });
 
