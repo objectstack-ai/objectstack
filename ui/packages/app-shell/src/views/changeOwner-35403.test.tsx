@@ -284,6 +284,18 @@ describe('the default edit form shows the owner read-only, with the action besid
     expect(screen.queryByTestId('form-owner-line')).toBeNull();
   });
 
+  it('an owner declared hidden draws no owner line; declared and not hidden keeps it (objectstack#48021)', () => {
+    const withHidden = (hidden: boolean) => ({
+      name: 'crm_deal',
+      fields: { owner_id: { type: 'lookup', label: 'Account Manager', hidden } },
+    });
+    mountForm(freshId(), withHidden(true));
+    expect(screen.queryByTestId('form-owner-line')).toBeNull();
+    expect(screen.queryByText('Account Manager')).toBeNull();
+    mountForm(freshId(), withHidden(false));
+    expect(screen.getByTestId('form-owner-line')).toBeTruthy();
+  });
+
   it('an object without owner_id draws no owner line', () => {
     mountForm(freshId(), { name: 'crm_deal', fields: { title: { type: 'text' } } });
     expect(screen.queryByTestId('form-owner-line')).toBeNull();
