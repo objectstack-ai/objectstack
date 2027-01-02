@@ -47,7 +47,6 @@
  * is never persisted or logged here.
  */
 
-import { join } from 'node:path';
 import { parse as parsePostgresConnectionString } from 'pg-connection-string';
 import { resolveDriverId, type BuiltinDriverId } from '@objectstack/spec/data';
 import type {
@@ -246,14 +245,6 @@ export const SQLITE_WASM_DRIVER_PACKAGE = '@objectstack/driver-sqlite-wasm';
 
 /** @see {@link SQLITE_WASM_DRIVER_PACKAGE} */
 export const SQLITE_WASM_DRIVER_INSTALL_COMMAND = `npm install ${SQLITE_WASM_DRIVER_PACKAGE}`;
-
-/**
- * The MongoDB driver's package. Nothing here loads it: MongoDB is a retired
- * driver (`retired-database-driver.ts`). The name stays while `package.json`
- * still lists the package as an optional peer, which
- * `connect-failure-remedy.ts` mirrors, and leaves with it.
- */
-export const MONGODB_DRIVER_PACKAGE = '@objectstack/driver-mongodb';
 
 /**
  * What this factory says when the OPTIONAL WASM SQLite package is absent
@@ -904,100 +895,6 @@ function assertOracleSslNotDeclared(spec: DatasourceConnectionSpec): void {
       'and remove the `ssl` block; the server is verified against the host\'s trusted certificate authorities, ' +
       'or, for a private certificate authority, against the PEM wallet `?wallet_location=/path/to/wallet` names.',
   );
-}
-
-/**
- * Host-composition keys the CLI/standalone stack stamps into a `default`
- * datasource's `config` for the SQL builders (#3826). They are not memory-driver
- * config, so they are stripped before the rest of `config` is handed through.
- */
-const NON_MEMORY_CONFIG_KEYS = ['schemaMode', 'autoMigrate', 'persist'] as const;
-
-/** `.objectstack/data/memory-<datasource>.json` — one file per pool, never one for all. */
-function memoryStatePath(datasource: string): string {
-  return join('.objectstack', 'data', `memory-${datasource}.json`);
-}
-
-/** `objectstack:memory-db:<datasource>` — the localStorage equivalent of the above. */
-function memoryStateKey(datasource: string): string {
-  return `objectstack:memory-db:${datasource}`;
-}
-
-/**
- * Scope a REQUESTED persistence mode to one datasource.
- *
- * `InMemoryDriver`'s own persistence defaults are process-global — one file
- * (`.objectstack/data/memory-driver.json`), one localStorage key — so two
- * `driver: 'memory'` datasources in the same process load and save the SAME
- * store: each sees the other's tables, and the last teardown to flush clobbers
- * the other's rows. Expanding the string forms (`'auto'`/`'file'`/`'local'`) to
- * the object form is what lets the default path/key carry the datasource name.
- * An author-supplied `path`/`key` is theirs and is left alone, as is a custom
- * `adapter` — they chose the destination.
- */
-function scopeMemoryPersistence(persistence: unknown, datasource: string): unknown {
-  if (persistence === false) return false;
-  if (typeof persistence === 'string') {
-    return { type: persistence, path: memoryStatePath(datasource), key: memoryStateKey(datasource) };
-  }
-  if (persistence && typeof persistence === 'object' && !('adapter' in persistence)) {
-    const p = persistence as { path?: string; key?: string };
-    return {
-      ...p,
-      ...(p.path ? {} : { path: memoryStatePath(datasource) }),
-      ...(p.key ? {} : { key: memoryStateKey(datasource) }),
-    };
-  }
-  return persistence;
-}
-
-/**
- * The `InMemoryDriver` config of a `memory` datasource (#4083). No datasource is
- * built on that driver any more; {@link memoryPersistencePath} still reads it,
- * to judge the file a stored one names.
- *
- * Two things the bare `new InMemoryDriver()` this replaces got wrong:
- *
- *  - **It was not ephemeral.** `InMemoryDriver`'s own `persistence` default is
- *    `'auto'`, which in Node resolves to a file adapter at the *relative* path
- *    `.objectstack/data/memory-driver.json`. Every memory datasource therefore
- *    flushed its whole store into the server's CWD at teardown and reloaded it
- *    on the next boot — the opposite of what this driver id promises the
- *    operator who asks for it ("ephemeral, not real SQL", see
- *    `cli/src/utils/storage-driver.ts`), and why the ADR-0062 D1 federated-read
- *    acceptance read 2 rows on a clean checkout and 2×N on the Nth run (#4083).
- *  - **Every pool shared one destination.** See {@link scopeMemoryPersistence}.
- *
- * So: default to no persistence, honor the datasource's own `config` (dropped on
- * the floor entirely before — `initialData`/`strictMode` never reached the
- * driver), and scope the destination per datasource when an author *does* ask
- * for persistence without naming a path/key of their own.
- */
-function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unknown> {
-  const cfg = { ...((spec.config ?? {}) as Record<string, unknown>) };
-  for (const key of NON_MEMORY_CONFIG_KEYS) delete cfg[key];
-  if (cfg.persistence === undefined) return { ...cfg, persistence: false };
-  return { ...cfg, persistence: scopeMemoryPersistence(cfg.persistence, spec.name ?? 'default') };
-}
-
-/**
- * The file a `memory` datasource saves its data to, or `undefined` when it
- * saves to none. Read from the config the driver is built with, so the judge
- * of that file (`datasource-file-place.ts`) and the driver name the same one.
- */
-export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
-  return persistenceFile(buildMemoryConfig(spec).persistence);
-}
-
-/** The file a memory driver built with this `persistence` saves to, by the driver's own reading of it. */
-export function persistenceFile(persistence: unknown): string | undefined {
-  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
-    type?: unknown;
-    path?: unknown;
-    adapter?: unknown;
-  };
-  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
-  return typeof path === 'string' && path ? path : join('.objectstack', 'data', 'memory-driver.json');
 }
 
 /**

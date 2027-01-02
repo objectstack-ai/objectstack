@@ -30,6 +30,7 @@ import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata
 import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
 import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { designModeChangedElsewhere } from '../layout/designMode.js';
+import { sayOnAppPage, type AskClash } from './metadata-admin/liveMerge.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
@@ -372,13 +373,14 @@ export function useObjectViewViewCrud({
      * the list shows the saved body at once and keeps it until the saved views
      * have been read again ({@link handleDraftBarChange}). objectstack#39372 —
      * the publish is pinned to `source.pin`, the published row read when the
-     * view was first staged: when another admin published it since, nothing
-     * is written over theirs and it throws that reason. objectstack#45521 —
+     * view was first staged: what another admin published since is saved with
+     * it (ADR-0171 D5), and where both changed the same part nothing is written
+     * over theirs and it throws that reason. objectstack#45521 —
      * the body written is `source.body`, the view as its author wrote it with
      * what was changed, and a read-only package's view is written into that
      * package's customization.
      */
-    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource): Promise<void> => {
+    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource, askClash?: AskClash): Promise<void> => {
         const vid = view.id;
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
@@ -387,6 +389,8 @@ export function useObjectViewViewCrud({
                 metadataClient,
                 dataSource,
                 objectName,
+                askClash,
+                cameIn: (edit, saved, refused) => void sayOnAppPage('view', edit, saved, locale, refused),
             }, { noVersion: t('console.objectView.designMode.viewNotWritable') });
         } catch (err) {
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
@@ -398,7 +402,7 @@ export function useObjectViewViewCrud({
         setViewDraft(view);
         handleDraftBarChange();
         announceStagedViewSaved();
-    }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);
+    }, [metadataClient, dataSource, objectName, t, locale, setViewDraft, handleDraftBarChange]);
 
     /**
      * Create a new view: the Create View dialog's door and the view-config

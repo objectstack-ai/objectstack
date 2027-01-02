@@ -85,10 +85,12 @@ import {
 } from '../layout/designMode.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
 import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
+import { sayWhatCameIn } from './metadata-admin/LiveClashDialog.js';
+import type { AskClash } from './metadata-admin/liveMerge.js';
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
 import { reportHeldEdit } from './studio-design/metadataError.js';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { holdsTexts, readHeldTexts, splitStagedHeld, useHeldTextNote, useHeldTexts, writeHeldTexts } from './ownItemTexts.js';
+import { holdsTexts, readHeldTexts, splitStagedHeld, textsAsSaved, useHeldTextNote, useHeldTexts, writeHeldTexts } from './ownItemTexts.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
@@ -211,7 +213,9 @@ export interface ReportCommitTexts {
  * message, a draft that came to be pending since the selection, a body with
  * no version to declare the override at, a publish somebody else landed since
  * the report was opened (the publish is pinned to the row read then,
- * objectstack#39372: nothing is written over theirs).
+ * objectstack#39372: nothing is written over theirs) and that changed what the
+ * edit changed too, when `ctx.askClash` leaves it undecided: anything else of
+ * it is saved with the edit (ADR-0171 D5).
  */
 export async function commitStagedReport(
   name: string,
@@ -223,6 +227,7 @@ export async function commitStagedReport(
     texts: ReportCommitTexts;
     /** The designer's language, for the held line (`useMetadataLocale`). */
     locale?: SupportedLocale;
+    askClash?: AskClash;
   },
 ): Promise<DesignModeHeld | void> {
   const locale = ctx.locale ?? 'en-US';
@@ -243,6 +248,13 @@ export async function commitStagedReport(
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
   const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(own.doc, staged.target) : own.doc;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
+  const writeTexts =
+    stored && own.pending.size > 0
+      ? async (saved: Record<string, unknown>) => {
+          await writeHeldTexts(ctx.client, stored.packageId, stored, textsAsSaved(saved, own.pending, stored), ctx.texts);
+          emitMetadataRefresh();
+        }
+      : undefined;
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
   try {
     const target = await ensureInPlaceSaveTarget(staged.target, ctx.doors);
@@ -251,15 +263,15 @@ export async function commitStagedReport(
       emitMetadataRefresh();
       if (storesTextsOnly(plan, staged.authored, target.base)) return;
     }
-    if (stored && own.pending.size > 0) {
-      await writeHeldTexts(ctx.client, stored.packageId, stored, own.pending, ctx.texts);
-      emitMetadataRefresh();
-      if (JSON.stringify(own.doc) === JSON.stringify(staged.authored)) return;
-    }
+    if (writeTexts && JSON.stringify(own.doc) === JSON.stringify(staged.authored)) return await writeTexts(own.doc);
     outcome = await saveInPlace('report', name, body, target, {
       metadataClient: ctx.client as any,
       dataSource: (ctx.dataSource ?? null) as any,
       publishPin: inPlacePinFor(staged.target, target, staged.publishPin),
+      madeOn: staged.authored,
+      askClash: ctx.askClash,
+      cameIn: (edit, saved, refused) => sayWhatCameIn('report', edit, saved, locale, refused),
+      beforeWrite: writeTexts,
     });
   } catch (err) {
     // objectui#11583: a refused save is said with the door's message.
@@ -408,9 +420,9 @@ export function useReportInPageEdit({
     onSavedRef.current = onSaved;
   });
   const commit = React.useCallback(
-    async (staged: StagedReport): Promise<DesignModeHeld | void> => {
+    async (staged: StagedReport, askClash?: AskClash): Promise<DesignModeHeld | void> => {
       if (!client) throw new Error(texts.pendingDraft);
-      const held = await commitStagedReport(name, staged, { client, dataSource, doors, texts, locale });
+      const held = await commitStagedReport(name, staged, { client, dataSource, doors, texts, locale, askClash });
       // Held: nothing was written, so there is nothing new to read.
       if (held) return held;
       await Promise.resolve(onSavedRef.current?.()).catch(() => {});

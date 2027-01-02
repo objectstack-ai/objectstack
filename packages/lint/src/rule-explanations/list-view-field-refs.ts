@@ -72,9 +72,9 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'has no stored column. Nor may the related object be closed to the data API: with `enable.apiEnabled: false`, ' +
       'or an `enable.apiMethods` that lacks `list`, the server refuses the condition and the whole list with it, so ' +
       'open the object or filter on the bound object itself (not judged when that object is not in this stack). The list sends it as a condition on the related record, never as a dotted name, ' +
-      'so it holds in a board, a gallery, a map or a timeline as in a grid: it chooses records, and nothing ' +
+      'so it holds in a board, a gallery, a calendar, a map or a timeline as in a grid: it chooses records, and nothing ' +
       'draws it. Still refused where another reader sends the stored filter as it is written: in `userFilters`, ' +
-      'in a `calendar` view (its subscription feed), in a view of `sys_audit_log` (the audit log page), and in a ' +
+      'in a view of `sys_audit_log` (the audit log page), and in a ' +
       'view that a page of the same stack names, in the `dataSource.view` of a block other than `list-view`, in ' +
       'a related list\'s `parentDataSource` or in the page\'s `record`. The platform version to require is the ' +
       'one of a related column.',
@@ -298,7 +298,9 @@ export const LIST_VIEW_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
       'wrong set; declaring the dependency puts the object, and the field judgement with it, inside the ' +
       'closure.',
     LIST_VIEW_BINDING_SCOPE,
-    'To fix it, declare a dependency on the package that defines the object in the `dependencies` of ' +
+    'An object of the view\'s own package that is still a draft is refused under this id too, and the ' +
+      'message says so: publish the object before the view, or together with it.',
+    'To fix it for any other object, declare a dependency on the package that defines it in the `dependencies` of ' +
       'the written package\'s manifest, or bind the view to an object inside the closure; when the name ' +
       'is a typo, the verdict names the nearest object in reach. A write that names no package is ' +
       'judged against the whole collection instead (`list-view-object-unknown`), and `os validate`, ' +

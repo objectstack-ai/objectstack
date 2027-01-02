@@ -22,6 +22,7 @@
  */
 
 import { isDatasourceConnecting } from './connecting-datasources.js';
+import { staysForItsRecords } from './package-datasource-placement.js';
 
 /** Is this one of the platform's own packages? An author's package with this scope is refused at install and publish. */
 function isPlatformManifest(manifest: unknown): boolean {
@@ -82,7 +83,7 @@ export class UnservedPackageDefaults {
         .map((object) => object.name)
         .filter((object) => engine.registry.getObjectOwner(object)?.packageId === id
           && engine.resolveEffectiveDatasource(object) === undefined);
-      if (kept.length === 0) continue;
+      if (kept.length === 0 || staysForItsRecords(engine.registry, id)) continue;
       this.said.add(key);
       const exists = declared.has(name) || await isDatasource(name);
       const rest = kept.length - OBJECTS_NAMED;

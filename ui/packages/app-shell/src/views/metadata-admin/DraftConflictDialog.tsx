@@ -116,6 +116,21 @@
  *     discards that draft — it now holds the other writer's change — and the
  *     next Save's draft write, still pinned to the old receipt, is refused and
  *     asked about by rule 4.
+ * 11. [ADR-0171 D5] A load that hands `recordPublished` the document its
+ *     buffer was built from (`publishedBasis`) has each Save look first
+ *     whether another version is live. Then the two are put together by the
+ *     rules the commands merge by (`liveMerge.ts`), the draft and its publish
+ *     carry both, and a toast says what came in, also where the server
+ *     refuses the two together. Only what both changed is asked about
+ *     (`LiveClashDialog.tsx`), before anything is written: an author who goes
+ *     on editing leaves no draft behind. What is published after that look,
+ *     and refuses the Save's own publish, is put into the draft too, and the
+ *     publish is sent again. A draft that could be neither published nor
+ *     taken back holds what came in, and the next Save puts it together with
+ *     that; so it does with one that a person publishes later
+ *     (`savesDrafts`), where the toast comes with the draft. An item whose
+ *     draft was pending when it was read is saved as before: its buffer is
+ *     that draft, and rule 8 asks.
  */
 
 import * as React from 'react';
@@ -132,6 +147,7 @@ import {
 } from '@object-ui/components';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
+import { sayWhatCameIn, useLiveClash } from './LiveClashDialog.js';
 
 export {
   isPublishConflictKeptEditing,
@@ -140,6 +156,7 @@ export {
   draftReceiptVersion,
   draftPinOf,
   publishedPinOf,
+  publishedBasis,
   loadDraftPinSchemas,
   type DraftPinSchemas,
   isDraftReadRefused,
@@ -154,6 +171,7 @@ export {
   type DraftReadForSave,
   type DraftVersionGuardDeps,
   type DraftSaveGuard,
+  type PublishedBasis,
 } from './draftVersionGuard.js';
 import { DraftVersionGuard, heldDraftVersionOf, type DraftConflict, type DraftConflictChoice, type DraftSaveGuard } from './draftVersionGuard.js';
 
@@ -167,6 +185,7 @@ export function useDraftSaveGuard(client: Pick<MetadataClient, 'save'>, onReload
     conflict: DraftConflict;
     resolve: (choice: DraftConflictChoice) => void;
   } | null>(null);
+  const clash = useLiveClash(locale);
   const notSavedIn = (lang: string) => (conflict: DraftConflict) =>
     new Error(
       tFormat('engine.draftConflict.notSaved', lang, {
@@ -187,10 +206,16 @@ export function useDraftSaveGuard(client: Pick<MetadataClient, 'save'>, onReload
           }),
         reload: onReload,
         notSaved: notSavedIn(locale),
+        askClash: clash.ask,
       }),
   );
   React.useLayoutEffect(() => {
-    guard.bind({ client: () => client, reload: onReload, notSaved: notSavedIn(locale) });
+    guard.bind({
+      client: () => client,
+      reload: onReload,
+      notSaved: notSavedIn(locale),
+      cameIn: (type, buffer, saved, refused) => sayWhatCameIn(type, buffer, saved, locale, refused),
+    });
   });
   // objectstack#37440 — one function for the guard's life, as the guard's own
   // members are: a Save callback may name it among its dependencies.
@@ -213,7 +238,13 @@ export function useDraftSaveGuard(client: Pick<MetadataClient, 'save'>, onReload
     recordPublished: guard.recordPublished,
     publish: guard.publish,
     heldDraftVersion,
-    dialog: <DraftConflictDialog conflict={pending?.conflict ?? null} onChoose={choose} />,
+    liveBody: guard.liveBody,
+    dialog: (
+      <>
+        <DraftConflictDialog conflict={pending?.conflict ?? null} onChoose={choose} />
+        {clash.dialog}
+      </>
+    ),
   };
 }
 

@@ -149,13 +149,18 @@ export default defineStack({
 
   // Development-only plugins (loaded only with `os dev` / `os serve --dev`)
   devPlugins: [
+    {
+      name: 'com.example.dev-tools',
+      async init() {},
+      async start() {},
+    },
   ],
 });
 ```
 
 ### Plugin Loading Strategies
 
-The `plugins` array accepts multiple formats:
+The `plugins` and `devPlugins` arrays accept the same formats:
 
 | Format | Example | Description |
 |:-------|:--------|:------------|

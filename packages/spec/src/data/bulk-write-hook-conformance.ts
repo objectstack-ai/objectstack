@@ -130,14 +130,20 @@
  * second fetch" true in the one deployment shape where it would otherwise be
  * false N times over.
  *
- * **D7, amended (ADR-0058 Amendment II.4, #44793, ruling `8050479091`).** The
+ * **D7, amended (ADR-0058 Amendment II.4, #44793, ruling `8050479091`, and
+ * Amendment II.6, #47876, ruling `8294954573`).** The
  * read above is the hooks' read, and it stays one. Beside it, a predicate
  * write may read its matched rows once more, just before its statement, under
  * a row lock, in the transaction the write is in or in one opened for it.
- * That second read has three uses and no other:
+ * That second read has four uses and no other:
  *
  *  - it says which rows the statement writes, so `after*` hooks run for those
- *    rows only (#44389). Here it carries ids and feeds no hook, rule or value;
+ *    rows only (#44389). For a delete it carries ids and feeds no hook, rule or
+ *    value;
+ *  - when an `after*` hook hears an update, it carries whole rows, and they are
+ *    `previous` of the per-row `after*` dispatch, which `result` is composed
+ *    from (#47876). It feeds no rule and no stored value. It notes the roll-up
+ *    keys, as the read of ids does;
  *  - when the final payload stores an expression, it carries whole rows and
  *    the rest of the write uses them (#44793): the stored expressions, the
  *    home amounts, the row check, the validation rules, the roll-up keys, the
@@ -151,8 +157,9 @@
  * 500 ids the rows it keeps are among those of the first read, so it can drop a
  * row and can never add one (past that, and on a federated object, the
  * condition runs alone and writes a row that comes to match). It is one read
- * for the batch, never one for each row, and a payload that stores no
- * expression does not pay it. A write inside an open transaction, a caller's or
+ * for the batch, never one for each row, and a write that stores no expression
+ * and that no `after*` hook hears does not pay it. An `updateEach` entry that
+ * runs alone is a write of its own and pays its own. A write inside an open transaction, a caller's or
  * the unit the engine opens for a declared hook, holds the rows until that one
  * ends, so its blocking `after*` hooks run meanwhile. Where no row lock can be
  * held, the whole-row read is still taken, unlocked, which leaves the moment

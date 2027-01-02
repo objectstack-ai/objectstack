@@ -152,7 +152,9 @@ export const RLS_PREDICATE_UNENFORCEABLE_EXPLANATION: RuleExplanation = {
       'object as its target: see `os explain rls-predicate-membership-key-target` for what a membership key is.',
     'The lowerable subset is: `==` `!=` `>` `<` `>=` `<=`, `in`, `&&` `||` `!`, `== null` / `!= null`, and the ' +
       'string methods `startsWith` / `endsWith` / `contains` — over SINGLE-column field paths (ADR-0058 D2), ' +
-      'compared against a literal or a `current_user.*` value. Three traps in particular: (1) a function call — ' +
+      'compared against a literal or a `current_user.*` value. A yes/no field may also stand alone: `active` is ' +
+      '`active == true` and `!active` is `active == false`, so a record with no value there matches neither. A field ' +
+      'of any other type, and a field of an object that is not in this project, is refused there. Three traps in particular: (1) a function call — ' +
       '`size(record.tags) > 0`, `has(record.x)` — is correct in an object VALIDATION rule, which is INTERPRETED, ' +
       'and wrong here, where the predicate is COMPILED to a filter; write the null test as `field != null`. ' +
       '(2) A related-record path (`record.account.region`) is a join, which the compiler refuses by design ' +
@@ -416,7 +418,9 @@ export const SHARING_RULE_UNLOWERABLE_CONDITION_EXPLANATION: RuleExplanation = {
       'ternary or a related-record path — does not lower. The finding quotes the compiler\'s own refusal.',
     'The lowerable subset is: `==` `!=` `>` `<` `>=` `<=`, `in`, `&&` `||` `!`, `== null` / `!= null`, and the ' +
       'string methods `startsWith` / `endsWith` / `contains` — over SINGLE-column `record.<field>` paths ' +
-      '(ADR-0058 D2). Two traps in particular: `has(record.x)` is correct in an object VALIDATION rule, which is ' +
+      '(ADR-0058 D2). A yes/no field may also stand alone: `record.active` is `record.active == true` and ' +
+      '`!record.active` is `record.active == false`, so a record with no value there matches neither. A field of any ' +
+      'other type, and a field of an object that is not in this project, is refused there. Two traps in particular: `has(record.x)` is correct in an object VALIDATION rule, which is ' +
       'INTERPRETED, and wrong here, where the condition is COMPILED — write the null test as ' +
       '`record.x != null`; and a related-record path (`record.account.region`) is a join, which the compiler ' +
       'refuses by design (ADR-0055) — denormalise the value onto this object (a formula/rollup field) and test ' +

@@ -41,7 +41,7 @@ import { ManifestSchema, PluginEnginesSchema } from './manifest.zod';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PROTOCOL_MAJOR } from './protocol-version';
-import { ArtifactPackageSchema, ObjectStackDefinitionSchema } from '../stack.zod';
+import { ArtifactPackageSchema, defineStack, ObjectStackDefinitionSchema } from '../stack.zod';
 import { formatZodError } from '../shared/error-map.zod';
 
 /** A legal manifest, the shape every scaffold and example stamps. */
@@ -155,8 +155,9 @@ describe('the refusal reaches every door the measurement listed', () => {
   });
 
   it('through `devPlugins[]` — refused, with the refusal nested inside the union issue', () => {
-    // `devPlugins` is `z.union([ManifestSchema, z.string()])`: a manifest object
-    // carrying an unknown key now fails BOTH branches, so the top-level issue is
+    // `devPlugins` is a union of `ManifestSchema`, a string and a live entry (a
+    // runtime plugin or a stack definition): a manifest object carrying an
+    // unknown key fails EVERY branch, so the top-level issue is
     // `invalid_union` and the named refusal sits in its nested `errors`. Stated
     // here because it is what an author sees at this door: loud, but one level
     // deeper than the other doors (the state-machine row's known flattening
@@ -227,6 +228,52 @@ describe('the refusal reaches every door the measurement listed', () => {
   it('through `devPlugins[]` — the accept side is unmoved: a string entry and a legal manifest both parse', () => {
     expect(ObjectStackDefinitionSchema.safeParse({ manifest: legal(), devPlugins: ['some-dev-plugin'] }).success).toBe(true);
     expect(ObjectStackDefinitionSchema.safeParse({ manifest: legal(), devPlugins: [legal()] }).success).toBe(true);
+  });
+
+  it('through `devPlugins[]` — every form the plugin page documents parses, and is returned as written', () => {
+    class DevPlugin {
+      name = 'com.example.dev';
+      version = '1.0.0';
+      async init() {}
+      async start() {}
+    }
+    // Its own fields alone are a legal manifest; `init` is on the prototype.
+    class ManifestShapedPlugin {
+      id = 'com.example.dev-manifest-shaped';
+      name = 'Dev tools';
+      version = '1.0.0';
+      type = 'plugin' as const;
+      async init() {}
+      async start() {}
+    }
+    expect(ManifestSchema.safeParse(new ManifestShapedPlugin()).success).toBe(true);
+    const entries = [
+      new DevPlugin(),
+      new ManifestShapedPlugin(),
+      { name: 'com.example.dev-object', init: async () => {}, start: async () => {} },
+      '@example/dev-tools',
+      defineStack({ manifest: legal() }),
+    ];
+    // Through the door an author uses, so the entry types are checked too.
+    const stack = defineStack({ manifest: legal(), devPlugins: entries });
+    expect(stack.devPlugins).toHaveLength(entries.length);
+    // By identity: a copy of a class instance would have no `init` to call.
+    entries.forEach((entry, i) => expect(stack.devPlugins![i]).toBe(entry));
+  });
+
+  it('through `devPlugins[]` — an object that is neither a plugin nor a stack definition is still refused', () => {
+    const entries = [
+      { name: 'com.example.no-init' },
+      { ...legal(), init: 'not callable' },
+      { manifest: 'com.example.probe' },
+      42,
+      null,
+    ];
+    for (const entry of entries) {
+      const result = ObjectStackDefinitionSchema.safeParse({ manifest: legal(), devPlugins: [entry] });
+      expect(result.success, JSON.stringify(entry)).toBe(false);
+      expect(result.error!.issues.map((i) => [i.code, i.path])).toEqual([['invalid_union', ['devPlugins', 0]]]);
+    }
   });
 });
 

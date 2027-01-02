@@ -227,6 +227,13 @@ export interface RawActionParam {
    * Absent = always visible.
    */
   visible?: string | { dialect?: string; source?: string };
+  /**
+   * Conditions over what is entered in the dialog — the spec's
+   * `ActionParamSchema.visibleWhen` / `requiredWhen`. The param's own: the
+   * backing field's keys of the same names are not taken over.
+   */
+  visibleWhen?: string | { dialect?: string; source?: string };
+  requiredWhen?: string | { dialect?: string; source?: string };
 }
 
 /**
@@ -589,15 +596,15 @@ function normaliseOptions(
 }
 
 /**
- * Flatten a param `visible` predicate to a plain CEL string. The spec's
+ * Flatten a param's `visible` / `visibleWhen` / `requiredWhen` to a plain CEL string. The spec's
  * `ExpressionInputSchema` normalises the authored string into an
  * `{ dialect, source }` envelope, so unwrap `.source`; a raw string passes
  * through untouched. Empty / absent → `undefined` (always visible).
  */
-function normaliseVisible(visible: RawActionParam['visible']): string | undefined {
-  if (typeof visible === 'string') return visible || undefined;
-  if (visible && typeof visible === 'object' && typeof visible.source === 'string') {
-    return visible.source || undefined;
+function normalisePredicate(predicate: RawActionParam['visible']): string | undefined {
+  if (typeof predicate === 'string') return predicate || undefined;
+  if (predicate && typeof predicate === 'object' && typeof predicate.source === 'string') {
+    return predicate.source || undefined;
   }
   return undefined;
 }
@@ -746,7 +753,9 @@ export function resolveActionParam(
       placeholder: param.placeholder,
       helpText: authoredHelpText,
       defaultValue: rowDefault ?? param.defaultValue,
-      visible: normaliseVisible(param.visible),
+      visible: normalisePredicate(param.visible),
+      visibleWhen: normalisePredicate(param.visibleWhen),
+      requiredWhen: normalisePredicate(param.requiredWhen),
       // This output is built key by key, so an authored key that is not
       // copied here never reaches the dialog — which is how `carryOver` went
       // unhonoured until objectui#6246. Same line on the two branches below.
@@ -810,7 +819,9 @@ export function resolveActionParam(
       placeholder: param.placeholder,
       helpText: authoredHelpText,
       defaultValue: rowDefault ?? param.defaultValue,
-      visible: normaliseVisible(param.visible),
+      visible: normalisePredicate(param.visible),
+      visibleWhen: normalisePredicate(param.visibleWhen),
+      requiredWhen: normalisePredicate(param.requiredWhen),
       carryOver: param.carryOver,
       // Kept for parity; the dialog refuses an unresolved param before it
       // builds any widget, so nothing draws it.
@@ -983,7 +994,9 @@ export function resolveActionParam(
     // A served `help` key is not read.
     helpText: authoredHelpText ?? fieldHelpText(field),
     defaultValue: rowDefault ?? param.defaultValue ?? field.defaultValue,
-    visible: normaliseVisible(param.visible),
+    visible: normalisePredicate(param.visible),
+    visibleWhen: normalisePredicate(param.visibleWhen),
+    requiredWhen: normalisePredicate(param.requiredWhen),
     // A declaration of the PARAM, never inherited from the field.
     carryOver: param.carryOver,
     widget: inheritedWidget(param, field),

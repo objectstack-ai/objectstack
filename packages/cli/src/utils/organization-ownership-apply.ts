@@ -57,6 +57,7 @@ import {
   type SettledKind,
 } from './organization-ownership-settled-clones.js';
 import { describeSecurityPluginComposition, type SchemaMigrationComposition } from './schema-migration-plugins.js';
+import type { CelFilterFieldTypes } from '@objectstack/formula';
 import type { DeclaredSharingRuleSkip } from '@objectstack/plugin-sharing';
 
 /**
@@ -394,23 +395,26 @@ export interface DeclaredSharingRulesPort {
  * Judge each declared `sharing_rule` item as plugin-sharing's enforcement does
  * — through its own `translateDeclaredSharingRule`, never a copy of it — for
  * {@link DeclaredSharingRulesPort}: a nameless item is no rule to rename onto
- * and is left out.
+ * and is left out. `fieldsOf` answers an object's declared columns, by which a
+ * yes/no field may stand alone in a condition, as that enforcement reads them.
  */
 export async function judgeDeclaredSharingRules(
   items: readonly unknown[],
+  fieldsOf?: (object: string) => CelFilterFieldTypes | undefined,
 ): Promise<Array<{ name: string; refused: string | null; packageId: string | null; object: string | null; active: boolean }>> {
   const { translateDeclaredSharingRule } = await import('@objectstack/plugin-sharing');
   const out: Awaited<ReturnType<typeof judgeDeclaredSharingRules>> = [];
   for (const item of items) {
     const name = (item as { name?: unknown } | null)?.name;
     if (typeof name !== 'string' || name === '') continue;
-    const { skip } = translateDeclaredSharingRule(item);
+    const object = text((item as { object?: unknown }).object);
+    const { skip } = translateDeclaredSharingRule(item, object === null ? undefined : fieldsOf?.(object));
     const packageId = (item as { _packageId?: unknown })._packageId;
     out.push({
       name,
       refused: skip ? describeDeclaredRuleSkip(skip) : null,
       packageId: typeof packageId === 'string' && packageId ? packageId : null,
-      object: text((item as { object?: unknown }).object),
+      object,
       active: (item as { active?: unknown }).active !== false,
     });
   }

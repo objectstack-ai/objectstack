@@ -40,7 +40,8 @@
  * Any other write of ONE row that was read before: nothing. Its statement
  * compares the links with that read ({@link ParentMovingWrite.compare}). A row
  * that another save moved is not found by it, and only then is the read above
- * made and the write sent again.
+ * made and the write sent again. [#47876] An update by condition whose `after*`
+ * hooks had the row read takes the keys from the read those hooks cost anyway.
  *
  * An update by condition of several rows, and a delete by condition of them:
  * the read of the foreign keys they made before is made under the lock instead,
