@@ -60,7 +60,7 @@ export * from './sharing-service.js';
 export * from './rls-membership-resolver.js';
 // [ADR-0142 D1/D2] The ownership-queue service (registered as `ownership-queue`, never `queue`).
 export * from './ownership-queue-service.js';
-// [ADR-0117 D6] Who holds a position, by company (registered as `position-company-holders`).
+// [#48182] Who holds a position, by company (registered as `position-company-holders`).
 export * from './position-company-holders-service.js';
 // [ADR-0157 D1/D2] The working-calendar service (registered as `work-calendar`).
 export * from './work-calendar-service.js';

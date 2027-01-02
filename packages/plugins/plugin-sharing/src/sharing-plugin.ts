@@ -1069,7 +1069,7 @@ export class SharingServicePlugin implements Plugin {
       logger: ctx.logger as any,
     });
     ctx.registerService(OWNERSHIP_QUEUE_SERVICE, this.queues);
-    // [ADR-0117 D6] Who holds a position in which company, for a notification
+    // [#48182] Who holds a position in which company, for a notification
     // kept within the company of its record. The engine is resolved at use.
     ctx.registerService(POSITION_COMPANY_HOLDERS_SERVICE, positionCompanyHoldersService(() => {
       if (this.engine) return this.engine;

@@ -3,7 +3,7 @@
 /**
  * @objectstack/spec/contracts/position-company-holders-service
  *
- * [ADR-0117 D6] Who holds a position, by the company each holder is reached in:
+ * [#48182] Who holds a position, by the company each holder is reached in:
  * the one reading behind "only within the record's company". A sharing rule
  * asks it (`sharedWith.withinRecordCompany`), and so does a flow's `notify`
  * step with the key of the same name. `@objectstack/plugin-sharing` implements
@@ -24,10 +24,10 @@ export interface PositionCompanyHolders {
   readonly anybody: ReadonlySet<string>;
   /**
    * Who is reached for a record marked with `company`: the holders one of whose
-   * posts is at it, inside it or above it. A record marked with nothing, or with
-   * something that is no company of the organization, is the group's: the holders
-   * at the top of the group answer, and nobody where no unit stands above the
-   * companies.
+   * posts is at it, inside it or above it. A record marked with the top of a
+   * group goes to the holders at that unit alone. One marked with nothing, or
+   * with something that is neither, goes to the holders at the top of any group,
+   * and to nobody where no unit stands above the companies.
    */
   of(company: unknown): ReadonlySet<string>;
 }

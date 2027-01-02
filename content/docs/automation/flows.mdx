@@ -671,7 +671,8 @@ message to the company of the record, as the option of the same name does on a
 - **Who is told.** The holders whose post is in that company, in one of its departments, or
   above it, the top of the group included. Somebody with two such posts gets one message. A
   record marked with no company tells the holders at the top of the group, and nobody
-  where no unit stands above the companies. With fewer than two companies the key
+  where no unit stands above the companies. One marked with the top of a group tells the
+  holders at that unit alone. With fewer than two companies the key
   changes nothing.
 - **Which record.** The one `sourceObject` and `sourceId` name, else the one that started
   the run. Its company is read as it is stored when the step runs. The step fails and sends
@@ -681,7 +682,8 @@ message to the company of the record, as the option of the same name does on a
   fails when an expression evaluates to one. Notify the others from a step of their own.
 - **Nobody found is no failure.** The step succeeds and its output says `delivered: 0` and
   `enqueued: 0`. Without `@objectstack/plugin-sharing`, which reads who holds a position in
-  which company, such a step reaches nobody, and the server log says so.
+  which company, or when that reading fails, such a step reaches nobody, and the server
+  log says so.
 
 In the flow designer it is **Only within the record's company**.
 

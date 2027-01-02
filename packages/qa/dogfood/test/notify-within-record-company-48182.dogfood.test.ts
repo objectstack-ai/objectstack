@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [#48182, ADR-0117 D6] A flow tells the holders of a position about a new
+// [#48182] A flow tells the holders of a position about a new
 // record, only within that record's company, on a real boot: records created
 // over REST, the inbox rows each person gets, and the stored notification.
 //

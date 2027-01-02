@@ -1360,7 +1360,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 };
             }
 
-            // [ADR-0117 D6] Read before anything is sent or counted: a step that
+            // [#48182] Read before anything is sent or counted: a step that
             // cannot tell the company sends nothing and fails.
             const recordCompany = cfg.withinRecordCompany
                 ? await companyOfNotifiedRecord(getData(), cfg, { object: sourceObject, id: sourceId.value }, trigger)

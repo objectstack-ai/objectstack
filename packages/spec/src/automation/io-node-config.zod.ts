@@ -700,7 +700,7 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
       + 'name `email` mails nobody, and its computed recipients go to the messaging service as before.',
     ),
   /**
-   * [ADR-0117 D6] Keep a position to the company of the record: the key a
+   * [#48182] Keep a position to the company of the record: the key a
    * sharing rule has as `sharedWith.withinRecordCompany`, answered by the same
    * reading. Refused below beside any written recipient that is no position.
    */
@@ -711,8 +711,8 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
       + 'the group included. The record is the one `sourceObject` and `sourceId` name, or, with neither written, the '
       + 'one that started the run; the step fails, and sends nothing, when there is no such record or it no longer '
       + 'exists. A record marked with no company goes to the holders at the top of the group, and to nobody where no '
-      + 'unit stands above the companies. Off by default: every holder of the position, whatever company they work in. '
-      + 'It changes nothing in an organization with fewer than two companies',
+      + 'unit stands above the companies; one marked with the top of a group goes to the holders at that unit alone. Off by default: every holder of the position, whatever company they work in. '
+      + 'It changes nothing in an organization with fewer than two companies.',
     ),
   /**
    * Inline notification title — the NON-localizable content path, and a
@@ -879,7 +879,7 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
       });
     }
   }
-  // [ADR-0117 D6] The key reads the unit a post is held at, and only a position
+  // [#48182] The key reads the unit a post is held at, and only a position
   // is held at one. Beside anything else `true` would say something the step does
   // not do, so it is refused. `false` is what the designer's switch writes when
   // it is turned off again, and is true of every recipient. What an envelope

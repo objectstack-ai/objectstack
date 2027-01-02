@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0117 D6] `notify.withinRecordCompany`: the company that decides which
+ * [#48182] `notify.withinRecordCompany`: the company that decides which
  * holders of a `position:NAME` recipient a notification goes to.
  *
  * It is the company of ONE record: the one the step names with `sourceObject`

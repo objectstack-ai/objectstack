@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-/** `notify.withinRecordCompany` counts beside positions alone (ADR-0117 D6). */
+/** `notify.withinRecordCompany` counts beside positions alone. */
 
 import { describe, expect, it } from 'vitest';
 import { NotifyConfigSchema } from './io-node-config.zod.js';
