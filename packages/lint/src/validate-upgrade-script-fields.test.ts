@@ -64,6 +64,18 @@ describe('validateUpgradeScriptFields', () => {
       .toEqual(['unknown-field crm_invoice.gone']);
   });
 
+  it('counts every row with `*`, and takes the field of a path to sort by', () => {
+    expect(judge(`await ctx.api.object('crm_invoice').aggregate({ aggregations: [{ function: 'count', field: '*', alias: 'n' }] });
+      await ctx.api.object('crm_invoice').find({ orderBy: [{ field: 'amount.part' }] });`)).toEqual([]);
+    expect(judge("await ctx.api.object('crm_invoice').find({ orderBy: [{ field: 'gone.part' }] });")).toEqual(['unknown-field crm_invoice.gone']);
+  });
+
+  it('ends on a value that refers to itself', () => {
+    expect(judge(`var q = q || { where: { gone: 1 } }; await ctx.api.object('crm_invoice').find(q);
+      const w = [{ data: { lost: 1 } }]; w.push(...w); await ctx.api.object('crm_invoice').updateEach(w);`))
+      .toEqual(['unknown-field crm_invoice.gone', 'unknown-field crm_invoice.lost']);
+  });
+
   it('leaves alone what it cannot know', () => {
     expect(judge(`const key = pick(); const where = {}; where.gone = 1;
       await ctx.api.object('crm_invoice').find({ where: { [key]: 1, crm_order: { gone: 1 } } });

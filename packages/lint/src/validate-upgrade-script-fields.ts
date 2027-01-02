@@ -141,10 +141,19 @@ function readCalls(source: string): { calls: ScriptCall[]; failure?: string } {
     const value = node && settle(node);
     return value && (tsc.isStringLiteral(value) || tsc.isNoSubstitutionTemplateLiteral(value)) ? value.text : undefined;
   };
+  /** `read` of `value`, or nothing when it is being read already: `var q = q || {}`, `list.push(...list)`. */
+  const inside = new Set<ts.Node>();
+  const unlessInside = <T>(value: ts.Node, read: () => T[]): T[] => {
+    if (inside.has(value)) return [];
+    inside.add(value);
+    try { return read(); } finally { inside.delete(value); }
+  };
   /** The values `node` may have: both sides of a choice. */
   const choices = (node: ts.Node | undefined): ts.Expression[] => {
     const value = node && settle(node);
-    if (!value) return [];
+    return value ? unlessInside(value, () => choicesOf(value)) : [];
+  };
+  const choicesOf = (value: ts.Expression): ts.Expression[] => {
     if (tsc.isConditionalExpression(value)) return [...choices(value.whenTrue), ...choices(value.whenFalse)];
     if (tsc.isBinaryExpression(value)) {
       const op = value.operatorToken.kind;
@@ -168,13 +177,16 @@ function readCalls(source: string): { calls: ScriptCall[]; failure?: string } {
   /** The entries of every list `node` may be; what is pushed onto one counts. */
   const entries = (node: ts.Node | undefined): ts.Node[] =>
     choices(node).flatMap((value) => (!tsc.isArrayLiteralExpression(value) ? []
-      : [...value.elements, ...(pushed.get(value) ?? [])].flatMap((e) => (tsc.isSpreadElement(e) ? entries(e.expression) : [e]))));
+      : unlessInside(value, () => [...value.elements, ...(pushed.get(value) ?? [])]
+        .flatMap((e) => (tsc.isSpreadElement(e) ? entries(e.expression) : [e])))));
   const texts = (nodes: ts.Node[]): string[] => nodes.map(textOf).filter((text): text is string => text !== undefined);
 
+  /** A path reaches the driver whole; its first part is the field. */
+  const headOf = (path: string): string => path.split('.')[0];
   const conditionFields = (node: ts.Node | undefined): string[] => members(node).flatMap(({ key, value }) => {
     if (key === '$and' || key === '$or') return entries(value).flatMap(conditionFields);
     if (key === '$not') return conditionFields(value);
-    return key.startsWith('$') ? [] : [key.split('.')[0]];
+    return key.startsWith('$') ? [] : [headOf(key)];
   });
   const named = (node: ts.Node | undefined): string[] => members(node).map(({ key }) => key);
 
@@ -185,11 +197,12 @@ function readCalls(source: string): { calls: ScriptCall[]; failure?: string } {
       ? [
         ...under(query, 'groupBy').flatMap(entries).flatMap((e) => texts([e, ...under(e, 'field')])),
         ...under(query, 'aggregations').flatMap(entries)
-          .flatMap((e) => [...texts(under(e, 'field')), ...under(e, 'filter').flatMap(conditionFields)]),
+          // `*` in a count is every row, and no field.
+          .flatMap((e) => [...texts(under(e, 'field')).filter((f) => f !== '*'), ...under(e, 'filter').flatMap(conditionFields)]),
       ]
       : [
         ...under(query, 'fields').flatMap((list) => texts(entries(list))),
-        ...under(query, 'orderBy').flatMap(entries).flatMap((e) => texts(under(e, 'field'))),
+        ...under(query, 'orderBy').flatMap(entries).flatMap((e) => texts(under(e, 'field')).map(headOf)),
         ...under(query, 'expand').flatMap(named),
       ]),
   ];

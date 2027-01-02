@@ -42,7 +42,7 @@
  *  - `allowSandboxedJs` — every sandboxed JavaScript body (`language: 'js'`):
  *    a `hooks[].body`, an `actions[].body` on a `type: 'script'` action (the
  *    only type the runtime runs a body for; top-level and embedded on
- *    `objects[].actions`) and a `jobs[].body`. A body wins over `handler`, as
+ *    `objects[].actions`), a `jobs[].body` and an `upgradeScripts[].body`. A body wins over `handler`, as
  *    at bind, so a hook or job is judged by its body when it has one. An
  *    expression body (`language: 'expression'`) is a pure formula: neither
  *    code dimension reads it.
@@ -481,6 +481,19 @@ export function judgeRestrictionProfile(
             message: `A background job with no \`body\` runs its \`handler\`, which is code, and ${CODE_OFF}.`,
           });
         }
+      });
+    }
+
+    // ── upgrade scripts: sandboxed JS in every form, and no schedule: an upgrade starts them ──
+    if (Array.isArray(bag.upgradeScripts) && !profile.allowSandboxedJs) {
+      bag.upgradeScripts.forEach((script, i) => {
+        if (bodyLanguage(script) !== 'js') return;
+        rows.push({
+          rule: 'allowSandboxedJs',
+          where: `upgrade script '${nameOf(script, `upgradeScripts[${i}]`)}'`,
+          path: `${at}upgradeScripts[${i}]`,
+          message: `An upgrade script's \`body\` is sandboxed JavaScript, and ${SANDBOX_OFF}.`,
+        });
       });
     }
 

@@ -180,7 +180,7 @@ export const RestrictionProfileSchema = lazySchema(() => strictObject(
     allowSandboxedJs: z
       .boolean()
       .describe(
-        "Whether a sandboxed JavaScript body (language 'js') is allowed on hooks, actions and jobs; "
+        "Whether a sandboxed JavaScript body (language 'js') is allowed on hooks, actions, jobs and upgrade scripts; "
         + 'expression bodies are governed by neither this key nor allowCode',
       ),
 
