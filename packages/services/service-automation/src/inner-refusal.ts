@@ -159,6 +159,9 @@ export function declaresRefusal(err: unknown): boolean {
  *    a new returned failure too, and carries the members its LAST failed
  *    attempt's throw carried (`readCarriedRefusal`), so a retry ladder reports
  *    the last attempt's refusal and never an earlier one's.
+ *  - A `try_catch` WITH a catch region handles the failure, so the run carries
+ *    none; it binds the last failed attempt's members to the catch region's
+ *    `$error` instead, under the same names.
  *  - A `try_catch` whose CATCH region itself fails (#27876) re-words the
  *    handler's failure the same way, and carries the members the CATCH
  *    region's throw carried (`readCarriedRefusal`): the refusal the handler

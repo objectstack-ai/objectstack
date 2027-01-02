@@ -1626,8 +1626,8 @@ export class SummariesAndExpansionFacet {
     // [objectstack#42686] Concurrent only outside a transaction. Every group's
     // `find` runs on the caller's context, so inside a unit of work each one
     // carries the same transaction handle to the driver — and a driver may not
-    // take two operations on one handle at once (MongoDB refuses parallel
-    // operations inside one transaction's ClientSession). Each group catches
+    // take two operations on one handle at once (the MongoDB
+    // driver, removed in 19.2, could not). Each group catches
     // its own failure below, so that refusal would not surface: the expansion
     // would silently fall back to bare ids. Inside a transaction the groups are
     // read one after another, as before #42686; outside one they overlap. The
@@ -1701,7 +1701,7 @@ export class SummariesAndExpansionFacet {
         //
         // Only a driver that honours a projection exactly could ever show this —
         // `SqlDriver` emits `builder.select(query.fields)` verbatim, while
-        // `InMemoryDriver.projectFields` force-adds `id` to every projection,
+        // the in-memory driver of the time force-added `id` to every projection,
         // which is why mock/in-memory suites could not reach the defect and a
         // better-sqlite3 QA run (#7463) could.
         const nestedFields = Array.isArray(nestedAST.fields) && nestedAST.fields.length > 0

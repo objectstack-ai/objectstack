@@ -4092,9 +4092,9 @@ const ar = {
       emailLabel: "البريد الإلكتروني",
       emailPlaceholder: "name@example.com",
       passwordLabel: "كلمة المرور",
-      passwordPlaceholder: "إنشاء كلمة مرور ({min} أحرف على الأقل)",
+      passwordPlaceholder: "{min} أحرف على الأقل",
       confirmPasswordLabel: "تأكيد كلمة المرور",
-      confirmPasswordPlaceholder: "أكّد كلمة المرور",
+      confirmPasswordPlaceholder: "أعد إدخالها",
       passwordMismatchError: "كلمتا المرور غير متطابقتين",
       passwordTooShortError: "يجب أن تتكون كلمة المرور من {min} أحرف على الأقل",
       nameRequiredError: 'أدخل اسمك',
@@ -4269,6 +4269,7 @@ const ar = {
     shell: {
       tenantHostHint: "تسجل الدخول إلى هذا النظام",
       poweredBy: "مدعوم بـ ObjectStack",
+      poweredByProduct: "مدعوم بـ {{product}}",
     },
     layout: {
       headline: "أنشئ تطبيقات أعمال قوية بسرعة أكبر.",

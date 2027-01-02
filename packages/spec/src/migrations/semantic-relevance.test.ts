@@ -205,6 +205,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:optional-value-as-function-argument-refused':
     ['objects', 'objectExtensions', 'actions', 'apps', 'forms', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
+  '19:owning-company-filled-at-first-owner': ['objects'],
   '19:package-run-resolves-the-whole-artifact':
     ['apps', 'actions', 'objects', 'data', 'knowledgeSources', 'agents', 'mappings'],
   '19:package-scheduled-work-runs-by-default': ['jobs', 'flows'],

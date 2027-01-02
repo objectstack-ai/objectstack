@@ -337,7 +337,7 @@ function twinMember(twin: unknown, index: number): unknown {
 
 /**
  * A plain object — filter STRUCTURE rather than a comparand. Same
- * classification the #5869 gate and `driver-memory`'s own gate make: a `Date`
+ * classification the #5869 gate makes: a `Date`
  * is a comparand even though `typeof` calls it an object.
  */
 function isFilterNode(value: unknown): value is Record<string, unknown> {

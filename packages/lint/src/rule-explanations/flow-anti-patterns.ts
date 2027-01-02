@@ -55,7 +55,7 @@ export const FLOW_MULTI_WRITE_UNFILTERED_EXPLANATION: RuleExplanation = {
   covers: 'when a bulk write is bounded by nothing',
   paragraphs: [
     'A filter carries no condition when the key is absent, when it is `{}`, or when the Filter Protocol\'s ' +
-      'identity reduction (the one the SQL, MongoDB and memory drivers execute) resolves it to true, such as ' +
+      'identity reduction (the one the SQL drivers execute) resolves it to true, such as ' +
       '`{ $and: [] }`; a filter the reduction cannot resolve is not reported. Only `multi: true` itself ' +
       'declares bulk intent: a `multi: \'true\'` string is refused by the parse.',
     'The worked example is examples/app-showcase `showcase_inquiry_purge`, whose bulk delete is bounded by ' +

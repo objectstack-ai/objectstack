@@ -611,6 +611,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'master-detail-total-field-requires-amount-field',
       'object-ownership-business-unit-retired',
       'option-label-four-more-positions-refused',
+      'owning-company-filled-at-first-owner',
       'private-object-unit-owned-refused',
       'private-object-without-owner-refused',
       'seal-default-chain-column-refused',

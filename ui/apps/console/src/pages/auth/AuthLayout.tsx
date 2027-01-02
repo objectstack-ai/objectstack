@@ -54,15 +54,23 @@ export interface AuthLayoutProps {
   children: ReactNode;
   /**
    * Optional max-width on the form column (default `sm`, 384 px): `base` is
-   * the 400 px column the login page draws, `md` is 448 px.
+   * the 400 px column the login page draws, `md` is 448 px, and `split` is
+   * `md` that widens to 880 px from `lg` up, for a two-column card.
    */
-  formWidth?: 'sm' | 'base' | 'md';
+  formWidth?: 'sm' | 'base' | 'md' | 'split';
+  /**
+   * Draw neither the brand row above the card nor the "Powered by" line below
+   * it: the page leads with something else and names the product in its own
+   * footer (`AuthFooter`'s `showPoweredBy`). Default false.
+   */
+  hideBrand?: boolean;
 }
 
 const FORM_WIDTH_CLASS: Record<NonNullable<AuthLayoutProps['formWidth']>, string> = {
   sm: 'max-w-sm',
   base: 'max-w-[400px]',
   md: 'max-w-md',
+  split: 'max-w-md lg:max-w-[880px]',
 };
 
 function isCanonicalCloudHost(host: string): boolean {
@@ -124,7 +132,7 @@ function BrandMark() {
   );
 }
 
-export function AuthLayout({ children, formWidth = 'sm' }: AuthLayoutProps) {
+export function AuthLayout({ children, formWidth = 'sm', hideBrand = false }: AuthLayoutProps) {
   const { t } = useObjectTranslation();
   const widthCls = FORM_WIDTH_CLASS[formWidth];
 
@@ -133,7 +141,7 @@ export function AuthLayout({ children, formWidth = 'sm' }: AuthLayoutProps) {
   // The Community edition carries the default wordmark and says what it is
   // built on; a runtime that pushed its own `branding.productName` (Cloud,
   // Enterprise, a cloud-connected workspace) keeps its single brand line.
-  const showPoweredBy = isDefaultProductName();
+  const showPoweredBy = !hideBrand && isDefaultProductName();
   const brandPrimary = authBrandPrimary(getServedBrandColor());
 
   useEffect(() => {
@@ -172,7 +180,7 @@ export function AuthLayout({ children, formWidth = 'sm' }: AuthLayoutProps) {
       </div>
 
       <div className={cn('flex w-full flex-col gap-5', widthCls)}>
-        <BrandMark />
+        {hideBrand ? null : <BrandMark />}
         {showHostPill ? (
           <div className="flex justify-center">
             <span

@@ -2757,7 +2757,9 @@ export class ActionRunner {
     // user dismiss the value before copying it. The reveal dialog itself
     // requires explicit acknowledgement; we await it here so refreshAfter
     // / chain steps don't fire until the user closes the dialog.
-    const hasResultDialog = !!(action.resultDialog && result.success);
+    // A `handedOff` success has no result to reveal: its flow ended refused,
+    // or is paused or waiting, so the dialog would open empty.
+    const hasResultDialog = !!(action.resultDialog && result.success && !result.handedOff);
 
     // The caller shows the success on a surface of its own: it is handed what
     // the toast below would have said, and no success toast is raised.

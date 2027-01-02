@@ -564,11 +564,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "소속 회사 출처",
-        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 플로우나 훅이 시스템으로 만드는 레코드는 소유자의 회사보다 먼저 그 실행을 일으킨 레코드의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+        helpText: "레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 플로우나 훅이 시스템으로 만드는 레코드는 소유자의 회사보다 먼저 그 실행을 일으킨 레코드의 회사를 따릅니다. 레코드를 만들 때 읽고, 회사가 없는 레코드에 업데이트로 소유자가 지정될 때 다시 읽습니다."
       },
       "owningCompany.inheritFrom": {
         label: "조회 필드",
-        helpText: "이 객체의 조회 필드 이름을 확인할 순서대로 나열합니다. 값이 있고 그 레코드에 회사가 있는 첫 번째 필드의 회사가 새 레코드에 들어갑니다."
+        helpText: "이 객체의 조회 필드 이름을 확인할 순서대로 나열합니다. 값이 있고 그 레코드에 회사가 있는 첫 번째 필드의 회사가 레코드에 들어갑니다."
       },
       sharingModel: {
         label: "공유 모델",
@@ -960,6 +960,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "currencyConfig.defaultCurrency": {
         label: "기본 통화",
         helpText: "fixed 모드 필드의 단일 통화로, 세 글자 ISO 4217 코드(예: USD, EUR)입니다. fixed 모드에서 필수이며 자동으로 채워지지 않습니다. dynamic 모드에서는 읽지 않고, record 모드에서는 거부됩니다."
+      },
+      "currencyConfig.maxDecimals": {
+        label: "통화보다 많은 소수 자릿수",
+        helpText: "금액의 소수 자릿수가 통화의 자릿수(USD 2, JPY 0, KWD 3)보다 많을 때의 처리입니다. 선언하지 않으면 서버는 보낸 값을 그대로 저장하고, 콘솔은 자릿수를 줄이도록 요청합니다. 수식 필드와 계산 필드에는 설정할 수 없습니다.",
+        options: {
+          currency: "거부 — 모든 쓰기",
+          any: "허용 — 예: 단가"
+        }
       },
       step: {
         label: "단계",

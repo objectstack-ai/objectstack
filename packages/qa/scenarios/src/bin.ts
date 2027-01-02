@@ -35,7 +35,7 @@ Commands:
   run [flags]   run the scenario cards end to end and write one run record per card
                 (the flags of run-scenarios: --only, --modes, --driver, --cards, --out, …;
                 see the package README, "Running from npm"); over the questions of a
-                real app: run --cards DIR --modes ask --driver recorded:FILE
+                real app: run --cards DIR --modes ask --template dist/objectstack.json
                 (README, "The questions of a real app")
   summary [--card ID[,ID]] [--mode M[,M]] <record.json|dir>…
                 read run records (a directory at every depth) and print one markdown

@@ -151,7 +151,7 @@ absent: the schema keeps a tombstone for each, so a query still carrying one is
   distinct query as not countable and silently degraded `total`/`hasMore` to a
   page-local estimate while still returning duplicate rows. `QueryBuilder.distinct()`
   was removed with it, and the count suppression is gone (`total` is truthful
-  again). For unique values of one column use the SQL/memory drivers'
+  again). For unique values of one column use the SQL drivers'
   `distinct(object, field)` door; for unique combinations, `groupBy`; for a
   deduplicated count, the `count_distinct` aggregation.
 
@@ -223,8 +223,8 @@ single-valued relation on a read verb in each of these cases:
 - a related read that a middleware answers itself (or adds rows to after the driver call).
 
 A driver that compiles no subquery is not one of those cases. The SQL drivers compile it
-and the in-memory driver evaluates it in process; each declares the
-`DriverCapabilities.readableIdsLeaf` bit. On a driver without it (MongoDB, OData), a
+and declare the
+`DriverCapabilities.readableIdsLeaf` bit. On a driver without it (OData), a
 single-valued relation condition on a read verb is refused before anything is planned or
 read, `INVALID_FILTER` / 400, naming the driver and the two-step route below. A
 multi-valued relation and `update` / `delete` keep the capped id read there. An analytics
@@ -734,8 +734,8 @@ Where it works:
 | Database | How |
 | :--- | :--- |
 | PostgreSQL, MySQL, SQLite, local Turso, as the default datasource | The row is locked |
-| Remote Turso, the in-memory driver, an object on another datasource with no transaction of its own open, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another writer moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
-| MongoDB, SQL Server, Oracle, OData | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
+| Remote Turso, an object on another datasource with no transaction of its own open, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another writer moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
+| SQL Server, Oracle, OData | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
 
 #### Where the row is not locked
 
@@ -770,13 +770,6 @@ wait for each other. When many transactions change one row of it at once, most o
 get `409 CONCURRENT_UPDATE`. In a hook, catch it and repeat the call: thrown on, it undoes
 the write the hook belongs to. The update of a business object there is refused, as every
 write to another datasource inside a transaction is.
-
-The in-memory driver does not keep the transactions of callers apart: one that is undone takes
-back what every caller wrote since it began, their increments included. The engine opens one
-itself around an update when an app's metadata declares a `beforeUpdate` hook on the object, or
-an `afterUpdate` hook that is not `async` and aborts on an error (the default), or that carries
-a condition. A caller opens one with `transaction()`. In each case callers at the same time can
-be served more than there is: test that case on a database.
 
 Like `expect`, `increment` is in-process only: hooks, actions and plugins can pass it, and no
 REST body can set it.

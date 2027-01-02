@@ -419,143 +419,65 @@ export type ExternalDatasourceSettingsParsed = z.infer<typeof ExternalDatasource
 
 /**
  * Refusal for the contradictory pair "`external.credentialsRef` bound + a
- * mongo `config.url` whose userinfo names NO user" (commit d491625c1) — the
- * "absence must be loud" half of commit 90a12fb18's bound-secret injection,
- * refused at the one door that sees both halves at once.
+ * mongo `config.url` whose userinfo names NO user" (commit d491625c1): with
+ * `url` present the discrete `username` is superseded, so a bound secret has no
+ * username to go with and is never used. Refused at the one door that sees both
+ * halves at once.
  *
- * Why the pair cannot work as written, all measured (for commit d491625c1 and
- * re-verified against `buildMongoAuth` in service-datasource's driver
- * factory): `MongoClient` credentials need a username as well as a password,
- * and with `url` present the discrete `username` field is ignored
- * (`MongoConfigSchema.url` supersedes it), so the only place the username can
- * come from is the URL's own userinfo. The bound secret is therefore injected
- * only when the URL names a user; on a user-less URL the binding is a silent
- * no-op — the datasource connects anonymously and the operator is told
- * nothing. Injecting anyway is worse, not better: measured on mongodb@7.5.0,
- * a user-less URL carries NO credentials at all, while the same URL with
- * `auth: { username: '', password: BOUND }` carries `credentials{username:''}`
- * — fabricating an empty username converts a datasource that connects today
- * into a guaranteed handshake failure. And refusing at CONNECT would
- * contradict `MongoConfigSchema.url`'s published contract ("bind the secret …
- * and it is injected at connect time") while planting a per-branch asymmetry
- * inside the factory — the defect class commit 90a12fb18 closed for mongo. Hence this door.
+ * MongoDB is not opened since 19.2, so no username repairs the pair. The
+ * sentence therefore names the two things an author can still do: move the
+ * data, or drop the binding from a row that is only kept.
  *
- * Scope fences, each deliberate (the triage's, as commit d491625c1 landed them):
+ * Scope fences:
  *
- *  - **mongo arm ONLY** (judged through {@link resolveDriverId}, so a stored
- *    legacy `driver: 'mongo'` row is judged identically to `'mongodb'` — the
- *    same alias mechanism commit 24206416a's read-path redaction uses). The postgres
- *    arm injects on a user-less DSN by a different, measured mechanism
- *    (commit 096106522: `pg` sends a password only when the server asks) and is NOT
- *    assumed to share this defect.
+ *  - **mongo arm ONLY**, judged through {@link resolveDriverId}, so a stored
+ *    legacy `driver: 'mongo'` row is judged identically to `'mongodb'`. The
+ *    postgres arm injects on a user-less DSN (commit 096106522: `pg` sends a
+ *    password only when the server asks) and does not share this defect.
  *  - **"names no user" means {@link urlUserinfoUsername} answers
  *    `undefined`** — no userinfo at all. The present-but-empty forms
- *    (`mongodb://@h/db`, `mongodb://:p@h/db` — the accessor answers `''`)
- *    already throw in `MongoClient` itself (`MongoParseError: URI contained
- *    empty userinfo section`, measured), so only the `undefined` case is
- *    silent and only it is refused here.
+ *    (`mongodb://@h/db`, `mongodb://:p@h/db`, where the accessor answers `''`)
+ *    are not judged here.
  *  - **"bound" mirrors the connect path exactly**: `DatasourceConnectionService`
- *    resolves the ref under `if (credentialsRef)` — a truthy check — so an
- *    empty-string ref is not a binding there and is not one here.
- *  - The COMPOSED branch (no `url`) is judged by its own twin refusal since
- *    #9147 — see {@link CREDENTIALS_REF_MONGO_NO_USERNAME_REFUSED}. It is a
- *    separate message because the remedy differs: there the discrete
- *    `username` field is live, so the fix is `config.username`, not the URL's
- *    userinfo. Commit d491625c1 fenced it out; #9147 widened the same refinement into it.
+ *    resolves the ref under a truthy check, so an empty-string ref is not a
+ *    binding there and is not one here.
+ *  - A config with no `url` is judged by its twin,
+ *    {@link CREDENTIALS_REF_MONGO_NO_USERNAME_REFUSED}.
  */
 const CREDENTIALS_REF_MONGO_URL_NO_USER_REFUSED =
   'this mongo `config.url` names no user in its userinfo while `external.credentialsRef` binds '
-  + 'a secret — a pair that cannot work as written. MongoClient credentials need a '
-  + 'username as well as a password, and with `url` present the only place the username can '
-  + 'come from is the URL\'s own userinfo (the discrete `username` field is superseded by '
-  + '`url`), so the bound secret is injected only when the URL names a user — on this URL the '
-  + 'binding is a silent no-op: the datasource connects anonymously and the secret is never '
-  + 'used. (Injecting with a fabricated empty username is worse: measured on mongodb@7.5.0, it '
-  + 'turns a connection that works anonymously today into a guaranteed handshake failure.) Two '
-  + 'authoring fixes are valid, depending on what this datasource is meant to do: add the '
-  + 'username to the URL\'s userinfo (`mongodb://user@host/db`) so the bound secret is '
-  + 'injected at connect — or, if the datasource is genuinely meant to connect '
-  + 'unauthenticated, remove the `external.credentialsRef` binding. Runtime-environment DSNs '
-  + '(`OS_DATABASE_URL` and friends) do not pass through this publish door and are unaffected.';
+  + 'a secret — a pair that cannot work as written: with `url` present the only place a username '
+  + 'can come from is the URL\'s own userinfo, so the bound secret is never used. MongoDB is not '
+  + 'supported since 19.2, so adding a username does not make this datasource connect. Move its '
+  + 'data to PostgreSQL or MySQL and point the datasource there '
+  + '(https://objectstack.ai/docs/deployment/move-from-mongodb), or, to keep only the stored '
+  + 'configuration, remove the `external.credentialsRef` binding.';
 
 /**
- * The COMPOSED-branch twin of the refusal above (#9147): `external.credentialsRef`
- * bound while the mongo `config` authors no `url` AND names no `username`.
+ * The twin of the refusal above for a mongo `config` with no `url` (#9147):
+ * `external.credentialsRef` bound while the config names no `username`. A
+ * password alone authenticates nowhere on MongoDB, so the bound secret is never
+ * used.
  *
- * Same defect, one branch over, and the branches were measured to agree on this
- * input before either was refused — which is why this inherits commit d491625c1's ruling
- * rather than re-opening it (the standing meta-rule: a sibling spelling of an
- * already-ruled silent discard defaults into the existing refusal set).
+ * A separate message because the finding sits on another key: with no `url` the
+ * discrete `config.username` is the field that is missing, and the URL's
+ * userinfo is not authorable. What to do is the same as above.
  *
- * Why the pair cannot work as written, measured against
- * `default-datasource-driver-factory.ts` on `origin/main` @ `b0fa4fc1a`:
+ * Scope fences:
  *
- *  - with no `url`, `buildMongoUrl` COMPOSES the URI from the discrete fields,
- *    and the bound secret has exactly one route into it —
- *    `const auth = user ? \`${user}:${password}@\` : ''`. A falsy `username`
- *    closes that route: the composed URI is `mongodb://host:port/db`, no
- *    userinfo, and `spec.secret` is read into a string nothing uses;
- *  - the other route is shut on this branch by construction —
- *    `buildMongoAuth` opens with `if (!url) return undefined`, because the
- *    composed branch injects through the URI it builds rather than beside it.
- *
- * So the binding is a silent no-op: the datasource connects anonymously and the
- * operator is told nothing. There is nothing to fabricate here either — a
- * MongoDB handshake cannot authenticate from a password alone, which is the
- * same measured asymmetry that made the URL branch's refusal the right answer
- * rather than an unconditional injection.
- *
- * ## Why a SEPARATE message, and not commit d491625c1's
- *
- * The remedy differs, and a refusal naming a remedy that does not apply is
- * worse than no refusal — the failure mode this module's own history section
- * documents at length (the pre-#4410 `belongsInConfig` line, which sent an
- * author who had made a recoverable mistake to a slot where the same mistake
- * was silent again). On the URL branch `MongoConfigSchema.url` supersedes the
- * discrete `username`, so the only fix is the URL's userinfo. Here `url` is
- * absent and `config.username` is the live field, so `config.username` is the
- * fix and userinfo is not even authorable.
- *
- * ## Scope fences
- *
- *  - **mongo arm ONLY**, judged through {@link resolveDriverId} — identical to
- *    commit d491625c1's fence, so a stored legacy `driver: 'mongo'` row is judged the
- *    same. The postgres arm is NOT widened to (commit 096106522 measured `pg` receiving
- *    the bound password regardless of the DSN naming a user), and neither is
- *    any other driver.
- *  - **"names no username" is `undefined` or `''`** — the two spellings that
- *    are falsy at `buildMongoUrl`'s `user ?` test, which is what actually
- *    decides whether the secret is used. `''` is included deliberately and it
- *    is NOT a widening past the measured no-op: `username: ''` composes the
- *    same userinfo-free URI and drops the same secret (measured). Excluding it
- *    would leave this refusal prescribing `config.username` while the platform
- *    still accepted the one spelling of `config.username` that keeps the
- *    binding silent — the prescription must land somewhere enforced. Note the
- *    deliberate asymmetry with commit d491625c1's fence, which DOES exclude its
- *    present-but-empty forms: there `MongoClient` itself throws on them
- *    (`URI contained empty userinfo section`), so only the `undefined` case is
- *    silent. Here nothing throws — `username: ''` connects, anonymously — so
- *    the silent set is the falsy set. Each fence follows the measurement on
- *    its own branch rather than the other branch's shape.
- *  - **A non-string `username` is the config gate's finding, not this one** —
- *    same posture as commit d491625c1 takes toward a non-string `url`.
- *  - **"bound" mirrors the connect path's truthy check**, exactly as above: an
- *    empty-string `credentialsRef` is not a binding.
+ *  - **mongo arm ONLY**, judged through {@link resolveDriverId}, as above.
+ *  - **"names no username" is `undefined` or `''`**: an empty username leaves
+ *    the secret unused exactly as an absent one does.
+ *  - **A non-string `username` is the config gate's finding, not this one.**
+ *  - **"bound" mirrors the connect path's truthy check**, exactly as above.
  */
 const CREDENTIALS_REF_MONGO_NO_USERNAME_REFUSED =
   'this mongo `config` authors no `url` and names no `username`, while `external.credentialsRef` '
-  + 'binds a secret — a pair that cannot work as written. With no `url` the connection '
-  + 'URI is COMPOSED from the discrete fields, and the bound secret has exactly one route into '
-  + 'it: the userinfo the composer writes beside a username. With `username` absent (or empty) '
-  + 'no userinfo is written at all, so the bound secret is never used — the binding is a silent '
-  + 'no-op: the datasource connects anonymously and the operator is told nothing. (There is no '
-  + 'username to fabricate: a MongoDB handshake cannot authenticate from a password alone.) Two '
-  + 'authoring fixes are valid, depending on what this datasource is meant to do: add `username` '
-  + 'to `config` — the discrete field is live on this branch, and the bound secret is '
-  + 'interpolated beside it at connect — or, if the datasource is genuinely meant to '
-  + 'connect unauthenticated, remove the `external.credentialsRef` binding. (Replacing the '
-  + 'discrete fields with a `config.url` that names a user is a third valid shape; it is judged '
-  + 'by the URL-branch refusal, not by this one.)';
+  + 'binds a secret — a pair that cannot work as written: a MongoDB password is used only beside a '
+  + 'username, so the bound secret is never used. MongoDB is not supported since 19.2, so adding '
+  + '`username` does not make this datasource connect. Move its data to PostgreSQL or MySQL and '
+  + 'point the datasource there (https://objectstack.ai/docs/deployment/move-from-mongodb), or, to '
+  + 'keep only the stored configuration, remove the `external.credentialsRef` binding.';
 
 /**
  * The three pairings `external.connector` can never serve (ADR-0015 amendment
@@ -967,14 +889,8 @@ export const DatasourceSchema = lazySchema(() => strictObject(
   // credential in mongo's `options` passthrough (commit 24206416a), reports
   // those issues too, each at its own path.
   //
-  // The two arms split on the connect path's OWN branch test, not on key
-  // presence: `buildMongoUrl` opens `if (explicit) return explicit;`, so a
-  // TRUTHY `config.url` is the DSN branch and anything falsy composes from the
-  // discrete fields. Splitting any other way misjudges `url: ''` — before
-  // #9147 it took the url arm and was refused for "naming no user" even with a
-  // live discrete `username`, i.e. a configuration that connects
-  // authenticated today was rejected at publish. Each arm now judges exactly
-  // the branch that will run.
+  // The two arms split on whether `config.url` is TRUTHY, not on key presence:
+  // `url: ''` is a config with no DSN, so it is judged on its discrete fields.
   if (resolveDriverId(ds.driver) === 'mongodb' && ds.external?.credentialsRef) {
     const url = ds.config?.['url'];
     if (typeof url === 'string' && url !== '') {

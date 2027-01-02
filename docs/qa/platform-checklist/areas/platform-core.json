@@ -4917,7 +4917,7 @@
       "title": "An 18.3.0 database's activation ledger moves to the (metadata_type, package_id, name) key on its first boot: the package-less index is built, each package-less row binds to its one holder, ambiguous and environment rows stay null, a second boot writes nothing, and os migrate plan offers the old index as a safe replacement",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["operator at the CLI, with direct access to the database file"],
@@ -4983,7 +4983,7 @@
       },
       "source": [
         "packages/platform-objects/src/system/sys-metadata-activation.object.ts (the unique: 'global' index over (metadata_type, package_id, name))",
-        "packages/metadata-protocol/src/migrations/activation-ledger-packageless-index.ts#ensureActivationLedgerPackagelessIndex (SQLite and PostgreSQL partial index, MySQL functional key, MariaDB invisible column, MongoDB partial filter)",
+        "packages/metadata-protocol/src/migrations/activation-ledger-packageless-index.ts#ensureActivationLedgerPackagelessIndex (SQLite and PostgreSQL partial index, MySQL functional key, MariaDB invisible column)",
         "packages/objectql/src/activation-ledger-backfill.ts#backfillActivationLedgerAtBoot (runs at kernel:bootstrapped, after the seal)",
         "packages/drivers/driver-sql/src/schema-drift.ts (the widened-unique replacement, kept until the package-less guard stands)",
         "#31727 (S1), #31831"
@@ -5018,6 +5018,12 @@
           "date": "2026-12-22",
           "change": "steps[1]: on route (a) the copy is migrated to protocol 19 before boot 1, because a protocol-19 boot refuses an 18.3.0 database with FORM_TYPE_SWITCH_REQUIRED (packages/runtime/src/form-type-switch-boot-guard.ts). QA record #42739 read it on a real 18.3.0 database. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2027-01-02",
+          "change": "source[1] no longer names a MongoDB partial filter: the driver was deleted. No clause changes.",
+          "ref": "#47615"
         }
       ]
     },

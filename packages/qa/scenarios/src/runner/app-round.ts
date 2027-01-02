@@ -1,10 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A round over an app card (`../app-card.ts`): each question's recorded turns
- * read back and judged by `score/app-answer.ts`, then the table, the record
- * and the exit code. It starts no app, calls no setup and no model; the half
- * that does is not here yet, and a run that would need it is refused.
+ * A round over an app card (`../app-card.ts`): each question asked of the real
+ * app as its person, or its recorded turns read back, and judged by
+ * `score/app-answer.ts`; then the table, the record and the exit code.
+ *
+ * Live, the app's built file is started on a fresh database and set up by the
+ * app's own command (`app-setup.ts`); every text that comes back passes the
+ * filter that takes the keys out (`secrets.ts`) before anything else sees it.
+ * A recording is judged with no app, no setup and no model.
  *
  * Two outputs, kept apart:
  *
@@ -15,7 +19,7 @@
  *   the details (`--details`)  the app team's own file: each reply beside what
  *                              was expected of it and what a reader still has
  *                              to judge. Mode 0600, refused inside a git
- *                              checkout.
+ *                              checkout, as the recording (`--record`) is.
  */
 
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
@@ -24,12 +28,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { AppCard, AppQuestion, LoadedAppCard } from '../app-card.js';
 import { APP_CHECKS, gradeAppAnswer, type AppAnswerGrade, type AppCheckKind } from '../score/app-answer.js';
 import type { CliArgs } from './cli.js';
-import { MissingRecordingError, RecordedDriver, type DriverInfo, type StepRef } from './driver.js';
+import { AppNotReadyError, withRealApp, type AppDoor } from './app-setup.js';
+import { MissingRecordingError, RecordedDriver, RecordingDriver, type AgentDriver, type AskTask, type DriverInfo, type StepRef } from './driver.js';
 import { namespaceOfArtifact } from './namespace.js';
-import { NOTHING_MEASURED_EXIT, summarize, type TurnSummary } from './orchestrate.js';
+import { NOTHING_MEASURED_EXIT, summarize, type ProjectOps, type TurnSummary } from './orchestrate.js';
+import { packagesLine, type PackageSource } from './packages.js';
 import { appQuestionPrompt, type PromptChoice } from './prompts.js';
 import { askSpend, cardStampText, servedTally, type CardScorecard, type Tally } from './scorecard.js';
 import { suppliedTemplateOf, type SuppliedTemplate } from './summary.js';
+import type { SchemaMasking } from './schema-masking.js';
+import { SecretFilter } from './secrets.js';
 import type { ParsedTurn } from './transcript.js';
 
 /** The exit code of an app card's round in which an answer failed, was not measured, or is left to judge: never 0, which says that every answer passed. */
@@ -79,7 +87,8 @@ export function otherToolOf(turn: ParsedTurn, skillsGiven: boolean): { reason: s
 
 /** Why a turn that came back is no answer to judge: its session ended in an error. One that ran out of turns is an answer, as on the other cards. */
 function unfinished(turn: ParsedTurn): string | undefined {
-  const { resultSubtype, isError } = turn.meta;
+  const { resultSubtype, isError, mcpServers } = turn.meta;
+  if (mcpServers?.some((s) => s.name === 'app' && /^(?:failed|needs-auth|disabled)$/.test(s.status))) return 'the client could not connect to the app';
   if (resultSubtype === 'error_max_turns') return undefined;
   if (isError === true) return 'the client session ended in an error';
   return resultSubtype !== undefined && resultSubtype !== 'success' ? 'the client session did not finish' : undefined;
@@ -87,8 +96,33 @@ function unfinished(turn: ParsedTurn): string | undefined {
 
 const refOf = (card: AppCard, q: AppQuestion): StepRef => ({ card: card.id, mode: 'ask', phase: 'run', step: q.id, persona: q.askAs });
 
-/** Judge every question of `card`, `repeats` recorded asks each, in card order. */
-export async function judgeAppCard(card: AppCard, driver: RecordedDriver, repeats = 1, choice?: PromptChoice): Promise<AppTurnResult[]> {
+/** A driver whose every answer and every error passed `filter`: what records, grades and prints stands outside it. */
+export class FilteredDriver implements AgentDriver {
+  constructor(private readonly inner: AgentDriver, private readonly filter: SecretFilter) {}
+
+  info(): DriverInfo {
+    return this.inner.info();
+  }
+
+  author(): never {
+    throw new Error('an app card has no authoring turn');
+  }
+
+  async ask(task: AskTask): Promise<ParsedTurn> {
+    try {
+      return this.filter.deep(await this.inner.ask(task));
+    } catch (e) {
+      throw this.filter.error(e);
+    }
+  }
+}
+
+/**
+ * Judge every question of `card`, `repeats` asks each, in card order. With
+ * `door` each question is asked there with its person's own key; without one
+ * the driver replays a recording. `asked` is told after each turn.
+ */
+export async function judgeAppCard(card: AppCard, driver: AgentDriver, repeats = 1, choice?: PromptChoice, door?: AppDoor, asked?: () => void): Promise<AppTurnResult[]> {
   const out: AppTurnResult[] = [];
   const skillsGiven = driver.info().askSkills !== undefined;
   for (const q of card.run.questions) {
@@ -97,7 +131,7 @@ export async function judgeAppCard(card: AppCard, driver: RecordedDriver, repeat
       const res: AppTurnResult = { question: q.id, person: q.askAs, repeat };
       out.push(res);
       try {
-        const turn = await driver.ask({ ...refOf(card, q), ...(repeat > 1 ? { repeat } : {}), prompt, mcp: { url: '', apiKey: '' } });
+        const turn = await driver.ask({ ...refOf(card, q), ...(repeat > 1 ? { repeat } : {}), prompt, mcp: { url: door?.mcpUrl ?? '', apiKey: door?.keys.get(q.askAs) ?? '' } });
         res.turn = summarize(turn);
         res.reply = turn.replyText;
         const other = otherToolOf(turn, skillsGiven);
@@ -107,9 +141,10 @@ export async function judgeAppCard(card: AppCard, driver: RecordedDriver, repeat
           if (other?.names.length) res.error = other.names.join(', ');
         } else res.grade = gradeAppAnswer(q.expect, turn, prompt);
       } catch (e) {
-        res.notMeasured = e instanceof MissingRecordingError ? 'the recording holds no such turn' : 'the recorded turn threw instead of answering';
+        res.notMeasured = e instanceof MissingRecordingError ? 'the recording holds no such turn' : door ? 'the client failed instead of answering' : 'the recorded turn threw instead of answering';
         res.error = e instanceof Error ? e.message : String(e);
       }
+      asked?.();
     }
   }
   return out;
@@ -148,6 +183,8 @@ export interface AppRoundMeta {
   promptChoice?: PromptChoice;
   template?: SuppliedTemplate;
   framework?: string;
+  /** A live round: the platform's packages the app ran on, and its masking when off. Absent ⇒ judged from a recording. */
+  live?: { packages: PackageSource; schemaMasking?: SchemaMasking };
 }
 
 /** The round as a table: one line per question, then what is left for a reader. Ids, verdicts and counts only. */
@@ -159,7 +196,7 @@ export function renderAppScorecard(meta: AppRoundMeta, results: readonly AppTurn
   const lines = [
     `## ${card.title.en} (\`${card.id}\`, app \`${card.app.namespace}\`)`,
     '',
-    `${cardStampText({ id: card.id, sha256: fileSha256 })} · judged from a recording${meta.askRepeats > 1 ? ` · each question asked ${meta.askRepeats} times` : ''}`,
+    `${cardStampText({ id: card.id, sha256: fileSha256 })} · ${meta.live ? `asked live · ${packagesLine(meta.live.packages)}` : 'judged from a recording'}${meta.askRepeats > 1 ? ` · each question asked ${meta.askRepeats} times` : ''}`,
     '',
     [`**${appTallyText(t)}**`, ...appChecksShown([t]).map((k) => `${k} ${t.checks[k]!.passed}/${t.checks[k]!.total}`)].join(' · '),
     '',
@@ -171,6 +208,9 @@ export function renderAppScorecard(meta: AppRoundMeta, results: readonly AppTurn
     const own = appTally(mine);
     const failed = appChecksShown([own]).filter((k) => own.checks[k]!.passed < own.checks[k]!.total);
     lines.push(`| \`${q.id}\` | ${q.askAs} | ${own.passed}/${own.total} | ${n(own.failed)} | ${n(own.toJudge)} | ${n(own.notMeasured)} | ${failed.join(', ')}${own.leaks ? ' ⚠ leak' : ''} |`);
+  }
+  if (meta.live && results.some((r) => r.grade?.checks.some((c) => c.check === 'no_write' && !c.pass))) {
+    lines.push('', 'A turn wrote to the app (`no_write`): the turns after it read the records it left.');
   }
   const open = results.filter((r) => (r.grade?.toJudge.length ?? 0) > 0);
   if (open.length > 0) {
@@ -209,8 +249,9 @@ export function appRecord(meta: AppRoundMeta, results: readonly AppTurnResult[])
     card: { id: card.id, sha256: fileSha256 },
     env: {
       framework: meta.framework ?? 'unknown',
+      ...(meta.live ? { packages: meta.live.packages, packagesLine: packagesLine(meta.live.packages), ...(meta.live.schemaMasking === 'off' ? { schemaMasking: 'off' } : {}) } : {}),
       // A recording's path may name a person's folders: its file name alone.
-      driver: { ...meta.driver, ...(meta.driver.version !== undefined ? { version: basename(meta.driver.version) } : {}) },
+      driver: { ...meta.driver, ...(meta.driver.version !== undefined && !meta.live ? { version: basename(meta.driver.version) } : {}) },
     },
     runner: 'scenario-runner',
     ...(meta.template ? { template: meta.template } : {}),
@@ -253,54 +294,118 @@ function checkoutOf(file: string): string | undefined {
   }
 }
 
-/** Why these flags cannot run an app card, or `undefined`. Refused before anything is read or written. */
-export function appRoundRefusal(args: Pick<CliArgs, 'modes' | 'driver' | 'record' | 'work' | 'createVersion' | 'templateSampleData' | 'schemaMasking' | 'details'>): string | undefined {
+/** Why these flags cannot run these app cards, or `undefined`. Refused before anything is started or written; `parseArgs` has refused a live round without --template. */
+export function appRoundRefusal(args: Pick<CliArgs, 'modes' | 'driver' | 'record' | 'work' | 'createVersion' | 'packages' | 'schemaMasking' | 'details'>, apps: readonly LoadedAppCard[] = []): string | undefined {
   if (args.modes.length !== 1 || args.modes[0] !== 'ask') return 'an app card holds questions alone: run it with --modes ask';
-  if (!args.driver.startsWith('recorded:')) {
-    return 'this runner judges the answers of an app card from a recording (--driver recorded:FILE). Starting the app, calling its setup and asking the questions live is not in it yet';
+  const replay = args.driver.startsWith('recorded:');
+  if (replay) {
+    const unused = ([['--record', args.record], ['--work', args.work], ['--create-version', args.createVersion], ['--packages', args.packages === 'workspace' ? true : undefined], ['--schema-masking', args.schemaMasking]] as const).filter(([, v]) => v !== undefined).map(([f]) => f);
+    if (unused.length > 0) return `${unused.join(', ')}: judging a recording of an app card starts no app, so ${unused.length === 1 ? 'this flag has' : 'these flags have'} nothing to set`;
+  } else {
+    const bare = apps.filter((a) => !a.card.app.setup).map((a) => a.card.id);
+    if (bare.length > 0) return `${bare.join(', ')}: the card names no \`app.setup\`, so nothing creates its people or their keys`;
   }
-  const unused = ([['--record', args.record], ['--work', args.work], ['--create-version', args.createVersion], ['--template-sample-data', args.templateSampleData], ['--schema-masking', args.schemaMasking]] as const).filter(([, v]) => v !== undefined).map(([f]) => f);
-  if (unused.length > 0) return `${unused.join(', ')}: judging a recording of an app card starts no app, so ${unused.length === 1 ? 'this flag has' : 'these flags have'} nothing to set`;
-  const repo = args.details === undefined ? undefined : checkoutOf(args.details);
-  return repo === undefined ? undefined : `--details holds replies and expected figures, and ${resolve(args.details!)} is inside the git checkout ${repo}: name a file outside every repository`;
+  for (const [flag, file, holds] of [['--details', args.details, 'replies and expected figures'], ['--record', args.record, 'every reply and every tool answer']] as const) {
+    const repo = file === undefined ? undefined : checkoutOf(file);
+    if (repo !== undefined) return `${flag} holds ${holds}, and ${resolve(file!)} is inside the git checkout ${repo}: name a file outside every repository`;
+  }
+  return undefined;
 }
 
-/** Judge each app card and write its record; answers the exit code of the round. */
-export async function runAppRound(apps: readonly LoadedAppCard[], driver: RecordedDriver, args: CliArgs, ctx: { outDir: string; choice?: PromptChoice; framework?: string; log?: (line: string) => void }): Promise<number> {
-  const log = ctx.log ?? console.log;
+/** What a live round runs on: the project operations, and the administrator of a fresh database. */
+export interface LiveRound {
+  ops: Pick<ProjectOps, 'scaffold' | 'boot' | 'harness'>;
+  admin: { email: string; password: string };
+  /** Where the platform's packages came from, read once the host project is there. */
+  packages(): PackageSource;
+  schemaMasking?: SchemaMasking;
+}
+
+const PRIVATE = { mode: 0o600 } as const;
+
+/** Write a file only its owner reads, also where one of a wider mode was there. */
+function writePrivate(file: string, text: string): void {
+  mkdirSync(dirname(resolve(file)), { recursive: true });
+  writeFileSync(file, text, PRIVATE);
+  chmodSync(file, PRIVATE.mode);
+}
+
+/** Judge each app card and write its record; answers the exit code of the round. `ctx.live` ⇒ the questions are asked of the app; without it `driver` replays a recording. */
+export async function runAppRound(
+  apps: readonly LoadedAppCard[],
+  driver: AgentDriver,
+  args: CliArgs,
+  ctx: { outDir: string; choice?: PromptChoice; framework?: string; log?: (line: string) => void; live?: LiveRound },
+): Promise<number> {
+  const filter = new SecretFilter();
+  const log = (line: string) => (ctx.log ?? console.log)(filter.text(line));
+  const { live } = ctx;
   const date = new Date().toISOString().slice(0, 10);
   const askRepeats = args.askRepeats ?? 1;
   const bytes = args.template ? readFileSync(args.template) : undefined;
   const namespace = bytes ? namespaceOfArtifact(JSON.parse(bytes.toString('utf8'))) : undefined;
   const template = args.template && bytes ? suppliedTemplateOf(args.template, bytes) : undefined;
+  const wrong = template ? apps.find((a) => a.card.app.namespace !== namespace) : undefined;
+  if (wrong) throw new Error(`${wrong.card.id}: the template declares namespace \`${namespace ?? '(none)'}\`, not the card's \`${wrong.card.app.namespace}\`: it is not the build of this app`);
   const exits: number[] = [];
   const details: Array<Record<string, unknown>> = [];
   mkdirSync(ctx.outDir, { recursive: true });
+  if (live) filter.add(live.admin.password, 'administrator');
+  const client = live ? new FilteredDriver(driver, filter) : driver;
+  const recorder = live && args.record ? new RecordingDriver(client, ctx.choice) : undefined;
+  const keep = () => {
+    if (recorder && args.record) writePrivate(args.record, JSON.stringify(filter.deep(recorder.recording), null, 2));
+  };
+  let host: string | undefined;
   for (const loaded of apps) {
     const { card } = loaded;
-    if (template && namespace !== card.app.namespace) throw new Error(`${card.id}: the template declares namespace \`${namespace ?? '(none)'}\`, not the card's \`${card.app.namespace}\`: it is not the build of this app`);
-    const asked = new Set(card.run.questions.map((q) => `${card.id}/ask/run/${q.id}/${q.askAs}`));
-    const held = driver.keysOf(card.id);
-    const strays = held.filter((k) => !asked.has(k.split('/').slice(0, 5).join('/')));
-    const most = Math.max(0, ...card.run.questions.map((q) => driver.heldAsks(refOf(card, q))));
-    const results = await judgeAppCard(card, driver, askRepeats, ctx.choice);
-    const meta: AppRoundMeta = { date, loaded, driver: driver.info(), askRepeats, ...(ctx.choice ? { promptChoice: ctx.choice } : {}), ...(template ? { template } : {}), ...(ctx.framework ? { framework: ctx.framework } : {}) };
+    let results: AppTurnResult[];
+    if (live) {
+      log(`\n▶ ${card.id} (ask, app \`${card.app.namespace}\`)`);
+      try {
+        host ??= await blankHost(live.ops, filter);
+        results = await withRealApp(loaded, { ops: live.ops, host, artifact: args.template!, admin: live.admin, today: card.asOf ?? date, filter }, (door) => {
+          log(`set up: a key for each of ${door.keys.size} people; asking ${card.run.questions.length * askRepeats} turn(s)`);
+          return judgeAppCard(card, recorder ?? client, askRepeats, ctx.choice, door, keep);
+        });
+      } catch (e) {
+        if (!(e instanceof AppNotReadyError)) throw filter.error(e);
+        // The reason is the round's result: nothing was asked, and the record says why.
+        log(`nothing asked: ${e.message}${e.detail ? `\n${e.detail}` : ''}`);
+        results = card.run.questions.flatMap((q) => Array.from({ length: askRepeats }, (_, i) => ({ question: q.id, person: q.askAs, repeat: i + 1, notMeasured: `not asked: ${filter.text(e.message)}` })));
+      }
+    } else results = await judgeAppCard(card, driver, askRepeats, ctx.choice);
+    const meta: AppRoundMeta = { date, loaded, driver: driver.info(), askRepeats, ...(ctx.choice ? { promptChoice: ctx.choice } : {}), ...(template ? { template } : {}), ...(ctx.framework ? { framework: ctx.framework } : {}), ...(live ? { live: { packages: live.packages(), ...(live.schemaMasking ? { schemaMasking: live.schemaMasking } : {}) } } : {}) };
     log(`\n${renderAppScorecard(meta, results)}`);
-    if (strays.length > 0) log(`\nnote: the recording holds ${strays.length} turn(s) that this card asks nowhere: ${strays.slice(0, 5).join(', ')}${strays.length > 5 ? ', …' : ''}`);
-    if (most > askRepeats) log(`\nnote: the recording holds up to ${most} asks of a question and ${askRepeats} ${askRepeats === 1 ? 'was' : 'were'} judged: --ask-repeats ${most} judges them all`);
+    if (driver instanceof RecordedDriver) notesOnRecording(card, driver, askRepeats, log);
     const file = join(ctx.outDir, `${date}-app-${card.id}.json`);
-    writeFileSync(file, JSON.stringify(appRecord(meta, results), null, 2));
+    writeFileSync(file, JSON.stringify(filter.deep(appRecord(meta, results)), null, 2));
     log(`record: ${file}`);
-    details.push(appDetails(meta, results));
+    details.push(filter.deep(appDetails(meta, results)));
     exits.push(appExit(appTally(results)));
   }
   if (args.details !== undefined) {
-    mkdirSync(dirname(resolve(args.details)), { recursive: true });
-    writeFileSync(args.details, JSON.stringify(details, null, 2), { mode: 0o600 });
-    chmodSync(args.details, 0o600); // a file that was there keeps its old mode otherwise
+    writePrivate(args.details, JSON.stringify(details, null, 2));
     log(`details: ${args.details} (private: replies and expected figures)`);
   } else if (exits.some((e) => e !== 0)) log('details: add --details FILE, outside every repository, to read each reply beside what was expected of it');
+  if (recorder) log(`recording: ${args.record} (private: every reply and every tool answer)`);
   const exit = exits.includes(NOTHING_MEASURED_EXIT) ? NOTHING_MEASURED_EXIT : Math.max(0, ...exits);
   if (exit !== 0) log(`exit ${exit}: ${exit === NOTHING_MEASURED_EXIT ? 'a card measured nothing' : 'not every answer passed (failed, not measured, or words left to judge)'}`);
   return exit;
+}
+
+/** The blank project whose platform packages run the app's built file. */
+async function blankHost(ops: LiveRound['ops'], filter: SecretFilter): Promise<string> {
+  const { dir, result } = await ops.scaffold('app-host', 'app-round', { template: 'blank' });
+  if (result.exit !== 0) throw new AppNotReadyError('the blank host project could not be created', filter.text(result.tail));
+  return dir;
+}
+
+/** What a recording holds that the card does not ask, and the asks it holds beyond those judged. */
+function notesOnRecording(card: AppCard, driver: RecordedDriver, askRepeats: number, log: (line: string) => void): void {
+  const asked = new Set(card.run.questions.map((q) => `${card.id}/ask/run/${q.id}/${q.askAs}`));
+  const strays = driver.keysOf(card.id).filter((k) => !asked.has(k.split('/').slice(0, 5).join('/')));
+  const most = Math.max(0, ...card.run.questions.map((q) => driver.heldAsks(refOf(card, q))));
+  if (strays.length > 0) log(`\nnote: the recording holds ${strays.length} turn(s) that this card asks nowhere: ${strays.slice(0, 5).join(', ')}${strays.length > 5 ? ', …' : ''}`);
+  if (most > askRepeats) log(`\nnote: the recording holds up to ${most} asks of a question and ${askRepeats} ${askRepeats === 1 ? 'was' : 'were'} judged: --ask-repeats ${most} judges them all`);
 }

@@ -211,11 +211,11 @@ import { utcInstantMs } from '@objectstack/spec/data';
 // stored value counts as empty for a face that judges by value.
 import { isEmptyFilterValue } from '@objectstack/spec/data';
 // [#27277] `$like` / `$ilike`'s pattern language — the spec's one compilation,
-// the one `driver-memory` and `formula` evaluate and `driver-sql` hands to
+// the one `formula` evaluates and `driver-sql` hands to
 // `LIKE` / `GLOB` — read by the driver-where position only.
 import { hasDanglingLikeEscape, hasNulInLikePattern, likePatternToRegExp } from '@objectstack/spec/data';
 // [#20176] The storage rule a temporal column puts a value in — ONE function,
-// shared with `driver-sql`'s and `driver-memory`'s `where`.
+// shared with `driver-sql`'s `where`.
 import { temporalStorageForm, type TemporalComparandKind } from '@objectstack/core';
 // [#20873] The JSON-stored population — the declared fields on which `$contains`
 // asks MEMBERSHIP — from the spec's value-shape classes, the same two
@@ -490,9 +490,8 @@ function emptyFlagComparandError(field: string, value: unknown, path: string): E
  * ## The words are the comparand doors', not this face's
  *
  * Verbatim the diagnostic `driver-sql`'s `nonBooleanExistsComparandError` /
- * `nonBooleanNullComparandError` build — the text `driver-memory` and
- * `driver-mongodb` give on the wire — with its "this driver" clause re-aimed
- * at the backend it names, as `driver-memory`'s copy re-aims it. One condition,
+ * `nonBooleanNullComparandError` build, with its "this driver" clause re-aimed
+ * at the backend it names. One condition,
  * one wording (#5240). The text has no importable home: each face spells it,
  * this package cannot depend on a driver, and neither `@objectstack/core` nor
  * the spec exports it — so this is a declared verbatim copy, the drivers'
@@ -559,8 +558,8 @@ function describeFlagOperand(value: unknown): string {
  *
  * ## Two rejections, one constructor
  *
- * Word for word `driver-memory`'s `icontainsComparandError` (`filter-refusal.ts`)
- * and `driver-sql`'s twin of it — deliberately, because they are ONE mistake at
+ * Word for word `driver-sql`'s `icontainsComparandError`
+ * — deliberately, because they are ONE mistake at
  * ONE position and #5240's rule (one condition keeps one wording) applies across
  * packages, not only within one:
  *
@@ -616,7 +615,7 @@ function icontainsComparandError(field: string, value: unknown, path: string): E
  */
 /**
  * [#27277] What is wrong with a `$like` / `$ilike` comparand, or `undefined`.
- * The three shapes `driver-memory` and `driver-sql` refuse: a non-string, a
+ * The three shapes `driver-sql` refuses: a non-string, a
  * trailing unpaired backslash, a U+0000.
  */
 function likePatternViolation(pattern: unknown): string | undefined {
@@ -1284,8 +1283,7 @@ export function aggregatedRowColumnClasses(
  * a comparand against, since that filter narrows the object's RAW rows. The
  * same classification {@link aggregatedRowColumnClasses} gives a groupBy
  * projection of the field, and the same three temporal types the drivers index
- * for their `where` (`driver-memory`'s `indexTemporalFields`,
- * `SqlDriver.temporalFieldKind`), so this position and the driver's `where`
+ * for their `where` (`SqlDriver.temporalFieldKind`), so this position and the driver's `where`
  * read one field by one rule. No usable field map (a registry-less host) ⇒ an
  * empty map, and every comparand is compared as written.
  */
@@ -1318,7 +1316,7 @@ export function declaredFieldClasses(fields: unknown): Map<string, AggregatedCol
  * row is read (`INVALID_FILTER`, in `where` and in the per-aggregation `filter`
  * alike), so the half that arrives is the multi-valued one, whose rows the
  * write door stores as an array (a scalar written to it is wrapped). The whole
- * population is named anyway, so this face, `driver-sql` and `driver-memory`
+ * population is named anyway, so this face and `driver-sql`
  * read one definition.
  *
  * No usable field map (a registry-less host) ⇒ an empty set, and the arms keep
@@ -1376,12 +1374,10 @@ export function assertHavingIsFilterCondition(having: unknown): void {
 /**
  * Refuse a combinator operand that is not a filter node, in a `having` or an
  * `aggregations[i].filter`, before any row is read. This is the shape gate every
- * driver runs on `where` (`driver-sql`'s, `driver-memory`'s and `driver-mongodb`'s
+ * driver runs on `where` (`driver-sql`'s
  * `assertFilterNodeList` / `assertFilterNode`), walked over the same nodes in the
- * same order, with the position rooted at `root`. The words are `driver-memory`'s
- * and `driver-sql`'s author-facing text, byte for byte. `driver-mongodb`'s node
- * refusal differs in its last word ("which documents match" for "which rows
- * match"). It refuses:
+ * same order, with the position rooted at `root`. The words are
+ * `driver-sql`'s author-facing text, byte for byte. It refuses:
  * - a `$and` / `$or` operand that is not a list — {@link filterNodeListExpectedError};
  * - a `$and` / `$or` element, or the `$not` operand, that is not a plain object —
  *   a condition array, `null`, a string, a `Date` — {@link filterNodeExpectedError}.
@@ -1401,8 +1397,7 @@ export function assertHavingIsFilterCondition(having: unknown): void {
  * because every later door walks a filter node's keys and steps around anything
  * that is not one.
  *
- * The words are a declared verbatim copy of `driver-memory`'s `filter-refusal.ts`
- * (= `driver-sql`'s author-facing text). This package cannot depend on a driver,
+ * The words are a declared verbatim copy of `driver-sql`'s author-facing text. This package cannot depend on a driver,
  * and neither `@objectstack/core` nor the spec exports the text. The message is
  * not withheld: no read scope is merged into either position (see
  * {@link nonBooleanFlagComparandError}).
@@ -1445,7 +1440,7 @@ function isPlainFilterNode(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** `$and` / `$or` take a list of nodes. `driver-memory`'s words, verbatim. */
+/** `$and` / `$or` take a list of nodes. `driver-sql`'s words, verbatim. */
 function filterNodeListExpectedError(key: string, value: unknown, path: string): Error {
   return invalidFilterError(
     `Filter combinator "${key}" at ${path} requires an array of filter conditions, but received a `
@@ -1454,7 +1449,7 @@ function filterNodeListExpectedError(key: string, value: unknown, path: string):
   );
 }
 
-/** Every `$and` / `$or` element and the `$not` operand is a node. `driver-memory`'s words, verbatim. */
+/** Every `$and` / `$or` element and the `$not` operand is a node. `driver-sql`'s words, verbatim. */
 function filterNodeExpectedError(value: unknown, path: string): Error {
   return invalidFilterError(
     `Filter node at ${path} is a ${describeFlagOperand(value)}, not a `
@@ -2337,8 +2332,7 @@ const JSON_NUMBER_TEXT = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$
  * is itself an object or an array.
  *
  * ⚠️ A second copy of one rule, not the shared one: `driver-sql`'s
- * `jsonMembershipCandidates` is module-private, and `driver-memory`'s twin is
- * module-private too, so neither is importable here. The one shared home would
+ * `jsonMembershipCandidates` is module-private, so it is not importable here. The one shared home would
  * be `@objectstack/spec/data`, beside `asciiCaseInsensitiveContains` and
  * `isEmptyFilterValue` — the value-level filter rules every JS face already
  * reads from there.

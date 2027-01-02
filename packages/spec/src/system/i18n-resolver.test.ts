@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ObjectTranslationDataSchema, TranslationDataSchema, TranslationItemSchema, type TranslationBundle } from './translation.zod';
 import { GetFieldLabelsResponseSchema, GetLocalesResponseSchema } from '../api/protocol.zod';
 import {
@@ -6356,6 +6356,24 @@ describe('translateDataset', () => {
     const es = withLabels('es-ES', 'Clase', 'Gasto', 'tipo');
     expect(labelsOf({ ...withLabels('pt-BR', 'Gasto', 'Gasto', 'Tipo'), ...es }, { fallbackChain: ['es-ES'] }))
       .toEqual(['Clase', 'Gasto', 'Lines']);
+  });
+
+  it('logs a label it leaves out once per process, naming the language and both members', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const doc = {
+        name: 'logged_spend',
+        measures: [{ name: 'total', label: 'Total', synonyms: ['gasto'] }, { name: 'lines', label: 'Lines' }],
+      };
+      const served: TranslationBundle = { 'pt-BR': { datasets: { logged_spend: { measures: { lines: { label: 'Gasto' } } } } } };
+      for (let read = 0; read < 3; read++) translateMetadataDocument('dataset', doc, served, { locale: 'pt-BR' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      for (const word of ['logged_spend', 'pt-BR', '"Gasto"', '"lines"', '"gasto"', '"total"']) {
+        expect(String(warn.mock.calls[0]![0])).toContain(word);
+      }
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('returns the document unchanged with no bundle and with no name', () => {

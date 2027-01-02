@@ -158,6 +158,13 @@ export interface AppHarness {
   createPersona(persona: string, permissionSet: string): Promise<PersonaAccount>;
   /** An API key for the admin, for the questions no persona is named on. */
   adminApiKey(): Promise<string>;
+  /**
+   * Whose an API key is: whether it opens the MCP door (`tools/list` answers),
+   * and the user it acts as, read by the signed-in admin from the key list
+   * (`sys_api_key`, by the key's public prefix). For a real app's own setup
+   * (`app-setup.ts`). Optional, so a harness written before it keeps compiling.
+   */
+  keyOwner?(apiKey: string): Promise<{ opens: boolean; userId?: string }>;
   insertRow(object: string, row: Record<string, unknown>): Promise<HttpAnswer>;
   /** Set fields on a row already in (the seed's second pass: the lookups that close a reference cycle). */
   updateRow(object: string, id: string, patch: Record<string, unknown>): Promise<HttpAnswer>;
@@ -350,6 +357,20 @@ export class HttpApp implements AppHarness {
     const raw = (key.body as { data?: { key?: unknown } } | null)?.data?.key;
     if (!key.ok || typeof raw !== 'string') throw new Error(`mint admin key: ${key.status} ${key.code ?? ''}`.trim());
     return raw;
+  }
+
+  async keyOwner(apiKey: string): Promise<{ opens: boolean; userId?: string }> {
+    const res = await fetch(this.mcpUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    const rpc = readJsonRpc(await res.text());
+    const tools = isBag(rpc?.result) ? rpc.result.tools : undefined;
+    if (!res.ok || !Array.isArray(tools) || tools.length === 0) return { opens: false };
+    const { rows } = await this.listRows('sys_api_key');
+    const mine = rows.filter((r) => typeof r.prefix === 'string' && r.prefix.length >= 8 && apiKey.startsWith(r.prefix));
+    return { opens: true, ...(mine.length === 1 && typeof mine[0]!.user_id === 'string' ? { userId: mine[0]!.user_id } : {}) };
   }
 
   insertRow(object: string, row: Record<string, unknown>): Promise<HttpAnswer> {

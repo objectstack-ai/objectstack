@@ -73,6 +73,8 @@ export interface SampleDataObjectCount {
  * What an install's sample-data run did, as its answer says it: the sample
  * records it wrote (`written`), the ones it did not write because their row
  * was already there or a person deleted it after an earlier load (`kept`),
+ * the ones held back because this app's sample data was removed, which may
+ * never have been here (`heldBack`, objectstack#48121),
  * the rows it wrote to objects the package does not define (`outside`, by
  * object), the updates that found no record to change (`noRowToUpdate`, by
  * object), and its problems: `problems` counts them (`errors`), and `details`
@@ -83,6 +85,7 @@ export interface SampleDataObjectCount {
 export interface SampleDataOutcome {
   written: number;
   kept: number;
+  heldBack: number;
   outside: SampleDataObjectCount[];
   noRowToUpdate: SampleDataObjectCount[];
   problems: number;
@@ -92,7 +95,7 @@ export interface SampleDataOutcome {
 /**
  * {@link SampleDataOutcome} of an install answer. `null` when the install ran
  * no seed now (`skipped`, `refused`, `replayer`), sent no report, or its run
- * wrote, kept and failed nothing, so the note says nothing about sample data.
+ * wrote, kept, held back and failed nothing, so the note says nothing about sample data.
  */
 export function sampleDataOutcome(answer: { seeded?: LocalInstallSeeded }): SampleDataOutcome | null {
   const seeded = answer.seeded;
@@ -100,12 +103,14 @@ export function sampleDataOutcome(answer: { seeded?: LocalInstallSeeded }): Samp
   const objects = objectsOf(seeded);
   let written: number;
   let kept: number;
+  let heldBack = 0;
   let outside: SampleDataObjectCount[] = [];
   let noRowToUpdate: SampleDataObjectCount[] = [];
   if (objects) {
     const own = objects.filter((o) => o.inPackage !== false);
     written = own.reduce((n, o) => n + num(o.inserted) + num(o.updated), 0);
     kept = own.reduce((n, o) => n + num(o.existing) + num(o.withdrawn), 0);
+    heldBack = own.reduce((n, o) => n + num(o.heldBack), 0);
     outside = objects
       .filter((o) => o.inPackage === false)
       .map((o) => ({ object: o.object, count: num(o.inserted) + num(o.updated) }))
@@ -125,8 +130,8 @@ export function sampleDataOutcome(answer: { seeded?: LocalInstallSeeded }): Samp
   const sample = typeof seeded.errorSample === 'string' ? seeded.errorSample.trim() : '';
   const details = listed.length > 0 ? listed : sample.length > 0 ? [sample] : [];
   const problems = Math.max(seeded.errors ?? 0, details.length);
-  if (written === 0 && kept === 0 && problems === 0 && outside.length === 0 && noRowToUpdate.length === 0) return null;
-  return { written, kept, outside, noRowToUpdate, problems, details };
+  if (written === 0 && kept === 0 && heldBack === 0 && problems === 0 && outside.length === 0 && noRowToUpdate.length === 0) return null;
+  return { written, kept, heldBack, outside, noRowToUpdate, problems, details };
 }
 
 /** One installed package's sample data, as this session learned it. */

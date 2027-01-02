@@ -344,9 +344,9 @@ export interface DatasetScopedStrategyContext extends StrategyContext {
    * by its FK-expand (`resolveFkAttr`, an `id IN (…)` read of the related
    * object) only when this is absent or answers `joined: false`: the engine
    * declines every read it cannot prove is the FK-expand's own read as one
-   * statement (a driver that compiles no join — memory, Turso — among
+   * statement (a driver that compiles no join — remote Turso — among
    * them), before it reads anything the strategy's path reads again. On a
-   * driver that compiles no semi-join at all (MongoDB, OData) it answers a
+   * driver that compiles no semi-join at all (OData) it answers a
    * `refusal` the strategy throws: no path serves the dimension there.
    *
    * `AnalyticsServicePlugin` wires it only when it bridges `executeAggregate`
@@ -411,7 +411,7 @@ export interface RelationGroupAggregateRelation {
 /**
  * The engine's answer: the grouped rows, or why it declined (the rows path
  * then serves). [#33876] `refusal`: the read's driver compiles no semi-join
- * (no `DriverCapabilities.readableIdsLeaf` bit: MongoDB, OData), so the
+ * (no `DriverCapabilities.readableIdsLeaf` bit: OData), so the
  * dimension is served on NO path — the strategy throws it, `INVALID_QUERY` /
  * 400, instead of falling back to its FK-expand.
  */

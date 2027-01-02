@@ -14,6 +14,7 @@
  * form. ⛔ It is never rounded: the number a person typed is money, and another
  * number must not be stored in its place without a word.
  */
+import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/browser-safe';
 import { resolveFieldCurrency } from './currency.js';
 import { isUntouchedNewRow, lineIdOf, type ColumnCurrencies, type GridColumn, type LineFieldAccess } from './widgets/GridField.js';
 import { currencyDisplayWidth } from './widgets/number-format.js';
@@ -25,16 +26,28 @@ type Row = Readonly<Record<string, unknown>> | null | undefined;
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * The decimal places an amount of `field` may have, or `undefined` while a
- * `record`-mode amount's record names no currency: KWD keeps a third place, so
- * there is nothing to judge by.
+ * The decimal places an amount of `field` may have, or `undefined` where there
+ * is no limit. `currencyConfig.maxDecimals` decides (objectstack#48129):
+ *
+ * - `any`: more decimals are meant, so none.
+ * - `currency`: the limit the server refuses past, read off the same table. It
+ *   has none where no currency is known, nor for a code CLDR does not list.
+ * - not declared: the width the amount is drawn at, and none while a
+ *   `record`-mode amount's record names no currency: KWD keeps a third place,
+ *   so there is nothing to judge by.
  */
 export function currencyPlacesOf(
   field: CurrencyFieldDef,
   tenantCurrency: string | undefined,
   record: Row,
 ): number | undefined {
+  const declared = field?.currencyConfig?.maxDecimals;
+  if (declared === 'any') return undefined;
   const currency = resolveFieldCurrency(field, tenantCurrency, record);
+  if (declared === 'currency') {
+    const code = currency?.trim() ?? '';
+    return Object.prototype.hasOwnProperty.call(CURRENCY_FRACTION_DIGITS, code) ? CURRENCY_FRACTION_DIGITS[code] : undefined;
+  }
   if (currency === undefined && field?.currencyConfig?.currencyMode === 'record') return undefined;
   return currencyDisplayWidth(currency);
 }
@@ -132,9 +145,10 @@ export function lineAmountRefusals({
       return [c.name, { ...(columnFields?.[c.name] as object | undefined), type: 'currency' }];
     }
     const code = columnCurrencies[c.name];
+    const { maxDecimals } = (columnFields?.[c.name] as CurrencyFieldDef)?.currencyConfig ?? {};
     return [c.name, {
       type: 'currency',
-      currencyConfig: code ? { currencyMode: 'fixed', defaultCurrency: code } : { currencyMode: 'record' },
+      currencyConfig: { ...(code ? { currencyMode: 'fixed', defaultCurrency: code } : { currencyMode: 'record' }), maxDecimals },
     }];
   }));
   const labelOf = (name: string) => typed.find((c) => c.name === name)?.label || name;
