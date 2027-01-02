@@ -246,10 +246,15 @@ describe('DetailView – recall is the submitter\'s lever (objectui#6464)', () =
   it.each([[true, 1], [undefined, 0]])('after a recall with incomplete: %s, says it %i times', async (incomplete, times) => {
     const dataSource = makeDataSource({
       cancelPendingApproval: vi.fn(async () => ({ requestId: 'r1', status: 'recalled', incomplete })),
-      findOne: vi.fn(async () => ({ id: 'r1' })),
+      findOne: vi.fn(async () => ({ id: 'B1', name: 'Q3 Budget' })),
     });
-    renderBand({ locked: true, approvalPending: true, approvalIsSubmitter: true, approvalProgress: QUORUM }, dataSource);
+    render(
+      <InlineEditProvider canEdit={false} locked approvalPending approvalIsSubmitter>
+        <DetailView schema={{ ...baseSchema, resourceId: 'B1' }} dataSource={dataSource} inlineEdit />
+      </InlineEditProvider>,
+    );
     fireEvent.click(screen.getByRole('button', { name: RECALL }));
+    await waitFor(() => expect(dataSource.findOne).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('button', { name: RECALL })).toBeEnabled());
     expect(dataSource.cancelPendingApproval).toHaveBeenCalledTimes(1);
     expect(screen.queryAllByText(/steps that follow did not all run/)).toHaveLength(times);

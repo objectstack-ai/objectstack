@@ -1576,7 +1576,7 @@ const zhHant = {
     cancelApprovalTooltipUnlocked: '撤回當前的待審批請求',
     cancelApprovalFailed: '撤回審批失敗',
     cancelApprovalUnavailable: '當前資料來源不支援撤回審批',
-    cancelApprovalIncomplete: "審批已撤回，但後續步驟沒有全部執行。如果這筆記錄的狀態還是原來的，請告訴管理員。",
+    cancelApprovalIncomplete: "審批已撤回，但後續步驟沒有全部執行。如果這條記錄的狀態還是原來的，請告訴管理員。",
     pathLabel: '記錄路徑',
     pathStageCompleted: '{{stage}}，已完成',
     pathStageCurrent: '{{stage}}，當前階段',
