@@ -123,9 +123,10 @@ export interface FactoryOptions {
    */
   i18n?: HookRefusalI18nSource;
   /**
-   * Kernel service lookup for the two platform doors a body reaches
-   * (`ctx.email.send`, `ctx.activity.append`; `body-doors.ts`), read at call
-   * time. Absent, a body that calls either door is told it is unavailable.
+   * Kernel service lookup for the platform doors a body reaches
+   * (`ctx.email.send`, `ctx.activity.append`, `ctx.notification.send`;
+   * `body-doors.ts`), read at call
+   * time. Absent, a body that calls one is told it is unavailable.
    */
   getService?: (name: string) => unknown;
   /**
@@ -1652,7 +1653,7 @@ function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
  * deletes enter the recycle bin, whatever envelope the body runs under.
  */
 /**
- * Install the two platform doors (`body-doors.ts`) on a body's sandbox
+ * Install the three platform doors (`body-doors.ts`) on a body's sandbox
  * context, built with the caller the HOST resolved for this invocation.
  */
 function installBodyDoors(
@@ -1666,6 +1667,7 @@ function installBodyDoors(
     ql: opts.ql,
     getService: opts.getService,
     packageId: opts.originPackageId ?? opts.appId,
+    ...(opts.originPackageId ? { callerPackageId: opts.originPackageId } : {}),
     origin,
     caller,
     // Read at call time: the transaction the write that runs this body stands
@@ -1677,6 +1679,7 @@ function installBodyDoors(
   });
   sandboxCtx.email = doors.email;
   sandboxCtx.activity = doors.activity;
+  sandboxCtx.notification = doors.notification;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

@@ -4220,7 +4220,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 notification.send。"
       },
       "body.memoryMb": {
         label: "内存上限（MB）",

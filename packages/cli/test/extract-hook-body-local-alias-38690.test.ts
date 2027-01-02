@@ -52,6 +52,7 @@ describe('a member token is inferred through a body-local alias of ctx.MEMBER', 
     { token: 'email.send', shape: 'a local bound to ctx.email', body: "const e = ctx.email; await e.send({ to: 'a@b.c' });", faces: ['hook', 'action'] },
     { token: 'email.send', shape: 'a destructure off ctx', body: "const { email } = ctx; await email.send({ to: 'a@b.c' });", faces: ['hook', 'action'] },
     { token: 'activity.append', shape: 'a local bound to ctx.activity', body: "const a = ctx.activity; await a.append({ kind: 'note' });", faces: ['hook', 'action'] },
+    { token: 'notification.send', shape: 'a local bound to ctx.notification', body: "const n = ctx.notification; await n.send({ recipients: 'position:p', title: 't' });", faces: ['hook', 'action'] },
     { token: 'activity.append', shape: 'a destructure off ctx', body: "const { activity } = ctx; await activity.append({ kind: 'note' });", faces: ['hook', 'action'] },
     { token: 'api.read', shape: 'a local bound to ctx.title', body: "const t = ctx.title; ctx.input.label = await t('account_id');", faces: ['hook'] },
     { token: 'api.read', shape: 'a destructure off ctx', body: "const { title } = ctx; ctx.input.label = await title('account_id');", faces: ['hook'] },
@@ -106,6 +107,7 @@ const EVERY_TOKEN = {
   log: true,
   'email.send': true,
   'activity.append': true,
+  'notification.send': true,
 } as const satisfies Record<Token, true>;
 
 /**

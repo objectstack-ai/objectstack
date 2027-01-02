@@ -1368,7 +1368,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     vm.setProp(ctxObj, 'crypto', cryptoObj);
     cryptoObj.dispose();
 
-    // ── The two platform doors: `ctx.email.send` and `ctx.activity.append` ──
+    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.notification.send` ──
     //
     // Each behind its own token, checked before anything else. The host seam
     // (`body-doors.ts`) is built with the caller the HOST resolved, so a body
@@ -1384,9 +1384,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // wrote inside it is not yet readable to it. Called after the transaction
     // settles, it acts on what was committed.
     const installDoor = (
-      member: 'email' | 'activity',
+      member: 'email' | 'activity' | 'notification',
       fnName: 'send' | 'append',
-      token: 'email.send' | 'activity.append',
+      token: 'email.send' | 'activity.append' | 'notification.send',
     ): void => {
       const doorObj = vm.newObject();
       const doorFn = vm.newFunction(fnName, (inputH) => {
@@ -1442,6 +1442,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     };
     installDoor('email', 'send', 'email.send');
     installDoor('activity', 'append', 'activity.append');
+    installDoor('notification', 'send', 'notification.send');
 
     // ── [#11293] `ctx.title(field?)` — "what is this record called?" ────────
     //
@@ -1949,8 +1950,9 @@ interface TxState {
   askedInside: boolean;
   /**
    * The body asked for a write that no rollback of this runner takes back: one
-   * outside a transaction it opened, one whose commit went out, or a mail or a
-   * timeline entry (`ctx.email.send`, `ctx.activity.append`), which act outside
+   * outside a transaction it opened, one whose commit went out, or a mail, a
+   * timeline entry or a notification (`ctx.email.send`, `ctx.activity.append`,
+   * `ctx.notification.send`), which act outside
    * any transaction. Set as the call is sent, before its answer, for a run
    * stopped at its time limit does not wait for the answer. `false` is what lets a timeout say that nothing was
    * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.

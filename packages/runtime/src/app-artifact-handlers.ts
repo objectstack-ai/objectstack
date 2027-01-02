@@ -267,7 +267,7 @@ export interface AppArtifactHandlerBindingOptions {
     i18n?: HookRefusalI18nSource;
     /**
      * Kernel service lookup for the platform doors a hook or action body
-     * reaches (`ctx.email.send`, `ctx.activity.append`), read at call time.
+     * reaches (`ctx.email.send`, `ctx.activity.append`, `ctx.notification.send`), read at call time.
      */
     getService?: (name: string) => unknown;
 }

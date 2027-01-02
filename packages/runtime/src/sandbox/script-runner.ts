@@ -559,6 +559,11 @@ export interface ScriptContext {
    * the `activity.append` capability. Same provenance as {@link email}.
    */
   activity?: { append: (input: unknown) => Promise<unknown> };
+  /**
+   * The notification door (`body-doors.ts`): `ctx.notification.send(input)`,
+   * behind the `notification.send` capability. Same provenance as {@link email}.
+   */
+  notification?: { send: (input: unknown) => Promise<unknown> };
 }
 
 /**

@@ -113,6 +113,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.log.{info,warn,error}` | Structured logging. | `log` |
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
+| `ctx.notification.send({ recipients, title, message })` | Sends one notification to people of the caller's organization, to the same audiences a flow's `notify` step has: a user id, `position:NAME` (whoever holds the position now), `role:NAME`, `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or `queue_of:OBJECT:ID`. Answers `{ id, delivered, enqueued, failed }`. Hook, action and job bodies. It commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. See [Telling people](#telling-people--ctxnotificationsend). | `notification.send` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
 
 ### A restore from the recycle bin — `beforeRestore` and `afterRestore`
@@ -291,6 +292,43 @@ Two guarantees hold, so the mark is safe to build a guard on:
 
 It is a signal for app code, not an authorization input: no security middleware reads it, and each write is still authorized as its caller. Action bodies do not carry it.
 
+### Telling people — `ctx.notification.send()`
+
+A hook, an action or a job body tells people something with `ctx.notification.send(input)`, under the `notification.send` capability (`os build` infers it from the call). A job that finds overdue payouts tells whoever approves them:
+
+```ts
+const sent = await ctx.notification.send({
+  recipients: 'position:finance_approver',
+  title: 'Payouts are waiting for approval',
+  message: `${overdue} payouts have waited for more than two days.`,
+  actionUrl: '/payout',
+});
+if (sent.delivered + sent.enqueued === 0) ctx.log.warn('nobody holds finance_approver');
+```
+
+`recipients` is one recipient or a list of at most 100. Each is a user id or an audience, and the audiences are those of a flow's [`notify` step](/docs/automation/flows):
+
+| Recipient | Who is told |
+|---|---|
+| `position:NAME` | The people who hold that position now. |
+| `role:NAME` | The members with that organization membership level. |
+| `org:members` | Every member of the organization. |
+| `team:ID` | The members of that team. |
+| `owner_of:OBJECT:ID` | The owner of that record. |
+| `queue:NAME`, `queue_of:OBJECT:ID` | The members of that [queue](/docs/automation/queues-and-assignment-rules#tell-the-people-who-staff-the-queue), or of the queue the record sits in. |
+
+**To reach whoever may do something, address the position that gives the permission.** The platform decides who holds it: an assignment that has ended or has not begun, a banned user and a person who left the organization are left out, so a body never reads the assignments itself. There is no audience for a capability. A user who has the capability only through a permission set your company assigned to them directly, and holds no position, is not reached: put them in the position, and the next notification reaches them.
+
+- The platform stamps the calling user as the actor, and the caller's organization. A job has no calling user. A key that names either is refused with `400 VALIDATION_ERROR`.
+- Only members of that organization are told. An email address and a phone number are refused with `400 VALIDATION_ERROR`: send to an address with `ctx.email.send`.
+- `related: { object, id }` is the record a click opens, and `actionUrl` a path or an http(s) address to open instead. The `related` record, and the record in `owner_of:` or `queue_of:`, must be one the caller can read; otherwise the answer is `404 RECORD_NOT_FOUND` and nothing is sent. The people told are not checked for access to the record.
+- `channels` defaults to the in-app inbox, `topic` to `notify` and `severity` to `info`. A person's notification preferences apply.
+- A recipient that names nobody is no error, and the server log names it. The answer counts deliveries: `enqueued` ones are sent shortly after, `delivered` ones are sent already, and who received them is not part of it.
+- The notification is written in the transaction of the write that runs the body, and is never sent if that rolls back. A `before` hook of a write in no transaction runs ahead of the write, so a write refused after it has still told people: send from an `after` event. Where reliable delivery is turned off, a channel other than the inbox sends at once, so inside a transaction it is refused with `409 RESOURCE_CONFLICT`.
+- Each call sends a new notification. A job that runs every hour tells people every hour, unless the body remembers what it has sent.
+
+A deployment with no messaging service answers `501 NOT_IMPLEMENTED`.
+
 ### Naming a record — `ctx.title()`
 
 A body composing a message needs the record's **name**, and until this accessor
@@ -302,8 +340,9 @@ string the UI never shows.
 
 ```ts
 // this record — resolves `nameField`, formula or stored column alike
-await ctx.api.object('sys_notification').insert({
-  subject: `${await ctx.title()} was closed`,
+await ctx.notification.send({
+  recipients: 'position:support_lead',
+  title: `${await ctx.title()} was closed`,
 });
 
 // a related record, through the lookup column that holds its id
@@ -548,7 +587,7 @@ Mutating the snapshot *as a payload* and then handing it to such a call is fine 
 
 The sandbox engine is **`quickjs-emscripten`** — pure-WASM, runs on every JS host. We considered `isolated-vm` but its native dependency disqualifies edge targets. The choice is hidden behind the `ScriptRunner` interface in `packages/runtime/src/sandbox/`, so a node-only deployment can swap in a faster engine later without touching call sites.
 
-Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock: time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. On PostgreSQL and MySQL, a write that waits for a record another transaction holds gives up shortly before that ceiling and throws [`LOCK_CONFLICT`](/docs/api/error-catalog#lock_conflict); it is not carried out later. A statement that is slow for any other reason is not stopped: at the ceiling the body is answered as timed out, a transaction it had open is rolled back, and a write outside a transaction, with what its hooks commit, can still be stored after the answer. The commit of `ctx.api.transaction()` is waited for when it is on its way at the ceiling, for up to 20 seconds more: the body then runs its last lines and answers with its result, or with the commit's error. Among those lines may be a `ctx.text()`, within the same 20 seconds. Any other platform call it asks for after the ceiling is not sent, and the body is answered as timed out, although what it committed is stored. So make the transaction the last platform call of a long body. A timed-out action answers [`ACTION_TIMED_OUT`](/docs/api/error-catalog#action-errors-apiv1actions) when nothing it wrote is stored, and `ACTION_OUTCOME_UNKNOWN` when something may be. A `ctx.email.send` or `ctx.activity.append` it had called counts as stored, since no transaction can hold either. So keep all writes in one transaction and send mail and timeline entries after it: a body stopped before the commit then answers `ACTION_TIMED_OUT`, and the person can simply press the button again. The budgets and the ceiling are overridable deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`, and the CPU budget per body via `timeoutMs`.
+Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock: time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. On PostgreSQL and MySQL, a write that waits for a record another transaction holds gives up shortly before that ceiling and throws [`LOCK_CONFLICT`](/docs/api/error-catalog#lock_conflict); it is not carried out later. A statement that is slow for any other reason is not stopped: at the ceiling the body is answered as timed out, a transaction it had open is rolled back, and a write outside a transaction, with what its hooks commit, can still be stored after the answer. The commit of `ctx.api.transaction()` is waited for when it is on its way at the ceiling, for up to 20 seconds more: the body then runs its last lines and answers with its result, or with the commit's error. Among those lines may be a `ctx.text()`, within the same 20 seconds. Any other platform call it asks for after the ceiling is not sent, and the body is answered as timed out, although what it committed is stored. So make the transaction the last platform call of a long body. A timed-out action answers [`ACTION_TIMED_OUT`](/docs/api/error-catalog#action-errors-apiv1actions) when nothing it wrote is stored, and `ACTION_OUTCOME_UNKNOWN` when something may be. A `ctx.email.send`, `ctx.activity.append` or `ctx.notification.send` it had called counts as stored, since no transaction can hold any of them. So keep all writes in one transaction and send mail, notifications and timeline entries after it: a body stopped before the commit then answers `ACTION_TIMED_OUT`, and the person can simply press the button again. The budgets and the ceiling are overridable deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`, and the CPU budget per body via `timeoutMs`.
 
 A body's memory limit is **32 MB** by default; `memoryMb` sets it per body, at most 256. It covers all the memory the body keeps: what it builds, and what is handed to it, such as `ctx.input`, `ctx.result` and the answer of a `ctx.api` read. A value takes several times the size of its JSON while it crosses into or out of a body, so under the default a read that answers ten thousand records of twenty short fields is already near the limit. A body that goes over the limit ends with the error `InternalError: out of memory`: catching it does not let the body go on, no call goes out after it, and a transaction it left open is rolled back. To stay inside, read a page at a time, select only the `fields` you use, or raise `memoryMb`.
 
@@ -793,6 +832,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 | `ctx.log.info / warn / error / debug`, or the same calls on a local alias of `ctx.log` (`const l = ctx.log; l.info(…)`, `const { log } = ctx; log.warn(…)`) | `log` |
 | `ctx.email.send`, or a `send(…)` call on a local alias of `ctx.email` (`const e = ctx.email; e.send(…)`, `const { email } = ctx; email.send(…)`) | `email.send` |
 | `ctx.activity.append`, or an `append(…)` call on a local alias of `ctx.activity` (`const a = ctx.activity; a.append(…)`, `const { activity } = ctx; activity.append(…)`) | `activity.append` |
+| `ctx.notification.send`, or a `send(…)` call on a local alias of `ctx.notification` (`const n = ctx.notification; n.send(…)`, `const { notification } = ctx; notification.send(…)`) | `notification.send` |
 | `*.title(<argument>)` — the related-record form only; bare `ctx.title()` names this record and needs no token. On a hook, also a call with an argument on a local alias of `ctx.title` (`const t = ctx.title; t('account_id')`, `const { title } = ctx; title('account_id')`) | `api.read` |
 
 A local alias counts in two shapes only: a name bound to the member itself (`const l = ctx.log`), or a plain name destructured off `ctx` (`const { log } = ctx`, `const { log: l } = ctx`). In both, and in each `ctx.` pattern above, `ctx` stands for a context root, a name the body holds the whole context under. The build reads these roots: `ctx` itself; a local bound once to it (`const c = ctx`); on a hook, the handler's parameter when it is named otherwise (`async (c) => { const l = c.log; l.info(…) }`) or the rest element of a destructured one, and on an action the target's second parameter when it is named otherwise (`async (input, c) => …`) or the rest element of a destructured one; and a local bound once to that parameter. The publish check reads `ctx` and a local bound once to it, which covers a renamed hook or action context parameter too, since the build lowers it to a body opening with `var c = ctx;`. An alias name must be declared once and never assigned again. A renamed root (any root but `ctx` itself) that is assigned again roots no alias; a local bound to a local root, a destructure with a default, an alias of a member alias, and a field read that is not a call (`const f = l.info`) infer nothing.

@@ -77,6 +77,7 @@ export interface JobRunSeams {
   log: boolean;
   email: boolean;
   activity: boolean;
+  notification: boolean;
 }
 
 /** The one message a worker is started for. */
@@ -93,7 +94,7 @@ export type JobHostCall =
   | { on: 'api'; object: string; method: string; args: unknown[]; tx?: number }
   | { on: 'begin' }
   | { on: 'commit' | 'rollback'; tx: number }
-  | { on: 'email' | 'activity'; input: unknown };
+  | { on: 'email' | 'activity' | 'notification'; input: unknown };
 
 /** What a host call came to. */
 export type JobHostAnswer =
@@ -277,7 +278,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         return { none: true };
       default: {
         const door = ctx[call.on] as unknown as Record<string, (input: unknown) => Promise<unknown>>;
-        return { json: safeJsonStringify(await door[call.on === 'email' ? 'send' : 'append'](call.input)) };
+        return { json: safeJsonStringify(await door[call.on === 'activity' ? 'append' : 'send'](call.input)) };
       }
     }
   };
@@ -347,6 +348,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         log: ctx.log !== undefined,
         email: seamIs(ctx.email, 'send'),
         activity: seamIs(ctx.activity, 'append'),
+        notification: seamIs(ctx.notification, 'send'),
       },
       wasm,
     } satisfies JobHostMessage);

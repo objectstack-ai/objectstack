@@ -1,16 +1,18 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The two platform doors a sandboxed script body reaches: `ctx.email.send`
- * (capability `email.send`) hands a message to the mail service, and
+ * The three platform doors a sandboxed script body reaches: `ctx.email.send`
+ * (capability `email.send`) hands a message to the mail service,
  * `ctx.activity.append` (capability `activity.append`) adds one entry to a
- * record's activity timeline. A body asks for each by its token; the sandbox
+ * record's activity timeline, and `ctx.notification.send` (capability
+ * `notification.send`) sends a notification to people of the caller's
+ * organization. A body asks for each by its token; the sandbox
  * (`quickjs-runner.ts`) refuses a call whose token the body did not declare,
  * and calls the host seam built here for one that it did.
  *
  * What a body says is parsed against the door's spec schema
  * (`BodyMailSendInputSchema`, `BodyActivityAppendInputSchema`,
- * `@objectstack/spec/data`); a key outside it is refused, never dropped. What
+ * `BodyNotificationSendInputSchema`, `@objectstack/spec/data`); a key outside it is refused, never dropped. What
  * the platform says is stamped here from the HOST's view of the call, never
  * from the body's copy of `ctx.user` (a JSON copy the body can change):
  *
@@ -20,7 +22,8 @@
  *  - the origin, `<package>/<kind>:<name>` of the body.
  *
  * Every record a body points at (the mail's `related` record, the timeline
- * entry's record and its `source`) is read in the CALLER's scope before the
+ * entry's record and its `source`, a notification's `related` record and the
+ * record of an `owner_of:` or `queue_of:` recipient) is read in the CALLER's scope before the
  * door acts, and one the caller cannot read is answered as one that does not
  * exist.
  *
@@ -44,6 +47,17 @@
  * no excluded or append-only object) and writes the row as the platform. The
  * entry is written in the transaction of the write that runs the body, and
  * commits or rolls back with it.
+ *
+ * Notification: sent through the one notification ingress (`emit` on the
+ * `messaging` service), which a flow's `notify` step calls too, so an audience
+ * such as `position:NAME` reaches the same people from both. Who a recipient
+ * names is that service's answer, in the caller's organization; the body gets
+ * counts, never the people. An address or a phone number is refused: it would
+ * leave by the mail or the text channel past the mail door's bounds. The
+ * notification and its queued deliveries are written in the transaction of the
+ * write that runs the body, and commit or roll back with it. Where the
+ * deployment keeps no delivery queue a channel sends at once, so inside a
+ * transaction only the in-app inbox, a row like any other, is accepted.
  */
 
 import {
@@ -53,8 +67,11 @@ import {
   BODY_MAIL_RECIPIENT_LIMIT,
   BodyActivityAppendInputSchema,
   BodyMailSendInputSchema,
+  BodyNotificationSendInputSchema,
   type BodyActivityAppendInput,
   type BodyMailSendInput,
+  type BodyNotificationSendInput,
+  type BodyNotificationSendResult,
 } from '@objectstack/spec/data';
 import type { EmailAddress, IEmailService, SendEmailInput } from '@objectstack/spec/contracts';
 import { APP_AUTOMATION_ELEVATION, APP_AUTOMATION_OWNER, askedByAWrite, boundCallerMail, mailAddressOf } from '@objectstack/core';
@@ -83,6 +100,8 @@ export interface BodyDoorOptions {
   getService?: (name: string) => unknown;
   /** The package the body belongs to — the first part of the origin. */
   packageId: string;
+  /** The package whose metadata wrote the body, which a `queue:NAME` recipient is read from (ADR-0150 D3); absent, the environment-wide read. */
+  callerPackageId?: string;
   origin: { kind: 'hook' | 'action' | 'job'; name: string };
   caller: BodyDoorCaller;
   /**
@@ -105,6 +124,7 @@ export interface BodyDoorTransaction {
 export interface BodyDoors {
   email: { send(input: unknown): Promise<{ id: string; status: string }> };
   activity: { append(input: unknown): Promise<{ id: string }> };
+  notification: { send(input: unknown): Promise<BodyNotificationSendResult> };
 }
 
 /** Default for {@link appMailHourlyLimit}. */
@@ -350,7 +370,52 @@ async function refuseOverHourlyLimit(ql: any, caller: BodyDoorCaller): Promise<v
   }
 }
 
-/** Build the two door seams for one body invocation. */
+/** The channel a notification goes to when the body names none: a row of the organization's own, written like any other. */
+const INBOX_CHANNEL = 'inbox';
+/** The topic a flow's `notify` step sends under when it names none. */
+const DEFAULT_NOTIFICATION_TOPIC = 'notify';
+
+/** What the door reads off the `messaging` service (`MessagingService`, `@objectstack/service-messaging`), looked up structurally. */
+interface NotificationIngress {
+  emit(input: Record<string, unknown>): Promise<{ notificationId?: unknown; delivered?: unknown; enqueued?: unknown; failed?: unknown }>;
+  /** Whether a delivery is a queued row, written with the notification; absent reads as no. */
+  queuesDeliveries?(): boolean;
+}
+
+/** Whether the mail or the text channel would send to `recipient` itself: an address or a phone number, whichever user it may belong to. */
+function readsAsContact(recipient: string): boolean {
+  const at = recipient.indexOf('@');
+  if (at > 0 && at < recipient.length - 1 && !/\s/.test(recipient)) return true;
+  return /^\+?[0-9]{6,15}$/.test(recipient.replace(/[\s\-().]/g, ''));
+}
+
+/** Refuse a recipient that is an address or a number, and a record selector whose record the caller cannot read. */
+async function checkRecipients(ql: any, recipients: readonly string[], caller: BodyDoorCaller): Promise<void> {
+  const door = 'ctx.notification.send';
+  for (const recipient of recipients) {
+    const selector = /^(role|position|team|org|owner_of|queue|queue_of):/.exec(recipient)?.[1];
+    if (!selector) {
+      if (readsAsContact(recipient.startsWith('user:') ? recipient.slice('user:'.length) : recipient)) {
+        throw doorError(
+          'VALIDATION_ERROR',
+          `${door}: '${recipient}' is an address or a phone number. Name a user id or an audience such as position:NAME, ` +
+            'or send to an address with ctx.email.send.',
+        );
+      }
+      continue;
+    }
+    if (selector !== 'owner_of' && selector !== 'queue_of') continue;
+    // Split as the messaging service splits it: the id may itself contain ':'.
+    const rest = recipient.slice(selector.length + 1);
+    const sep = rest.indexOf(':');
+    if (sep < 1 || sep === rest.length - 1) {
+      throw doorError('VALIDATION_ERROR', `${door}: '${recipient}' names no record; write ${selector}:OBJECT:ID.`);
+    }
+    await requireReadable(ql, { object: rest.slice(0, sep), id: rest.slice(sep + 1) }, caller, door);
+  }
+}
+
+/** Build the door seams for one body invocation. */
 export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
   const { ql, getService, caller } = opts;
   const origin = `${opts.packageId}/${opts.origin.kind}:${opts.origin.name}`;
@@ -431,6 +496,66 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
         return tx.kind === 'separate' && tx.handle != null
           ? audit.appendAppActivity(entry, stamp, { transaction: tx.handle })
           : audit.appendAppActivity(entry, stamp);
+      },
+    },
+    notification: {
+      async send(input: unknown) {
+        const notice = parseInput<BodyNotificationSendInput>(
+          BodyNotificationSendInputSchema as any,
+          input,
+          'ctx.notification.send',
+        );
+        const messaging = service<NotificationIngress>(getService, 'messaging');
+        if (!messaging || typeof messaging.emit !== 'function') {
+          throw doorError('NOT_IMPLEMENTED', 'ctx.notification.send: this deployment has no messaging service.');
+        }
+        const tx = transaction();
+        // The messaging service takes no handle, so what it writes joins the
+        // engine's ambient transaction and no other. A write reaches a body
+        // with another one only under a handle host code opened itself.
+        if (tx.kind === 'separate') {
+          throw doorError(
+            'RESOURCE_CONFLICT',
+            `ctx.notification.send cannot be called here: this ${opts.origin.kind} runs in a transaction that host code opened ` +
+              'outside the engine, and a notification sent from it would not be taken back if it rolls back.',
+          );
+        }
+        const atOnce = (notice.channels ?? []).filter((channel) => channel !== INBOX_CHANNEL);
+        if (tx.kind !== 'none' && atOnce.length > 0 && messaging.queuesDeliveries?.() !== true) {
+          throw doorError(
+            'RESOURCE_CONFLICT',
+            `ctx.notification.send: this deployment keeps no delivery queue, so '${atOnce[0]}' would send at once, and a ` +
+              `message cannot be taken back if the transaction this ${opts.origin.kind} runs in rolls back. ` +
+              'Send to the in-app inbox here, or turn reliable delivery on.',
+          );
+        }
+        const recipients = typeof notice.recipients === 'string' ? [notice.recipients] : notice.recipients;
+        await checkRecipients(ql, recipients, caller);
+        if (notice.related) await requireReadable(ql, notice.related, caller, 'ctx.notification.send');
+
+        // Written in the engine's open transaction when the write that runs the
+        // body stands in one, and then commits or rolls back with it.
+        const result = await messaging.emit({
+          topic: notice.topic ?? DEFAULT_NOTIFICATION_TOPIC,
+          audience: recipients,
+          payload: {
+            title: notice.title,
+            ...(notice.message !== undefined ? { body: notice.message } : {}),
+            ...(notice.actionUrl !== undefined ? { url: notice.actionUrl } : {}),
+          },
+          ...(notice.severity ? { severity: notice.severity } : {}),
+          ...(notice.channels ? { channels: notice.channels } : {}),
+          ...(notice.related ? { source: notice.related } : {}),
+          ...(caller.userId ? { actorId: caller.userId } : {}),
+          ...(caller.organizationId ? { organizationId: caller.organizationId } : {}),
+          ...(opts.callerPackageId ? { callerPackageId: opts.callerPackageId } : {}),
+        });
+        return {
+          id: String(result?.notificationId ?? ''),
+          delivered: Number(result?.delivered) || 0,
+          enqueued: Number(result?.enqueued) || 0,
+          failed: Number(result?.failed) || 0,
+        };
       },
     },
   };

@@ -164,13 +164,14 @@ export interface InboxNotificationView {
  * (to the user who holds it), `role:NAME` and `org:members` (the emitting
  * organization's members — those with that role, and all of them; both read
  * {@link EmitInput.organizationId}, and `role:` alone falls back to the
- * organization stored on the notification's event row when it is absent), `team:ID`, `owner_of:OBJECT:ID` /
+ * organization stored on the notification's event row when it is absent), `position:NAME`
+ * (the people who hold that position there now, as `role:` reads the organization), `team:ID`, `owner_of:OBJECT:ID` /
  * `{ ownerOf }` (the record's owner), `queue:NAME` (the members of that
  * ownership queue) and `queue_of:OBJECT:ID` (those of the queue the record
  * sits in).
  */
 export type AudienceSpec =
-    | string // user id | email | 'role:x' | 'org:members' | 'team:x' | 'owner_of:obj:id' | 'queue:x' | 'queue_of:obj:id'
+    | string // user id | email | 'role:x' | 'org:members' | 'team:x' | 'position:x' | 'owner_of:obj:id' | 'queue:x' | 'queue_of:obj:id'
     | { ownerOf: { object: string; id: string } };
 
 export type Audience = AudienceSpec | readonly AudienceSpec[];
@@ -218,7 +219,7 @@ export interface EmitInput {
      * Tenant stamp for sudo/background paths so RLS matches recipients. Also
      * the emitting organization the audience resolves in: `role:` scopes to
      * it (absent, to the organization stored on the event row, else nobody),
-     * as `queue:` and `queue_of:` do, and `org:members` names its members — nobody when this is absent. The
+     * as `position:`, `queue:` and `queue_of:` do, and `org:members` names its members — nobody when this is absent. The
      * recipients' preferences are read in the same organization `role:`
      * resolves in.
      */
@@ -521,6 +522,16 @@ export class MessagingService {
     setOutbox(outbox: INotificationOutbox, options: { onEnqueued?: () => void } = {}): void {
         this.outbox = outbox;
         this.onDeliveriesEnqueued = options.onEnqueued;
+    }
+
+    /**
+     * Whether `emit()` queues a delivery as a row beside the notification,
+     * which commits or rolls back with the caller's transaction. `false`: each
+     * channel sends at once. Asked by a caller that may still roll back (the
+     * runtime's `ctx.notification.send`).
+     */
+    queuesDeliveries(): boolean {
+        return this.outbox !== undefined;
     }
 
     /**
@@ -1520,7 +1531,7 @@ export class MessagingService {
         }
 
         // 3) Resolve the audience to recipient user ids (RecipientResolver owns
-        //    role:/org:members/team:/owner_of:/queue:/queue_of:/email→id
+        //    role:/position:/org:members/team:/owner_of:/queue:/queue_of:/email→id
         //    expansion). `role:`
         //    resolves in the emitting organization, the same `owned`
         //    organization every row below the event carries: the producer's,

@@ -190,6 +190,7 @@ const FLOW_STEP_INSTEAD: Readonly<Record<string, string>> = {
     'Return the value, name it in `outputVariable`, and write it with a `create_record` or `update_record` step.',
   'api.transaction': 'Return the values, and write them with `create_record` or `update_record` steps.',
   'email.send': 'Send the message with a `notify` step.',
+  'notification.send': 'Send it with a `notify` step.',
   'activity.append': 'Return the text, and store or send it with a step of the flow.',
 };
 

@@ -6,22 +6,24 @@ import { requiredOneOf } from '../shared/refinement-projection';
 /**
  * The two platform doors a sandboxed script body (a hook, action or job body)
  * reaches for records it may not write itself: mail goes through the mail
- * service, and a timeline entry goes through the activity door. A body asks for
- * each with its own capability token (`email.send`, `activity.append`,
- * {@link HookBodyCapability}), and calls it as `ctx.email.send(input)` /
- * `ctx.activity.append(input)`.
+ * service, and a timeline entry goes through the activity door. A third one
+ * tells people: a notification goes through the messaging service. A body asks
+ * for each with its own capability token (`email.send`, `activity.append`,
+ * `notification.send`, {@link HookBodyCapability}), and calls it as
+ * `ctx.email.send(input)` / `ctx.activity.append(input)` /
+ * `ctx.notification.send(input)`.
  *
  * Each input below is what the BODY may say. What the platform says about the
  * message or the entry is stamped by the door and is not an input: the sender,
  * the user the mail is sent by, the organization it belongs to, the actor of a
- * timeline entry and the origin naming the body that wrote it. A key outside
+ * notification or a timeline entry and the origin naming the body that wrote it. A key outside
  * the shape is refused, never dropped, so a body that names one of those is
  * told at the call.
  *
  * A message cannot be taken back, so mail is sent from an action or a job
  * body, never from a hook body; mail on a record change goes through an
- * action, a job or a flow. A timeline entry is written with the write that
- * runs the body, and commits or rolls back with it.
+ * action, a job or a flow. A notification and a timeline entry are written with
+ * the write that runs the body, and commit or roll back with it.
  */
 
 /** The most recipients one `ctx.email.send` call may name, across `to`, `cc` and `bcc`. */
@@ -147,3 +149,80 @@ export const BodyActivityAppendInputSchema = z
       `metadata is at most ${BODY_ACTIVITY_METADATA_LIMIT} characters as JSON.`,
   );
 export type BodyActivityAppendInput = z.input<typeof BodyActivityAppendInputSchema>;
+
+/** The most recipients (people and audience selectors) one `ctx.notification.send` call may name. */
+export const BODY_NOTIFICATION_RECIPIENT_LIMIT = 100;
+
+/** One recipient of a notification: a user id, or an audience selector. */
+const BodyNotificationRecipientSchema = z.string().trim().min(1).max(400);
+
+/**
+ * `ctx.notification.send(input)` — one notification a body sends through the
+ * messaging service, to the audience a flow's `notify` step has: a user id,
+ * `position:NAME` (the people who hold that position now), `role:NAME`,
+ * `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or
+ * `queue_of:OBJECT:ID`. The platform decides who each selector names: in the
+ * caller's organization only, by current membership, and for a position by the
+ * validity window of each assignment and by bans. An address or a phone number
+ * is no recipient here: `ctx.email.send` sends to an address.
+ *
+ * The door stamps the actor (the calling user) and the organization. `related`
+ * is the record a click on the notification opens, and must be one the caller
+ * can read, as must the record of an `owner_of:` or `queue_of:` recipient.
+ *
+ * It answers how many deliveries were made or queued, never whom they reach. A
+ * recipient that names nobody (a position nobody holds) is no error: a body
+ * that must know reads `delivered + enqueued`.
+ */
+export const BodyNotificationSendInputSchema = z
+  .object({
+    recipients: z
+      .union([
+        BodyNotificationRecipientSchema,
+        z.array(BodyNotificationRecipientSchema).min(1).max(BODY_NOTIFICATION_RECIPIENT_LIMIT),
+      ])
+      .describe(
+        'Who is told: a user id or an audience selector (position:NAME, role:NAME, team:ID, org:members, ' +
+          'owner_of:OBJECT:ID, queue:NAME, queue_of:OBJECT:ID), or a list of them',
+      ),
+    title: z.string().min(1).max(255).describe('Title of the notification'),
+    message: z.string().max(10_000).optional().describe('Text of the notification'),
+    topic: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Topic that preferences and templates pick the notification by; `notify` when absent'),
+    severity: z.enum(['info', 'warning', 'critical']).optional().describe('How urgent it is; `info` when absent'),
+    channels: z
+      .array(z.string().min(1).max(100))
+      .min(1)
+      .max(10)
+      .optional()
+      .describe('Channels to send on, each registered with the messaging service; the in-app inbox when absent'),
+    related: BodyDoorRecordRefSchema.optional().describe('The record the notification is about, opened by a click on it'),
+    actionUrl: z
+      .string()
+      .max(2000)
+      .regex(/^(?:\/(?!\/)|https?:\/\/)/, 'A path that starts with `/`, or an http(s) address.')
+      .optional()
+      .describe('Where a click leads instead of the related record: a path that starts with /, or an http(s) address'),
+  })
+  .strict()
+  .describe(
+    'ctx.notification.send input: one notification a script body sends to people of its organization; ' +
+      'it commits or rolls back with the write that runs the body.',
+  );
+export type BodyNotificationSendInput = z.input<typeof BodyNotificationSendInputSchema>;
+
+/** What `ctx.notification.send` answers: counts, never the people reached. */
+export interface BodyNotificationSendResult {
+  /** Id of the notification. */
+  id: string;
+  /** Deliveries a channel has accepted already. */
+  delivered: number;
+  /** Deliveries accepted for sending and not sent yet. */
+  enqueued: number;
+  /** Deliveries that failed. */
+  failed: number;
+}
