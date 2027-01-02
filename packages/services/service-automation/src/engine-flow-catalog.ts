@@ -504,10 +504,10 @@ export class FlowCatalogModule {
      *
      * Neither compared nor asked again: what a trigger left armed read in its
      * own `start()`. For the schedule and time-relative triggers that is the
-     * scheduled-work policy's `requiresActingOrganization` and `runOwnership`;
-     * the arming gate reads only its `enabled`. Both follow the tenancy
+     * scheduled-work policy's `requiresActingOrganization`;
+     * the arming gate reads only its `enabled`. It follows the tenancy
      * posture, which a deployment sets before it starts, and the triggers read
-     * them through a policy source of their own, so the engine's reading would
+     * it through a policy source of their own, so the engine's reading would
      * be no proof of theirs. A host resolver that does move them on a running
      * kernel reaches a kept flow the next time that flow is armed.
      *
