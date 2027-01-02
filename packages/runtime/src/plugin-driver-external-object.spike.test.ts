@@ -720,7 +720,7 @@ const orgScopingStandIn: Plugin & { supportedPostures: readonly string[] } = {
   name: 'com.spike.simulated-org-scoping',
   version: '1.0.0',
   providesServices: ['org-scoping'],
-  supportedPostures: ['group', 'isolated'],
+  supportedPostures: ['isolated'],
   init: async (ctx: PluginContext) => { ctx.registerService('org-scoping', orgScopingStandIn); },
 };
 

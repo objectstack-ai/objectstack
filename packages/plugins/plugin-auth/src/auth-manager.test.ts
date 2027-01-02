@@ -3339,7 +3339,7 @@ describe('AuthManager', () => {
         // [#30107] No email service is wired here, so no mail leaves.
         emailDelivery: false,
         multiOrgEnabled: false,
-        // [ADR-0105 D1] Which of `single` | `group` | `isolated` is in force.
+        // [ADR-0105 D1] Which of `single` | `isolated` is in force.
         // A vanilla deployment (no tenancy service wired, no env override) is
         // `single`, matching `multiOrgEnabled: false`.
         tenancyPosture: 'single',

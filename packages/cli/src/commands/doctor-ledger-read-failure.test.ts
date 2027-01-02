@@ -75,7 +75,7 @@
  * `OS_TENANCY_POSTURE=isolated` and why they all still do. #5429 promoted the
  * readability check out from under that gate, and the rows moved with it: their
  * name column is `Installed packages` rather than `Unique scope`, because under
- * `single` and `group` there is no unique-scope check to name. Every other
+ * `single` there is no unique-scope check to name. Every other
  * assertion in this file is unchanged, and deliberately so — the isolated-posture
  * report is the one that must NOT drift while the check becomes reachable from
  * the other postures. That the rows now also appear under those postures, and
@@ -132,8 +132,8 @@ const READER_HEADLINE = 'Could not load the installed-package ledger reader';
  *
  * It was `Unique scope` while these rows only existed inside the D5e advisory:
  * the row an operator scans for had to be present rather than missing. Once the
- * check became posture-independent that name stopped being true — `single` and
- * `group` run no unique-scope check at all — so the rows say what they are
+ * check became posture-independent that name stopped being true — `single`
+ * runs no unique-scope check at all — so the rows say what they are
  * about instead.
  */
 const LEDGER_ROW_NAME = 'Installed packages';
@@ -245,7 +245,7 @@ describe('installedPackageLedgerFailureCheck — the finding the shared catch us
     // #5429 moved WHICH column. It was `Unique scope`, correct while the row
     // could only be produced inside the D5e advisory; now that the check runs
     // under every posture, a row named for a check that does not exist under
-    // `single` or `group` would be its own small lie. The `Unique scope` name
+    // `single` would be its own small lie. The `Unique scope` name
     // still exists and still belongs to the unique-scope verdict alone.
     expect(check.name).toBe(LEDGER_ROW_NAME);
   });

@@ -147,7 +147,7 @@ describe('a caller that names no organization (ADR-0131 D9)', () => {
     expect(ql.settingQueries).toEqual([]);
   });
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`behind a wall (\`${posture}\`), reads nothing — not even with one organization`, async () => {
       vi.stubEnv('OS_TENANCY_POSTURE', posture);
       const ql = makeQl({ sys_organization: [{ id: 'org_a' }], sys_setting: [tz('org_a', 'Europe/Paris'), tz(null, 'America/New_York')] });

@@ -107,14 +107,14 @@ async function boot(opts: { credentialResolver?: CredentialResolver; posture?: s
 }
 
 describe('a connector reads only the server variables the operator lists', () => {
-    it.each(['single', 'group', 'isolated'])('not listed: a set variable is not used (posture %s)', async (posture) => {
+    it.each(['single', 'isolated'])('not listed: a set variable is not used (posture %s)', async (posture) => {
         vi.stubEnv(REF, DUMMY);
         const { engine, tokens } = await boot({ posture });
         expect(tokens).toEqual([]);
         expect(engine.getConnectorDegradedReason('billing')).toContain(`add ${REF} to ${LIST}`);
     });
 
-    it.each(['single', 'group', 'isolated'])('listed: it is used (posture %s)', async (posture) => {
+    it.each(['single', 'isolated'])('listed: it is used (posture %s)', async (posture) => {
         vi.stubEnv(REF, DUMMY);
         vi.stubEnv(LIST, `OTHER_NAME, ${REF}`);
         const { engine, tokens, log } = await boot({ posture });

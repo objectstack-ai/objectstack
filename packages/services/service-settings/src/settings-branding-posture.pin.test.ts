@@ -5,7 +5,7 @@
  * (#24766, the maintainer's ruling B′ and its amendment).
  *
  * Its values feed the anonymous runtime-config door, which resolves no
- * organization before sign-in. Under a walled posture (`group` / `isolated`)
+ * organization before sign-in. Under a walled posture (`isolated`)
  * the ruling keeps the page away entirely: the settings service does not offer
  * the namespace, so it is absent from the listing and a read or write of it is
  * refused by the unknown-namespace path every undeclared namespace takes.
@@ -47,7 +47,7 @@ class MockHttp implements IHttpServer {
 
 /** How the boot reaches a posture: a `tenancy` service, none at all, or one that cannot answer. */
 type Tenancy =
-  | { kind: 'service'; posture: 'single' | 'group' | 'isolated' }
+  | { kind: 'service'; posture: 'single' | 'isolated' }
   | { kind: 'unregistered' }
   | { kind: 'no-async-registry' }
   | { kind: 'factory-throws' };
@@ -148,7 +148,7 @@ function mergedSetupNavIds(registered: unknown[]): { ids: string[]; configuratio
 }
 
 describe('the Branding namespace under a walled posture (#24766)', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     describe(`posture '${posture}'`, () => {
       it('is absent from the settings listing, while the other tenant namespaces stay', async () => {
         const b = await boot({ kind: 'service', posture });

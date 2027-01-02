@@ -6,7 +6,7 @@
 //
 // better-auth's own role check splits the role list and drops empty entries, so
 // a blank role yields no unknown role: on `main` before this the door answered
-// 200 and stored `role: ''`, and on a walled `group` boot the invitee's
+// 200 and stored `role: ''`, and on a walled boot the invitee's
 // acceptance wrote a `sys_member` row with no organization role. The
 // framework's `beforeCreateInvitation` now refuses it before any row exists;
 // it never defaults the role to `member`.

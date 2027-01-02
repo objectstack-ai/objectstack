@@ -129,7 +129,7 @@ function passwordFactory(): IDatasourceDriverFactory & { built: string[] } {
  * One boot over `store`: the real plugins, the real routes, a driver registry of its own.
  * `tenancy` registers a `tenancy` service answering that posture (none by default).
  */
-async function boot(store: Store, options: { tenancy?: 'single' | 'group' | 'isolated' } = {}) {
+async function boot(store: Store, options: { tenancy?: 'single' | 'isolated' } = {}) {
   const drivers = new Map<string, IDataDriver>();
   const data = {
     findOne: async (table: string, q: { where: Record<string, unknown> }) => {
@@ -330,7 +330,7 @@ describe('PATCH /api/v1/datasources/:name — a new secret that fails to connect
 // write is the platform operator's. The entitled caller holds the capability and
 // is not the operator, so the PATCH is refused before the service runs: the
 // stored record, the bound secret and the serving pool are the ones it found.
-describe.each(['isolated', 'group'] as const)('PATCH /api/v1/datasources/:name under `%s`, by a caller below the platform operator', (posture) => {
+describe.each(['isolated'] as const)('PATCH /api/v1/datasources/:name under `%s`, by a caller below the platform operator', (posture) => {
   it('is refused with the walled-catalog verdict, and the stored record and the pool are untouched', async () => {
     const store = makeStore();
     // Created before the wall stands, by the same caller: the record a walled

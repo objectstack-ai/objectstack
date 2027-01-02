@@ -11,7 +11,7 @@
  * Measured on a REAL `ObjectQL` engine over a real SQL driver with the REAL
  * `SecurityPlugin` registered on it (the delegated-administration gate, the CRUD
  * check and the grant-holder membership hooks in their production order), in
- * the three postures `org-admin-assignment-boundary.posture.test.ts` covers.
+ * the postures `org-admin-assignment-boundary.posture.test.ts` covers.
  * Every refusal is identified by its ADR-0112 envelope — `status` and `code`
  * through `resolveThrownHttpError`, the resolver both HTTP doors answer with —
  * and names the set it judged; every admission reads the stored row back.
@@ -83,8 +83,8 @@ const POSITIONS = [
   { name: 'field_auditor', label: 'Field auditor', permissionSets: ['field_audit'] },
 ];
 
-type Posture = 'single' | 'group' | 'isolated';
-const POSTURES: Posture[] = ['single', 'group', 'isolated'];
+type Posture = 'single' | 'isolated';
+const POSTURES: Posture[] = ['single', 'isolated'];
 
 /** The users of `ORG_A`, as the runtime resolves them onto every session's context from `sys_member`. */
 const ORG_USER_IDS = ['u_delegate', 'u_delegate_wide', 'u_target', 'u_writer', 'u_org_admin'];
@@ -232,7 +232,7 @@ async function storedPositions(h: Awaited<ReturnType<typeof boot>>): Promise<str
   return (Array.isArray(rows) ? rows : []).map((r: any) => r.position).sort();
 }
 
-describe('[ADR-0090 D12, amended 2026-10-17; #24757] a delegate is judged on exactly the sets a position assignment grants — three postures', () => {
+describe('[ADR-0090 D12, amended 2026-10-17; #24757] a delegate is judged on exactly the sets a position assignment grants — two postures', () => {
   for (const posture of POSTURES) {
     describe(`posture '${posture}'`, () => {
       it("ground truth: an assignment of the position does NOT grant the permission set of the position's own name", async () => {
@@ -330,7 +330,7 @@ async function storedNotes(h: Awaited<ReturnType<typeof boot>>): Promise<string[
   return (Array.isArray(rows) ? rows : []).map((r: any) => String(r.unit)).sort();
 }
 
-describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads the business units its scope covers, and no other — three postures', () => {
+describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads the business units its scope covers, and no other — two postures', () => {
   const WRITER = delegateCtx('u_writer', 'note_writer');
   const ORG_ADMIN = delegateCtx('u_org_admin', 'organization_admin');
 
@@ -373,7 +373,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #29029] a delegate reads t
   }
 });
 
-describe('[#38515, ruling 7252551540 letter D] with the shipped baseline every internal member reads every unit of its organization, and a delegate still administers only its scope — three postures', () => {
+describe('[#38515, ruling 7252551540 letter D] with the shipped baseline every internal member reads every unit of its organization, and a delegate still administers only its scope — two postures', () => {
   const WRITER = delegateCtx('u_writer', 'note_writer');
   const ALL_A = ['bu_east', 'bu_east_field', 'bu_hq'];
 
@@ -437,7 +437,7 @@ async function unitAggregate(
 
 const layerOf = (decision: any, layer: string) => decision.layers.find((l: any) => l.layer === layer);
 
-describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and security/explain answer the delegated business-unit read as the read door does — three postures', () => {
+describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and security/explain answer the delegated business-unit read as the read door does — two postures', () => {
   const WRITER = delegateCtx('u_writer', 'note_writer');
   const ORG_ADMIN = delegateCtx('u_org_admin', 'organization_admin');
 
@@ -561,7 +561,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489; #30758] canReadObject and 
  * missing active organization, and a context naming its organization keeps
  * every answer.
  */
-describe('[ADR-0090 D12, ruling of record 6663849489] a delegated business-unit subtree never crosses an organization boundary, whether or not the caller\'s context names an organization — three postures', () => {
+describe('[ADR-0090 D12, ruling of record 6663849489] a delegated business-unit subtree never crosses an organization boundary, whether or not the caller\'s context names an organization — two postures', () => {
   const ORG_B = 'org_b';
   /** The delegate's context with no organization on it at all. */
   const NO_ORGANIZATION: any = { userId: 'u_delegate', positions: [], permissions: ['east_admin'] };
@@ -703,7 +703,7 @@ describe('[ADR-0090 D12, ruling of record 6663849489] a delegated business-unit 
  * holding names it as its anchor. So an anchor at such a unit is answered
  * exactly as an anchor outside the range is.
  */
-describe("[ADR-0105 D6; ADR-0091 D3] a delegated business-unit walk never starts at a unit outside the caller's organization — three postures", () => {
+describe("[ADR-0105 D6; ADR-0091 D3] a delegated business-unit walk never starts at a unit outside the caller's organization — two postures", () => {
   const ORG_B = 'org_b';
   const DUTY = 'field_duty';
   const DELEGATOR = 'u_delegator';
@@ -713,7 +713,7 @@ describe("[ADR-0105 D6; ADR-0091 D3] a delegated business-unit walk never starts
   const DUTY_POSITIONS = [{ name: DUTY, label: 'Field duty', permissionSets: ['field_user'], delegatable: true }];
   /** Writes assignments and reads business units, so the data door lets it name one: no admin scope. */
   const DUTY_PERMISSIONS = [{ name: 'duty_writer', label: 'Duty writer', objects: { ...CRUD, sys_business_unit: { allowRead: true } } }];
-  /** Active in `ORG_A`; a member of both organizations, which is what `group` unions its reads over (ADR-0105 D2). */
+  /** Active in `ORG_A`; a member of both organizations. */
   const DELEGATOR_CTX = {
     userId: DELEGATOR, positions: [DUTY], permissions: ['duty_writer'], tenantId: ORG_A,
     accessible_org_ids: [ORG_A, ORG_B], org_user_ids: [...ORG_USER_IDS, DELEGATOR],
@@ -855,7 +855,7 @@ describe("[ADR-0105 D6; ADR-0091 D3] a delegated business-unit walk never starts
  * the organization administrator still remove the stored grant of the subject
  * the delegate cannot read, through the write door itself.
  */
-describe("[ADR-0090 D12] a delegated answer about a user the caller cannot read does not depend on that user's existence or memberships — three postures", () => {
+describe("[ADR-0090 D12] a delegated answer about a user the caller cannot read does not depend on that user's existence or memberships — two postures", () => {
   const SUBJECT = 'u_subject';
   const STATES = [
     'an id naming no user',
@@ -1015,7 +1015,7 @@ describe("[ADR-0090 D12] a delegated answer about a user the caller cannot read 
  * moves the grant; an organization administrator, whose right creates and
  * removes a grant and never edits one in place, gets the answer it always got.
  */
-describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant beyond its subtree: an update that points a stored grant at another user is judged on both holders — three postures', () => {
+describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant beyond its subtree: an update that points a stored grant at another user is judged on both holders — two postures', () => {
   const SUBJECT = 'u_subject';
   /** A second user inside the scope whom the delegate reads, holding no grant: where the FROM end moves the subject's grant. */
   const PEER = 'u_peer';
@@ -1220,7 +1220,7 @@ describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant
  * a user inside the scope whom the delegate reads: `g_audit` of `field_audit`,
  * which the scope does not allowlist, and `g_user` of `field_user`.
  */
-describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant beyond its scope: an update that re-names a stored grant is judged on the set it takes away as the removal of that grant is — three postures', () => {
+describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant beyond its scope: an update that re-names a stored grant is judged on the set it takes away as the removal of that grant is — two postures', () => {
   const RENAMER = 'east_grant_renamer';
   const GRANT_CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
   const RENAMER_SET = {

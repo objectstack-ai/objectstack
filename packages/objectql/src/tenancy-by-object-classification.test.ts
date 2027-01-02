@@ -178,9 +178,7 @@ describe('gate 1 — every object with a tenant column reaches ADR-0131 D9 deriv
 
   it.each([
     ['isolated', 'sys_audit_entry', { subject: 'e1' }],
-    ['group', 'sys_audit_entry', { subject: 'e1' }],
     ['isolated', 'sys_permission_set', { label: 'Admin' }],
-    ['group', 'sys_permission_set', { label: 'Admin' }],
   ] as const)(
     '[C8 stage 8b] %s posture: the platform object %s is judged — its org-less system insert is REFUSED, and never written',
     async (posture, object, row) => {
@@ -192,7 +190,7 @@ describe('gate 1 — every object with a tenant column reaches ADR-0131 D9 deriv
     },
   );
 
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s posture: an org-less system write on sys_file is REFUSED, loudly',
     async (posture) => {
       const { engine, observed } = await makeEngine({ posture });
@@ -208,7 +206,7 @@ describe('gate 1 — every object with a tenant column reaches ADR-0131 D9 deriv
     },
   );
 
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s posture: an object with NO tenant column is NOT refused — the discriminating control',
     async (posture) => {
       // ADR-0131 D7: a deployment-level table declares no organization column,
@@ -251,7 +249,7 @@ describe('#23284 — a notification no producer could attribute takes the owner 
     expect(lastWrite(observed, 'sys_notification')).toBeUndefined();
   });
 
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s posture: the org-less notification is REFUSED, loudly, and never written',
     async (posture) => {
       const { engine, observed } = await makeEngine({ posture });

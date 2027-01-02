@@ -136,7 +136,7 @@ export function installerEmail(userId: string = INSTALLER_USER_ID): string {
 /**
  * [#11663 L5] Declare the installer the deployment's platform owner
  * (`OS_PLATFORM_OWNER_EMAIL`) — the one platform administrator a WALLED posture
- * (`group` / `isolated`) has: there no stored grant anchors standing, and with
+ * (`isolated`) has: there no stored grant anchors standing, and with
  * no active organization no grant applies, so a walled suite whose request
  * carries no organization installs as the declared owner, exactly as a walled
  * deployment's operator does. Returns the restore; call it in `afterEach`.

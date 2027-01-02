@@ -142,7 +142,7 @@ interface Harness {
 }
 
 function boot(
-    posture: 'single' | 'group' | 'isolated' | null,
+    posture: 'single' | 'isolated' | null,
     opts: EngineOptions = {},
     extraServices: Record<string, unknown> = {},
 ): Harness {
@@ -249,7 +249,7 @@ describe('the catalog activation door — authority', () => {
                 expect(h.writes).toEqual([]);
             });
 
-            for (const posture of ['group', 'isolated'] as const) {
+            for (const posture of ['isolated'] as const) {
                 it(`\`${posture}\`: REFUSES a tenant admin 403, naming the posture, and writes nothing`, async () => {
                     const h = boot(posture);
 
@@ -276,15 +276,15 @@ describe('the catalog activation door — authority', () => {
     }
 
     it('the refusal names what is being switched, per type', async () => {
-        const position = messageOf(await flip(boot('group'), TENANT_ADMIN(), `/_activation/position/${POSITION}`));
-        const set = messageOf(await flip(boot('group'), TENANT_ADMIN(), `/_activation/permission/${SET}`));
+        const position = messageOf(await flip(boot('isolated'), TENANT_ADMIN(), `/_activation/position/${POSITION}`));
+        const set = messageOf(await flip(boot('isolated'), TENANT_ADMIN(), `/_activation/permission/${SET}`));
 
         expect(position).toContain('a position');
         expect(set).toContain('a permission set');
     });
 
     it('a refused caller learns nothing about the shape or the name: refused before both', async () => {
-        const h = boot('group');
+        const h = boot('isolated');
 
         const unknownName = await flip(h, TENANT_ADMIN(), '/_activation/position/no_such_position');
         const badShape = await flip(h, TENANT_ADMIN(), '/_activation/capability/x', { enable: false });
@@ -686,7 +686,7 @@ describe('the catalog activation door — a declared sharing rule', () => {
         ]);
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`\`${posture}\`: the switch is the platform operator's — a tenant admin is refused 403 and nothing is written`, async () => {
             const h = boot(posture, {}, sharingRules());
             const refused = await flip(h, TENANT_ADMIN(), `/_activation/sharing_rule/${RULE}`);
@@ -758,7 +758,7 @@ describe('the catalog activation door — a declared webhook', () => {
         ]);
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`\`${posture}\`: the switch is the platform operator's — a tenant admin is refused 403 and nothing is written`, async () => {
             const h = boot(posture, {}, declaredWebhooks());
             const refused = await flip(h, TENANT_ADMIN(), `/_activation/webhook/${HOOK}`);
@@ -1126,8 +1126,8 @@ describe('the catalog activation door — a declared queue', () => {
         ]);
     });
 
-    it('`group`: the switch is the platform operator\'s — a tenant admin is refused 403 and nothing is written', async () => {
-        const h = boot('group', {}, ownershipQueue());
+    it('`isolated`: the switch is the platform operator\'s — a tenant admin is refused 403 and nothing is written', async () => {
+        const h = boot('isolated', {}, ownershipQueue());
         const refused = await flip(h, TENANT_ADMIN(), `/_activation/queue/${QUEUE}`);
         expect(statusOf(refused)).toBe(403);
         expect(messageOf(refused)).toContain('a declared queue');

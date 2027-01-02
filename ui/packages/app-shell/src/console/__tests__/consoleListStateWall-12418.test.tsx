@@ -1,7 +1,7 @@
 /**
  * objectui#12418 — a user's list state under a walled posture.
  *
- * Under a `group` (or `isolated`) posture the platform refuses an environment
+ * Under the `isolated` posture the platform refuses an environment
  * metadata write to everyone but the platform operator (objectstack
  * `walledCatalogWriteVerdict`). A header sort and a Manage Views drag used to
  * be such writes: the sort PUT the view, the drag PATCHed a `sortOrder` onto
@@ -19,7 +19,7 @@
  * `ObjectStackAdapter` and its `UserStateBridge`), and
  * the real object page inside it, over the fake framework the preference
  * budget pin uses (`preferenceFramework.ts`), here WALLED: every metadata
- * write is answered 403. The session reports the `group` posture and a
+ * write is answered 403. The session reports the `isolated` posture and a
  * workspace admin who is not the platform operator. `ListView` is captured
  * (a toolbar change is the page's own callback) and Manage Views is reduced
  * to its reorder.
@@ -39,6 +39,10 @@
  *      density toggle used to reach, until objectui#12504 retired it.)
  */
 
+// The source under test loads these on demand; loaded here, no test clock pays for it.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor, act, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -66,7 +70,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     activeOrganization: null,
     isOrganizationsLoading: false,
     // A walled posture.
-    getAuthConfig: async () => ({ features: { tenancyPosture: 'group' } }),
+    getAuthConfig: async () => ({ features: { tenancyPosture: 'isolated' } }),
   }),
   // A workspace admin: Manage Views is offered. Not the platform operator: the
   // wall refuses their metadata writes (the fake framework's `walled`).

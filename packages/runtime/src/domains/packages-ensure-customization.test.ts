@@ -74,7 +74,7 @@ interface Options {
     /** `null` takes the door's no-protocol fallback arm (install door only). */
     protocol?: null;
     /** The `tenancy` service's posture; `null` registers no service. */
-    posture?: 'single' | 'isolated' | 'group' | null;
+    posture?: 'single' | 'isolated' | null;
     /** Stage `sys_packages`' `publish`: the call index (0-based) → its outcome. */
     publish?: (call: number, manifest: any) => Promise<unknown>;
 }
@@ -366,7 +366,7 @@ describe(`${ENSURE_PATH}: each refusal is worded and leaves nothing`, () => {
 });
 
 describe(`${ENSURE_PATH}: the caller's authority is the install door's`, () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`${posture}: a tenant administrator is refused 403 PERMISSION_DENIED and nothing is written; the operator gets 201`, async () => {
             const d = withBase(door({ posture }));
             const refused = await ensure(d, CRM.id, TENANT_ADMIN);

@@ -9,7 +9,7 @@
  * `sys_user_position.position` is a position NAME, the same string in every
  * organization that holds it (ADR-0131 D3: one environment catalog), so in a
  * single-database multi-org posture
- * (ADR-0105 D1 `group` / `isolated`) two organizations' holdings of the same
+ * (ADR-0105 D1 `isolated`) two organizations' holdings of the same
  * name are the same string. Two gate reads selected holdings by that name under
  * a bare `{ isSystem: true }` context with no organization condition. The one
  * that remains is `activeHoldings` — does the delegator CURRENTLY and

@@ -54,7 +54,7 @@ describe('withoutOperationPrivateKeys', () => {
       systemPermissions: ['x'],
       accessible_org_ids: ['o1', 'o2'],
       org_user_ids: ['u1'],
-      posture: 'group',
+      posture: 'TENANT_ADMIN',
       audience: 'api',
       rlsMembership: { unit: 'u' },
       timezone: 'Asia/Shanghai',

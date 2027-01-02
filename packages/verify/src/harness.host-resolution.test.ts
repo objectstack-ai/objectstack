@@ -55,6 +55,8 @@
  * does not consult `NODE_PATH` at all. Measured in both build states (#17911).
  */
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/service-automation';
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,7 +88,7 @@ export class OrganizationsPlugin {
   name = 'com.objectstack.organizations';
   type = 'standard';
   version = '0.0.0-fixture';
-  supportedPostures = ['group', 'isolated'];
+  supportedPostures = ['isolated'];
   async init(ctx) {
     ctx.registerService('org-scoping', this);
   }

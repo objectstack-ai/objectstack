@@ -12,8 +12,7 @@
 //   - `single`   — one logical tenant, so install-level and org-level are the
 //                  SAME scope. The org admin who already passed the #10145
 //                  `manage_metadata` gate is the right authority.
-//   - `group` /
-//     `isolated` — a real multi-organization deployment, where the switch
+//   - `isolated` — a real multi-organization deployment, where the switch
 //                  crosses tenants. The platform OPERATOR is required.
 //
 // ## What this is made durable against
@@ -55,7 +54,7 @@ interface Harness {
  * `resolve-execution-context.ts` resolves to "no posture-conditional refusal",
  * and (ADR-0093 D4/D5) the same deployment shape as `single`.
  */
-function boot(posture: 'single' | 'group' | 'isolated' | null): Harness {
+function boot(posture: 'single' | 'isolated' | null): Harness {
     const toggleFlow = vi.fn(async () => undefined);
 
     const services: Record<string, unknown> = {
@@ -182,7 +181,7 @@ describe('ADR-0126 §5 — the activation write is operator-gated in walled post
         });
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
         describe(`\`${posture}\` posture — the install-wide switch needs the operator`, () => {
             it('REFUSES a tenant org admin, loudly, and never enters toggleFlow', async () => {
                 const h = boot(posture);

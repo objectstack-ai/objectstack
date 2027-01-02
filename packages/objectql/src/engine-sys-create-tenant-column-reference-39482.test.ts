@@ -16,10 +16,9 @@
  * names no organization.
  *
  * Where the organization wall HAS judged the write's organization (its seam
- * declares `judgesOrganization`: `isolated`, `group`), the value is the
- * wall's to answer for and this check stands down. Under `group` the wall
- * admits any accessible organization (ADR-0105 D5), including one the
- * caller's read door on `sys_organization` does not return.
+ * declares `judgesOrganization`: `isolated`), the value is the
+ * wall's to answer for and this check stands down: it reads no
+ * organization.
  *
  * ## The rig
  *
@@ -48,9 +47,9 @@
  *    answer `400 VALIDATION_FAILED` with `reference_not_found` on
  *    `organization_id`, and nothing is stored;
  *  - with no wall seam, the write's preview refuses the same way;
- *  - where the wall's seam judges the organization (`group`), a member
- *    naming another member organization its read door does not return is
- *    stored, and the preview admits it;
+ *  - where the wall's seam judges the organization, a member naming its own
+ *    organization is stored and the preview admits it, and this check reads
+ *    no organization for either;
  *  - the crossing operator: an organization that exists nowhere is refused,
  *    one its read door returns is stored;
  *  CONTROLS: the caller's own organization saves; a create naming no
@@ -199,7 +198,7 @@ function makeStoreDriver() {
 type OrganizationRead = { operation: string; elevated: boolean };
 
 /** What the organization wall would declare on this write, stood in by the marker it sets. */
-type WallStandIn = { posture: 'isolated' | 'group'; judgesOrganization: boolean };
+type WallStandIn = { posture: 'isolated'; judgesOrganization: boolean };
 
 function makeEngine(sysObjects: ReadonlyArray<Record<string, unknown>>, wall?: WallStandIn) {
   const store = makeStoreDriver();
@@ -415,24 +414,25 @@ describe.each(CASES.slice(0, 2))('the organization wall and $title', ({ object, 
       .toEqual([{ field: 'organization_id', code: 'reference_not_found' }]);
   });
 
-  it('group, the wall judged it: a member naming another member organization is stored, not refused', async () => {
-    const { engine, organizationReads, storeFor } = makeEngine([object], { posture: 'group', judgesOrganization: true });
+  it('the wall judged it: a member naming its own organization is stored, and this check asks nothing', async () => {
+    const { engine, organizationReads, storeFor } = makeEngine([object], { posture: 'isolated', judgesOrganization: true });
 
-    await engine.insert(name, { ...row, organization_id: ORG_Y }, { context: MEMBER_X } as any);
+    await engine.insert(name, { ...row, organization_id: ORG_X }, { context: MEMBER_X } as any);
 
     expect(stored(storeFor)).toHaveLength(1);
-    expect(stored(storeFor)[0].organization_id).toBe(ORG_Y);
+    expect(stored(storeFor)[0].organization_id).toBe(ORG_X);
     // The wall's admitted value is not this check's: no read door was asked.
     expect(organizationReads).toEqual([]);
   });
 
-  it('group, the wall judged it: the preview admits the same row', async () => {
-    const { engine } = makeEngine([object], { posture: 'group', judgesOrganization: true });
+  it('the wall judged it: the preview admits the same row, and asks nothing either', async () => {
+    const { engine, organizationReads } = makeEngine([object], { posture: 'isolated', judgesOrganization: true });
 
-    const result: any = await engine.validate(name, { ...row, organization_id: ORG_Y }, { mode: 'insert', context: MEMBER_X } as any);
+    const result: any = await engine.validate(name, { ...row, organization_id: ORG_X }, { mode: 'insert', context: MEMBER_X } as any);
 
     expect(result.valid).toBe(true);
     expect(result.results[0].errors).toEqual([]);
+    expect(organizationReads).toEqual([]);
   });
 
   it('the crossing operator (a seam that judges no organization): an organization that exists nowhere is refused', async () => {

@@ -436,7 +436,7 @@ for (const cell of CELLS) {
           dataEngine: engine as never,
           logger: recordingLogger(),
           getTenancy: () => ({
-            posture: 'group', requestedPosture: 'group', isolationActive: true, requested: true, degraded: false,
+            posture: 'isolated', requestedPosture: 'isolated', isolationActive: true, requested: true, degraded: false,
             defaultOrgId: async () => ORG,
           }),
         } as never);

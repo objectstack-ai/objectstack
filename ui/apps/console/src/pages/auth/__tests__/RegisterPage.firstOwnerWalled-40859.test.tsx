@@ -4,7 +4,7 @@
  * objectstack#40859 — the register page promises ownership only where the
  * server grants it (ruling 7618467217 on #39047, item 12).
  *
- * Security face: under `group` / `isolated` the first registrant is not
+ * Security face: under `isolated` the first registrant is not
  * promoted (plugin-security `bootstrap-platform-admin.ts`), so "the account you
  * create now owns this deployment" would be false there; the card keeps its
  * ordinary sign-up copy. CONTROL: under `single` (and an undeclared posture) a
@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 describe('RegisterPage — owner copy only where the first registrant is promoted (objectstack#40859)', () => {
-  it.each([['group' as const], ['isolated' as const]])(
+  it.each([['isolated' as const]])(
     'under walled tenancy %s with zero users, the card keeps its ordinary sign-up copy',
     async (tenancy) => {
       renderRegister(configFor(tenancy), false);

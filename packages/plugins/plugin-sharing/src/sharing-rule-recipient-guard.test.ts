@@ -88,7 +88,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'single' | 'isolated' | 'group') {
+async function boot(posture: 'single' | 'isolated') {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
@@ -295,7 +295,7 @@ describe('[#38254] the organization a write is judged in', () => {
   });
 
   it('an update that re-points the rule to another organization is judged in the organization it moves to', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_repoint', UNKNOWN);
     // MEMBER_A is a member of org_a, the organization the rule is LEAVING, not of org_b: refused.
     const refusal = await refusalOf(ql.update(
@@ -317,7 +317,7 @@ describe('[#39387] a move to another organization judges the recipient again, re
     (await storedRules()).map((r) => `${r.recipient_id}@${r.organization_id}`);
 
   it('an update that changes only organization_id is judged in the organization it moves to', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     // MEMBER_A resolves in org_a, where the rule stands, and not in org_b: the write names no recipient at all.
     await seedRule('r_org_only', MEMBER_A);
     const refusal = await refusalOf(ql.update(
@@ -330,14 +330,14 @@ describe('[#39387] a move to another organization judges the recipient again, re
   });
 
   it('control: an organization_id-only move to an organization the stored user is a member of is stored', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_org_only_ok', MEMBER_B);
     await ql.update('sys_sharing_rule', { id: 'srule_r_org_only_ok', organization_id: ORG_B }, { context: ORG_A_ADMIN } as never);
     expect(await placed(storedRules)).toEqual([`${MEMBER_B}@${ORG_B}`]);
   });
 
   it('a full-form save that moves the rule and re-sends the same user is judged in the organization it moves to', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_full', MEMBER_A);
     const refusal = await refusalOf(ql.update(
       'sys_sharing_rule', { ...ruleRow('r_full', MEMBER_A), organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
@@ -348,7 +348,7 @@ describe('[#39387] a move to another organization judges the recipient again, re
   });
 
   it('control: the same full-form move re-sending a member of the organization it moves to is stored', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_full_ok', MEMBER_B);
     await ql.update(
       'sys_sharing_rule', { ...ruleRow('r_full_ok', MEMBER_B), organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
@@ -357,7 +357,7 @@ describe('[#39387] a move to another organization judges the recipient again, re
   });
 
   it('control: a full-form save that re-sends the stored organization and a user who has gone is not judged', async () => {
-    const { ql, storedRules, seedRule } = await boot('group');
+    const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_full_stay', UNKNOWN);
     await ql.update(
       'sys_sharing_rule', { ...ruleRow('r_full_stay', UNKNOWN), active: false }, { context: ORG_A_ADMIN } as never,

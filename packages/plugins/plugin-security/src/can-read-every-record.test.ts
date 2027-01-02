@@ -91,7 +91,7 @@ const as = (set: string, more: Record<string, unknown> = {}) => ({
   posture: set === 'admin_full_access' ? 'PLATFORM_ADMIN' : set.startsWith('organization_admin') ? 'TENANT_ADMIN' : 'MEMBER', ...more,
 });
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const fixture = (posture: Posture): Plugin => ({
   name: 'test.every-record',
@@ -115,7 +115,7 @@ const sqlite: Plugin = {
   },
 };
 
-describe.each(['isolated', 'group', 'single'] as const)('canReadEveryRecord under %s', (posture) => {
+describe.each(['isolated', 'single'] as const)('canReadEveryRecord under %s', (posture) => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
   let security: ISecurityService;

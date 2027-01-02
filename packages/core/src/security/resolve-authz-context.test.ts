@@ -824,7 +824,7 @@ describe('grant validity windows (ADR-0091 D1/D2)', () => {
   // ── #10982 — the sys_member half: ONE row, ONE answer ───────────────────
   //
   // `resolveUserAuthzGrants` reads `sys_member` ONCE and derives two facts from
-  // it: `accessible_org_ids` (the `group` posture's read reach) and the
+  // it: `accessible_org_ids` (the caller's membership set) and the
   // org-administration role projection into `positions`. Only the first applied
   // the ADR-0091 window, so a lapsed membership granted no org ACCESS while
   // still conferring its org-admin ROLE — two answers from one row.
@@ -985,7 +985,7 @@ describe('grant validity windows (ADR-0091 D1/D2)', () => {
         sys_user_permission_set: [{ user_id: 'esc2', permission_set_id: 'psO', permission_set: 'organization_admin', organization_id: 'o1' }],
         sys_permission_set: [{ id: 'psO', name: 'organization_admin' }],
       });
-      for (const tenancyPosture of [undefined, 'single', 'isolated', 'group'] as const) {
+      for (const tenancyPosture of [undefined, 'single', 'isolated'] as const) {
         const lapsed = await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql: makeQl(tables({ valid_until: PAST })), headers: H(), getSession: session('esc2', { org: 'o1' }), nowMs: NOW, tenancyPosture });
         expect(lapsed.positions).not.toContain('org_owner');
         expect(lapsed.permissions).not.toContain('organization_admin');
@@ -1282,13 +1282,6 @@ describe('resolveAuthzContext — API-key organization (#8287)', () => {
       { user_id: 'u1', organization_id: 'org_a', role: 'member', valid_until: '2000-01-01T00:00:00Z' },
     ]));
     const ctx = await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: keyHeaders(), tenancyPosture: 'isolated' });
-    expect(ctx.userId).toBeUndefined();
-    expect(apiKeyRefusalReasons(warnSpy)).toEqual(['organization_membership_ended']);
-  });
-
-  it('the same key under `group` is refused too — the wall is membership-derived there as well', async () => {
-    const ql = makeQl(tables([{ user_id: 'u1', organization_id: 'org_other', role: 'member' }]));
-    const ctx = await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: keyHeaders(), tenancyPosture: 'group' });
     expect(ctx.userId).toBeUndefined();
     expect(apiKeyRefusalReasons(warnSpy)).toEqual(['organization_membership_ended']);
   });
@@ -1883,18 +1876,6 @@ describe('[#15409] a session organization claim that no membership backs', () =>
     expect(ctx.org_user_ids).not.toContain('u_ex2');
   });
 
-  it('the same claim under `group` is dropped too — the wall is membership-derived there as well', async () => {
-    const ql = makeQl(tables());
-    const ctx = await resolveAuthzContext({
-      userAuthGates: undefined,
-      apiKeyLifecycle: undefined,
-      ql, headers: H(), getSession: sessionAs('u_ex', 'org_alpha'), tenancyPosture: 'group',
-    });
-    expect(ctx.userId).toBe('u_ex');
-    expect(ctx.tenantId).toBeUndefined();
-    expect(dropLines()).toHaveLength(1);
-  });
-
   /**
    * [ADR-0093 D8.1, as amended] Under `single` too: a person's data access
    * requires a current membership in the organization, judged on each request.
@@ -2023,15 +2004,14 @@ describe('[#15409] a session organization claim that no membership backs', () =>
 describe('[#20580] vetOrganizationClaim — the organization a claim resolves in', () => {
   const HELD = ['org_beta', 'org_gamma'];
 
-  it('walled (`isolated`, `group`): a claim no current membership backs is dropped', () => {
+  it('walled (`isolated`): a claim no current membership backs is dropped', () => {
     expect(vetOrganizationClaim('org_alpha', HELD, 'isolated')).toBeUndefined();
-    expect(vetOrganizationClaim('org_alpha', HELD, 'group')).toBeUndefined();
     expect(vetOrganizationClaim('org_alpha', [], 'isolated')).toBeUndefined();
   });
 
   it('walled: a claim a current membership backs stands as made', () => {
     expect(vetOrganizationClaim('org_beta', HELD, 'isolated')).toBe('org_beta');
-    expect(vetOrganizationClaim('org_gamma', HELD, 'group')).toBe('org_gamma');
+    expect(vetOrganizationClaim('org_gamma', HELD, 'isolated')).toBe('org_gamma');
   });
 
   it('[ADR-0093 D8.1, as amended] every posture, and no posture supplied: the same membership rule', () => {

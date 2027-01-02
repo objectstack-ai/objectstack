@@ -44,8 +44,8 @@
  * commands read. ⛔ Nothing here was dropped; two pins were added.
  *
  * **Site 7** is the reading that makes the sharing REAL rather than textual: the
- * bullets `serve` renders come from that shared table, `single` and `group`
- * included — the two entries that touch no roster and that, before #12492,
+ * bullets `serve` renders come from that shared table, `single`
+ * included — the entry that touches no roster and that, before #12492,
  * nothing at either command ever read.
  *
  * **Site 8 retired WITH its subject (#12579).** It asserted that
@@ -289,9 +289,9 @@ describe('serve — the multi-org runtime name an operator READS comes from the 
       ['remedy (declared)', remedyDeclared()],
       ['remedy (undeclared)', remedyUndeclared()],
       ['remedy (no loadable entry)', remedyNoLoadableEntry()],
-      ['stage-1 fatal', formatOrganizationsAbsentFatal('group', remedyUndeclared(), 'ERR_MODULE_NOT_FOUND')],
-      ['degraded warning', formatDegradedTenancyWarning('group')],
-      ['stage-2 fatal', formatOrganizationsMountFatal('group', 'refused', undefined)],
+      ['stage-1 fatal', formatOrganizationsAbsentFatal('isolated', remedyUndeclared(), 'ERR_MODULE_NOT_FOUND')],
+      ['degraded warning', formatDegradedTenancyWarning('isolated')],
+      ['stage-2 fatal', formatOrganizationsMountFatal('isolated', 'refused', undefined)],
     ] as const) {
       const names = scopedNamesIn(rendered);
       expect(names.length, `${label} names no package at all — it stopped telling operators which one`)

@@ -21,8 +21,7 @@ import { printServerReady, type ServerReadyOptions } from './format.js';
  * and the resolver cannot disagree**. Every case below computes
  * `resolveTenancyPosture()` from the environment and asserts the printed token
  * IS that value — including the cases that made the old code wrong: a posture
- * set with the boolean unset, a posture that contradicts the boolean, and
- * `group`, which a boolean cannot express at all.
+ * set with the boolean unset, and a posture that contradicts the boolean.
  */
 describe('printServerReady Tenancy row (#4801, ADR-0105 D1)', () => {
   const base: ServerReadyOptions = {
@@ -146,8 +145,8 @@ describe('printServerReady Tenancy row (#4801, ADR-0105 D1)', () => {
   });
 
   it('never flattens the posture back into multi-/single-tenant wording', () => {
-    // The old vocabulary is the tell that a boolean crept back in: it has no
-    // spelling for `group`, so its return means the spectrum was squashed again.
+    // The old vocabulary is the tell that a boolean crept back in: its return
+    // means the posture was squashed again.
     for (const posture of ['single', 'isolated'] as const) {
       lines = [];
       printServerReady({ ...base, tenancyPosture: posture });

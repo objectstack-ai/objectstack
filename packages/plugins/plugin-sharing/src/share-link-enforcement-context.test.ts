@@ -12,9 +12,9 @@
  * `ShareLinkService.createLink`, which reads the target record under it
  * ([Finding-2] "you may only link-share a record you can see"). So
  * `accessible_org_ids`, `org_user_ids`, `systemPermissions`, `posture` and
- * `tabPermissions` were dropped ON THE WAY INTO the data engine. Under the
- * `group` tenancy posture `accessible_org_ids` IS the Layer 0 wall (ADR-0105
- * D2) and an absent set denies, so the visibility read found nothing and link
+ * `tabPermissions` were dropped ON THE WAY INTO the data engine. Under a
+ * tenancy posture since retired, `accessible_org_ids` was the Layer 0 wall
+ * (ADR-0105 D2) and an absent set denied, so the visibility read found nothing and link
  * creation answered 403 for records the caller reads fine elsewhere. The
  * behavioural half of that proof — the wall itself, before and after — lives in
  * `plugin-security`'s `share-link-tenant-wall.test.ts`, which is the package
@@ -249,7 +249,7 @@ describe('[#6206] share-link routes hand ENFORCEMENT the whole authz envelope', 
     expect(dropped, 'keys the route dropped on the way into enforcement').toEqual([]);
 
     // The four wall/authorization inputs the card names by hand, with the
-    // values a `group`-posture deployment depends on. (`tabPermissions` is the
+    // values a walled deployment depends on. (`tabPermissions` is the
     // fifth; it is emitted only when the principal holds tab overrides, so it
     // is covered by the seam comparison above rather than by a value here.)
     expect(enforcementCtx.accessible_org_ids).toEqual([ORG]);

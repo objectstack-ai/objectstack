@@ -228,7 +228,7 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     twoFactor: false,
     organization: true,
     multiOrgEnabled: true,
-    tenancyPosture: 'group',
+    tenancyPosture: 'isolated',
     audiencePosture: 'invite_only',
     degradedTenancy: false,
     oidcProvider: true,

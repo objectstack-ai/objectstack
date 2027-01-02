@@ -604,8 +604,8 @@ describe('#8468 — sys_position.name is unique per organization, not per instal
   // ───────────────────────────────────────────────────────────────────────────
 
   describe('postureIndependence', () => {
-    it('materializes the same key parts under single / group / isolated', async () => {
-      for (const posture of ['single', 'group', 'isolated']) {
+    it('materializes the same key parts under single / isolated', async () => {
+      for (const posture of ['single', 'isolated']) {
         process.env.OS_TENANCY_POSTURE = posture;
         const d = makeDriver();
         await d.initObjects(FIXED_APP as any);

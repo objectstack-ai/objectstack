@@ -800,8 +800,8 @@ describe('#8555 — sys_setting: the declared unique index becomes per-organizat
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('postureIndependence', () => {
-    it('materializes the same key parts under single / group / isolated', async () => {
-      for (const posture of ['single', 'group', 'isolated']) {
+    it('materializes the same key parts under single / isolated', async () => {
+      for (const posture of ['single', 'isolated']) {
         process.env.OS_TENANCY_POSTURE = posture;
         const d = makeDriver();
         await d.initObjects(app('fixed') as any);

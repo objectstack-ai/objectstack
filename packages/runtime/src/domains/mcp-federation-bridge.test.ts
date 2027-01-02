@@ -270,7 +270,7 @@ function bridgeWithTenancy(opts: {
 }
 
 describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture `import_object` is the platform operator\'s, like every write to the environment\'s catalog', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: an organization administrator holding both federation capabilities is refused 403 PERMISSION_DENIED, before the service is looked up`, async () => {
       const { bridge, lookups, service } = bridgeWithTenancy({ tenancy: { posture }, posture: 'TENANT_ADMIN' });
 
@@ -289,9 +289,9 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture `import_obje
   }
 
   it('the refusal is the walled verdict the metadata save door answers for an object', async () => {
-    const { bridge } = bridgeWithTenancy({ tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN' });
+    const { bridge } = bridgeWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
 
-    const verdict = walledCatalogWriteVerdict({ type: 'object', tenancyPosture: 'group', callerPosture: 'TENANT_ADMIN' });
+    const verdict = walledCatalogWriteVerdict({ type: 'object', tenancyPosture: 'isolated', callerPosture: 'TENANT_ADMIN' });
     expect(verdict.allowed).toBe(false);
     await expect(bridge.importObject('erp', 'Products', {})).rejects.toMatchObject({
       message: verdict.allowed ? undefined : verdict.message,
@@ -299,14 +299,14 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture `import_obje
   });
 
   it('a read writes no catalog item: the same organization administrator still lists the remote tables under a wall', async () => {
-    const { bridge, service } = bridgeWithTenancy({ tenancy: { posture: 'group' }, posture: 'TENANT_ADMIN' });
+    const { bridge, service } = bridgeWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
 
     await expect(bridge.listRemoteTables('erp', {})).resolves.toEqual([{ name: 'Products', columnCount: 6 }]);
     expect(service.calls).toEqual([['listRemoteTables', 'erp', {}]]);
   });
 
   it('control: the platform operator imports under a wall', async () => {
-    const { bridge, service } = bridgeWithTenancy({ tenancy: { posture: 'group' }, posture: 'PLATFORM_ADMIN' });
+    const { bridge, service } = bridgeWithTenancy({ tenancy: { posture: 'isolated' }, posture: 'PLATFORM_ADMIN' });
 
     await expect(bridge.importObject('erp', 'Products', { writable: true })).resolves.toMatchObject({ name: 'products' });
     expect(service.calls).toEqual([['importObject', 'erp', 'Products', { writable: true }]]);

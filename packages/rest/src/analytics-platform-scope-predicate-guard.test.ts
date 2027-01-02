@@ -12,7 +12,7 @@
  * refused.
  *
  * Real stack: `ObjectQL` over SQLite, the real `SecurityPlugin` under the
- * `group` and `isolated` tenancy postures, the real `AnalyticsServicePlugin`
+ * `isolated` tenancy posture, the real `AnalyticsServicePlugin`
  * with the engine-aggregate strategy.
  */
 
@@ -62,7 +62,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'group' | 'isolated'): Promise<{ engine: ObjectQL; service: AnalyticsService }> {
+async function boot(posture: 'isolated'): Promise<{ engine: ObjectQL; service: AnalyticsService }> {
   const engine = new ObjectQL({ logger: quiet } as any);
   engine.registerDriver(
     new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any),
@@ -131,7 +131,7 @@ const countOf = (r: { answered?: { rows?: Array<Record<string, unknown>> } }) =>
   Number(Object.values(r.answered?.rows?.[0] ?? {})[0]);
 
 describe("the predicate guard judges the caller's own predicate, never the read scope the analytics merge composes", () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`posture '${posture}': a caller whose field rules hide the scoped column aggregates over the platform scope; its own filter on the column is refused`, async () => {
       const { service } = await boot(posture);
       const query = { cube: OBJECT, measures: ['count'] };

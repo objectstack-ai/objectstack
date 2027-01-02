@@ -99,7 +99,6 @@ export default {
   "packages/app-shell/src/layout/__tests__/AppHeader.organizationNoun-12851.test.tsx": ["2804798ceb","9b0d7cee36"],
   "packages/app-shell/src/layout/__tests__/ChatDock.emptyConversation-37862.test.tsx": ["6e3bb25257","6e3bb25257","876821f3fa"],
   "packages/app-shell/src/layout/__tests__/ChatDockConversation.hostProps-38454.test.tsx": ["14b0870bc7","30e0401b5a","710bffb686"],
-  "packages/app-shell/src/layout/__tests__/CurrentOrganizationIndicator.test.tsx": ["48d1a6e4f7"],
   "packages/app-shell/src/layout/__tests__/DesignModeMenu-36363.test.tsx": ["2e0c95fb58","46894e049c","8fa54e03b4","98f70d7cdf","b5fe2a8008"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.labelReadsByName-29235.test.tsx": ["327af67316","927daa3250","a02b0b6db5","a7abc98c24","ba116891d4","cb6bd9d9fe","e90d12ac32","f1a26068c9"],
   "packages/app-shell/src/layout/__tests__/WorkspaceSwitcher.organizationNoun-12851.test.tsx": ["2804798ceb","aad4a98d3d"],
