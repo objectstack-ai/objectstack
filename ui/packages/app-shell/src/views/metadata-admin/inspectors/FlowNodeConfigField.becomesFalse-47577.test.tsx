@@ -171,7 +171,7 @@ describe('a refused start condition states it once', () => {
   });
 
   it('under the rows, which mark nothing themselves, it is still said', () => {
-    mount("notes == '{done}'");
+    mount("notes == '{record.done}'");
     expect(screen.getAllByLabelText('Remove condition')).toHaveLength(1);
     expect(screen.getByRole('alert').textContent).toMatch(/template brace/);
   });
