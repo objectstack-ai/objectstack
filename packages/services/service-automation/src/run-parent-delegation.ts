@@ -41,6 +41,7 @@
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { carryAdmittedSession } from '@objectstack/core';
+import { answerLanguageOf, asTheRunKeeps } from './answer-language.js';
 import { handUpPassedSteps } from './resume-judges.js';
 import { handUpSuppliers, runValueSuppliers } from './run-value-suppliers.js';
 import { runOnBehalfOf, type SeededRunContext } from './runtime-identity.js';
@@ -85,7 +86,8 @@ function endingActOf(context: AutomationContext | undefined): EndingAct | undefi
  * Carry onto `signal`, the parent resume the engine built for a child that
  * ended, the delegation the child's ending segment ran as
  * (`endingContext`), the session that admitted it (`admitted-session.ts`,
- * `@objectstack/core`), and the steps passed under it (./resume-judges.ts).
+ * `@objectstack/core`), the language it answered in (./answer-language.ts),
+ * and the steps passed under it (./resume-judges.ts).
  * Returns `signal`.
  */
 export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: AutomationContext | undefined): ResumeSignal {
@@ -93,6 +95,9 @@ export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: 
     if (act) Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
     // The parent goes on in the same request: the session that admitted it goes with it.
     Object.assign(signal, carryAdmittedSession(endingContext, {}));
+    // And so does the language of whoever waits for the answer.
+    const locale = answerLanguageOf(endingContext);
+    if (locale !== undefined) signal.locale = locale;
     handUpPassedSteps(signal, endingContext);
     // Its values came from the child's suppliers too (./run-value-suppliers.ts).
     return handUpSuppliers(signal, endingContext && runValueSuppliers(endingContext));
@@ -149,7 +154,7 @@ function closedActOf(childContext: AutomationContext | undefined): EndingAct | u
  */
 export function journalledRunOf(run: SuspendedRun, signal: ResumeSignal, segmentContext: AutomationContext): SuspendedRun {
     if (!(CHILD_ENDING_DELEGATION in signal) || segmentContext === run.context) return run;
-    return { ...run, context: segmentContext };
+    return { ...run, context: asTheRunKeeps(segmentContext) };
 }
 
 /**

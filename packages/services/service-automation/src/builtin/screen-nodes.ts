@@ -3,7 +3,7 @@
 import type { PluginContext } from '@objectstack/core';
 import { defineActionDescriptor, isExpressionEnvelopeShaped, SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS, ScreenConfigSchema, ScriptConfigSchema } from '@objectstack/spec/automation';
 import type { FlowEdgeParsed, FlowNodeParsed, FlowParsed, ScreenConfigParsed, ScriptConfigParsed } from '@objectstack/spec/automation';
-import type { ScreenProgressSpec } from '@objectstack/spec/contracts';
+import type { AutomationContext, ScreenProgressSpec } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
 import { flowScreenCopyKey, type FlowScreenCopyKey } from '@objectstack/spec/system';
 import { renderTextSlot } from './template.js';
@@ -12,6 +12,7 @@ import { runScriptBody } from './script-body.js';
 import { resolveValueSlot, resolveValueSlotMap } from './value-slot-map.js';
 import { judgeHeadlessScreen } from '../screen-input-contract.js';
 import { screenWantsPause } from './screen-pause.js';
+import { screenTexts } from '../answer-language.js';
 import { refuseNode } from '../guard-refusal.js';
 import { refusalCarriedBy } from '../inner-refusal.js';
 import { isPackageScopedRefusal } from '../function-package-scope.js';
@@ -419,6 +420,8 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
         // one `i18n` channel `setI18nServiceSource` attaches — and renders the
         // authored template when none is picked. The served `ScreenSpec`
         // arrives translated and filled.
+        // On a leg a person resumed it answers in their language, and the pause
+        // keeps it in the run's own (`screenTexts`, `../answer-language.ts`).
         //  - The heading is asked for even with no `config.title`: the one
         //    `title` key covers the node label the heading falls back to.
         //  - The body text is asked for only where the screen authors one: a
@@ -428,7 +431,7 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
         const flowName = typeof context.flowName === 'string' && context.flowName.length > 0
             ? context.flowName
             : undefined;
-        const screenText = (key: FlowScreenCopyKey, authored: unknown, shownAs: string): string | undefined => {
+        const screenText = (context: AutomationContext, key: FlowScreenCopyKey, authored: unknown, shownAs: string): string | undefined => {
             if (flowName === undefined) return renderTextSlot(authored, variables, context.currency);
             return engine.renderFlowTextSlot(
                 {
@@ -441,10 +444,10 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
                 context,
             );
         };
-        const heading = (): string | undefined => screenText('title', cfg.title, 'the heading');
-        const body = (): string | undefined =>
+        const heading = (inLanguageOf: AutomationContext): string | undefined => screenText(inLanguageOf, 'title', cfg.title, 'the heading');
+        const body = (inLanguageOf: AutomationContext): string | undefined =>
             typeof cfg.description === 'string' && cfg.description.length > 0
-                ? screenText('description', cfg.description, 'the body text')
+                ? screenText(inLanguageOf, 'description', cfg.description, 'the body text')
                 : undefined;
         // [#26657] Where this screen sits among the run's screens, read off
         // the graph of the flow this run executes (`readScreenProgress`), so
@@ -515,8 +518,7 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
             screen: {
               nodeId: node.id,
               kind: 'object-form',
-              title: heading() ?? node.label ?? objectName,
-              description: body(),
+              ...screenTexts(context, (c) => ({ title: heading(c) ?? node.label ?? objectName, description: body(c) })),
               objectName,
               mode: cfg.mode === 'edit' ? 'edit' : 'create',
               recordId: recordIdOf(cfg.recordId),
@@ -605,8 +607,7 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
           suspend: true,
           screen: {
             nodeId: node.id,
-            title: heading() ?? node.label ?? 'Input',
-            description: body(),
+            ...screenTexts(context, (c) => ({ title: heading(c) ?? node.label ?? 'Input', description: body(c) })),
             fields,
             ...progressMember(await progress()),
             // [#44540] The zone the client and the submit check both read the
