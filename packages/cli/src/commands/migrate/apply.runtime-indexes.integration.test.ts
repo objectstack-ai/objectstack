@@ -301,16 +301,24 @@ describe('[#46638] one os migrate apply retires the narrower key of sys_user_pos
     expect(names(file)).toEqual([OLD, GUARD].sort());
   }, CASE_TIMEOUT_MS);
 
-  it('a grant table that still has the key from before packages gets the same in that run', async () => {
-    const file = await upgraded('grant-key.db');
-    const guard = 'uniq_sys_user_permission_set_packageless';
-    const old = buildIndexName('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id'], true);
-    local(file, (db) => db.exec(`DROP INDEX ${guard}; CREATE UNIQUE INDEX ${old} ON sys_user_permission_set (user_id, permission_set, organization_id);`));
+  it('the keys from before packages, of a grant and of an activation row, go in that run too', async () => {
+    const file = await upgraded('package-keys.db');
+    const pairs = [
+      { table: 'sys_user_permission_set', guard: 'uniq_sys_user_permission_set_packageless', key: ['user_id', 'permission_set', 'organization_id'] },
+      { table: 'sys_metadata_activation', guard: LEDGER, key: ['metadata_type', 'name'] },
+    ].map((pair) => ({ ...pair, old: buildIndexName(pair.table, pair.key, true) }));
+    for (const { table, guard, key, old } of pairs) {
+      local(file, (db) => db.exec(`DROP INDEX ${guard}; CREATE UNIQUE INDEX ${old} ON ${table} (${key.join(', ')});`));
+    }
     const plan = await run(MigratePlan, file);
-    expect(plan.document.schemaSyncIndexes).toEqual(expect.arrayContaining([expect.objectContaining({ index: guard, retires: old })]));
+    expect(plan.document.schemaSyncIndexes).toEqual(expect.arrayContaining(
+      pairs.map(({ guard, old }) => expect.objectContaining({ index: guard, retires: old })),
+    ));
     const apply = await run(MigrateApply, file, '--yes');
-    expect([...apply.document.retiredIndexes].sort()).toEqual([old, OLD].sort());
-    expect(local(file, (db) => db.prepare('SELECT name FROM sqlite_master WHERE name IN (?, ?)').all(guard, old))).toEqual([{ name: guard }]);
+    expect([...apply.document.retiredIndexes].sort()).toEqual([OLD, ...pairs.map(({ old }) => old)].sort());
+    for (const { guard, old } of pairs) {
+      expect(local(file, (db) => db.prepare('SELECT name FROM sqlite_master WHERE name IN (?, ?)').all(guard, old))).toEqual([{ name: guard }]);
+    }
     expect((await run(MigrateApply, file, '--yes')).document.message).toBe('in_sync');
   }, CASE_TIMEOUT_MS);
 });
