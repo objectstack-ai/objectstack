@@ -15,8 +15,8 @@
  * were asked to exclude, the orderings compared the serialization as text, and
  * `$startsWith` / `$endsWith` / `$icontains` matched it as text. Each answered
  * `200`. `POST /api/v1/data/:object/query` refuses the same filter `400`
- * `INVALID_FILTER` (`driver-sql`'s `where`, `driver-memory`'s filter gate and
- * the engine's per-aggregation `filter`), and so does this door's ObjectQL
+ * `INVALID_FILTER` (`driver-sql`'s `where` and the engine's per-aggregation
+ * `filter`), and so does this door's ObjectQL
  * strategy, which hands the leaf to the engine and its driver.
  *
  * ## One set, one sentence, one population
@@ -52,7 +52,7 @@
  *   {@link comparisonColumnClass}.
  *
  * Every dialect is judged: the comparison is wrong whatever engine runs it. A
- * datasource whose dialect the host cannot name (memory, mongodb) never
+ * datasource whose dialect the host cannot name (a plugin's driver) never
  * reaches this compile with such a leaf: `NativeSQLStrategy.canHandle` declines
  * it to the ObjectQL strategy, whose engine answers through its own driver (the
  * #20987 decline, which reads the same population).

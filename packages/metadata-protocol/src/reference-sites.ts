@@ -435,6 +435,41 @@ function compositeKeySiteHolds(site: (typeof COMPOSITE_KEY_REFERENCE_SITES)[numb
     );
 }
 
+/** One connector site: the property, and the path of the one declared block that holds it. */
+export interface ConnectorReferenceSite {
+    readonly property: string;
+    /** Matches the block's path in the body, array indices written out (`nodes[1].connectorConfig`). */
+    readonly block: RegExp;
+}
+
+/**
+ * [#45409] The three places a body names a CONNECTOR: source type → the
+ * property, and the path of the one declared block that holds it. A mapping's
+ * `connectorSource.connector` (`MappingSchema`), a datasource's
+ * `external.connector` (`DatasourceSchema`: the instance whose credential it
+ * borrows), and the `connectorConfig.connectorId` of a flow step
+ * (`FlowNodeSchema`), a step of a nested region included (every region keeps
+ * its steps in a `nodes` list).
+ *
+ * [#47900] Two readers, one list: a copy renames a connector's name at these
+ * sites (`package-namespace-rename.ts`), and a connector's "Used by" answer
+ * (`findReferencesToMeta`) reports the items that hold it there.
+ *
+ * ⚠️ Written by hand because the derived index cannot answer them: `connector`
+ * is a stored kind but not a member of `DEFAULT_METADATA_TYPE_REGISTRY`, so the
+ * index has no such target, and an `xReference: 'connector'` at the producer
+ * names no declared type and makes the property a site for nothing.
+ * ⛔ Keyed on the type, the block and the property together, and kept out of
+ * {@link ReferenceSiteIndex.byTarget}, whose readers match a property wherever
+ * it occurs: `connector` or `connectorId` anywhere else (a fixed `input` value
+ * a pull or a step sends, a record field of that name) is data.
+ */
+export const CONNECTOR_REFERENCE_SITES: ReadonlyMap<string, ConnectorReferenceSite> = new Map([
+    ['mapping', { property: 'connector', block: /^connectorSource$/ }],
+    ['datasource', { property: 'connector', block: /^external$/ }],
+    ['flow', { property: 'connectorId', block: /(?:^|\.)nodes\[\d+\]\.connectorConfig$/ }],
+]);
+
 /** `external_catalog` → `externalCatalog`. Identity for a type with no underscore. */
 function camelCaseOf(type: string): string {
     return type.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());

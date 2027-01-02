@@ -682,7 +682,8 @@ dispatch then hands it that row as `ctx.record`.
   the uploaded `sys_file` id(s), arrays when `multiple`), and the dialog's
   **Confirm** stays disabled while an upload is in flight. A param's `visible`
   is a CEL predicate over `features`, `current_user` and `data` that omits the
-  param when false.
+  param when false. To ask for a param by what is entered in another, see
+  [below](#ask-by-another-param).
 - **`confirmText`** — confirmation dialog before running.
 - **`successMessage` / `errorMessage` / `refreshAfter`** — post-run feedback
   and an automatic data refresh.
@@ -863,6 +864,66 @@ zone, which the server reads from its localization settings.
   stays closed and a `disabled` gate renders the button disabled until the
   answer arrives. In a UI gate they decide only what is shown: the server
   still enforces the request the action sends, as `requiredPermissions` does.
+
+### Ask for a param by what is entered in another [#ask-by-another-param]
+
+When a ticket is closed as a duplicate, the dialog should ask for the other
+ticket, and only then. Give the param `visibleWhen`:
+
+```ts
+params: [
+  {
+    name: 'reason', label: 'Reason', type: 'select', required: true,
+    options: [
+      { label: 'Resolved', value: 'resolved' },
+      { label: 'Duplicate', value: 'duplicate' },
+    ],
+  },
+  {
+    name: 'duplicate_of', label: 'Duplicate of', type: 'lookup', reference: 'ticket',
+    visibleWhen: "record.reason == 'duplicate'",
+    required: true,
+  },
+  { name: 'note', label: 'Note', type: 'textarea', requiredWhen: "record.reason == 'duplicate'" },
+]
+```
+
+- **`visibleWhen`** asks for the param only while the condition is true. Beside
+  it, `required: true` means required while the param is asked for.
+- **`requiredWhen`** leaves the param in the dialog and requires a value while
+  the condition is true.
+
+They are the keys a form field has, with the dialog as the form. In both,
+`record` is **what is entered in the dialog**, by param name, and not the record
+the action runs on. A param with no value is `null`, so test it before you
+compare it: `record.amount != null && record.amount > 1000`. To read a field of
+the record, declare a param for it with `defaultFromRow: true`. `current_user`
+is the person running the action: `id`, `positions`, `isPlatformAdmin` and
+`organizationId`. Nothing else is bound, and the metadata check refuses a
+condition that reads anything else.
+
+The dialog of one record, the dialog of several selected records and the server
+judge the conditions alike. While a param is not asked for, it is not required
+and its value is not sent. The dialog keeps what was typed, so choosing
+"Duplicate" again shows it again. A REST or agent call that sends a value for
+such a param is refused with `400`, and the answer names the condition. The
+server fills in no default: it judges the values the call carries.
+
+| You want | Write |
+| --- | --- |
+| Offer a param to some people, or with a feature | `visible` |
+| Ask for a param by what is entered in another | `visibleWhen` |
+| Require a param by what is entered in another | `requiredWhen` |
+| Narrow a param's options by what is entered in another | `visibleWhen` on the option |
+
+`visible` and `visibleWhen` may stand together, and then both must hold. The
+server never judges `visible`, so leave a param it may hide optional.
+
+The metadata check also refuses `visibleWhen` beside `carryOver`, on a param the
+`preflight` read needs, and on params that read each other in a circle. Params
+that an authored `bulkActionDefs` entry declares have neither key: declare the
+action on the object and add `'selection'` to its `locations`. An action of
+`type: 'api'` sends its values to your own endpoint, so check them there too.
 
 ### Authorization inside an action
 

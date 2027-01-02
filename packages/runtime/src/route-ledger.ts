@@ -557,7 +557,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   // [ADR-0168 D2, #41803 scope 8] The access adjustment findings door, beside the access-impact door.
   { route: 'GET /security/access-adjustment-findings', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 D2 — every cell of every access adjustment row of every app\'s paired `.custom` package (`object_extension` '
-      + '`sharingModel`, `position_extension`, `permission_extension`), classified by the one classification the upgrade plan and the '
+      + '`sharingModel`, `position_extension`, `permission_extension`) but a permission cell on an object the pair itself created '
+      + '(`objectsOwnedByPair`), classified by the one classification the upgrade plan and the '
       + 'boot report read (`classifyAccessAdjustments`) against the app body installed now and the fields its '
       + 'objects carry beside it (`fieldsBesideApp`). Answer `{ findings, apps }`: findings in '
       + 'listing order, the fail-open classes first with `requiresAcknowledgement`; `apps` names each app with an adjustment and the '

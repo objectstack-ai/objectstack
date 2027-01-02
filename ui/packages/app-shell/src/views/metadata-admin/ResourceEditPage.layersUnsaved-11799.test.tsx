@@ -227,7 +227,7 @@ describe('MetadataResourceEditPage — no /layers re-read for an item known to h
     expect(screen.queryByTestId('resource-unpublished-changes')).toBeNull();
   });
 
-  it('CONTROL: SAVE of a published item re-reads its layers exactly once, as before', async () => {
+  it('CONTROL: SAVE of a published item reads its layers once before it writes, for what went live since (ADR-0171 D5), and once after', async () => {
     server.active.set('doc/live_guide', doc('live_guide', '# Live'));
     renderEdit('live_guide');
     expect(await source()).toHaveValue('# Live');
@@ -239,7 +239,7 @@ describe('MetadataResourceEditPage — no /layers re-read for an item known to h
     await waitFor(() => expect(puts('live_guide')).toBe(1));
     await settle();
 
-    expect(layersAsked('live_guide')).toBe(2);
+    expect(layersAsked('live_guide')).toBe(3);
     expect(await source()).toHaveValue('# Live, edited');
   });
 

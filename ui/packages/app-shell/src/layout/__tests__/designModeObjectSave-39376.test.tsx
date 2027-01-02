@@ -10,8 +10,11 @@
  */
 
 import * as React from 'react';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
+import { toast } from 'sonner';
 
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -258,10 +261,11 @@ describe('the field groups as written (objectstack#39376)', () => {
  * was first staged (the object's own row, or its extension in the pair), so
  * another admin's publish since refuses it. Nothing is written over theirs,
  * the draft this save wrote is taken back, and the change stays staged with
- * the reason in the result list. Through the real design mode and the
+ * the reason in the result list. What they published of an object in its own
+ * package before the save is put into it. Through the real design mode and the
  * object's staging hook, over a stateful `/meta` double.
  */
-describe('an object changed by someone else since its change was first staged is refused at Save, and stays staged (objectstack#39372)', () => {
+describe('an object changed by someone else since its change was first staged (objectstack#39372)', () => {
   afterEach(() => cleanup());
 
   type Mode = ReturnType<typeof useDesignModeController>;
@@ -283,6 +287,7 @@ describe('an object changed by someone else since its change was first staged is
       return (
         <DesignModeProvider value={mode}>
           <Probe />
+          {mode.question}
         </DesignModeProvider>
       );
     }
@@ -293,51 +298,107 @@ describe('an object changed by someone else since its change was first staged is
   const { _packageId: _p, actions: _a, ...STORED } = ACCOUNT;
   const PINS = { pins: { record: { pinned: ['call'], more: ['convert'] } }, served: ACCOUNT };
 
-  it.each([
-    ['its own package', true, 'object', PKG],
-    ['an installed object, its extension in the pair', false, 'object_extension', `${PKG}.custom`],
-  ] as const)('%s: change the published document after staging, then save: refused, nothing overwritten, still staged', async (_label, writable, type, at) => {
+  /** Pins staged over the published object; `read` is what the first stage read of it. */
+  async function stagePins(writable: boolean) {
     packageDoors.listed = new Map([
       [PKG, { id: PKG, writable, manifest: { id: PKG, version: '1.0.0' } }],
       ...(writable ? [] : [[`${PKG}.custom`, { id: `${PKG}.custom`, writable: true, manifest: { id: `${PKG}.custom`, version: '0.0.1' } }] as const]),
     ]);
     const door = draftPublishDoor();
     door.seedLive('object', 'account', PKG, structuredClone(STORED));
-    if (!writable) door.seedLive('object_extension', 'account', at, { extend: 'account' });
-    const client = door.client as unknown as ObjectChangeSaveDoors['client'];
-
+    if (!writable) door.seedLive('object_extension', 'account', `${PKG}.custom`, { extend: 'account' });
     const held = mountMode();
     await act(async () => {});
     expect(held.mode!.active).toBe(true);
     await act(async () => {
-      held.object!.stagePart(PKG, 'pins', PINS, client);
+      held.object!.stagePart(PKG, 'pins', PINS, door.client as unknown as ObjectChangeSaveDoors['client']);
     });
-    // The first stage reads the published row the write will be pinned to.
-    const pin = await held.object!.value!.publishedRead;
-    expect(pin).toEqual({ ifMatch: expect.any(String) });
+    const read = await held.object!.value!.publishedRead;
+    expect(read?.pin).toEqual({ ifMatch: expect.any(String) });
+    return { door, held, read, publishes: () => door.calls.filter(([call]) => call === 'publish') };
+  }
+  const pressSave = (held: { mode: Mode | null }) => act(async () => held.mode!.save());
 
-    // Another admin publishes the same document after this change was staged.
-    const theirs = type === 'object' ? { ...STORED, label: 'Theirs' } : { extend: 'account', relatedLists: ['theirs'] };
-    door.seedLive(type, 'account', at, theirs);
-
-    let saved: boolean | undefined;
-    await act(async () => {
-      saved = await held.mode!.save();
-    });
-    expect(saved).toBe(false);
+  /** Nothing went live, and the change is staged as it was, for the next Save. */
+  async function expectStillStaged(held: Awaited<ReturnType<typeof stagePins>>['held'], read: unknown) {
     const [result] = held.mode!.results ?? [];
     expect(result).toMatchObject({ key: 'object/account', outcome: 'failed' });
     expect(result.reason).toMatch(/changedElsewhere|Changed by someone else since you opened it/);
+    expect(held.object!.value?.pins).toEqual(PINS);
+    expect(await held.object!.value!.publishedRead).toEqual(read);
+  }
+
+  it.each([
+    ['its own package, published while the save is written', true, 'object', PKG, { ...STORED, label: 'Theirs' }],
+    ['an installed object, its extension in the pair', false, 'object_extension', `${PKG}.custom`, { extend: 'account', relatedLists: ['theirs'] }],
+  ] as const)('%s: refused, nothing overwritten, still staged', async (_label, writable, type, at, theirs) => {
+    const { door, held, read, publishes } = await stagePins(writable);
+    const publishTheirs = () => door.seedLive(type, 'account', at, theirs);
+    if (writable) {
+      const { save } = door.client;
+      door.client.save = async (...write) => {
+        const receipt = await save(...write);
+        publishTheirs();
+        return receipt;
+      };
+    } else publishTheirs();
+
+    expect(await pressSave(held)).toBe(false);
+    await expectStillStaged(held, read);
     // The publish was pinned to the row read at the first stage, and refused.
-    const publishes = door.calls.filter(([door_]) => door_ === 'publish');
-    expect(publishes).toHaveLength(1);
-    expect(publishes[0][3]).toMatchObject({ packageId: at, ...pin });
+    expect(publishes()).toEqual([['publish', type, 'account', expect.objectContaining({ packageId: at, ...read!.pin })]]);
     // Nothing written over theirs, and the draft this save wrote is taken back.
     expect(door.liveOf(type, 'account', at)).toEqual(theirs);
     expect(door.draftOf(type, 'account', at)).toBeUndefined();
-    // The change stays staged, its pin kept for the next Save.
+  });
+
+  it('its own package, something else of it published before the save: both go live, and a line says what came in (ADR-0171 D5)', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const { door, held, publishes } = await stagePins(true);
+    const theirs = door.seedLive('object', 'account', PKG, { ...STORED, fields: { ...STORED.fields, due: { type: 'date', label: 'Due' } } });
+    expect(await pressSave(held)).toBe(true);
+    expect(publishes()).toEqual([['publish', 'object', 'account', expect.objectContaining({ ifMatch: theirs })]]);
+    expect(door.liveOf('object', 'account', PKG)).toEqual({
+      ...STORED,
+      fields: { ...STORED.fields, due: { type: 'date', label: 'Due' } },
+      actionLayout: { record: { pinned: ['call'], more: ['convert'] } },
+    });
+    await vi.waitFor(() => expect(info).toHaveBeenCalledExactlyOnceWith('Saved together with changes made elsewhere', { description: 'Fields · Due (added)' }), { timeout: 8000 });
+    info.mockRestore();
+  });
+
+  it.each(['save', 'publish'] as const)('its own package, the %s refused over what both put together say: a line names what came in (ADR-0171 D5)', async (write) => {
+    const info = vi.spyOn(toast, 'info');
+    const { door, held } = await stagePins(true);
+    door.seedLive('object', 'account', PKG, { ...STORED, fields: { ...STORED.fields, due: { type: 'date', label: 'Due' } } });
+    door.client[write] = () => Promise.reject(Object.assign(new Error('actionLayout: no such action'), { status: 422 }));
+    expect(await pressSave(held)).toBe(false);
+    await vi.waitFor(() => expect(info).toHaveBeenCalledExactlyOnceWith('What was refused also held changes made elsewhere', { description: 'Fields · Due (added)' }), { timeout: 8000 });
     expect(held.object!.value?.pins).toEqual(PINS);
-    expect(await held.object!.value!.publishedRead).toEqual(pin);
+    expect(door.draftOf('object', 'account', PKG)).toBeUndefined();
+    info.mockRestore();
+  });
+
+  it('its own package, the same place of it published before the save: asked which side counts, before anything is written (ADR-0171 D5)', async () => {
+    const { door, held, read, publishes } = await stagePins(true);
+    const theirs = { ...STORED, actionLayout: { record: { pinned: ['convert'] } } };
+    door.seedLive('object', 'account', PKG, theirs);
+    const answer = async (side: 'cancel' | 'ours') => {
+      let saved: Promise<boolean> | undefined;
+      act(() => { saved = held.mode!.save(); });
+      const button = await screen.findByTestId(`live-clash-${side}`, undefined, { timeout: 8000 });
+      expect(held.mode!.saving).toBe(true);
+      fireEvent.click(button);
+      return act(async () => saved);
+    };
+    expect(await answer('cancel')).toBe(false);
+    await expectStillStaged(held, read);
+    expect(door.calls.filter(([call]) => call === 'save')).toEqual([]);
+    expect(door.liveOf('object', 'account', PKG)).toEqual(theirs);
+
+    expect(await answer('ours')).toBe(true);
+    expect(publishes()).toHaveLength(1);
+    expect(door.liveOf('object', 'account', PKG)).toMatchObject({ actionLayout: { record: { pinned: ['call'], more: ['convert'] } } });
   });
 });
 
@@ -478,13 +539,54 @@ describe('objectstack#45521 — the fields changed on the object\'s list', () =>
     translations.written = [];
     const s = store({ writable });
     const { layered } = s.doors.client;
-    s.doors.client.layered = async (...asked) => ({ ...(await layered(...asked)) as object, overlayVersion: 'newer' });
+    // Another version at every read: the one the save was put together with is gone before the names are written.
+    let reads = 0;
+    s.doors.client.layered = async (...asked) => ({ ...(await layered(...asked)) as object, overlayVersion: `v${++reads}` });
     const edits = change({ [writable ? 'name' : 'phone']: { own: writable, description: 'Work', translation: { locale: 'zh-CN', label: '名' } } });
-    await expect(saveObjectChange({ ...edits, publishedRead: Promise.resolve({ ifMatch: 'older' }) }, { ...texts, changedElsewhere: 'changed since' }, s.doors)).rejects.toThrow('changed since');
+    const publishedRead = Promise.resolve({ pin: { ifMatch: 'older' }, ...(writable ? { body: s.published() } : {}) });
+    await expect(saveObjectChange({ ...edits, publishedRead }, { ...texts, changedElsewhere: 'changed since' }, s.doors)).rejects.toThrow('changed since');
     expect(translations.written).toEqual([]);
     expect(s.calls.some((call) => call.startsWith('publish'))).toBe(false);
     await saveObjectChange(edits, texts, s.doors);
     expect(translations.written).toHaveLength(1);
+  });
+
+  it.each([
+    ['ours', 'under their names'],
+    ['theirs', 'under their names'],
+    ['theirs', 'as a list'],
+  ] as const)('a name of both, renamed by somebody else since and taken from %s, is the one its translation gets, the fields stored %s (ADR-0171 D5)', async (answer, shape) => {
+    translations.written = [];
+    const s = store();
+    const asShape = (fields: Record<string, object>) => (shape === 'as a list' ? Object.entries(fields).map(([name, def]) => ({ name, ...def })) : fields);
+    const stage = (label: string, first: string) => ({ type: 'select', label, options: [{ value: 'a', label: first }, { value: 'b', label: 'B' }] });
+    const doc = (fields: Record<string, object>) => ({ name: 'account', label: 'Account', fields: asShape({ ...fields, size: { type: 'text', label: 'Size' } }) });
+    s.doors.client.layered = async () => ({ code: null, overlay: doc({ stage: stage('State', 'Fresh') }), effective: null, overlayVersion: 'v2' });
+    // A name typed over its translation alone stands for itself: "Second", "Extent".
+    const edits = {
+      stage: { own: true, label: 'Status', options: [{ value: 'a', label: 'New' }, { value: 'b' }], translation: { locale: 'en', label: 'Status', options: { a: 'New', b: 'Second' } } },
+      size: { own: true, translation: { locale: 'en', label: 'Extent' } },
+    };
+    const publishedRead = Promise.resolve({ pin: { ifMatch: 'v1' }, body: doc({ stage: stage('Stage', 'A') }) });
+    await saveObjectChange({ ...change(edits), publishedRead }, texts, { ...s.doors, askClash: async () => answer });
+    const [label, first] = answer === 'ours' ? ['Status', 'New'] : ['State', 'Fresh'];
+    expect(s.published()).toEqual(doc({ stage: stage(label, first) }));
+    expect(translations.written).toEqual([[{ objectName: 'account', locale: 'en', fields: { stage: { label, options: { a: first, b: 'Second' } }, size: { label: 'Extent' } } }, PKG]]);
+  });
+
+  it.each(['under their names', 'as a list'])('a field published since the change was started is changed as it came, its object\'s fields stored %s (ADR-0171 D5)', async (shape) => {
+    const s = store();
+    const opened = structuredClone(s.published());
+    const live = structuredClone(opened);
+    Object.assign(fieldsOf(live), { due: { type: 'date', label: 'Due' } });
+    const asShape = (doc: Record<string, unknown>) =>
+      shape === 'as a list' ? { ...doc, fields: Object.entries(fieldsOf(doc)).map(([name, def]) => ({ name, ...(def as object) })) } : doc;
+    s.doors.client.layered = async () => ({ code: null, overlay: asShape(live), effective: null, overlayVersion: 'v2' });
+    const pinned = vi.spyOn(s.doors.client, 'publish');
+    const edits = { name: { own: true, label: 'Title' }, due: { own: true, label: 'Due by' } };
+    await saveObjectChange({ ...change(edits), publishedRead: Promise.resolve({ pin: { ifMatch: 'v1' }, body: asShape(opened) }) }, texts, s.doors);
+    expect(s.published().fields).toEqual(asShape({ fields: { ...fieldsOf(live), name: { type: 'text', label: 'Title', group: 'main' }, due: { type: 'date', label: 'Due by' } } }).fields);
+    expect(pinned).toHaveBeenCalledWith('object', 'account', expect.objectContaining({ ifMatch: 'v2' }));
   });
 
   it('are said on the bar after what is created, and are all it says otherwise', () => {

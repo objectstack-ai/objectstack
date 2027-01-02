@@ -39,10 +39,10 @@ import { z } from 'zod';
  * while a wrong value is silently authoritative to every report, export and
  * cleanup script that filters by organization.
  *
- * ## Where that requirement bites, and where it does not (#17396, #18378)
+ * ## Where that requirement bites, and where it does not (#17396)
  *
  * ⚠️ The sentence above is scoped by POSTURE, and that scoping is the whole of
- * the 2026-09-12 and 2026-09-16 amendments. Two deployment facts decide whether
+ * the 2026-09-12 amendment. Two deployment facts decide whether
  * this key is required, and ⛔ neither of them is metadata — both are read from
  * the environment at boot, beside `resolveTenancyPosture`:
  *
@@ -50,7 +50,6 @@ import { z } from 'zod';
  * |:--|:--|:--|
  * | package-authored scheduled work switched OFF by the deployment | ⛔ nothing arms, so nothing is required — the flow is listed as *disabled by deployment policy*, never as a binding failure | — |
  * | switched ON, posture `single` | **no** | the run carries none; every tenant-scoped insert beneath it resolves the install's one organization through the #8844 guard |
- * | switched ON, posture `group` | **no — optional** | declared ⇒ the declaration, bounding SELECTION and identity alike; undeclared ⇒ **the swept record's own organization** |
  * | switched ON, posture `isolated` | **yes** — declare or the flow is not armed | the declaration |
  *
  * ⇒ The key is never *deprecated* and its meaning never changes: where a run
@@ -61,57 +60,6 @@ import { z } from 'zod';
  * lint for it: at authoring time neither the switch nor the posture is
  * knowable, which is why the diagnostic lives at BIND and only fires where the
  * answer is settled.
- *
- * ## Why `group` is optional rather than required (#18378, ruling A′, 2026-09-16)
- *
- * The 2026-09-08 ruling was made for the MULTI-TENANT shape. #18378 asked
- * whether it binds a `group` — one legal group, one database, with group-wide
- * visibility and cross-org workflow *inherent to the posture* (ADR-0105 D1, the
- * multi-plant MES example is the ADR's own). It does not.
- *
- * ⚠️ The `group` row is not a fallback that guesses. It is the resolution order
- * `sys_automation_run` has ALREADY been ruled to use: `ObjectStoreSuspendedRunStore`
- * resolves a run's organization as `organizationOf(<subject record>) ?? ctx.tenantId`
- * — subject first, the acting context as the fallback and *never* the primary
- * (`service-automation/src/suspended-run-store.ts`, where the store stamps a
- * run's row). Before this card the two halves disagreed under `group`: the
- * history row was stamped from the record while the inbox and delivery rows
- * followed an acting context that could not exist there, so they were refused.
- * Filling the acting context from the record makes one run carry ONE
- * organization's opinion about who it belonged to — which is the defect commit
- * ecdfc9411 fixed, read from the other side.
- *
- * ⚠️ With ONE stated exception, so the sentence above is not read as a promise
- * it cannot keep. The two halves ask different questions and are answered by
- * different faces of the shared resolver: the history row is STAMPED (`who is
- * this row about` — the platform stamp column wins there, by the cloud#1395
- * ruling), while the run's acting organization is a WALL reading
- * (`what is this row scoped by`, which never consults that column). They give
- * the same answer on every object where the two coincide — every ordinary
- * object, because a stamp column is what makes them differ and exactly one
- * shipped object has one (`sys_api_key`, deliberately unwalled, #8287; carried
- * by `PLATFORM_STAMP_ORGANIZATION_COLUMNS` in `@objectstack/metadata-core`
- * since the authorable `tenancy.organizationField` key was retired at protocol
- * 18, #19054). Sweeping
- * THAT object under `group` stamps the history row from its stamp column while
- * the run itself acts as nothing and its inbox writes are refused. That is the
- * correct pair of answers rather than a residue of the old disagreement — a row
- * nothing walls has no organization for a run to act as, however clearly it
- * says who it is about — but it is a divergence, and it is recorded here rather
- * than smoothed over.
- *
- * ⛔ A record-less run under `group` that declared nothing still resolves NOTHING,
- * and takes the existing `walled-posture` refusal at the write
- * (`resolveSystemWriteOrganization`) — loud, by name, carrying the remedy. The
- * card's original option A would have fallen back to the bootstrap organization
- * (`slug='default'`); that arm was rejected on measurement. Under a wall
- * `AuthPlugin` skips its own default-organization bootstrap and the enterprise
- * organizations runtime mints one ADMIN-KEYED, so a `group` install with no
- * resolvable platform admin holds no such organization at all; where one does
- * exist it is whichever organization the platform owner registered under —
- * plausibly one plant of many, not the group's head office. Landing a group-wide
- * cron's notifications in one arbitrary plant's inbox is the wrong-owner failure
- * the paragraph above forbids, not a lesser version of it.
  *
  * ## Where it lives, and why there
  *
@@ -285,20 +233,15 @@ function findScheduleOrganizationNearMissInConfig(
  * consequence lives: there is no path by which an organization-less
  * time-triggered run reaches the data layer once bind refuses.
  *
- * ⚠️ [#17396, #18378] BIND is also the only door that knows whether the key is
+ * ⚠️ [#17396] BIND is also the only door that knows whether the key is
  * required at all. This sentence is emitted by exactly one gate — tenancy
  * posture `isolated` with package-authored scheduled work switched on — because
  * those are the two deployment facts that decide it, and a trigger binding
  * inside a booted kernel is the first place both are readable. Under `single`
- * and under `group` the sentence is never emitted and must not be: nothing is
- * missing there. It is written unconditionally as a requirement because every
- * reader that receives it IS under that gate; ⛔ do not reuse it to describe a
+ * the sentence is never emitted and must not be: nothing is missing there. It
+ * is written unconditionally as a requirement because every reader that
+ * receives it IS under that gate; ⛔ do not reuse it to describe a
  * flow on a deployment where the key is optional.
- *
- * ⛔ `group` is NOT a near-miss of `isolated` for this purpose. An undeclared
- * `group` flow is a legal, armed, fully-supported shape (ruling A′) — emitting
- * this sentence there would send an operator to write a key the deployment does
- * not want, and would describe a bound flow as unbound.
  *
  * It names the flow (the ruling requires that), the key, where the key goes,
  * and — when the author wrote a near-miss — which spelling of theirs was

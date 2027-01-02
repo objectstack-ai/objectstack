@@ -82,7 +82,7 @@ describe('the gate census is the sandbox runner’s, exactly (#37815)', () => {
     expect([...SANDBOX_LOG_LEVELS]).toEqual([...levels![1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
 
     const doors = [...runner.matchAll(/installDoor\('([^']+)', '([^']+)', '([^']+)'\)/g)].map((m) => `${m[1]}.${m[2]}:${m[3]}`);
-    const declared = SANDBOX_CAPABILITY_GATES.filter((g) => g.member === 'email' || g.member === 'activity').map(
+    const declared = SANDBOX_CAPABILITY_GATES.filter((g) => ['email', 'activity', 'workCalendar'].includes(g.member)).map(
       (g) => `${g.member}.${g.leaves.join('|')}:${g.token}`,
     );
     expect(declared.sort()).toEqual(doors.sort());
@@ -175,6 +175,7 @@ describe('arm (b): the tokens besides api.write (#37815)', () => {
     ['api.transaction', 'await ctx.api.transaction(async () => { return 1; });'],
     ['email.send', "await ctx.email.send({ to: ['a@b.c'], subject: 's', text: 't' });"],
     ['activity.append', "await ctx.activity.append({ object: 'cb_ticket', recordId: ctx.recordId, text: 'x' });"],
+    ['calendar.read', "var c = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });"],
     ['log', "ctx.log.info('closing');"],
     ['crypto.uuid', 'var id = ctx.crypto.randomUUID();'],
     ['api.read', "var n = await ctx.api.object('cb_ticket').count({});"],

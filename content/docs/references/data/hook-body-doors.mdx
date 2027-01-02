@@ -11,12 +11,14 @@ reaches for records it may not write itself: mail goes through the mail
 service, and a timeline entry goes through the activity door. A body asks for
 each with its own capability token (`email.send`, `activity.append`,
 `HookBodyCapability`), and calls it as `ctx.email.send(input)` /
-`ctx.activity.append(input)`.
+`ctx.activity.append(input)`. A third door only reads: the working days of a
+span, `ctx.workCalendar.workingDays(input)` (`calendar.read`).
 
 Each input below is what the BODY may say. What the platform says about the
 message or the entry is stamped by the door and is not an input: the sender,
 the user the mail is sent by, the organization it belongs to, the actor of a
-timeline entry and the origin naming the body that wrote it. A key outside
+timeline entry, the origin naming the body that wrote it, and the
+organization whose calendar is read. A key outside
 the shape is refused, never dropped, so a body that names one of those is
 told at the call.
 
@@ -32,8 +34,8 @@ runs the body, and commits or rolls back with it.
 ## TypeScript Usage
 
 ```typescript
-import { BodyActivityAppendInputSchema, BodyDoorRecordRefSchema, BodyMailSendInputSchema } from '@objectstack/spec/data';
-import type { BodyActivityAppendInput, BodyDoorRecordRef, BodyMailSendInput } from '@objectstack/spec/data';
+import { BodyActivityAppendInputSchema, BodyDoorRecordRefSchema, BodyMailSendInputSchema, BodyWorkingDaysInputSchema } from '@objectstack/spec/data';
+import type { BodyActivityAppendInput, BodyDoorRecordRef, BodyMailSendInput, BodyWorkingDaysInput } from '@objectstack/spec/data';
 
 // Validate data
 const result = BodyActivityAppendInputSchema.parse(data);
@@ -104,6 +106,21 @@ ctx.email.send input: a message an action or a job body hands to the mail servic
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | Object name of the record |
 | **id** | `string` | ✅ | Record id |
+
+
+---
+
+## BodyWorkingDaysInput
+
+ctx.workCalendar.workingDays input: the span whose working days a script body reads, both ends included, at most 1827 days.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **from** | `string` | ✅ | First day of the span, YYYY-MM-DD |
+| **through** | `string` | ✅ | Last day of the span, YYYY-MM-DD; it is in the span |
+| **calendar** | `string \| null` | optional | Code of the calendar; left out, empty or null, the organization's default calendar |
 
 
 ---
