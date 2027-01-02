@@ -9,7 +9,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none (no published skill says such a condition is accepted)
 
-<!-- adr-0087: registered optional-value-as-function-argument-refused -->
+<!-- adr-0087: not-required (already-registered optional-value-as-function-argument-refused) that entry covers the same call at every site that takes CEL, with the same rewrite; this change makes the check name it at four more sites -->
 
 **BREAKING** accept-set narrowing when a page, form or app is saved or published, and in `os validate` / `os build` / `os lint`.
 
