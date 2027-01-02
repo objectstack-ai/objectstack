@@ -91,7 +91,10 @@ function retainedResponses(server: HonoHttpServer): number {
 describe('HonoHttpServer — graceful close drains in-flight requests (P1-3)', () => {
   it('lets an in-flight request complete instead of aborting it', async () => {
     const server = new HonoHttpServer(0, undefined, 5000); // generous drain window
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
     server.getRawApp().get('/slow', async (c) => {
+      markStarted();
       await sleep(200); // still running when close() is called
       return c.text('drained-ok');
     });
@@ -99,7 +102,7 @@ describe('HonoHttpServer — graceful close drains in-flight requests (P1-3)', (
     const port = server.getPort();
 
     const reqP = fetch(`http://127.0.0.1:${port}/slow`);
-    await sleep(50); // ensure the request is being handled
+    await started; // the request is being handled, however long it took to arrive
     const closeP = server.close();
 
     const res = await reqP;
