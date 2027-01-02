@@ -7097,6 +7097,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/builtin/notify-within-record-company-48182.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/builtin/notify-written-address-channels.integration.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -7454,6 +7459,11 @@
     {
       "file": "packages/services/service-messaging/src/notification-schema-conformance.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/position-within-company-48182.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

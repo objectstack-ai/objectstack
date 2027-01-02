@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { AutomationEngine } from '../engine.js';
 import { registerNotifyNode } from './notify-node.js';
 
@@ -30,6 +31,7 @@ async function run(config: Record<string, unknown>, context: Record<string, unkn
   const data = {
     getSchema: (object: string) => (FIELDS[object] ? { name: object, fields: FIELDS[object] } : undefined),
     async findOne(object: string, query: any, options: any) {
+      assertEngineFindOnePredicate(object, query);
       if (object === 'broken') throw new Error('store down');
       reads.push({ object, fields: query.fields, system: options?.context?.isSystem });
       return STORED[object]?.[query.where.id] ?? null;

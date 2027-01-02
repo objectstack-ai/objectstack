@@ -8,16 +8,16 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import type { IPositionCompanyHoldersService } from '@objectstack/spec/contracts';
 import { MessagingService } from './messaging-service.js';
 
 const ORG = 'org_a';
-/** ann covers east, bea covers south, cleo both; dora left the organization, eli is banned. */
-const HOLDERS = ['ann', 'bea', 'cleo', 'dora', 'eli'];
+/** Five hold the position: ann covers east, bea covers south, cleo both; dora left the organization, eli is banned. */
 const BY_COMPANY: Record<string, string[]> = { east: ['ann', 'cleo', 'dora', 'eli', 'zoe'], south: ['bea', 'cleo'], '': ['cleo'] };
 
 const companies: IPositionCompanyHoldersService['readHolders'] = async () => ({
-  anybody: new Set(HOLDERS),
+  anybody: new Set(['ann', 'bea', 'cleo', 'dora', 'eli']),
   of: (company) => new Set(BY_COMPANY[String(company ?? '')] ?? []),
 });
 
@@ -25,21 +25,23 @@ function world(readHolders?: IPositionCompanyHoldersService['readHolders']) {
   const warnings: string[] = [];
   const asked: unknown[] = [];
   const reached: string[] = [];
+  const held = (user_id: string) => ({ user_id, position: 'manager' });
+  const member = (user_id: string) => ({ user_id, organization_id: 'org_a', role: 'member' });
   const rows: Record<string, Array<Record<string, unknown>>> = {
-    sys_user_position: HOLDERS.map((user_id) => ({ user_id, position: 'manager' })),
-    sys_member: ['ann', 'bea', 'cleo', 'eli', 'zoe'].map((user_id) => ({ user_id, organization_id: ORG, role: 'member' })),
-    sys_user: [...HOLDERS, 'zoe'].map((id) => ({ id, ...(id === 'eli' ? { banned: true } : {}) })),
+    sys_user_position: [held('ann'), held('bea'), held('cleo'), held('dora'), held('eli')],
+    sys_member: [member('ann'), member('bea'), member('cleo'), member('eli'), member('zoe')],
+    sys_user: [{ id: 'ann' }, { id: 'bea' }, { id: 'cleo' }, { id: 'dora' }, { id: 'eli', banned: true }, { id: 'zoe' }],
   };
+  const matches = (value: unknown, want: any) => (want?.$in ? want.$in.includes(value)
+    : want?.$contains ? String(value).includes(want.$contains) : value === want);
   const data = {
-    async find(object: string, query: { where?: Record<string, any>; offset?: number }) {
-      if (query.offset) return [];
-      const among = (query.where?.user_id ?? query.where?.id)?.$in as string[] | undefined;
-      const level = query.where?.role;
-      return (rows[object] ?? []).filter((row) => level === undefined
-        && (!among || among.includes(String(row.user_id ?? row.id)))
-        && (query.where?.position === undefined || row.position === query.where.position));
+    async find(object: string, query: { where?: Record<string, unknown>; offset?: number; limit?: number }) {
+      const found = (rows[object] ?? []).filter((row) => Object.entries(query.where ?? {})
+        .every(([key, want]) => key === 'organization_id' || matches(row[key], want)));
+      const from = query.offset ?? 0;
+      return typeof query.limit === 'number' ? found.slice(from, from + query.limit) : found.slice(from);
     },
-    async findOne() { return null; },
+    async findOne(object: string, query?: EngineFindOneQueryInput) { assertEngineFindOnePredicate(object, query); return null; },
     async insert(_object: string, row: Record<string, unknown>) { return { id: 'evt_1', ...row }; },
   };
   const log = { info() {}, debug() {}, error() {}, warn: (message: unknown) => { warnings.push(String(message)); } };
