@@ -90,17 +90,16 @@ selector handed you has a verdict; planned ids are listed, not chased.
      reproduction **privately** to the session that dispatched it, in a session-to-session
      message, and keeps it nowhere else; a runner with no such channel keeps it in its own
      session and reports the hand-off as blocked, without the reproduction. **That
-     dispatching PM session** decides the fix and dispatches it through `pm-dispatch`: an
-     in-seat `os-dev` subagent at the tier and effort that skill's security rule sets
-     (`.claude/skills/pm-dispatch/references/execution-duties.md`, 定档节; the values live
-     only there), whose dispatch prompt alone carries the
-     reproduction, and whose PR, commit and changeset describe a hardening without the
-     exploit steps. A finding that needs a contract decision first goes to the maintainer
-     instead. Getting a defect fixed never requires handing anyone a working exploit.
+     dispatching PM session hands the finding to the seat that owns it**, by the private card
+     that `.claude/skills/pm-dispatch/references/security-findings.md`, section 9, describes:
+     the repository that holds the root cause decides which seat that is. ⛔ The
+     dispatching session does not fix the finding, and does not dispatch the repair itself;
+     the owning seat does, by the rules of that same file.
    - **The runner only tests.** Its record, its defect cards, its comments, and every issue
      or PR handling step of the run (extraction, dedupe, close-out) go through the
      `pm-dispatch` write doors (`scripts/pm/`). ⛔ It never spawns `os-dev` and never drives
-     a PR: the dispatching PM session owns every PR the run produces, through review,
+     a PR: the dispatching PM session owns every PR the run produces (the repair of a
+     security finding is not one of them: its owning seat holds it), through review,
      contract review where it is owed, readiness and landing. When the runner's own
      permission check refuses a write door, it does not route around it: it stages the
      writes in a file and hands off to the dispatching session with the path **and the
@@ -110,8 +109,9 @@ selector handed you has a verdict; planned ids are listed, not chased.
      a security reproduction; that travels only in the private report. (Maintainer
      disclosure ruling, 2026-08-18, recorded on #9387; fix-dispatch ruling, 2026-10-27,
      recorded on #25807; no-card, runner-only-tests and PM-dispatches-the-fix rulings,
-     2026-10-29, recorded on #27377; the `checklist-test` skill states the same guardrail in
-     the same terms — one rule written in both places, not a precedence claim by either.)
+     2026-10-29, recorded on #27377; the repair of a security finding follows section 9 of
+     `security-findings.md` since then; the `checklist-test` skill states the same guardrail
+     in the same terms — one rule written in both places, not a precedence claim by either.)
      **No other failure class is softened by this**: everything else owes its reproduction
      rule in full.
 3. **Classify blockers honestly.** Missing seed/persona/fixture → `blocked(fixture)`,

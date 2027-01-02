@@ -129,6 +129,11 @@ const ar = {
       versions: "الإصدارات",
       noApprovedVersions: "لا توجد إصدارات معتمدة.",
       prerelease: "ما قبل الإصدار",
+      notes: {
+        administrators: "للمسؤولين",
+        developers: "للمطورين",
+        onlyIn: "هذه الملاحظات متاحة فقط باللغات: {{languages}}",
+      },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
       moreOptions: "مزيد من خيارات التثبيت",

@@ -406,6 +406,13 @@ const ko = {
       connect: "연결",
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "조직",
+    nameHelp: "초대 이메일과 초대 페이지에 표시됩니다. 조직이 여러 개면 콘솔에도 표시됩니다.",
+    logoHelp: "조직 자체의 로고입니다. 로그인 페이지와 홈 헤더의 로고는 별도의 설정입니다.",
+    noLogo: "로고 없음",
+  },
 };
 
 export default ko;

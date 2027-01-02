@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { describeCallerlessPermissionSetUses } from './permission-set-holders.js';
+import { describeCallerlessPermissionSetUses, packagelessRowOwner, packagelessRowStandsAgainst } from './permission-set-holders.js';
 
 describe('[#42002] describeCallerlessPermissionSetUses — a set a position\'s difference adds with no package', () => {
   it('names the position, and does not call it an anchor', () => {
@@ -22,5 +22,27 @@ describe('[#42002] describeCallerlessPermissionSetUses — a set a position\'s d
 
   it('CONTROL: an anchor use still reads as an anchor', () => {
     expect(describeCallerlessPermissionSetUses('shared_helper', [{ kind: 'anchor', anchor: 'everyone' }])).toContain('`everyone` anchor binds it');
+  });
+});
+
+describe('whose the row of no package is (#46475)', () => {
+  it('is the environment\'s own, unless a package ships the name in code', () => {
+    expect(packagelessRowOwner([])).toBeNull();
+    expect(packagelessRowOwner(['app.a'])).toBe('app.a');
+    expect(packagelessRowOwner(['app.a', 'app.b'])).toBeUndefined();
+  });
+
+  it('stands against a package with no set of the name, whatever others have stored', () => {
+    for (const storedBy of [[], ['app.d'], ['app.d', 'app.y']]) {
+      expect(packagelessRowStandsAgainst('app.x', { shippedBy: [], storedBy: new Set(storedBy) })).toBe(true);
+    }
+    expect(packagelessRowStandsAgainst('app.x', { shippedBy: ['app.d'], storedBy: new Set() })).toBe(true);
+  });
+
+  it('never stands against a package that has stored the set, nor against the one it customizes', () => {
+    for (const storedBy of [['app.x'], ['app.x', 'app.d'], ['app.x', 'app.d', 'app.y']]) {
+      expect(packagelessRowStandsAgainst('app.x', { shippedBy: [], storedBy: new Set(storedBy) })).toBe(false);
+    }
+    expect(packagelessRowStandsAgainst('app.x', { shippedBy: ['app.x'], storedBy: new Set() })).toBe(false);
   });
 });

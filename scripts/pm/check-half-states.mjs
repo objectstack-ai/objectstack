@@ -17357,8 +17357,9 @@ export function h68ClassBWithoutSeamLine(issue) {
 // ---------------------------------------------------------------------------
 
 /**
- * H71's clock — the in-flight figure: a seat with cards in flight patrols every 45 minutes or less
- * (execution-duties.md 〈收集〉 ②), so two hours is two missed patrols plus slack. A seat on standby
+ * H71's clock — the in-flight figure: a seat with cards in flight patrols every 45 minutes or less, and a
+ * project seat whose routine cannot be set that close patrols hourly (execution-duties.md 〈收集〉 ②), so two
+ * hours is two missed patrols, with slack for the shorter interval alone. A seat on standby
  * wakes on mailbox and PR events plus a 4–6 h fallback patrol, and no seat post states standby
  * machine-readably — so the clock stays at the in-flight figure and the row names the standby reading.
  */
@@ -17394,8 +17395,8 @@ export function h70HeldSeatWithoutPatrol(issue) {
   if (hasPatrolLine(issue.body)) return null;
   return (
     '`pm:seat` HELD by a login with no `Patrol:` line in its body — taking a project seat creates ONE ' +
-    'self-bound patrol routine in the same act (every 45 minutes or less while cards are in flight, a 4–6 h ' +
-    'fallback patrol on standby) and records it on the stub as `Patrol: TRIGGER_ID · ' +
+    'self-bound patrol routine in the same act (every 45 minutes or less while cards are in flight, or hourly if ' +
+    'its routine cannot be set that close; a 4–6 h fallback patrol on standby) and records it on the stub as `Patrol: TRIGGER_ID · ' +
     'CRON` (seat-lifecycle.md 〈座位贴协议〉, seat-post-protocol.md 〈座位 Routine 创建〉). Without the line ' +
     'nobody can see whether this seat has a patrol at all: a seat with none wakes only on PR subscriptions and ' +
     'relays, and stops looking once its queue empties — the measured shape a p1 card waited 4.5 h behind. ' +
@@ -17441,7 +17442,8 @@ export function h71UnclaimedOnDutyLane(issue, onDutyLanes, nowMs = Date.now()) {
       : `no activity for ~${Math.round(ageHours)}h (threshold ${QUEUE_ON_DUTY_UNCLAIMED_HOURS}h; a lower bound on its time in the queue)`;
   return (
     `\`pm:queue\`, open and unassigned, with ${reading}, under an intake a 🟢 seat post names: ${seats}. A seat on duty ` +
-    'with cards in flight patrols every 45 minutes or less, and a patrol\'s first act is to claim up to its ' +
+    'with cards in flight patrols every 45 minutes or less (a project seat whose routine cannot be set that ' +
+    'close: hourly), and a patrol\'s first act is to claim up to its ' +
     '`batch` limit, so a card this old on its lane usually means the patrol is not running (H70 names a held ' +
     'post with no `Patrol:` line) or the seat is full. ⚠️ A seat on STANDBY wakes on mailbox and PR events plus ' +
     'a 4–6 h fallback patrol: on such a lane a card under ~6 h old may only be waiting for that patrol. ' +

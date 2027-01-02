@@ -34,7 +34,7 @@
 
 import { SysMetadataObject } from '@objectstack/metadata-core';
 import { METADATA_ITEM_NAME_PATTERN, pluralToSingular } from '@objectstack/spec/shared';
-import { REFERENCE_SITES } from './reference-sites.js';
+import { CONNECTOR_REFERENCE_SITES, REFERENCE_SITES } from './reference-sites.js';
 
 /** One item a copy writes, as the rename engine reads it. */
 export interface NamespaceRenameItem {
@@ -265,29 +265,6 @@ const REFERENCE_PROPERTY_TARGETS_BY_TYPE: ReadonlyMap<string, ReadonlyMap<string
 
 /** The metadata type a reference site names (`'object'`, `'flow'`, `'dashboard'`, …), for the rename engine. */
 type ReferenceSiteNoun = string;
-
-/**
- * [#45409] The three places a body names a CONNECTOR: source type → the
- * property, and the path of the one declared block that holds it. A mapping's
- * `connectorSource.connector` (`MappingSchema`), a datasource's
- * `external.connector` (`DatasourceSchema`: the instance whose credential it
- * borrows), and the `connectorConfig.connectorId` of a flow step
- * (`FlowNodeSchema`), a step of a nested region included (every region keeps
- * its steps in a `nodes` list).
- *
- * ⚠️ Written by hand because the derived index cannot answer them: `connector`
- * is a stored kind but not a member of `DEFAULT_METADATA_TYPE_REGISTRY`, so the
- * index has no such target, and an `xReference: 'connector'` at the producer
- * names no declared type and makes the property a site for nothing.
- * ⛔ Keyed on the type, the block and the property together: `connector` or
- * `connectorId` anywhere else (a fixed `input` value a pull or a step sends, a
- * record field of that name) is data and is left as written.
- */
-const CONNECTOR_REFERENCE_SITES: ReadonlyMap<string, { readonly property: string; readonly block: RegExp }> = new Map([
-    ['mapping', { property: 'connector', block: /^connectorSource$/ }],
-    ['datasource', { property: 'connector', block: /^external$/ }],
-    ['flow', { property: 'connectorId', block: /(?:^|\.)nodes\[\d+\]\.connectorConfig$/ }],
-]);
 
 /**
  * [#38595, #38685, #38644] Which reference site `node[key]` is, if any — the

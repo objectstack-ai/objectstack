@@ -347,6 +347,14 @@ export interface ModalFormProps {
    * The fields, their rules and the save always follow the form's own read.
    */
   objectDef?: { fields?: unknown; fieldGroups?: unknown } | null;
+  /**
+   * Told when closing the dialog by its X or Escape would ask first, because it
+   * holds unsaved input or a save that got no answer. `ask` puts that question;
+   * `null` says that there is nothing to ask about now. For a host with a way
+   * out of its own, such as the browser's Back (objectstack#48066): it asks the
+   * dialog's question instead of closing it.
+   */
+  onCloseGuardChange?: (ask: (() => void) | null) => void;
 }
 
 /**
@@ -439,6 +447,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   dataSource,
   className,
   objectDef,
+  onCloseGuardChange,
 }) => {
   const { fieldLabel, sectionLabel } = useSafeFieldLabel();
   const { t } = useDiscardTranslation();
@@ -1064,14 +1073,24 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
   // Attempt to close. With unsaved changes, intercept and ask for confirmation
   // instead of discarding the user's input. `viaCancel` marks the Cancel button.
+  const closeAsks = saveUnknown || (confirmOnDiscard && isDirty);
   const attemptClose = useCallback((viaCancel: boolean) => {
     cancelIntentRef.current = viaCancel;
-    if (saveUnknown || (confirmOnDiscard && isDirty)) {
+    if (closeAsks) {
       setDiscardOpen(true);
     } else {
       finalizeClose();
     }
-  }, [confirmOnDiscard, isDirty, saveUnknown, finalizeClose]);
+  }, [closeAsks, finalizeClose]);
+
+  // The host's own way out asks the same question (`onCloseGuardChange`).
+  const askToClose = useRef(attemptClose);
+  useEffect(() => { askToClose.current = attemptClose; });
+  useEffect(() => {
+    if (!isOpen || !closeAsks || !onCloseGuardChange) return;
+    onCloseGuardChange(() => askToClose.current(false));
+    return () => onCloseGuardChange(null);
+  }, [isOpen, closeAsks, onCloseGuardChange]);
 
   // Cancel of the master-detail body.
   const closeMasterDetail = useCallback(() => {

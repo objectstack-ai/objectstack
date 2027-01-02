@@ -412,6 +412,13 @@ const ru = {
       connect: "Подключить",
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "Организация",
+    nameHelp: "Показывается в письмах с приглашением и на странице приглашения. Если организаций несколько, его показывает и консоль.",
+    logoHelp: "Собственный логотип организации. Логотип на странице входа и в шапке главной страницы — отдельная настройка.",
+    noLogo: "Нет логотипа",
+  },
 };
 
 export default ru;

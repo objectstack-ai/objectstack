@@ -114,8 +114,7 @@
 // so ⛔ adding `@types/node` to `package.json` on its own would have been a
 // no-op that looked like a repair. The devDependency earns its line by making
 // the dependency declared instead of borrowed, and it is the pairing
-// `packages/spec` (#5286), `packages/verify`, `packages/cli` and
-// `packages/drivers/driver-mongodb` all use.
+// `packages/spec` (#5286), `packages/verify` and `packages/cli` all use.
 
 {
   "extends": ["./tsconfig.json", "../../tsconfig.test.base.json"],

@@ -7,6 +7,7 @@ import {
   classifyAccessAdjustments,
   classifyAccessUpgradeAdjustments,
   isOwedAccessAdjustment,
+  objectsOwnedByPair,
   readAccessAdjustmentRows,
   readAccessAdjustmentStanding,
   type AccessAdjustmentRegistry,
@@ -515,6 +516,69 @@ describe('a field cell is judged against the object as it is served', () => {
     expect([...fieldsBesideApp(registry(layers), CRM, new Map([[OTHER, body]]))('crm_account')!.keys()]).toEqual(['region__c', 'grade']);
     expect([...fieldsBesideApp(registry(layers), CRM, new Map([[OTHER, undefined]]))('crm_account')!.keys()]).toEqual(['region__c']);
     expect([...fieldsBesideApp(registry(layers), CRM)('crm_account')!.keys()]).toEqual(['score', 'region__c']);
+  });
+});
+
+describe('a permission cell on an object the pair itself created (objectstack#47920)', () => {
+  const VISIT = 'crm_custom_visit';
+  const SET = 'crm_sales_user';
+  /** The layers the registry serves: the pair owns the visit, extends the account, and another package owns the reading. */
+  const layers: Record<string, Array<{ packageId?: string; ownership: string }>> = {
+    [VISIT]: [{ packageId: PAIR, ownership: 'own' }, { packageId: 'com.example.scoring', ownership: 'extend' }],
+    crm_account: [{ packageId: CRM, ownership: 'own' }, { packageId: PAIR, ownership: 'extend' }],
+    scale_reading: [{ packageId: 'com.example.scale', ownership: 'own' }],
+  };
+  const ownedByPair = objectsOwnedByPair({ getObjectContributors: (object) => layers[object] ?? [] });
+  const set = (name: string, cells: Def) => row('permission_extension', name, { extend: name, package: CRM, ...cells });
+  const classify = (rows: AccessAdjustmentRow[], current: Def = V400, previous?: Def) =>
+    classifyAccessAdjustments(rows, { ...sides(current, previous), ownedByPair }).map((f) => [f.class, f.cell, f.requiresAcknowledgement]);
+  const onVisit = { objects: { [VISIT]: { allowRead: true, allowExport: false } }, fields: { [`${VISIT}.note`]: { readable: false }, [`${VISIT}.score`]: { readable: false } } };
+
+  it('the pair owns only the object whose own layer it holds: not one it extends, another package\'s, or one nothing serves', () => {
+    expect([VISIT, 'crm_account', 'scale_reading', 'crm_gone', '*'].map((object) => ownedByPair(PAIR, object))).toEqual([true, false, false, false, false]);
+    expect(ownedByPair(CRM, 'crm_account')).toBe(true);
+    expect(objectsOwnedByPair({})(PAIR, VISIT)).toBe(false);
+  });
+
+  it('is no finding, and neither is one on its field; without the reading every cell is judged', () => {
+    expect(classify([set(SET, onVisit)])).toEqual([]);
+    expect(classifyAccessAdjustments([set(SET, onVisit)], sides(V400))).toHaveLength(4);
+  });
+
+  it('every cell on an object of the app, of a third package, and on one the version dropped is listed beside it', () => {
+    const cells = {
+      objects: { ...onVisit.objects, crm_account: { allowDelete: true }, scale_reading: { allowRead: true }, crm_gone: { allowExport: false } },
+      fields: { ...onVisit.fields, 'crm_account.name': { readable: false } },
+    };
+    expect(classify([set(SET, cells)])).toEqual([
+      ['in_force_wider_than_app', 'objects.crm_account.allowDelete', true],
+      ['in_force_wider_than_app', 'objects.scale_reading.allowRead', true],
+      ['in_force_narrower_than_app', 'fields.crm_account.name.readable', false],
+      ['equal_to_app', 'objects.crm_gone.allowExport', false],
+    ]);
+  });
+
+  it('where the app drops the set the row is judged whole: withheld on the pair\'s own object alone it still asks, granted there alone it is harmless', () => {
+    expect(classify([set('crm_legacy', onVisit)], V410, V400)).toEqual([['orphan_tightening_lost', undefined, true]]);
+    expect(classify([set('crm_legacy', { objects: { [VISIT]: { allowRead: true } } })], V410, V400)).toEqual([['orphan_harmless', undefined, false]]);
+  });
+
+  it('a cell there that makes the whole set unreadable is still said: the app\'s set grants nothing', () => {
+    expect(classify([set(SET, { objects: { [VISIT]: { allowDelete: true } } })])).toEqual([['unreadable', undefined, false]]);
+  });
+
+  it('an object the incoming version ships itself is the app\'s: its cells are listed as they were, marked unchanged', () => {
+    const taken = { ...V410, objects: [...(V410.objects as Def[]), { name: VISIT, fields: { note: { type: 'text' } } }] };
+    const both = { current: sides(taken).current, previous: sides(V400).current, ownedByPair };
+    expect(classifyAccessUpgradeAdjustments([set(SET, { objects: { [VISIT]: { allowRead: true } } })], both))
+      .toEqual([expect.objectContaining({ cell: `objects.${VISIT}.allowRead`, unchanged: true })]);
+    expect(classify([set(SET, { objects: { [VISIT]: { allowRead: true } } })], taken)).toEqual([['in_force_wider_than_app', `objects.${VISIT}.allowRead`, true]]);
+  });
+
+  it('an upgrade marks the rest unchanged as before', () => {
+    const rows = [set(SET, { ...onVisit, objects: { ...onVisit.objects, scale_reading: { allowRead: true } } })];
+    const both = { current: sides(V410).current, previous: sides(V400).current, ownedByPair };
+    expect(classifyAccessUpgradeAdjustments(rows, both).map((f) => [f.cell, f.unchanged])).toEqual([['objects.scale_reading.allowRead', true]]);
   });
 });
 

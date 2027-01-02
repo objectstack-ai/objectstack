@@ -1438,8 +1438,11 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
       continue;
     }
     let borrowedFrom = null;
-    // A push run that was cut off refuses whatever it borrowed.
-    if (borrows === true && run.event === 'push' && !cutOff(run)) {
+    // A push run that was cut off refuses whatever it borrowed. So does one that is red or behind
+    // the commit where distance zero is required, and the snapshot lane walks past one after
+    // another: their record is not read.
+    const refusedAnyway = cutOff(run) || (requireDistanceZero && (distance !== 0 || run.conclusion !== 'success'));
+    if (borrows === true && run.event === 'push' && !refusedAnyway) {
       const record = recordOf(run.id);
       if (record === undefined) {
         pending.push({ file, runId: run.id, headSha: String(run.head_sha), attempt: run.stoppedTry ? run.run_attempt : null });
@@ -2104,9 +2107,13 @@ export const readGateRecord = (wanted) =>
 // Asks `decide(records)` until its answer lists no `pending` record, reading
 // each pending one once. Every round reads at least one new record, so it ends;
 // the cap turns a runaway into NOT MEASURED rather than a slow gate. What fills it on
-// an ordinary day is a line of pushes that were replaced while they waited, one record
-// each (rule 2). The way out: the line shortens when the run in progress ends, or a run
-// started again on the release commit itself decides without it.
+// an ordinary day depends on who asks. The release gate: a line of pushes that were
+// replaced while they waited, one record each (rule 2). The snapshot lane, which walks
+// from commit to commit and passes those over unread: a line of commits whose push run
+// is green, one borrowed record each, while another workflow has no green run on them.
+// The way out of both: the line shortens when the run in progress ends, or a run started
+// again on the release commit itself (the snapshot lane: on its newest commit) decides
+// without it.
 export const BORROW_RECORD_READS = 50;
 export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_READS) {
   const records = new Map();
@@ -2117,8 +2124,9 @@ export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_
     if (pending.length === 0) throw new Error('a record was read and is still pending');
     for (const wanted of pending) {
       if (records.size >= cap) throw new Error(
-        `more than ${cap} records would be read: too many cancelled runs stand between the release commit and the nearest answer, most often pushes ` +
-          'that were replaced while they waited. Try again when the run in progress on main has ended, or start the run on the release commit again'
+        `more than ${cap} records would be read before an answer. At the release gate too many cancelled runs stand between the release commit and the nearest answer, ` +
+          'most often pushes that were replaced while they waited; on the snapshot lane too many commits have a green push run and no green run of another workflow. ' +
+          'Try again when the run in progress on main has ended, or start the run on the release commit (a snapshot: the newest commit) again'
       );
       records.set(wanted.key ?? wanted.runId, await readRecord(wanted));
     }
@@ -2446,7 +2454,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'release gate: release.yml wiring': 7,
   'release gate: distance zero and the snapshot commit, machine-readable': 17,
   'the next snapshot card: identity, case and body': 14,
-  'release gate: a borrowed push verdict': 18,
+  'release gate: a borrowed push verdict': 21,
   'queue verdict: the push probe': 19,
   'push base: the commit a push run diffs from': 15,
 });
@@ -4578,6 +4586,27 @@ async function selfTest() {
     if (picked?.commit !== H[0]) throw new Error('borrowed: the snapshot did not pick a borrowed-green commit');
   });
 
+  for (const requireDistanceZero of [false, true]) await check(() => {
+    // Where distance zero is required, a push run that is red or behind the commit is refused
+    // without its borrowed record, and no record could change that; the stable gate asks for it.
+    for (const ciRun of [pushRun(11, 0, 'failure'), pushRun(11, 1), pushRun(11, 1, 'failure')]) {
+      const told = (records) => releaseGateVerdict({ history: H, runsByWorkflow: { 'ci.yml': [ciRun], 'lint.yml': [lintGreen()] }, borrowRecords: records, requireDistanceZero });
+      const label = `${ciRun.conclusion} on ${ciRun.head_sha.slice(0, 4)}, distance zero ${requireDistanceZero ? 'required' : 'not required'}`;
+      const unread = told(new Map());
+      if (unread.ok || unread.pending.length !== (requireDistanceZero ? 0 : 1)) throw new Error(`borrowed: ${label}: asked for ${unread.pending.length} record(s)`);
+      const at = H.indexOf(ciRun.head_sha);
+      const records = [new Map([[11, { record: 'full' }]]), borrowed(qrun(21, at, 'success')), borrowed(qrun(21, at, 'failure')), new Map([[11, { error: 'HTTP 404' }]])];
+      if (requireDistanceZero && records.some((r) => told(r).ok || told(r).refusals.length === 0)) throw new Error(`borrowed: ${label}: a record opened a refused commit`);
+    }
+  });
+  await check(() => {
+    // So the snapshot walk passes a red head without a read, and stops at the green push behind it.
+    const runsByWorkflow = { 'ci.yml': [pushRun(13, 0, 'failure'), pushRun(11, 1)], 'lint.yml': [lintGreen(), { ...lintGreen(1), id: 14 }] };
+    const asked = selectSnapshotCommit({ history: H, runsByWorkflow, borrowRecords: new Map() });
+    if (asked?.pending?.map((wanted) => wanted.runId).join() !== '11' || asked.offset !== 1) throw new Error(`borrowed: the snapshot walk asked for ${JSON.stringify(asked?.pending)}`);
+    if (selectSnapshotCommit({ history: H, runsByWorkflow, borrowRecords: borrowed(qrun(21, 1, 'success')) })?.commit !== H[1]) throw new Error('borrowed: the snapshot did not pick the green push behind a red one');
+  });
+
   // -- The live half of the borrowed path, on a stub transport.
   const stubApi = (route) => {
     const calls = [];
@@ -4647,7 +4676,7 @@ async function selfTest() {
     const full = await inLine(BORROW_RECORD_READS);
     if (full.exit !== 0 || full.verdict.chosen[0].distance !== BORROW_RECORD_READS) throw new Error(`cap: ${BORROW_RECORD_READS} replaced pushes: exit ${full.exit}, ${full.lines.join(' | ')}`);
     const over = await inLine(BORROW_RECORD_READS + 1);
-    if (over.exit !== EXIT_PREREQUISITE_NOT_MET || !over.lines[0].includes('pushes that were replaced while they waited. Try again when the run in progress on main has ended')) throw new Error(`cap: one more: exit ${over.exit}, ${over.lines.join(' | ')}`);
+    if (over.exit !== EXIT_PREREQUISITE_NOT_MET || !['pushes that were replaced while they waited;', 'on the snapshot lane too many commits have a green push run', 'Try again when the run in progress on main has ended'].every((words) => over.lines[0].includes(words))) throw new Error(`cap: one more: exit ${over.exit}, ${over.lines.join(' | ')}`);
   });
   await check(async () => {
     // A caller that names no event gets the attempt's own: a push without a job was replaced.

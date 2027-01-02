@@ -14,7 +14,9 @@
  * plan and the boot report read (`classifyAccessAdjustments`,
  * `@objectstack/core`), against the app body the registry installed and the
  * fields its objects carry beside it (`fieldsBesideApp`) — the boot report's
- * side, so the door and the boot report give the same findings. The fail-open
+ * side, so the door and the boot report give the same findings. A permission
+ * cell on an object the pair itself created adjusts nothing of the app, and is
+ * not listed (`objectsOwnedByPair`, objectstack#47920). The fail-open
  * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) come first and
  * carry `requiresAcknowledgement`.
  *
@@ -73,6 +75,7 @@ import {
     classifyAccessAdjustments,
     compareAccessAdjustmentFindings,
     fieldsBesideApp,
+    objectsOwnedByPair,
     readAccessAdjustmentRows,
     readAccessAdjustmentStanding,
     type AccessAdjustmentRegistry,
@@ -148,7 +151,10 @@ export function collectAccessAdjustmentFindings(
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     // A pair whose app is not registered at all has nothing installed to be judged against.
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)) });
+    const findings = classifyAccessAdjustments(rows, {
+        current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)),
+        ownedByPair: objectsOwnedByPair(registry),
+    });
 
     // S32: what the app's last install added to a position the customer still adjusts.
     const adjusted = rows.filter((row) => row.type === POSITION_EXTENSION_TYPE);

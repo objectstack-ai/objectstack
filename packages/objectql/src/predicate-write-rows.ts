@@ -16,14 +16,22 @@
  *
  * - **A count of 0** wrote no row. No driver needs help with this one.
  * - **One row read:** its id joins the condition, so the count (0 or 1) speaks
- *   about that row and no other.
+ *   about that row and no other. (An update on a driver that locks rows reads it
+ *   again, as several rows are: #47876 below.)
  * - **Several rows read, and a driver that locks rows** (`supports.lockRows`):
  *   the ids that still match are read again under the lock, in the open
  *   transaction or one opened here for these two statements, and the write
- *   follows. No other writer reaches a locked row in between. This read serves
- *   the statement only: the hooks and validation keep the one read of D7, as
- *   they do beside the locked read of a predicate delete that walks a cascade.
- *   (An update that stores an expression is the exception, below.)
+ *   follows. No other writer reaches a locked row in between. For a delete this
+ *   read serves the statement only. The `before*` hooks and validation keep the
+ *   one read of D7. (An update that stores an expression is the exception, below.)
+ *
+ * [#47876] The `afterUpdate` handlers are handed `previous`, and a flow that
+ * starts on a change compares it. Read before the hooks, it put another update's
+ * change down to this one, and the flow started twice. So an update brings
+ * {@link PredicateWrite.readAgain}: the locked read above then fetches the whole
+ * rows, and those are answered as written. That adds no statement for several
+ * rows. One row had no such read and gets it, as an update by id does (#47837).
+ * Where no lock can be held, the rows are read again without one.
  *
  * What stays undecided, and dispatches for every row read as before: several
  * rows read, a count above 0 and below that number, and no row lock (the
@@ -85,6 +93,16 @@ export interface PredicateWrite {
    * and not there, so that its unit asks for no isolation level.
    */
   noting?: { keys: readonly string[]; noted: Row[] };
+  /**
+   * [#47876] Read the rows of a condition whole, shaped as `matched` is. Given,
+   * the rows answered as written are the ones the statement replaced.
+   */
+  readAgain?: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<Row[]>;
+  /**
+   * `driver` stands in for the object's own one (`updateEach`): it holds the row
+   * and takes one write, so none is sent here that may find no row on purpose.
+   */
+  standIn?: boolean;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -92,7 +110,7 @@ export interface PredicateWrite {
 export interface PredicateWriteOutcome {
   /** The driver's answer, as given: the affected count. */
   result: unknown;
-  /** The rows of `matched` to dispatch `after*` hooks for; `null` when `matched` was. */
+  /** The rows to dispatch `after*` hooks for, as read last: those of `matched`, or the same read again (`readAgain`). `null` when `matched` was. */
   written: Row[] | null;
 }
 
@@ -113,21 +131,25 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   if (!notes && (matched === null || matched.length === 0)) {
     return { result: await w.write(ast, driverOptions), written: matched };
   }
-  if (matched && (isFederatedObject(w.schema) || matched.some((row) => row?.id === undefined || row?.id === null))) {
+  if (matched && matched.some((row) => row?.id === undefined || row?.id === null)) {
     return byCount(matched, await w.write(ast, driverOptions));
   }
-  if (matched?.length === 1) {
-    return byCount(matched, await w.write(withinIds(ast, [matched[0]!.id]), driverOptions));
+  if (matched && isFederatedObject(w.schema)) {
+    return writeUnlocked(w, matched, ast);
   }
-  if (matched && w.driver.supports?.lockRows !== true) {
-    return byCount(matched, await w.write(ast, driverOptions));
+  const open = driverOptions?.transaction !== undefined && driverOptions.transaction !== null;
+  const locks = w.driver.supports?.lockRows === true && (open || driverSupportsTransactions(w.driver));
+  if (matched?.length === 1 && !(w.readAgain && locks)) {
+    return writeUnlocked(w, matched, withinIds(ast, [matched[0]!.id]));
   }
-  if (driverOptions?.transaction !== undefined && driverOptions.transaction !== null) {
+  if (matched && !locks) {
+    return writeUnlocked(w, matched, ast);
+  }
+  if (open) {
     return writeLocked(w, matched, driverOptions);
   }
   if (!driverSupportsTransactions(w.driver)) {
-    const result = await w.write(ast, driverOptions);
-    return matched === null ? { result, written: null } : byCount(matched, result);
+    return { result: await w.write(ast, driverOptions), written: null };
   }
   // The driver's own transaction, not `engine.transaction()`: only the two
   // statements below run in it, so there is no engine work to enrol, and the
@@ -177,14 +199,18 @@ export async function runUnitAgain<T>(driver: IDataDriver, begin: () => Promise<
 
 async function writeLocked(w: PredicateWrite, matched: Row[] | null, driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {
   // In id order, so two such writes over the same rows queue instead of deadlocking.
-  const held = (await w.driver.find(
-    w.object,
-    { ...w.ast, fields: ['id', ...(w.noting?.keys ?? [])], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST,
-    { ...driverOptions, lockRows: true },
-  )) ?? [];
-  if (w.noting && w.noting.keys.length > 0) for (const row of held) w.noting.noted.push(row);
-  const heldIds = new Set(held.map((row) => String(row.id)));
-  const rows = matched === null ? held : matched.filter((row) => heldIds.has(String(row.id)));
+  // One row by its id as well: by a condition without an index, MySQL locks every row it looks at.
+  const reach = matched?.length === 1 ? withinIds(w.ast, [matched[0]!.id]) : w.ast;
+  const inIdOrder = { ...reach, orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST;
+  const options = { ...driverOptions, lockRows: true } as DriverOptions;
+  const held: Row[] = (await (w.readAgain
+    ? w.readAgain(inIdOrder, options)
+    : w.driver.find(w.object, { ...inIdOrder, fields: ['id', ...(w.noting?.keys ?? [])] } as QueryAST, options))) ?? [];
+  noteKeys(w, held);
+  const byId = new Map(held.map((row) => [String(row.id), row]));
+  const rows = matched === null
+    ? held
+    : matched.filter((row) => byId.has(String(row.id))).map((row) => (w.readAgain ? byId.get(String(row.id))! : row));
   const written = matched && rows;
   if (rows.length === 0) return { result: 0, written };
   if ((w.inSlices || w.matchedOnly) && rows.length > w.idLimit) return { result: await writeInSlices(w, rows, driverOptions), written };
@@ -205,6 +231,52 @@ async function writeInSlices(w: PredicateWrite, rows: Row[], driverOptions: Driv
     count += answer;
   }
   return count;
+}
+
+/**
+ * The write where no lock holds the rows. [#47876] They are read again first:
+ * that closes the time the hooks took, and leaves the moment up to the
+ * statement. A row that is not found any more stays as it was read, because the
+ * count decides what was written.
+ *
+ * Where the caller needs foreign keys, this read takes them along in place of
+ * the one `summary-moved-parent.ts` makes, which still makes its own where this
+ * one finds no row. It covers every row the write reaches, and the write keeps
+ * to the rows it found, as there. One row is written only if it still holds
+ * those keys, as there too: where another save moved it since, it is read and
+ * written once more.
+ */
+async function writeUnlocked(w: PredicateWrite, matched: Row[], target: QueryAST): Promise<PredicateWriteOutcome> {
+  const { readAgain, noting, driverOptions } = w;
+  if (!readAgain) return byCount(matched, await w.write(target, driverOptions));
+  const notes = noting && noting.keys.length > 0 ? noting : undefined;
+  const before = notes?.noted.length ?? 0;
+  const read = async () => {
+    const rows = await readAgain(notes ? target : reachOf(w.ast, matched, w.schema, w.idLimit), driverOptions);
+    if (notes) notes.noted.length = before;
+    noteKeys(w, rows);
+    return rows;
+  };
+  const answer = (rows: Row[], result: unknown) => {
+    const now = new Map(rows.map((row) => [String(row?.id), row]));
+    return byCount(matched.map((row) => now.get(String(row.id)) ?? row), result);
+  };
+  let rows = await read();
+  const reach = () => (notes ? reachOf(target, rows, w.schema, w.idLimit) : target);
+  if (notes && rows.length === 1 && !w.standIn) {
+    const links = Object.fromEntries(notes.keys.map((key) => [key, rows[0]![key] ?? null]));
+    const result = await w.write(holdingLinks(reach(), links), driverOptions);
+    if (result !== 0) return answer(rows, result);
+    rows = await read();
+  }
+  return answer(rows, await w.write(reach(), driverOptions));
+}
+
+/** The keys alone: the rows themselves may go to the hooks, which may edit them. */
+function noteKeys({ noting }: PredicateWrite, rows: Row[]): void {
+  if (!noting || noting.keys.length === 0) return;
+  const fields = ['id', ...noting.keys];
+  for (const row of rows) noting.noted.push(Object.fromEntries(fields.map((key) => [key, row[key]])));
 }
 
 /** The rows the count accounts for. An answer that is no count is left for the caller's shape check. */

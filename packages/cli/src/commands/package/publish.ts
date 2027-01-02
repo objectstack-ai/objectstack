@@ -30,7 +30,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { resolve as resolvePath, basename, dirname, isAbsolute } from 'node:path';
+import { resolve as resolvePath, basename, isAbsolute } from 'node:path';
 import { Args, Command, Flags } from '@oclif/core';
 import {
   CreatePackageRequestSchema,
@@ -43,6 +43,7 @@ import {
 import { ManifestSchema, resolveInstallModes } from '@objectstack/spec/kernel';
 import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import { printHeader, printKV, printSuccess, printError, printStep, printWarning, isExitSignal } from '../../utils/format.js';
+import { checkReleaseNotes, formatReleaseNotesDiagnostic, readDeclaredReleaseNotes, tryLoadTemplateManifest } from '../../utils/release-notes-check.js';
 import { DEFAULT_CLOUD_URL, resolveCloudCredential } from '../../utils/cloud-config.js';
 import { describeEnvironment, installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';
 import { readErrorMessage } from '../../utils/response-envelope.js';
@@ -350,34 +351,6 @@ export function readPublishTaxonomy(
     if (contradiction !== undefined) return { ok: false, message: contradiction };
   }
   return { ok: true, body };
-}
-
-/**
- * Load `objectstack.manifest.json` from `cwd` if it exists. Returns the
- * parsed JSON plus the directory it was loaded from (used to resolve
- * relative `readmePath` / per-locale README paths). Returns `null` when
- * no manifest is present — publishing remains pure-flag-driven for
- * users without one.
- */
-async function tryLoadTemplateManifest(
-  cwd: string,
-): Promise<{ data: Record<string, any>; baseDir: string } | null> {
-  const path = resolvePath(cwd, 'objectstack.manifest.json');
-  let raw: string;
-  try {
-    raw = await readFile(path, 'utf-8');
-  } catch {
-    return null;
-  }
-  try {
-    const data = JSON.parse(raw);
-    if (data && typeof data === 'object') {
-      return { data, baseDir: dirname(path) };
-    }
-  } catch {
-    // Malformed — surface as null; flags-only mode still works.
-  }
-  return null;
 }
 
 /**
@@ -723,7 +696,7 @@ export default class PackagePublish extends Command {
     }),
     note: Flags.string({
       char: 'n',
-      description: 'Release notes (markdown ok)',
+      description: 'Release notes (markdown ok). Overrides `releaseNotesPath` in objectstack.manifest.json.',
     }),
     timeout: Flags.integer({
       description: 'HTTP timeout in milliseconds (0 disables)',
@@ -800,6 +773,19 @@ export default class PackagePublish extends Command {
       }
       for (const warning of uncarriedManifestWarnings(m)) printWarning(warning);
       const baseDir = tplManifest?.baseDir ?? process.cwd();
+
+      // Release notes: `--note` wins, then the file `releaseNotesPath` names.
+      // Judged before any network call; a warning is the author's to weigh.
+      const notes = flags.note !== undefined
+        ? { text: flags.note, diagnostics: checkReleaseNotes(flags.note, '--note') }
+        : await readDeclaredReleaseNotes(m, baseDir);
+      for (const d of notes.diagnostics) {
+        (d.severity === 'error' ? printError : printWarning)(`Release notes: ${formatReleaseNotesDiagnostic(d)}`);
+      }
+      if (notes.diagnostics.some((d) => d.severity === 'error')) {
+        this.exit(1);
+        return;
+      }
 
       // One gate for both paths — the explicitly supplied id and the derived one
       // are parsed by the same schema the control plane parses `manifest_id`
@@ -932,7 +918,7 @@ export default class PackagePublish extends Command {
           bundle: publishedBundle(artifact),
           is_pre_release: flags['pre-release'] || /-(alpha|beta|rc|dev|preview|staging|pr)/i.test(version),
         };
-        if (flags.note) body.release_notes = flags.note;
+        if (notes.text) body.release_notes = notes.text;
         if (flags.submit) body.submit_for_review = true;
         if (flags['auto-approve']) body.auto_approve = true;
         if (installTarget) {

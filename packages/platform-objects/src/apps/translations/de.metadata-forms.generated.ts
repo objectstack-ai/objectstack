@@ -176,6 +176,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Betragsfeld",
         helpText: "Das Feld des untergeordneten Objekts (ein Zahlen- oder Währungsfeld), das die Tabelle unter ihren Zeilen summiert, in den Formularen des übergeordneten Datensatzes und im Bearbeitungszustand der Datensatzseite. Nicht gesetzt: keine Summe. Nur zusammen mit Verwandte Liste erlaubt."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Grund für Bearbeitbarkeit während der Genehmigung",
+        helpText: "Eine Genehmigung sperrt den Datensatz und seine Master-Detail-Zeilen, nicht aber die Zeilen einer über ein Nachschlagefeld verknüpften Tabelle. Ist das hier gewollt, geben Sie den Grund an: Die Prüfung zeigt ihn dann als Hinweis statt einer Warnung. Das Feld selbst sperrt nichts. Wer die Definition des Objekts lesen kann, kann auch diesen Text lesen. Nur zusammen mit Verwandte Liste erlaubt."
+      },
       "fieldGroups.collapse": {
         label: "Einklappen",
         helpText: "Ob der Abschnitt eingeklappt werden kann. Das Eingabeformular folgt der Einstellung. Auf der Standard-Datensatzseite kann der Leser jede Gruppe mit Titel einklappen; dort legt die Einstellung nur den Anfangszustand fest: Collapsed beginnt eingeklappt, die anderen offen. Nicht gesetzt: nein.",
@@ -3302,8 +3306,17 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Übernehmen",
         helpText: "Sendet den Wert des Datensatzes unverändert: schreibgeschützt angezeigt, nie bearbeitet, immer gesendet. Erfordert Standard aus Zeile."
       },
+      "params.visibleWhen": {
+        label: "Sichtbar wenn",
+        helpText: "Diese Eingabe nur abfragen, solange die Bedingung für die Eingaben im Dialog zutrifft, z. B. record.reason == 'duplicate'. Ausgeblendet ist sie nicht erforderlich, und ihr Wert wird nicht gesendet."
+      },
+      "params.requiredWhen": {
+        label: "Erforderlich wenn",
+        helpText: "Einen Wert verlangen, solange die Bedingung für die Eingaben im Dialog zutrifft, z. B. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Sichtbar wenn"
+        label: "Wer sie sieht",
+        helpText: "Diese Eingabe nur anbieten, wenn die Bedingung für die Person oder die Seite zutrifft, z. B. 'admin' in current_user.positions. Die anderen Eingaben kann sie nicht lesen."
       },
       "params.requiresFeature": {
         label: "Erfordert Funktion",

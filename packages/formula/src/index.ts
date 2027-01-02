@@ -241,7 +241,7 @@ export {
 export { WORKING_DAY_FUNCTIONS, workCalendarsNotLoadedMessage } from './working-day';
 export type { WorkingDayFunction } from './working-day';
 export { callsWorkingDayFunction, workingDayCalendarNeeds, computedCalendarCodeMessage } from './working-day-needs';
-export type { WorkingDayCalendarNeeds } from './working-day-needs';
+export type { WorkingDayCalendarNeeds, WorkingDayCodeField } from './working-day-needs';
 // The closed set of refusal codes `validateExpression` and
 // `collectCelRootIdentifiers` carry beside their English message, with the
 // typed params each message interpolates — so a localized author surface keys
@@ -278,6 +278,14 @@ export {
   UNEVALUABLE_PREDICATE_REASON,
 } from './field-predicate';
 export type { FieldRulePredicate, FieldPredicateDiagnostic } from './field-predicate';
+// objectstack#47671 — which params an action asks for, given what was entered:
+// one reading for the console's two param dialogs and the server's param check.
+export { judgeActionParamConditions } from './action-param-conditions';
+export type {
+  ActionParamConditionUser,
+  ActionParamConditionVerdict,
+  ConditionalActionParam,
+} from './action-param-conditions';
 export {
   SUBJECT_PERMISSIONS,
   SUBJECT_CAPABILITIES,

@@ -804,7 +804,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nome",
-        help: "O nome próprio da organização. Altere-o com Renomear organização no topo deste registro. O nome do produto que o console exibe é outra configuração, definida em Configuração → Configurações da empresa → Identidade visual."
+        help: "O nome próprio da organização. Altere-o com Renomear organização. O nome do produto que o console exibe é outra configuração, definida em Configuração → Configurações da empresa → Identidade visual."
       },
       slug: {
         label: "Slug",

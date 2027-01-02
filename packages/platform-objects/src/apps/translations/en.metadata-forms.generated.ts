@@ -176,6 +176,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Amount Field",
         helpText: "The child field (a number or currency field) the table totals under its lines, on the parent's forms and the record page's edit state. Unset: no total. Only allowed with Related List."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Editable While Pending Reason",
+        helpText: "An approval locks the record and its master-detail rows, not the rows of a table linked by a lookup. If that is meant here, write why: the check for it then shows your reason as a note instead of a warning. It locks nothing itself. Anyone who can read the object's definition can read it. Only allowed with Related List."
+      },
       "fieldGroups.collapse": {
         label: "Collapse",
         helpText: "Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.",
@@ -3302,8 +3306,17 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Carry Over",
         helpText: "Send the record's value as it is: shown read-only, never edited, always sent. Needs Default From Row."
       },
+      "params.visibleWhen": {
+        label: "Visible When",
+        helpText: "Ask for this input only while the condition holds over what is entered in the dialog, e.g. record.reason == 'duplicate'. While hidden it is not required and its value is not sent."
+      },
+      "params.requiredWhen": {
+        label: "Required When",
+        helpText: "Require a value while the condition holds over what is entered in the dialog, e.g. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visible When"
+        label: "Who Sees It",
+        helpText: "Offer this input only when the condition holds for the person or the page, e.g. 'admin' in current_user.positions. It cannot read the other inputs."
       },
       "params.requiresFeature": {
         label: "Requires Feature",
