@@ -353,6 +353,14 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
         }
       }
     }
+    // Both spellings of the placeholder in one filter: none is doubted on a field that holds the login, each is noted on the other.
+    for (const [where, note] of [
+      [{ $or: [{ owner_id: TOKEN }, { owner_id: `$${TOKEN}` }] }, undefined],
+      [{ employee: { $in: [TOKEN, `$${TOKEN}`] } }, [{ field: 'employee', values: [{ value: TOKEN }, { value: `$${TOKEN}` }], reference: 'rfn_employee' }]],
+    ] as const) {
+      expect((await ask(admin, where)).note, JSON.stringify(where)).toEqual(note);
+      for (const answer of await askObjectTools(overHttp(admin), where)) expect(answer.note, `${answer.tool} ${JSON.stringify(where)}`).toEqual(note);
+    }
     expect((await ask(admin, { claimant: TOKEN })).note).toEqual([{ field: 'claimant', values: [{ value: TOKEN }], reference: 'rfn_employee' }]);
     expect((await ask(admin, { employee: { user: TOKEN } })).total).toBe(10);
   });

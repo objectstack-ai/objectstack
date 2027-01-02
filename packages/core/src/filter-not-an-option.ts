@@ -177,12 +177,14 @@ export interface ReferenceTargetReads {
  * The first asks which values are ids. Only when a value is none, the records
  * NAMED by the rest are counted per name, and the id of a name that one record
  * has is read: so a name that many records share costs one row, not one row a
- * record. The name is an offer, never the judgement: a caller who may not read
- * it is refused that read and gets no offer.
+ * record (with `_m`, on a driver that counts with a filter itself). The name is
+ * an offer, never the judgement: a caller who may not read it is refused that
+ * read and gets no offer.
  *
  * [#48317] `{current_user_id}` among the values is asked about as sent, and
  * `_m` marks the row it matched: so it is judged as its id written out is, in
- * the same reads, and that id is known here only as a row's own value.
+ * the same reads, and that id is known here only as a row's own value. Its two
+ * spellings (`${current_user_id}`) stand for one id, so one mark judges both.
  */
 export async function readReferenceValues(
   values: readonly string[],
@@ -191,16 +193,17 @@ export async function readReferenceValues(
   // A numeric key (an external table's) is no name's, and a database refuses
   // the comparison, so a value that reads as no number is not asked about.
   const askable = NUMERIC_VALUE_TYPES.has(String(idType)) ? values.filter((value) => NUMERIC_STRING_PATTERN.test(value.trim())) : values;
-  const token = values.find(isCallerIdToken);
-  const readMatching = (groupBy: string[], field: string, among: readonly string[]) => (
-    rowsBy(groupBy, { [field]: { $in: [...among] } }, token !== undefined && among.includes(token) ? { [field]: token } : undefined)
-  );
+  const tokens = values.filter(isCallerIdToken);
+  const readMatching = (groupBy: string[], field: string, among: readonly string[]) => {
+    const token = among.find(isCallerIdToken);
+    return rowsBy(groupBy, { [field]: { $in: [...among] } }, token === undefined ? undefined : { [field]: token });
+  };
   const marked = (row: Record<string, unknown>) => Number(row._m ?? 0) > 0;
   let found: Set<unknown>;
   try {
     const rows = askable.length > 0 ? await readMatching(['id'], 'id', askable) : [];
     found = new Set(rows.map((row) => row.id));
-    if (rows.some(marked)) found.add(token);
+    if (rows.some(marked)) for (const token of tokens) found.add(token);
   } catch (e) {
     if (isRefusal(e)) return { refused: true, ids: new Set(), idByName: new Map() };
     throw e;
@@ -220,7 +223,7 @@ export async function readReferenceValues(
     for (const row of once.length > 0 ? await rowsBy(['id', nameField], { [nameField]: { $in: once } }) : []) {
       if (row.id == null) continue;
       idByName.set(String(row[nameField]), String(row.id));
-      if (token !== undefined && row[nameField] === ofToken) idByName.set(token, String(row.id));
+      if (row[nameField] === ofToken) for (const token of tokens) idByName.set(token, String(row.id));
     }
   } catch (e) {
     if (!isRefusal(e)) nameReadFailed(e);

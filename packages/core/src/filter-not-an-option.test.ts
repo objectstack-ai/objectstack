@@ -217,9 +217,36 @@ describe('[#47902] the one judgement of a reference value, for the dataset tool 
     expect(notes.slice(3, 5), 'the login itself').toEqual(['[]', '[]']);
     expect(notes[6], 'the one record it names').toContain('"storedValue":"e3"');
     expect(notes.join()).not.toContain(LOGIN);
-    // Both spellings in one filter.
+    // The id and the placeholder in one filter.
     expect((await judge({ unit: { $in: [LOGIN, '{current_user_id}'] } }, undefined, people)).entries[0].values)
       .toEqual([{ value: LOGIN }, { value: '{current_user_id}' }]);
+  });
+
+  it('[#48317] both spellings of the placeholder are judged as the one id they stand for, each shown as sent', async () => {
+    const SPELLINGS = ['{current_user_id}', '${current_user_id}'];
+    const people = [{ id: 'e1', name: 'Mei' }];
+    const both = { $or: [{ unit: SPELLINGS[0] }, { payer: { $in: ['e1', SPELLINGS[1]] } }] };
+    // Two fields that hold the login: the filter is right, whichever spelling comes first.
+    for (const filter of [both, { unit: { $in: [...SPELLINGS].reverse() } }]) {
+      expect(await judge(filter, undefined, [...people, { id: LOGIN, name: 'Mei Lin' }])).toEqual({ entries: [], asked: ['id'], failed: [] });
+    }
+    // Two fields that hold an employee: one note, and where the login names a record, one id.
+    for (const [visible, offer] of [[people, {}], [[...people, { id: 'e3', name: LOGIN }], { storedValue: 'e3' }]] as const) {
+      const { entries, asked } = await judge(both, undefined, [...visible]);
+      expect(entries).toEqual([
+        { field: 'unit', values: [{ value: SPELLINGS[0], ...offer }], reference: 'department' },
+        { field: 'payer', values: [{ value: SPELLINGS[1], ...offer }], reference: 'department' },
+      ]);
+      expect(asked.length).toBeLessThanOrEqual(3);
+    }
+    // No other spelling is the token: the resolver refuses the query that holds one, so none is judged.
+    for (const other of ['{ current_user_id }', '{Current_User_Id}', '{current_user_id }', '$ {current_user_id}', '{{current_user_id}}']) {
+      const { entries } = await judge({ unit: { $in: [SPELLINGS[1], other] } }, undefined, [{ id: LOGIN }]);
+      let resolved: unknown = 'refused';
+      try { resolved = resolveFilterTokens({ unit: other }, { userId: LOGIN }).unit; } catch { /* refused */ }
+      expect(resolved, other).not.toBe(LOGIN);
+      expect(JSON.stringify(entries), other).not.toContain(SPELLINGS[1]);
+    }
   });
 
   it('a read that breaks makes no entry up, and one that breaks on the name costs the offer alone', async () => {
