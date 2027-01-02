@@ -62,41 +62,29 @@ import { P } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
 
 const myHook = defineHook({
-  // Required: Unique identifier (snake_case)
+  // Required: unique, snake_case
   name: 'crm_validation_hook',
 
-  // Required
-  object: 'account',  // string | string[] | '*'
+  object: 'account',  // Required: string | string[] | '*'
 
-  // Required
-  events: ['beforeInsert', 'beforeUpdate'],
+  events: ['beforeInsert', 'beforeUpdate'],  // Required
 
-  body: {
-    language: 'js',
-    source: `/* statements against ctx */`,
-    capabilities: [],
-  },
+  body: { language: 'js', source: `/* statements against ctx */`, capabilities: [] },
 
-  // Optional: Execution priority (lower runs first)
+  // Optional: lower runs first
   priority: 100,  // System: 0-99, App: 100-999, User: 1000+
 
-  // Optional: Run in background (after* events only)
+  // Optional: background (after* only)
   async: false,
 
-  // Optional: Conditional execution (CEL predicate over `record`)
+  // Optional: CEL predicate over `record`
   condition: P`record.status == 'active' && record.amount != null && record.amount > 1000`,
 
-  // Optional
-  onError: 'abort',  // 'abort' | 'log'
+  onError: 'abort',  // Optional: 'abort' | 'log'
 
-  // Optional, ms
-  timeoutMs: 5000,
+  timeoutMs: 5000,  // Optional, ms
 
-  // Optional
-  retryPolicy: {
-    maxRetries: 3,
-    backoffMs: 1000,
-  },
+  retryPolicy: { maxRetries: 3, backoffMs: 1000 },  // Optional
 });
 ```
 
@@ -105,9 +93,9 @@ const myHook = defineHook({
 #### `condition` — Declarative Filtering
 
 Skips the hook when false. Write a **CEL
-predicate** over `record` and `previous` (use `P\`...\`` from
-`@objectstack/spec`; SQL-style `=` / `AND` / `IN (...)` is not CEL). It binds only
-those two: build and publish refuse any other root, the acting user included
+predicate** over `record` and `previous` (`P\`...\`` from
+`@objectstack/spec`; SQL-style `=` / `AND` / `IN (...)` is not CEL), the only
+roots it binds: build and publish refuse any other, the acting user included
 (`current_user`, `user`, `ctx.user`); read the user in the hook body (`ctx.user`):
 
 ```ts
@@ -130,25 +118,25 @@ Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
-reads the stored row overlaid with the fields this write carries,
+reads the stored row overlaid with this write's fields,
 total over the object's **declared** fields (`null` for one in neither). So:
 
-- Reference **any** declared field: `record.done == true` works on an update
+- Read **any** declared field: `record.done == true` works on an update
   that only sets `status`.
-- `record` describes the record's **state**, not the diff. `record.done == true`
-  fires on every update of an already-done record. **For the transition,
+- `record` is the record's **state**, not the diff. `record.done == true`
+  fires on every update of a done record. **For the transition,
   compare against `previous`**: the stored
   pre-write row, total over the same declared fields.
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
   one; a column read off it there faults, and build and
-  publish refuse it unguarded on a hook with an insert event, an operand
-  of an ordering or arithmetic operator included (`previous.n > 5`):
-  `has(previous.done)` and `previous.?done.orValue(false)` are safe,
-  `previous.done != null` is not a guard.
+  publish refuse it unguarded on a hook with an insert event, an ordering
+  or arithmetic operand included (`previous.n > 5`):
+  `has(previous.done)` and `previous.?done.orValue(false)` are safe there,
+  `previous.done != null` is no guard.
   On a write `previous` is UNBOUND only for one to an existing row whose prior
-  state is not in hand, which fails closed rather than reading an update as an
-  insert. A predicate (`multi: true`) write is **not** such a case: a transition
+  state is not in hand, which fails closed rather than pass for an
+  insert. A predicate (`multi: true`) write is **not** one: a transition
   condition evaluates per matched row as on a single-record write, `record`
   being that row's state, stored ⊕ payload. Only the *payload* is batch-scoped:
   every row's dispatch carries the one payload, so a rewrite on any row
@@ -158,9 +146,11 @@ total over the object's **declared** fields (`null` for one in neither). So:
   key sets differ (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
   Amendment II.3).
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
-  field holding `null` is *present*, so `has(record.spent)` is uniformly true and
-  `has(record.spent) && record.spent > record.budget` still faults on
-  `null > null`.
+  field holding `null` is *present*: `has(record.n)` is always true and
+  `.orValue()` defaults only a missing key, so `has(record.n) && record.n > 5`
+  and `record.?n.orValue(0) > 5` fault on `null` and are refused. A default
+  is `coalesce(record.n, 0) > 5`; on an insert hook's `previous`,
+  `(has(previous.n) ? coalesce(previous.n, 0) : 0) > 5`.
 
 ⚠️ **An unevaluable condition ABORTS the operation.** A typo'd key
 (`record.stauts`) or a comparison CEL has no overload for does not skip the

@@ -18,7 +18,8 @@ tokens in it), `must_not_contain` (no token is anywhere in it) and
   a word for an empty number (`nullLabel`), a taxed total beside a roll-up no
   hook can change, and a related list whose rows open another
   record (`recordLink`).
-- `hooks-security-seeds-datasources.json` — search mirrors via hooks,
+- `hooks-security-seeds-datasources.json` — search mirrors via hooks, a hook
+  `condition` over an empty number (`coalesce`, not `.orValue(0)`, before `>`),
   permission-set scopes, sharing with the business unit a record names
   (`expandAs`), an installed app's access adjusted in Setup (a
   position's sets, an object's default visibility), external datasources,

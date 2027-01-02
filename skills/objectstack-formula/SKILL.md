@@ -19,14 +19,14 @@ metadata:
 # Expressions (CEL)
 
 Every expression in metadata is one envelope, `{ dialect, source }`; a computed
-value or a condition is **CEL**. Dialects: `cel`, `cron`, `template`; there is no `js`.
+value or a condition is **CEL**. Dialects: `cel`, `cron`, `template`; no `js`.
 
 ## First checks
 
-1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
+1. **Version.** Where the installed `@objectstack/spec` differs from this skill's
    `compatibility` line, the installed contract is right.
 2. **Read first**: the object's declared fields (every `record.<field>` must be one) and the
-   contract of the key that takes the expression
+   contract of the key taking the expression
    ([references/_index.md](./references/_index.md)). Never recall a function: the list below
    is the bare-callable set; an unknown name fails `os build`.
 3. **Bare CEL under a tag**: `F` for a formula field's `expression`, `P` for a predicate,
@@ -37,12 +37,11 @@ value or a condition is **CEL**. Dialects: `cel`, `cron`, `template`; there is n
    `isBlank(record.x)`, `OLD.x` / `NEW.x` are `previous.x` / `record.x`, a bare field is
    `record.field`.
 4. **Verify**: `os validate` and `os build` judge every expression; the
-   `validate_expression` agent tool judges one before it is saved.
+   `validate_expression` agent tool judges one before its save.
 
 <!-- os:check -->
 ```ts
 import { F, P, cel } from '@objectstack/spec';
-
 F`coalesce(record.first_name, '') + ' ' + coalesce(record.last_name, '')`; // null + text throws
 F`coalesce(record.cost, 0) > 0 ? ((coalesce(record.revenue, 0) - record.cost) * 100) / record.cost : 0.0`;
 F`isoDate(date(record.start_at))`;
@@ -56,7 +55,7 @@ const seed = { close_date: cel`daysFromNow(45)` };
 
 Roots: `record`, `previous`, `input` (hook payload), `parent` (a line item's header), `data` (a
 metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `os.org.tier` (no
-`slug` or `name`), `os.env`; in a flow, `vars.<step>.<key>`.
+`slug` or `name`), `os.env`; in a flow, `vars.<step>.<key>`; in `settledWhen`, `record` alone.
 
 - Dates: `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`, `daysBetween(a, b)`, `addDays(d, n)`,
   `addMonths(d, n)`, `date(s)`, `datetime(s)`, `isoDate(t)`, `isoDatetime(t)`,
@@ -73,18 +72,18 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 1. **`has()` is not a null check.** A server-evaluated predicate (validation, `requiredWhen`,
    `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a
    record total over the declared fields: an empty one is `null`, `has(record.f)` is always
-   true, and the guard is `!= null` or `!isBlank()`.
+   true, the guard `!= null` or `!isBlank()`, never `.orValue()`.
    The build refuses a validation, `requiredWhen`, hook or record-triggered flow predicate with an
    ordering or arithmetic operator on a nullable field (no `required`, no default, or a column the
    platform adds: `organization_id`, `owner_id`, `owning_company_id`, `created_by`, `updated_by`, `queue`),
    in validation the referenced record's too (`record.invoice.amount`), and no such test in the same
    branch. An optional `invoice` needs a `conditional` (**objectstack-data** `rules/validation.md`).
    In a flow condition a bare `budget` is `record.budget` unless a flow variable or node id holds
-   it; write `record.budget != null && …`, or a null fails the run once the write has landed.
+   it; write `record.budget != null && …`, or a null fails the run after the write lands.
 2. **Action `visible` / `disabled` are the exception.** They read the row the client holds,
-   where reading an absent key faults: the action is hidden, or left refused,
+   where an absent key faults: the action is hidden, or left refused,
    silently. Guard `has(record.x) && record.x != null`, one `has()` per segment of a nested
-   path; `has()` alone is enough beside a literal `==` / `!=`.
+   path; `has()` alone suffices beside a literal `==` / `!=`.
 3. **A transition compares `previous`.** `record` is the state after the write, true on every
    later update too. `previous` is the pre-write row, per row on a bulk
    (`multi: true`) write (hooks in both phases, validation, record-change triggers); on
@@ -99,7 +98,7 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    - a `SharingRule` `condition`, compiled to a query filter where `has()` and a literal-first
      `in` do not lower (the build fails): `(record.tags != null && record.tags.contains('vip'))`
 5. **A `date` / `datetime` field is its ISO text.** The build refuses it in a timestamp-only
-   call or method (`date-text-call`); wrap it in `date()` first, as in
+   call or method (`date-text-call`); wrap it in `date()` first:
    `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take it
    as is. The build refuses date arithmetic (`end - start`, `date + n`) and a date ordered
    against a number (`date > 5`): days remaining is `daysBetween(today(), record.due)`, hours
@@ -133,4 +132,4 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 | Filter, sort or search: a `formula` field is virtual and all three refuse it (`400`); a view filter is a structured rule or date macro, not CEL | **objectstack-query** |
 | Fields, [conditional rules](../objectstack-data/SKILL.md#conditional-field-rules), validation, hooks, seeds, sharing | **objectstack-data** |
 | Flow conditions, schedules | **objectstack-automation** |
-| View and action predicates; a form-view `visibleWhen` is client-side and faults OPEN (it renders for everyone), never access control | **objectstack-ui** |
+| View and action predicates; a form-view `visibleWhen` is client-side and faults OPEN (renders for everyone), never access control | **objectstack-ui** |

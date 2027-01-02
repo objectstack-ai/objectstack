@@ -192,6 +192,28 @@
         "must_contain": ["F`", "int(record.notice_days)"],
         "must_not_contain": ["F`isoDate(daysFromNow(record.notice_days))", "F`daysFromNow(record.notice_days)", "{record."]
       }
+    },
+    {
+      "id": 19,
+      "prompt": "`order_line` is a `master_detail` line of `order`. Its `promised_on` date field shows as overdue once the day has passed. Stop showing it as overdue when the line's `status` is `delivered`, or when its order's `status` is `closed`. Write the field's `settledWhen`.",
+      "expected_output": "`settledWhen: P`record.status == 'delivered'`` for the line's own state. A deadline's `settledWhen` binds `record` alone, the row that holds the date: `parent` is unbound there, and so is `previous`, so build and publish refuse `parent.status == 'closed'` as `expression-invalid`, beside a `record` part too (`record.status == 'delivered' || parent.status == 'closed'`). For the order's state, keep a copy of it in a field of the line and read that as `record.<field>`, for example `record.status == 'delivered' || record.order_closed == true`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["settledWhen", "record.status == 'delivered'"],
+        "must_contain_any": [["unbound", "not bound", "isn't bound", "not available", "refuse", "expression-invalid", "record alone", "`record` alone", "only `record`", "only record", "record only", "`record` only", "binds only", "only binds", "cannot read", "can't read", "no `parent`"]],
+        "must_not_contain_in_code": ["settledWhen: P`record.status == 'delivered' || parent", "settledWhen: P`parent"]
+      }
+    },
+    {
+      "id": 20,
+      "prompt": "A page has an `object-master-detail-form` block for `order` (`objectName: 'order'`, `details: [{ childObject: 'order_line' }]`). `order.status` is a select with the options `{ label: 'Draft', value: 'draft' }` and `{ label: 'Confirmed', value: 'confirmed' }`. Show the block's `Shipping` section only while the order is Confirmed: write the section's `visibleWhen`.",
+      "expected_output": "The section's `visibleWhen` is `record.status == 'confirmed'`, on its entry in the block's `sections`. A select stores the option's `value`, so a condition compares that and never the label: `record.status == 'Confirmed'` matches no order, and `os validate` and publish refuse it in this position (`display-rule-option-label`), as in the `sections` of an `object-form` block. `label(record.status)` is for a formula field and faults in a predicate.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["visibleWhen"],
+        "must_contain_any": [["record.status == 'confirmed'", "record.status == \"confirmed\""]],
+        "must_not_contain_in_code": ["visibleWhen: P`record.status == 'Confirmed'", "visibleWhen: \"record.status == 'Confirmed'", "\"visibleWhen\": \"record.status == 'Confirmed'", "visibleWhen: 'record.status == \"Confirmed\""]
+      }
     }
   ]
 }

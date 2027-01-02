@@ -7,31 +7,31 @@
 
 ## Available Rule Types
 
-The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
+The **complete** set of `type`s `ValidationRuleSchema` accepts:
 
-| Type | Purpose | When Validation Fails | Judged against |
+| Type | Purpose | Fails when | Judged against |
 |:-|:-|:-|:-|
-| `script` | CEL predicate over the record | When predicate evaluates to `true` | Merged record — prior row plus this write |
-| `state_machine` | Legal state transitions | When transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
-| `format` | Regex or built-in format | When format doesn't match | Write payload only — an omitted field is never judged |
-| `cross_field` | CEL predicate comparing fields | When predicate evaluates to `true` | As `script` |
-| `json_schema` | Validate JSON field | When JSON doesn't match schema | As `format` |
-| `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
+| `script` | CEL predicate over the record | Predicate evaluates to `true` | Merged record — prior row plus this write |
+| `state_machine` | Legal state transitions | Transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
+| `format` | Regex or built-in format | Format doesn't match | Write payload only — an omitted field is never judged |
+| `cross_field` | CEL predicate comparing fields | Predicate evaluates to `true` | As `script` |
+| `json_schema` | Validate JSON field | JSON doesn't match schema | As `format` |
+| `conditional` | Apply nested rule when a predicate holds | Nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
 - **No `unique` type** — use a **unique index**
   ([below](#uniqueness--use-unique-indexes)).
-- **No `async` / `custom` type** — see [External / Custom Validation](#external--custom-validation--lifecycle-hooks).
+- **No `async` / `custom` type** — [External / Custom Validation](#external--custom-validation--lifecycle-hooks).
 
 ## Expression Syntax
 
 `condition` / `when` are **CEL predicates**. Author them with the
-`P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
+`P` tag from `@objectstack/spec`; a plain string parses as CEL too. Fields
 read as `record.<field>`; on update the prior row is `previous.<field>`. On
 insert `previous` is null, so build and publish refuse a `previous.<field>`
 read in a rule that runs on insert (the default): guard it
 (`previous != null && record.stage != previous.stage`; `previous.stage != null`
 is no guard) or run it update-only (`events: ['update']`). CEL
-operator and null-handling rules: see **objectstack-formula**.
+operators and null handling: **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue`, the referenced record's included, is refused at publish
 unless a `!= null` test guards it (`has(...)` is no guard):
@@ -53,32 +53,34 @@ Every condition compares a choice field with its option `value`
 `os validate` and publish refuse the label in:
 
 - a validation `condition` / `when` (`validation-condition-option-label`). A
-  stored rule that compares a label blocks the object's next publish: write the
-  value, or switch the rule off with `active: false`.
+  stored rule comparing a label blocks the object's next publish: write the
+  value, or switch it off, `active: false`.
 - a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
-- `uiReadonlyWhen` (in a field's, a line's header, `parent.F`, too),
-  `settledWhen`, a field group's `visibleWhen`, `userActions` `edit` /
+- `uiReadonlyWhen` (`parent.F` too), `settledWhen`, a field group's
+  `visibleWhen`, `userActions` `edit` /
   `delete` / `transfer` `visibleWhen` / `disabledWhen`, and the
   `formColumns` (an entry column's `readonlyWhen` / `requiredWhen`) of a parent field group
   placing a child (`fieldGroups[].relatedList`), a typed column judged by its
   own `options`; a `form`'s section and field `visibleWhen`; a page
   component's `visibleWhen` on a page with one row object (a record page's
   `object`, an app page's `record`); an `object-form` block's
-  `customFields` `visibleWhen` / `readonlyWhen` / `requiredWhen`
+  `customFields` and, in its `sections` or an `object-master-detail-form`
+  block's, inline fields (`visibleWhen` / `readonlyWhen` / `requiredWhen`) and
+  a section's (no wizard step's) or `{ field }` entry's `visibleWhen`
   (`display-rule-option-label`).
-- a list view's `conditionalFormatting`, in a view or an `object-grid`,
-  `object-kanban` or `list-view` page block
+- a list view's `conditionalFormatting`, in an object's `listViews`, a view or
+  an `object-grid`, `object-kanban` or `list-view` page block
   (`conditional-formatting-option-label`), but not over rows handed to it
   (a `value` provider, `staticData`, a board's `data`).
 
 Accepted, silently unmatched: `userActions` `create` / `import`, an untyped
-column's own `options`; `parent.F`
-in an object's `uiReadonlyWhen`, or a field's with no single header (two, or
-none placed); on a form or page, `parent.F`, a field the form re-declares
-(`options` or `type`) or a `customFields` member, a page with no row object,
-components under a block binding its own row (`dataSource`,
-`parentDataSource`), an `object-form` with no object, a bare `views[]` form.
+column's own `options`; `parent.F` in a `uiReadonlyWhen` with no single header
+(two, or none placed); on a form or page, `parent.F`, a field the form
+re-declares (`options` or `type`, an inline field of its name) or a
+`customFields` member, a page with no row object, components under a block
+binding its own row (`dataSource`, `parentDataSource`), a form block with no
+object, a bare `views[]` form.
 
 ## Script Validation
 
@@ -110,8 +112,8 @@ const validations = [
 condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
-> On **insert**, an optional field omitted from the payload reads as `null`
-> in the predicate. `isBlank(v)` catches `null` and empty strings alike.
+> On **insert**, an optional field the payload omits reads as `null`
+> in the predicate. `isBlank(v)` catches `null` and empty strings.
 
 ## Uniqueness — Use Unique Indexes
 
@@ -273,8 +275,8 @@ message: 'Total {{ record.total_price | currency }} is below what was received (
 
 ### Severity Levels
 
-`severity: 'error'` blocks the save (default); `'warning'` allows the save and
-shows a warning; `'info'` is informational only.
+`severity: 'error'` blocks the save (default); `'warning'` saves and
+warns; `'info'` only informs.
 
 **Blocking rests on a human judgement.** A machine-inferred signal — a score, a
 duplicate guess, anything the system decided — may `warning`, never `error`.
@@ -286,8 +288,8 @@ warning.
 
 `events` defaults to `['insert', 'update']`; either alone is legal.
 
-> There is no `'delete'` event: guard a deletion with a `beforeDelete`
-> lifecycle hook (`references/data-hooks.md`).
+> No `'delete'` event: guard a deletion with a `beforeDelete`
+> hook (`references/data-hooks.md`).
 
 ### Priority
 
