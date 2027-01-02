@@ -328,7 +328,9 @@ export class HonoServerPlugin implements Plugin {
         if (this.options.maxRequestBodyBytes !== undefined) {
             this.server.setMaxRequestBodyBytes(this.options.maxRequestBodyBytes);
         }
-        this.server.setConnectionTimeouts(this.options);
+        if (this.options.keepAliveTimeoutMs !== undefined || this.options.headersTimeoutMs !== undefined) {
+            this.server.setConnectionTimeouts(this.options);
+        }
         // The API base this plugin is configured with (the same base the SPA
         // fallback below reads) is part of the API namespace the
         // credentialed-answer lane covers (`./credentialed-answer-cache.ts`).
