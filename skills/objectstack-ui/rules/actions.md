@@ -12,7 +12,7 @@ that returns or assigns values writes nothing
 or `.updateById(id, patch)` in `language: 'js'`
 with `capabilities: ['api.write']`; without it, a write is refused at
 save (`action-body-write-capability-undeclared`). So is any other gated call
-missing its token (`action-body-capability-undeclared`): add the token the
+missing its token (`action-body-capability-undeclared`): add the one the
 message names.
 
 ## Where Actions Appear (`locations`)
@@ -29,15 +29,16 @@ message names.
 
 A page `ListView`, grid or related list draws every row's actions; a list page
 only a ticked row's (two: `selection` ones). A button per row there:
-`selection: { type: 'none' }` on the view, for a `variant: 'primary'` action
-only; no bulk action.
+`selection: { type: 'none' }` on the view (no bulk action). A row draws ONE
+button, its first visible `variant: 'primary'` action (none: no button), the
+rest in its ⋮ menu.
 
 ## Button Order (`actionLayout`)
 
 The object's `actionLayout` arranges one scope per arm:
 `{ record: { pinned: ['crm_convert_lead'], more: ['crm_print_a3'] } }`. `pinned`
-(required; `[]` pins none) names at most 3 buttons, in order; every other action
-goes to the ⋯ menu, those `more` names first. `record` takes `record` /
+(required; `[]` pins none) names up to 3 buttons, in order; the rest
+go to the ⋯ menu, those `more` names first. `record` takes `record` /
 `record_page` actions wherever that header draws (record page, side preview,
 phone bar, a row's ⋮ menu order); `list` takes `list` actions and may
 pin `$import` / `$export` (pinned only); `selection` takes `selection`
@@ -50,7 +51,7 @@ name draws nothing.
 
 ## Visibility, Disable & Feedback
 
-- `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped — see `objectstack-formula`); when false it is **hidden**.
+- `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped: `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
 - `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
@@ -60,7 +61,7 @@ name draws nothing.
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
 - `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. `${ctx.timezone}` there fails `os validate`, page blocks too; an action `body` reads the organization's zone as `ctx.timezone`.
 - `resultDialog` — a one-shot dialog of the server answer in place of the success toast (no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format?, recordLink? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format?, recordLink? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. `recordLink: { object, recordId }` (both required; `recordId` a dot path to the id, read where `path` is, in the row for a column, never a template) makes a value drawn as `text` or `datetime` open that record: on a `table` it goes on the column, and a field outside one needs `format: 'text'` under the dialog's default. The result then stays in a small panel; beside a `secret`, `qrcode` or `code-list` the record opens in a new tab. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
-- `successMessage` / `errorMessage` — toasts; with no `successMessage`: "Action completed".
+- `successMessage` / `errorMessage` — toasts; no `successMessage`: "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}' }`, `outcomeSeverity: { not_delivered: 'error' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
@@ -77,7 +78,7 @@ export const ReassignLeadAction = defineAction({
   name: 'crm_reassign_lead', label: 'Reassign Lead', objectName: 'lead', locations: ['record'],
   operation: 'update',
   disabled: P`record.status == "converted"`,
-  disabledReason: 'A converted lead is reassigned from its opportunity.',
+  disabledReason: 'A converted lead moves with its opportunity.',
   params: [{ field: 'owner_id', required: true }],
   submitText: 'Reassign', undoable: true,
   successMessage: 'Lead {{ record.name }} reassigned.',
@@ -86,7 +87,7 @@ export const ReassignLeadAction = defineAction({
 
 ## Examples
 
-`onSuccess.navigate` reads the result as `${result.*}`: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable. It hops once a flow run completes, not when it pauses at a screen, nor once a result `recordLink` has opened a record in this window:
+`onSuccess.navigate` reads the result as `${result.*}`: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task`), a `script`'s return, a flow's `isOutput` variable. It hops once a flow run completes, not at a screen pause, nor after a result `recordLink` opened a record in this window:
 
 <!-- os:check -->
 ```typescript
@@ -167,7 +168,7 @@ omitted, absolute URLs open a new tab, relative in place.
 A redirect URL computed after a fetch: `opensInNewTab:
 true` pre-opens the tab on click, then sends
 it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip: a backend
-path starting with `/` (an external URL is refused, use
+path starting with `/` (external URL: refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
 auth (the tab carries no in-app session):
 `{ type: 'script', target: 'crm_open_invoice_pdf', opensInNewTab: true, newTabUrl: '/api/v1/invoice/{recordId}/pdf' }`.
@@ -179,7 +180,7 @@ placeholder and widget come from the field
 (`widget` only while the param keeps or restates the field's `type`; one
 that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
-pre-fills from the list row it runs on (`record` / `record_row`).
+pre-fills from the row it runs on (`record` / `record_row`).
 A caller who may not read the borrowed field, or any field the declaration
 names outside its labels, messages and handler code, is not shown the action,
 and a run answers the `404` of an unknown name. Handlers run as the system: gate who may press it with
@@ -198,7 +199,7 @@ it throws unless `product.currency === ctx.record.currency`.
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and grid, and a stored `expression` reads only its own row, so an
 insert without `unit_price` stores no `amount`. Read the price from the source
-the build declares, or take it as a `required` param where the persona sets it:
+the build declares, or take it as a `required` param the persona sets:
 
 <!-- os:check -->
 ```typescript
