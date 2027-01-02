@@ -2,95 +2,118 @@
 
 /**
  * [#48097] A job that says `timezone: 'organization'` runs on the clock its body
- * reads as `ctx.timezone`, and a saved Localization setting moves it.
+ * reads as `ctx.timezone`, and a saved Localization setting moves it without a
+ * restart.
  *
- * Measured in composition: a real `ObjectQL` on a real SQLite driver, the real
- * `SettingsService` over it and the real job service, which is scheduled through
- * the lowering every declared job goes through. What the timer has is read off
- * the schedule the handler is told, beside the `sys_job` row.
+ * Measured in composition: a real kernel with the real settings and job plugins
+ * over a SQLite file. Each job is scheduled through the lowering every declared
+ * job goes through. Which zone the timer has is read off the schedule the handler
+ * is told and the `sys_job` row, whose column refuses anything but a real zone.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveLocalizationContext } from '@objectstack/core';
-import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQL } from '@objectstack/objectql';
-import { SysJob, SysJobRun } from '@objectstack/platform-objects/audit';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
-import { SysPlatformSetting, SysPlatformSettingAudit, SysSetting, SysSettingAudit } from '@objectstack/platform-objects/system';
-import { CronJobAdapter, DbJobAdapter } from '@objectstack/service-job';
-import { SettingsService, builtinSettingsManifests } from '@objectstack/service-settings';
+import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
+import { JobServicePlugin, type DbJobAdapter } from '@objectstack/service-job';
+import { InMemoryCryptoProvider, SettingsServicePlugin, type SettingsService } from '@objectstack/service-settings';
 import { defineJob } from '@objectstack/spec/system';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 import { toBoundaryJobSchedule } from './job-schedule.js';
 
 const ORG = 'org_zone_a';
 const OTHER_ORG = 'org_zone_b';
-const SYSTEM = { context: { isSystem: true } };
+const SYSTEM = { context: { isSystem: true } } as const;
 
 describe("a job's timezone: 'organization'", () => {
-  let engine: ObjectQL;
-  let settings: SettingsService;
-  let jobs: DbJobAdapter;
+  let kernel: ObjectKernel | undefined;
   let dir: string;
+  let jobs: DbJobAdapter;
+  let ql: ObjectQL;
+  /** What each job's handler was last told its timer has. */
+  let told: Record<string, string | undefined>;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'os-job-zone-'));
-    engine = new ObjectQL();
-    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true }), true);
-    await engine.init();
-    for (const object of [SysJob, SysJobRun, SysOrganization, SysSetting, SysSettingAudit, SysPlatformSetting, SysPlatformSettingAudit]) {
-      engine.registry.registerObject(object as any, 'zone');
-    }
-    await engine.syncSchemas();
-    settings = new SettingsService({ engine: engine as any, env: {} });
-    settings.registerManifest(builtinSettingsManifests.find((m) => m.namespace === 'localization')!);
-    jobs = new DbJobAdapter({ engine: engine as any, cron: new CronJobAdapter(), settings: () => settings });
+    await boot();
+    for (const id of [ORG, OTHER_ORG]) await ql.insert('sys_organization', { id, name: id, slug: id.replaceAll('_', '-') }, SYSTEM);
   });
-
   afterEach(async () => {
-    await jobs.destroy();
-    await engine.destroy();
+    await kernel?.shutdown();
+    kernel = undefined;
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const setZone = (timezone: string, organizationId: string): Promise<unknown> =>
-    settings.set('localization', 'timezone', timezone, { tenantId: organizationId });
-  const row = async (name: string): Promise<any> => engine.findOne('sys_job', { where: { name }, ...SYSTEM } as any);
+  /** Starts the server; `declared` are armed while it is still starting, as an app's jobs are. */
+  async function boot(declared: [name: string, organization: string][] = []): Promise<void> {
+    await kernel?.shutdown();
+    told = {};
+    kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: join(dir, 'data.sqlite') } }));
+    await kernel.use(new PlatformObjectsPlugin());
+    await kernel.use(new JobServicePlugin());
+    await kernel.use({
+      name: 'test.declared-jobs',
+      version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql', 'com.objectstack.service.job'],
+      async init(ctx: PluginContext) {
+        ctx.getService<{ register(manifest: unknown): void }>('manifest').register({
+          id: 'com.zz.identity', name: 'identity', version: '1.0.0', type: 'plugin', scope: 'system', objects: [SysOrganization],
+        });
+        ctx.hook('kernel:ready', async () => {
+          jobs = ctx.getService<DbJobAdapter>('job');
+          for (const [name, organization] of declared) await arm(name, organization);
+        });
+      },
+    });
+    await kernel.use(new SettingsServicePlugin({ registerRoutes: false, env: {}, cryptoProvider: new InMemoryCryptoProvider() }));
+    await kernel.bootstrap();
+    jobs = kernel.getService<DbJobAdapter>('job');
+    ql = kernel.getService<ObjectQL>('objectql');
+  }
 
-  /** Arm a declared job the way the artifact door does; answers the zone its next run is timed in. */
-  async function arm(name: string, organization: string): Promise<() => Promise<string | undefined>> {
+  async function arm(name: string, organization: string): Promise<void> {
     const job = defineJob({
       name, organization, handler: 'noop', schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' },
     });
-    let told: string | undefined;
-    await jobs.schedule(name, toBoundaryJobSchedule(job.schedule, name, organization), async (ctx) => { told = ctx.schedule?.timezone; });
-    return async () => { await jobs.trigger(name); return told; };
+    await jobs.schedule(name, toBoundaryJobSchedule(job.schedule, name, organization), async (ctx) => { told[name] = ctx.schedule?.timezone; });
   }
+  const setZone = (timezone: string, tenantId: string): Promise<unknown> =>
+    kernel!.getService<SettingsService>('settings').set('localization', 'timezone', timezone, { tenantId });
+  const rowZone = async (name: string): Promise<unknown> => (await ql.find('sys_job', { where: { name }, ...SYSTEM }))[0]?.timezone;
+  const timerZone = async (name: string): Promise<string | undefined> => {
+    await jobs.trigger(name);
+    return told[name];
+  };
 
-  it('each job is on its own organization\'s clock, and only the one whose setting changes moves', async () => {
+  it('is its own organization\'s zone, and a saved setting moves the jobs of that organization only', async () => {
     await setZone('Asia/Shanghai', ORG);
     await setZone('Asia/Tokyo', OTHER_ORG);
-    const first = await arm('zone_first', ORG);
-    const second = await arm('zone_second', OTHER_ORG);
-    expect([await first(), await second()]).toEqual(['Asia/Shanghai', 'Asia/Tokyo']);
-    // The column judges the zone: the reserved value would not have been stored.
-    expect((await row('zone_first')).timezone).toBe('Asia/Shanghai');
+    await arm('zone_first', ORG);
+    await arm('zone_second', OTHER_ORG);
+    expect([await timerZone('zone_first'), await timerZone('zone_second')]).toEqual(['Asia/Shanghai', 'Asia/Tokyo']);
+    expect([await rowZone('zone_first'), await rowZone('zone_second')]).toEqual(['Asia/Shanghai', 'Asia/Tokyo']);
 
     await setZone('Europe/Berlin', ORG);
-    await vi.waitFor(async () => expect((await row('zone_first')).timezone).toBe('Europe/Berlin'));
-    expect([await first(), await second()]).toEqual(['Europe/Berlin', 'Asia/Tokyo']);
-    expect((await resolveLocalizationContext({ ql: engine, settings, organizationId: ORG })).timezone).toBe('Europe/Berlin');
-  });
+    await vi.waitFor(async () => expect(await rowZone('zone_first')).toBe('Europe/Berlin'));
+    expect([await timerZone('zone_first'), await timerZone('zone_second')]).toEqual(['Europe/Berlin', 'Asia/Tokyo']);
+    expect(await rowZone('zone_second')).toBe('Asia/Tokyo');
+  }, 60_000);
 
-  it('is UTC where no zone was ever set, and follows the first one that is', async () => {
-    const zone = await arm('zone_unset', ORG);
-    expect(await zone()).toBe('UTC');
+  it('is UTC where no zone was ever set, follows the first one that is, and has it again after a restart', async () => {
+    await arm('zone_unset', ORG);
+    expect([await timerZone('zone_unset'), await rowZone('zone_unset')]).toEqual(['UTC', 'UTC']);
     await setZone('America/New_York', ORG);
-    await vi.waitFor(async () => expect((await row('zone_unset')).timezone).toBe('America/New_York'));
-    expect(await zone()).toBe('America/New_York');
-  });
+    await vi.waitFor(async () => expect(await rowZone('zone_unset')).toBe('America/New_York'));
+
+    await boot([['zone_unset', ORG]]);
+    expect([await timerZone('zone_unset'), await rowZone('zone_unset')]).toEqual(['America/New_York', 'America/New_York']);
+  }, 60_000);
 });
