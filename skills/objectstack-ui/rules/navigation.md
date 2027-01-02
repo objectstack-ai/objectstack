@@ -14,14 +14,14 @@ Audiences sharing a product stay `requiredPermissions`-gated groups
 **inside** its app.
 
 - **Label**: what people do there (`HR`, `Sales`); the brand stays on the
-  package: products' apps sit side by side.
+  package.
 - **One entry per object**; its views switch on the list. A view is an entry
   only as another person's daily work whose menu lacks the object. Different
   views for different people: two entries, one label, opposite `visible`.
 - **None for a child object** reached from its parent's record page, **nor for
   what Home has**: approvals, notifications, tasks.
 - **Groups**: none under about six entries; then one per business area, not
-  per module.
+  per module, never for one entry.
 - **Colour**: give every object a `color`, one per business family
   (objectstack-data → `references/examples-objects.md`): its entry's icon sits
   on its tile.
@@ -30,7 +30,7 @@ Keys by type ([the ten](../SKILL.md#navigation-item-types); `label`, `icon`
 on all but `separator`): `group` `expanded`, `children[]`; `object`
 `objectName`, `viewName?`, `recordId?`, `filters?`; `dashboard`
 `dashboardName`; `report` `reportName?`; `page` `pageName`; `url` `url`
-(as `/apps/crm/lead`; `//host`, `./x` or a template is refused too),
+(as `/apps/crm/lead`; `//host`, `./x` or a template is refused),
 `target?` (`'_blank'`: a new tab);
 `action` `actionDef` (`{actionName, params?}`); `component` `componentRef`
 (a colon-joined registry key, `metadata:resource`), `params?`; `doc` `book?` /
@@ -59,7 +59,7 @@ export const CrmApp = App.create({
   branding: { primaryColor: '#4169E1', logo: '/assets/crm-logo.png', favicon: '/assets/crm-favicon.ico' },
   navigation: [
     {
-      id: 'group_pipeline', type: 'group', label: 'Pipeline', icon: 'chart-line', expanded: true,
+      id: 'group_pipeline', type: 'group', label: 'Pipeline', icon: 'chart-line', expanded: true, // six with the module's
       children: [
         { id: 'nav_lead', type: 'object', objectName: 'lead', label: 'Leads', icon: 'user-plus' },
         // One entry: the board and "my deals" are its list's views.
@@ -142,8 +142,8 @@ navigation pointing at objects. Escalate only on explicit signals:
   capability narrowing ("users must not change views", "only filter by X");
   curation language (workspace / workbench).
 
-Ambiguity resolves to **no page and no view**: a superfluous one is a duplicate
-maintained forever.
+Ambiguity resolves to **no page and no view**: a superfluous one is maintained
+forever.
 
 **The iron rule:** an interface page **IS the view definition**. It
 binds an object (`interfaceConfig.source`) and carries its **own** `columns` /
