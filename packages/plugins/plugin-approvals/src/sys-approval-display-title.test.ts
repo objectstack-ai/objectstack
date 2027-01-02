@@ -40,7 +40,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL, resolveRecordTitle, servedRecordTitle } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { resolveDisplayField } from '@objectstack/spec/data';
+import { resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -196,9 +196,9 @@ describe('[#20015] approval objects resolve a real record title under ADR-0079 o
     const titles = async (data: Record<string, unknown>): Promise<unknown[]> => {
       const { id } = await engine.insert('sys_approval_action', { request_id: request.id, ...data }, SYS);
       const read = async (locale?: string) => {
-        const row = await engine.findOne('sys_approval_action', { where: { id } }, {
-          context: { isSystem: true, ...(locale ? { locale } : {}) },
-        } as any);
+        const row = await engine.findOne('sys_approval_action', {
+          where: { id }, context: { isSystem: true, positions: [], permissions: [], ...(locale ? { locale } : {}) },
+        } satisfies EngineQueryOptions);
         expect(row!.action).toBe(data.action);
         expect(servedRecordTitle(SysApprovalAction, row)).toBe(h1Of(SysApprovalAction, row!));
         return h1Of(SysApprovalAction, row!);
