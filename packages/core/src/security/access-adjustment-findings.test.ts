@@ -558,10 +558,9 @@ describe('a permission cell on an object the pair itself created (objectstack#47
     ]);
   });
 
-  it('where the app drops the set: withheld on the pair\'s own object alone is harmless, beside one real tightening it still asks', () => {
-    expect(classify([set('crm_legacy', onVisit)], V410, V400)).toEqual([['orphan_harmless', undefined, false]]);
-    expect(classify([set('crm_legacy', { ...onVisit, objects: { ...onVisit.objects, crm_account: { allowEdit: false } } })], V410, V400))
-      .toEqual([['orphan_tightening_lost', undefined, true]]);
+  it('where the app drops the set the row is judged whole: withheld on the pair\'s own object alone it still asks, granted there alone it is harmless', () => {
+    expect(classify([set('crm_legacy', onVisit)], V410, V400)).toEqual([['orphan_tightening_lost', undefined, true]]);
+    expect(classify([set('crm_legacy', { objects: { [VISIT]: { allowRead: true } } })], V410, V400)).toEqual([['orphan_harmless', undefined, false]]);
   });
 
   it('a cell there that makes the whole set unreadable is still said: the app\'s set grants nothing', () => {

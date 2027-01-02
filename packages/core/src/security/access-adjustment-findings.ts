@@ -54,11 +54,12 @@
  *
  * A permission cell on an object the pair itself created, or on a field of
  * one, adjusts nothing of the app: a caller that hands
- * {@link AccessAdjustmentSides.ownedByPair} gets no finding for it, and it is
- * not read as withholding where the app no longer ships the set. An object the
- * version judged ships is the app's, whoever owns it now: installing that
- * version makes the app its owner. The row still composes and parses whole: a
- * row such a cell makes unreadable closes the app's set, and is listed.
+ * {@link AccessAdjustmentSides.ownedByPair} gets no finding for it while the
+ * app ships the set. Where the set is gone, the row is judged whole, like any
+ * other (the set rename rule below). An object the version judged ships is the
+ * app's, whoever owns it now: installing that version makes the app its owner.
+ * The row still composes and parses whole: a row such a cell makes unreadable
+ * closes the app's set, and is listed.
  *
  * ## The rename evidence (what tells "renamed" from "deleted")
  *
@@ -578,7 +579,7 @@ function classifyPermissionRow(
   const ext = ownedByPair ? withoutObjects(stored, (object) => ownedByPair(row.pair, object) && !side.objects.has(object)) : stored;
   const set = side.permissionSets.get(row.name);
   if (!set) {
-    out.push(finding({ ...base, class: withholds(ext) ? 'orphan_tightening_lost' : 'orphan_harmless', missing: row.name }));
+    out.push(finding({ ...base, class: withholds(stored) ? 'orphan_tightening_lost' : 'orphan_harmless', missing: row.name }));
     return;
   }
   // [D4.7, S35 case 3] A composition the set's own shape refuses closes the whole set.

@@ -626,7 +626,7 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     expect(storedRows(engine)).toBe(before);
   });
 
-  it('[#47920] leaves out a permission cell on an object the pair itself created; one on an object of the app, extended, dropped or a third package\'s stays', async () => {
+  it('[#47920] leaves out a permission cell on an object the pair itself created; one on an object of the app, extended, dropped or a third package\'s stays, and so does a row of a dropped set', async () => {
     const engine = await makeEngine([], {});
     (engine.registry as { logLevel?: string }).logLevel = 'silent';
     const fields = { name: text };
@@ -650,11 +650,11 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     } as any);
     const { environment } = await planPackageUpgrade(engine, before, V410);
     expect(environment.accessAdjustments?.map((f) => [f.class, f.name, f.cell ?? null, f.requiresAcknowledgement])).toEqual([
+      ['orphan_tightening_lost', 'crm_legacy', null, true],
       ['in_force_wider_than_app', 'crm_manager', 'objects.crm_account.allowEdit', true],
       ['in_force_wider_than_app', 'crm_manager', 'objects.crm_gone.allowRead', true],
       ['in_force_wider_than_app', 'crm_manager', 'objects.scale_reading.allowRead', true],
       ['in_force_narrower_than_app', 'crm_manager', 'fields.crm_account.region__c.readable', false],
-      ['orphan_harmless', 'crm_legacy', null, false],
     ]);
   });
 
