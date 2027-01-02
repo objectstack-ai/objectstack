@@ -23,7 +23,9 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The first load is paid at collection, not inside a case's timeout.
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 import { t } from '../metadata-admin/i18n';
 import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
@@ -52,6 +54,10 @@ interface Server {
   drafts: Map<string, Body>;
   /** A server from before `overlayVersion` was served serves none (the control). */
   servesPublishedVersion: boolean;
+  /** Per object, run once when its draft has been written: what goes live before that draft's publish. */
+  whileSaving: Map<string, () => void>;
+  /** Objects whose next layered read fails. */
+  unread: Set<string>;
   publishes: Publish[];
   resets: string[];
   seq: number;
@@ -87,6 +93,8 @@ function newServer(): Server {
     versions: new Map(),
     drafts: new Map(),
     servesPublishedVersion: true,
+    whileSaving: new Map(),
+    unread: new Set(),
     publishes: [],
     resets: [],
     seq: 0,
@@ -103,6 +111,7 @@ function renderPanel(server: Server): void {
     list: async () => [...server.published.values()].map((b) => ({ name: b.name, label: b.label })),
     listDrafts: async () => [...server.drafts.keys()].map((name) => ({ name })),
     layered: async (_t: string, name: string) => {
+      if (server.unread.delete(name)) throw new Error('offline');
       const live = server.published.get(name) ?? null;
       const version = server.servesPublishedVersion
         ? { overlayVersion: live ? (server.versions.get(name) ?? null) : null }
@@ -115,6 +124,9 @@ function renderPanel(server: Server): void {
     },
     save: async (_t: string, name: string, body: Body) => {
       server.drafts.set(name, copy(body));
+      const between = server.whileSaving.get(name);
+      server.whileSaving.delete(name);
+      between?.();
       return { success: true };
     },
     publish: async (_t: string, name: string, opts?: { packageId?: string; ifMatch?: string; ifNoneMatch?: '*' }) => {
@@ -147,13 +159,28 @@ function renderPanel(server: Server): void {
   );
 }
 
-/** Another admin publishes the object's sharing model: the live row and its version move. */
-function anotherAdminPublishes(server: Server, name: string, sharingModel: string): string {
+/** Another writer publishes the object: the live row and its version move. */
+function goesLive(server: Server, name: string, patch: Body): string {
   server.seq += 1;
   const version = `hmac-sha256:theirs${server.seq}`;
-  server.published.set(name, { ...(server.published.get(name) ?? server.drafts.get(name))!, sharingModel });
+  server.published.set(name, { ...(server.published.get(name) ?? server.drafts.get(name))!, ...patch });
   server.versions.set(name, version);
   return version;
+}
+
+/** Another admin publishes the object's sharing model. */
+const anotherAdminPublishes = (server: Server, name: string, sharingModel: string): string => goesLive(server, name, { sharingModel });
+
+/**
+ * The same while this overview's Save, which has looked at the live row (the
+ * last describe), is writing the row's draft. The publish's pin tells, and as
+ * the row cannot be read again then, the two cannot be put together.
+ */
+function anotherAdminPublishesMeanwhile(server: Server, name: string, sharingModel: string): void {
+  server.whileSaving.set(name, () => {
+    anotherAdminPublishes(server, name, sharingModel);
+    server.unread.add(name);
+  });
 }
 
 /** Answer a row's two questions, who can see and then who can edit, each only where the answer differs. */
@@ -184,14 +211,24 @@ async function nextDialog(): Promise<void> {
   await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
 }
 
-/** The race: the overview loaded, another admin published Alpha, then this overview's Save. */
+/** The race: the overview loaded, and another admin publishes Alpha during this overview's Save. */
 async function raceAlpha(server: Server): Promise<string> {
   renderPanel(server);
   await pick('a_alpha', PUBLIC_READ_WRITE);
-  const theirs = anotherAdminPublishes(server, 'a_alpha', 'public_read');
+  anotherAdminPublishesMeanwhile(server, 'a_alpha', 'public_read');
   await pressStudioSave({ settle: false });
   await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
-  return theirs;
+  return server.versions.get('a_alpha')!;
+}
+
+/** The next Save of Alpha's kept edit: it is asked about, over the row the edit was made on, and nothing is written. */
+async function saveAlphaIsAskedAgain(server: Server): Promise<void> {
+  const before = server.publishes.length;
+  await pressStudioSave({ settle: false });
+  await waitFor(() => expect(screen.getByTestId('live-clash-dialog')).toHaveTextContent('a_alpha'), WAIT);
+  expect(server.publishes).toHaveLength(before);
+  expect(server.drafts.size).toBe(0);
+  expect(sharingOf(server, 'a_alpha')).toBe('public_read');
 }
 
 let server: Server;
@@ -254,7 +291,7 @@ describe('the OWD overview — two Saves over one object are not last-writer-win
     renderPanel(server);
     await pick('a_alpha', PUBLIC_READ_WRITE);
     await pick('b_beta', PUBLIC_READ);
-    anotherAdminPublishes(server, 'a_alpha', 'public_read');
+    anotherAdminPublishesMeanwhile(server, 'a_alpha', 'public_read');
     await pressStudioSave({ settle: false });
     await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
     fireEvent.click(screen.getByTestId('draft-conflict-cancel'));
@@ -268,11 +305,7 @@ describe('the OWD overview — two Saves over one object are not last-writer-win
     expect(sharingOf(server, 'a_alpha')).toBe('public_read');
 
     // That re-read did not re-pin Alpha's kept edit to the other admin's row: the next Save is asked again.
-    const before = server.publishes.length;
-    await pressStudioSave({ settle: false });
-    await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
-    expect(server.publishes.slice(before).map((p) => [p.name, p.ifMatch])).toEqual([['a_alpha', 'hmac-sha256:alpha0']]);
-    expect(sharingOf(server, 'a_alpha')).toBe('public_read');
+    await saveAlphaIsAskedAgain(server);
   });
 
   it('one editor: each Save is pinned to the version the last one left, so it never conflicts with itself', async () => {
@@ -314,8 +347,8 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     renderPanel(server);
     await pick('a_alpha', PUBLIC_READ_WRITE);
     await pick('b_beta', PUBLIC_READ_WRITE);
-    anotherAdminPublishes(server, 'a_alpha', 'public_read');
-    anotherAdminPublishes(server, 'b_beta', 'public_read');
+    anotherAdminPublishesMeanwhile(server, 'a_alpha', 'public_read');
+    anotherAdminPublishesMeanwhile(server, 'b_beta', 'public_read');
     await pressStudioSave({ settle: false });
     await nextDialog();
     expect(screen.getByTestId('draft-conflict-dialog')).toHaveTextContent('a_alpha');
@@ -343,8 +376,8 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     renderPanel(server);
     await pick('a_alpha', PUBLIC_READ_WRITE);
     await pick('b_beta', PUBLIC_READ_WRITE);
-    anotherAdminPublishes(server, 'a_alpha', 'public_read');
-    anotherAdminPublishes(server, 'b_beta', 'public_read');
+    anotherAdminPublishesMeanwhile(server, 'a_alpha', 'public_read');
+    anotherAdminPublishesMeanwhile(server, 'b_beta', 'public_read');
     await pressStudioSave({ settle: false });
     await nextDialog();
     await answer('cancel');
@@ -356,12 +389,8 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     expect(shown('b_beta')).toEqual(PUBLIC_READ);
     expect(screen.getByTestId('owd-dirty-a_alpha')).toBeInTheDocument();
 
-    // Beta's reload cleared every pin the guard held; Alpha's next publish is still its own load's.
-    const before = server.publishes.length;
-    await pressStudioSave({ settle: false });
-    await nextDialog();
-    expect(server.publishes.slice(before).map((p) => [p.name, p.ifMatch])).toEqual([['a_alpha', 'hmac-sha256:alpha0']]);
-    expect(sharingOf(server, 'a_alpha')).toBe('public_read');
+    // Beta's reload cleared every pin the guard held; Alpha's next Save still starts from its own load.
+    await saveAlphaIsAskedAgain(server);
   });
 
   it('a row with a draft pending before the Save: reload keeps that draft, now carrying the edit, and the next Save is asked again', async () => {
@@ -402,5 +431,60 @@ describe('the OWD overview — a reload in a pass of several rows (objectstack#3
     await answer('cancel');
     expect(sharingOf(server, 'c_gamma')).toBe('public_read');
     expect(screen.getByTestId('owd-dirty-c_gamma')).toBeInTheDocument();
+  });
+});
+
+describe('the OWD overview — a Save holds what went live since the table was read (ADR-0171 D5)', () => {
+  it('another place of the object changed: both are live, nobody is asked, and a line says what came in', async () => {
+    const said = vi.spyOn(toast, 'info');
+    renderPanel(server);
+    await pick('a_alpha', PUBLIC_READ_WRITE);
+    const theirs = goesLive(server, 'a_alpha', { label: 'Alpha (AI)' });
+    await pressStudioSave();
+    await waitFor(() => expect(sharingOf(server, 'a_alpha')).toBe('public_read_write'), WAIT);
+    expect(server.published.get('a_alpha')?.label).toBe('Alpha (AI)');
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([theirs]);
+    expect(server.drafts.size).toBe(0);
+    expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull();
+    expect(said.mock.calls).toEqual([['Saved together with changes made elsewhere', { description: 'Label' }]]);
+    said.mockRestore();
+  });
+
+  it('a row saved after another one was reloaded in the same pass: still put together, and nobody is asked about it', async () => {
+    renderPanel(server);
+    await pick('a_alpha', PUBLIC_READ_WRITE);
+    await pick('b_beta', PUBLIC_READ_WRITE);
+    anotherAdminPublishesMeanwhile(server, 'a_alpha', 'public_read');
+    const theirs = goesLive(server, 'b_beta', { label: 'Beta (AI)' });
+    await pressStudioSave({ settle: false });
+    await nextDialog();
+    expect(screen.getByTestId('draft-conflict-dialog')).toHaveTextContent('a_alpha');
+    await answer('reload');
+
+    await waitFor(() => expect(sharingOf(server, 'b_beta')).toBe('public_read_write'), WAIT);
+    expect(server.published.get('b_beta')?.label).toBe('Beta (AI)');
+    expect(server.publishes.map((p) => [p.name, p.ifMatch])).toEqual([
+      ['a_alpha', 'hmac-sha256:alpha0'],
+      ['b_beta', theirs],
+    ]);
+    expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull();
+  });
+
+  it('both changed who can see it: asked before anything is written, and the answer goes live', async () => {
+    renderPanel(server);
+    await pick('a_alpha', PUBLIC_READ_WRITE);
+    anotherAdminPublishes(server, 'a_alpha', 'public_read');
+    await saveAlphaIsAskedAgain(server);
+    // Going on editing leaves nothing on the server, and the edit on the page.
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    expect(await screen.findByText(/Alpha: Not saved:/, undefined, WAIT)).toBeInTheDocument();
+    expect(server.publishes).toEqual([]);
+    expect(server.drafts.size).toBe(0);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ_WRITE);
+
+    await saveAlphaIsAskedAgain(server);
+    fireEvent.click(screen.getByTestId('live-clash-ours'));
+    await waitFor(() => expect(sharingOf(server, 'a_alpha')).toBe('public_read_write'), WAIT);
+    await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull(), WAIT);
   });
 });

@@ -287,6 +287,17 @@ export function splitStagedHeld(
   return { doc, pending };
 }
 
+/**
+ * `pending` as the item was saved: a name typed in the source language is the
+ * item's own too, and where somebody else had given it another one, the
+ * author may have taken theirs (ADR-0171 D5). Readers are served that one then.
+ */
+export function textsAsSaved(saved: ItemDocument, pending: PendingTexts, held: HeldTexts): PendingTexts {
+  if (!held.source) return pending;
+  const texts = textsOf(held.type, saved);
+  return new Map([...pending].map(([key, { path }]) => [key, { path, text: asEdit(texts.get(key) as string | undefined) }]));
+}
+
 /** Whether every pending text typed in the source language is the one `saved` holds too: a refused save keeps both back. */
 export function pendingMatches(saved: ItemDocument, pending: PendingTexts, held: HeldTexts): boolean {
   if (!held.source) return true;
@@ -422,8 +433,8 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
   /** Take `edited`, made from `shown` of `doc`, apart: the pending translations are kept here, the document is answered, and the one to draw for it. */
   readonly edit: (doc: ItemDocument, edited: ItemDocument) => { readonly doc: ItemDocument; readonly shown: ItemDocument };
   readonly cancel: () => void;
-  /** Write what is pending; nothing for what was typed since. */
-  readonly save: (client: TranslationItemClient, said: TranslationItemTexts) => Promise<void>;
+  /** Write what is pending, as `saved`, the document the item was saved as, holds it; nothing for what was typed since. */
+  readonly save: (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) => Promise<void>;
 } {
   const { type, name, packageId, doc } = options;
   const { held, reading, unread } = useHeldRead(options);
@@ -453,10 +464,10 @@ export function useHeldEdits(options: HeldTextsOptions & { readonly generation?:
   );
   const cancel = React.useCallback(() => keep(NO_PENDING_TEXTS), [keep]);
   const save = React.useCallback(
-    async (client: TranslationItemClient, said: TranslationItemTexts) => {
+    async (client: TranslationItemClient, said: TranslationItemTexts, saved?: ItemDocument | null) => {
       const sent = latest.current;
       if (!held || sent.size === 0) return;
-      await writeHeldTexts(client, held.packageId, held, sent, said);
+      await writeHeldTexts(client, held.packageId, held, saved ? textsAsSaved(saved, sent, held) : sent, said);
       keep(new Map([...latest.current].filter(([key, text]) => sent.get(key) !== text)));
     },
     [held, keep],

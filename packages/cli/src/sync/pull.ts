@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { documentKeyOfItem, documentsOf, sameMeaning, sameValue, type StoredItems } from './documents.js';
 import { differencesOf } from './differences.js';
 import { functionsOf, storedForm, storedScript } from './logic.js';
-import { mergeValues } from './merge-values.js';
+import { mergeValues } from '@objectstack/metadata-core';
 import { checkDocuments, describeDocument, describeKey, documentIn, documentKey, manifestIn, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, noCommonSync, syncedManifest, type SyncState } from './state.js';

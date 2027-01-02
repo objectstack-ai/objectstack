@@ -28,7 +28,11 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
+import { toast } from 'sonner';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 
 const PKG = 'com.example.showcase';
@@ -51,6 +55,10 @@ const srv = vi.hoisted(() => ({
   drafts: new Map<string, { body: Record<string, unknown>; version: string }>(),
   // A server from before `overlayVersion` was served serves none (the control).
   servesPublishedVersion: true,
+  // Runs once, when a draft has been written: what goes live before that draft's publish.
+  whileSaving: null as (() => void) | null,
+  // The next layered read fails.
+  unread: false,
   saves: [] as Array<{ name: string; body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   publishes: [] as Array<{ name: string; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   seq: 0,
@@ -89,6 +97,10 @@ const mockClient = {
   }),
   get: vi.fn(async () => null),
   layered: vi.fn(async (_type: string, name: string) => {
+    if (srv.unread) {
+      srv.unread = false;
+      throw new Error('offline');
+    }
     const live = srv.active.get(name) ?? null;
     const draft = srv.drafts.get(name)?.body ?? null;
     const version = srv.servesPublishedVersion ? { overlayVersion: live ? (srv.activeVersions.get(name) ?? null) : null } : {};
@@ -107,6 +119,9 @@ const mockClient = {
       srv.seq += 1;
       const version = `hmac-sha256:v${srv.seq}`;
       srv.drafts.set(name, { body, version });
+      const between = srv.whileSaving;
+      srv.whileSaving = null;
+      between?.();
       return { success: true, version, seq: srv.seq, state: 'draft' };
     },
   ),
@@ -152,6 +167,8 @@ beforeEach(() => {
   srv.activeVersions.clear();
   srv.drafts.clear();
   srv.servesPublishedVersion = true;
+  srv.whileSaving = null;
+  srv.unread = false;
   srv.saves.length = 0;
   srv.publishes.length = 0;
   srv.seq = 0;
@@ -216,11 +233,20 @@ function anotherWriterPublishes(patch: Record<string, unknown>): string {
 
 const live = () => srv.active.get(GUARD.name)!;
 
-/** The race: the panel opened at LIVE, another writer published, then this panel's Save. */
+/**
+ * The race: the panel opened at LIVE, and another writer publishes after this
+ * panel's Save looked at the live hook (the last describe), while its draft is
+ * being written. The publish's pin tells, and as the hook cannot be read again
+ * then, the two cannot be put together.
+ */
 async function racePublished(): Promise<string> {
   openPanel();
   await edit('Guard', "record.status == 'open'");
-  const theirs = anotherWriterPublishes({ label: 'Guard (B)' });
+  let theirs = '';
+  srv.whileSaving = () => {
+    theirs = anotherWriterPublishes({ label: 'Guard (B)' });
+    srv.unread = true;
+  };
   const sent = await save();
   // Its draft passes: no draft was pending, and none is.
   expect([sent.ifMatch, sent.ifNoneMatch]).toEqual([undefined, '*']);
@@ -327,5 +353,43 @@ describe('Hooks — a reload over a pending draft does not pin its publish to th
     expect(srv.publishes.slice(publishesBefore).map((p) => p.ifMatch)).toEqual([LIVE]);
     expect(live()).toMatchObject({ label: 'Guard (B)' });
     expect(live().condition).toBeUndefined();
+  });
+});
+
+describe('Hooks — a Save holds what went live since the hook was opened (ADR-0171 D5)', () => {
+  it('each changed another place: both are live, nobody is asked, and a line says what came in', async () => {
+    const said = vi.spyOn(toast, 'info');
+    openPanel();
+    await edit('Guard', "record.status == 'open'");
+    const theirs = anotherWriterPublishes({ label: 'Guard (B)' });
+    await saveAndLand();
+    expect(live()).toMatchObject({ label: 'Guard (B)', condition: "record.status == 'open'" });
+    expect(srv.publishes.map((p) => p.ifMatch)).toEqual([theirs]);
+    expect(srv.drafts.size).toBe(0);
+    expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull();
+    expect(said.mock.calls).toEqual([['Saved together with changes made elsewhere', { description: 'Label' }]]);
+    said.mockRestore();
+  });
+
+  it('both changed the condition: asked before anything is written, and the answer goes live', async () => {
+    openPanel();
+    await edit('Guard', "record.status == 'open'");
+    const theirs = anotherWriterPublishes({ label: 'Guard (B)', condition: "record.status == 'void'" });
+    await pressStudioSave({ settle: false });
+    const places = within(await screen.findByTestId('live-clash-dialog', undefined, WAIT)).getByTestId('live-clash-places');
+    expect(places).toHaveTextContent("Yours: record.status == 'open'");
+    expect(places).toHaveTextContent("Theirs: record.status == 'void'");
+    // Going on editing leaves nothing on the server, and the edit on the page.
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    expect(await screen.findByText(/^Not saved:/, undefined, WAIT)).toBeInTheDocument();
+    expect(srv.saves).toEqual([]);
+    expect(srv.drafts.size).toBe(0);
+    expect(screen.getByTestId('studio-save')).toBeInTheDocument();
+
+    await pressStudioSave({ settle: false });
+    fireEvent.click(await screen.findByTestId('live-clash-theirs', undefined, WAIT));
+    await waitFor(() => expect(srv.publishes.map((p) => p.ifMatch)).toEqual([theirs]), WAIT);
+    await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), WAIT);
+    expect(live()).toMatchObject({ label: 'Guard (B)', condition: "record.status == 'void'" });
   });
 });

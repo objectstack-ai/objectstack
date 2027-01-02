@@ -63,6 +63,12 @@ import {
   errorCodeFields,
   isReportedError,
 } from '../utils/format.js';
+import {
+  formatReleaseNotesDiagnostic,
+  readDeclaredReleaseNotes,
+  tryLoadTemplateManifest,
+  type ReleaseNotesDiagnostic,
+} from '../utils/release-notes-check.js';
 import { checkProtocolVersionGap, findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 import {
   checkDependencyRanges,
@@ -277,6 +283,7 @@ export default class Validate extends Command {
     // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
     // export it did not bundle for want of `capabilities`.
     let handlerBundlingWarnings: HandlerRemark[] = [];
+    let releaseNotesWarnings: ReleaseNotesDiagnostic[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -307,6 +314,8 @@ export default class Validate extends Command {
       // APPENDED for the same reason, one member later again.
       ...unloadedMetadataFiles,
       ...handlerBundlingWarnings,
+      // APPENDED for the same reason, one member later again.
+      ...releaseNotesWarnings,
     ];
     // [commit 79cf692b0] The ADR-0087 D2 conversion notices, hoisted for the SAME reason
     // and under the SAME ruling as the five lists above — one field over. The
@@ -1553,6 +1562,41 @@ export default class Validate extends Command {
         console.log('');
         printWarning(`Platform ranges no install can read (${platformRangeWarnings.length})`);
         printBulletList(platformRangeWarnings.map(formatPlatformRangeDiagnostic), { noun: 'platform-range diagnostic' });
+      }
+
+      // 3e-bis. The release notes file `objectstack.manifest.json` beside the
+      //     config declares: judged as `os package publish` judges it, so the
+      //     author hears of a broken part before the release. A project without
+      //     the file or the key has nothing to judge.
+      const templateManifest = await tryLoadTemplateManifest(dirname(absolutePath));
+      const releaseNotes = templateManifest
+        ? (await readDeclaredReleaseNotes(templateManifest.data, templateManifest.baseDir)).diagnostics
+        : [];
+      const releaseNotesErrors = releaseNotes.filter((d) => d.severity === 'error');
+      releaseNotesWarnings = releaseNotes.filter((d) => d.severity !== 'error');
+      if (releaseNotesErrors.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: releaseNotesErrors,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError(
+          `Release notes check failed (${releaseNotesErrors.length} issue${releaseNotesErrors.length > 1 ? 's' : ''})`
+            + ' — `os package publish` refuses every one of these',
+        );
+        for (const d of releaseNotesErrors) console.log(chalk.red(`  ✗ ${formatReleaseNotesDiagnostic(d)}`));
+        this.exit(1);
+      }
+      if (releaseNotesWarnings.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Release notes (${releaseNotesWarnings.length})`);
+        printBulletList(releaseNotesWarnings.map(formatReleaseNotesDiagnostic), { noun: 'release notes warning(s)' });
       }
 
       // 3f. `--target`: what the target environment's restriction profile

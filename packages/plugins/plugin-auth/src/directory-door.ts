@@ -44,6 +44,7 @@
  * start, set by the first disable; unset, they run from `held_at`.
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   isCloudManaged,
   isConfiguredPlatformAdminEmail,
@@ -60,7 +61,7 @@ import { instantOf, runAsBanLiftHand } from './directory-ban-history.js';
 import { creatingSources, type CreatingSource } from './directory-creating-sources.js';
 import { waysIn } from './directory-hold.js';
 import { directorySyncPrincipal, runAsDirectorySync } from './directory-sync-actor.js';
-import { forgetId, forgetProvidersIds, forgetUnreadableIds, isListOwed, oweList, readRememberedId, readRememberedIds, settleList, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
+import { forgetId, forgetProvidersIds, forgetUnreadableIds, oweList, owedList, readRememberedId, readRememberedIds, settleList, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
 import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { linkByIdentityProviderIds, type IdentityLinkConfig } from './identity-link.js';
@@ -189,13 +190,18 @@ export interface DirectoryDoor {
    * Whether a run may start for this provider, every reason it may not otherwise.
    * It does not ask whether the removed ids can be read: where they cannot,
    * nobody is created, and {@link removedIds} says why, while the rest of a run
-   * goes on. It writes the row the acts take turns on, where that is missing.
+   * goes on. Nor does it say that a list is owed; that answer is there too. It writes the row the acts take turns on, where that is missing.
    */
   readiness(providerId: string): Promise<{ ready: true } | { ready: false; reasons: readonly DirectoryRefused[] }>;
   /** Everyone bound to the provider. */
   boundPeople(providerId: string): Promise<{ ok: true; people: readonly BoundDirectoryPerson[] } | DirectoryRefused>;
-  /** Of these ids, the ones whose binding was removed here, and when. */
-  removedIds(providerId: string, accountIds: readonly string[]): Promise<{ ok: true; removed: ReadonlyMap<string, Date> } | DirectoryRefused>;
+  /**
+   * Of these ids, the ones whose binding was removed here, and when. `listOwed`
+   * names the last drop of such records while no platform administrator has
+   * confirmed a list since: this run is a first run again, and {@link confirmList}
+   * takes the name with the confirmation of its list.
+   */
+  removedIds(providerId: string, accountIds: readonly string[]): Promise<{ ok: true; removed: ReadonlyMap<string, Date>; listOwed: string | null } | DirectoryRefused>;
   /**
    * Create one person with their binding. `by` is the sync, or the platform
    * administrator who confirmed this person; the sync is who acts either way.
@@ -227,10 +233,12 @@ export interface DirectoryDoor {
   dropRemovedIds(input: { providerId: string; which: 'unreadable' | 'all'; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * A platform administrator confirmed the whole list of a first run after
-   * removed ids were dropped. Answers `ok` where none was owed. That they were
-   * shown the list is the sync's to see to.
+   * removed ids were dropped. `listOwed` is what {@link removedIds} answered in
+   * that run: a list made before a later drop is refused (`list_unconfirmed`).
+   * Answers `ok` where none is owed. That they were shown the list is the sync's
+   * to see to.
    */
-  confirmList(input: { providerId: string; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
+  confirmList(input: { providerId: string; listOwed: string | null; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * Say that this provider has a sync, and how to ask whether it is on. While
    * one is on, no new SCIM credential is minted (rule 12).
@@ -504,7 +512,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     if ((await held()).length === 0) {
       const now = clock();
       try {
-        await engine.insert(VERIFICATION, { id: TURN_ID, identifier: TURN_ID, value: TURN_ID, expires_at: new Date(now.getTime() + TURN_TTL_MS), created_at: now, updated_at: now }, SYSTEM);
+        await engine.insert(VERIFICATION, { id: TURN_ID, identifier: `${TURN_ID}:${randomUUID()}`, value: TURN_ID, expires_at: new Date(now.getTime() + TURN_TTL_MS), created_at: now, updated_at: now }, SYSTEM);
       } catch {
         // Another server wrote it first, or nobody can: the held read below says which.
       }
@@ -518,16 +526,17 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
   /** Count one write nobody decided, or refuse it once the window is full. */
   const countUndecided = async (engine: DoorEngine, providerId: string, by: DirectoryActor): Promise<void> => {
     if (by.kind === 'administrator') return;
-    const identifier = `directory-door-write:${providerId}`;
+    // One row for each write, each with an identifier of its own.
+    const counted = `directory-door-write:${encodeURIComponent(providerId)}:`;
     const now = clock();
     const recent = await reading('What this door wrote lately', () =>
-      find(engine, VERIFICATION, { where: { identifier, expires_at: { $gt: now } }, fields: ['id'], limit: ceiling }));
+      find(engine, VERIFICATION, { where: { identifier: { $startsWith: counted }, expires_at: { $gt: now } }, fields: ['id'], limit: ceiling }));
     if (recent.length >= ceiling) {
       refuse('ceiling', `The directory sync of '${providerId}' already made ${ceiling} changes nobody decided within an hour.`);
     }
     await engine.insert(
       VERIFICATION,
-      { identifier, value: '1', expires_at: new Date(now.getTime() + UNDECIDED_WRITE_WINDOW_MS), created_at: now, updated_at: now },
+      { identifier: `${counted}${randomUUID()}`, value: '1', expires_at: new Date(now.getTime() + UNDECIDED_WRITE_WINDOW_MS), created_at: now, updated_at: now },
       SYSTEM,
     );
   };
@@ -664,7 +673,9 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     removedIds: (providerId, accountIds) => answering(async () => {
       await assertServed(providerId);
       const engine = engineOf();
-      return { ok: true, removed: await reading('The removed sign-in methods', () => readRememberedIds(engine, providerId, accountIds)) };
+      // First, so that a drop in between is one this run does not know of.
+      const listOwed = await reading('Whether a list has to be confirmed', () => owedList(engine, providerId));
+      return { ok: true, removed: await reading('The removed sign-in methods', () => readRememberedIds(engine, providerId, accountIds)), listOwed };
     }),
 
     createPerson: (input) => answering(async () => {
@@ -701,7 +712,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
               await assertAdministratorCanSignInOtherwise(engine, providerId);
               const removedAt = await reading('The removed sign-in methods', () => readRememberedId(engine, providerId, accountId));
               if (removedAt) refuse('remembered', 'This id was linked here before and its sign-in method was removed.', { removedAt });
-              if (by.kind === 'sync' && (await reading('Whether a list has to be confirmed', () => isListOwed(engine, providerId)))) {
+              if (by.kind === 'sync' && (await reading('Whether a list has to be confirmed', () => owedList(engine, providerId))) !== null) {
                 refuse('list_unconfirmed', 'Removed ids of this provider were dropped, so a platform administrator has to confirm the sync\'s list first.');
               }
               if (given) {
@@ -959,9 +970,11 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       const engine = engineOf();
       await assertActor(engine, input.by, { administratorOnly: true });
       const owed = await acting(input.providerId, input.by, () => turn(engine, async () => {
-        const standing = await reading('Whether a list has to be confirmed', () => isListOwed(engine, input.providerId));
-        if (standing) await settleList(engine, input.providerId);
-        return standing;
+        const standing = await reading('Whether a list has to be confirmed', () => owedList(engine, input.providerId));
+        if (standing === null) return false;
+        if (standing !== input.listOwed) refuse('list_unconfirmed', 'Removed ids of this provider were dropped after this list was made.');
+        await settleList(engine, input.providerId);
+        return true;
       }));
       if (owed) await audit(engine, { action: 'update', providerId: input.providerId, userId: null, by: input.by, event: 'directory.list_confirmed' });
       return { ok: true };

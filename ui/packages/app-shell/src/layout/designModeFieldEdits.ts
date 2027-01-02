@@ -112,6 +112,37 @@ export function withFieldPatches(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/**
+ * `edited` with each name that is the field's own too, typed in the source
+ * language, as `fields` was saved: where somebody else had given the field
+ * another one, the author may have taken theirs (ADR-0171 D5), and readers are
+ * served that one.
+ */
+export function namesAsSaved(edited: Edited, fields: unknown): Edited {
+  const labelOf = (doc: unknown, typed: string) => (isDoc(doc) && typeof doc.label === 'string' ? doc.label : typed);
+  const asSaved = (name: string, edit: ObjectFieldEdit): ObjectFieldEdit => {
+    if (!edit.translation) return edit;
+    const def: unknown = Array.isArray(fields) ? fields.find((field) => isDoc(field) && field.name === name) : isDoc(fields) ? fields[name] : undefined;
+    const rows = isDoc(def) && Array.isArray(def.options) ? def.options.filter(isDoc) : [];
+    /** The option's own label was typed with it; in another language its translation is typed alone. */
+    const typedToo = (value: string) => edit.options?.some((option) => option.value === value && option.label !== undefined);
+    const { label, options } = edit.translation;
+    return {
+      ...edit,
+      translation: {
+        ...edit.translation,
+        ...(label !== undefined && edit.label !== undefined ? { label: labelOf(def, label) } : {}),
+        ...(options && {
+          options: Object.fromEntries(
+            Object.entries(options).map(([value, text]) => [value, typedToo(value) ? labelOf(rows.find((row) => row.value === value), text) : text]),
+          ),
+        }),
+      },
+    };
+  };
+  return Object.fromEntries(Object.entries(edited).map(([name, edit]) => [name, asSaved(name, edit)]));
+}
+
 /** Whether `change` changes the object's document: anything but names typed over a translation. */
 export function changesDocument(change: ObjectChange): boolean {
   if (objectChangeParts(change).some((part) => part !== 'fieldEdits')) return true;

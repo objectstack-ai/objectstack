@@ -73,6 +73,49 @@ export function permissionSetHoldersMeet(
 }
 
 /**
+ * [#46475, ADR-0150 D3] Whose a stored row of NO PACKAGE is: THE one rule, for
+ * the registry's reading of a name (what a grant reads) and for the metadata
+ * save door ({@link packagelessRowStandsAgainst}).
+ *
+ * It is the environment's own item (`null`), unless a package SHIPS the name
+ * in code: then it customizes that package's item, and the item of none
+ * (`undefined`) when several ship it.
+ *
+ * A package that has only STORED a row of the name is no part of the question.
+ * The save door used to count those rows, and took the row of no package for
+ * the one package's that had stored a set beside it, so the save of a third
+ * package landed or was refused by a row that had nothing to do with it, a
+ * disabled package's included.
+ *
+ * @param shippedBy - The packages that ship the name in code.
+ */
+export function packagelessRowOwner(shippedBy: readonly string[]): string | null | undefined {
+  if (shippedBy.length === 0) return null;
+  return shippedBy.length === 1 ? shippedBy[0] : undefined;
+}
+
+/**
+ * [#46475] Does the row of no package stand against a save of the name by the
+ * package `writer`, as another holder of it?
+ *
+ * Not when `writer` has STORED a set of the name already: the save edits that
+ * row, in `writer`'s own slot, and brings no new holder. That also covers the
+ * row a save naming no package once left beside its package's own (#23165):
+ * nothing in the stored row tells it from the environment's own set, and it
+ * need not be told. Otherwise it stands, unless it is `writer`'s own
+ * customization ({@link packagelessRowOwner}).
+ *
+ * @param holders.shippedBy - The packages that ship the name in code.
+ * @param holders.storedBy - The packages with a stored row of the name.
+ */
+export function packagelessRowStandsAgainst(
+  writer: string,
+  holders: { readonly shippedBy: readonly string[]; readonly storedBy: ReadonlySet<string> },
+): boolean {
+  return !holders.storedBy.has(writer) && packagelessRowOwner(holders.shippedBy) !== writer;
+}
+
+/**
  * [ADR-0150 D3, maintainer ruling 2026-12-11] One reason a permission-set name
  * is resolved with NO caller, so that it keeps one holder whatever the
  * namespaces ({@link permissionSetHoldersMeet}'s `callerless`):

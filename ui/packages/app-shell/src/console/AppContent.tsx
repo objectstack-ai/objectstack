@@ -68,6 +68,7 @@ import { ObjectNotFoundState } from '../views/objectViewChrome.js';
 import { KeyboardShortcutsDialog } from '../chrome/KeyboardShortcutsDialog.js';
 import { OnboardingWalkthrough } from '../chrome/OnboardingWalkthrough.js';
 import { RouteFader } from '../chrome/RouteFader.js';
+import { useAskBeforeBack } from '../chrome/unsavedEdits.js';
 import { AppNoAccessEmptyState } from './AppNoAccessEmptyState.js';
 import { appNamesOnlyUnreadableObjects, appServesNoNavigation } from './appServesNoNavigation.js';
 import { resolveDeclaredLandingRoute, type LandingVisibilityEvaluator } from './appDeclaredLanding.js';
@@ -1019,6 +1020,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     sp.delete(RECORD_FORM_LINK_PARAM);
     setSearchParams(sp, { replace: true });
   }, [setSearchParams]);
+  // Back closes the form too, and asks first where its cross would
+  // (objectstack#48066). The router keeps its location's key in the entry.
+  const onRecordFormCloseGuard = useAskBeforeBack(() => (window.history.state?.key ?? 'default') === location.key);
 
   const { execute: executeAction, runner } = useActionRunner();
 
@@ -2032,6 +2036,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             <DesignModeRecordForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
               lockedBy={formLockedBy}
+              onCloseGuardChange={onRecordFormCloseGuard}
               // The definition this host already holds, so the dialog opens at
               // its final width (objectstack#42904).
               objectDef={formObjectDef}

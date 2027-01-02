@@ -20,7 +20,6 @@
 import {
   normalizeTenancyPosture,
   postureEnforcesWall,
-  postureUsesUnionScope,
   TENANCY_POSTURES,
   type TenancyPosture,
 } from '@objectstack/spec/security';
@@ -255,14 +254,7 @@ export const SCHEDULED_WORK_ENV = 'OS_AUTOMATION_SCHEDULED_WORK_ENABLED';
  * with this default.
  *
  * [#18378] What the posture decides is what binds once the switch is on — see
- * {@link resolveScheduledWorkPolicy}. `group` used to be walled
- * here by analogy with `isolated`, on the ground that
- * `resolveSystemWriteOrganization` refuses an organization-less system insert
- * under any wall and `TenancyService.defaultOrgId()` answers `null` (ADR-0093
- * D3), leaving which organization a group-wide sweep's inserts belong to
- * undecided. That question is answered (ruling A′, 2026-09-16): the swept
- * record's own. Both facts above still hold — they are why an undeclared
- * `group` run with NO record to derive from is still refused at the write.
+ * {@link resolveScheduledWorkPolicy}.
  *
  * ## A value nobody recognizes is OFF, and is reported
  *
@@ -316,18 +308,7 @@ export function readScheduledWorkSwitch(): ScheduledWorkSwitch {
  * |:--|:--|:--|:--|:--|
  * | OFF | `false` | `false` | the posture's rule (moot) | nothing — no time trigger arms, no package job schedules |
  * | ON (default) under `single` | `true` | `false` | `'unscoped'` | every time-triggered flow, carrying NO organization |
- * | ON under `group` | `true` | `false` | `'per-record'` | every time-triggered flow; a declared one acts as its declaration, an undeclared one acts as each swept record's own organization |
  * | ON under `isolated` | `true` | `true` | `'declared'` | only a flow that declares `config.organization` |
- *
- * [#18378, ruling A′] The `group` row was `requiresActingOrganization: true`
- * until 2026-09-16 — it was walled by analogy with `isolated`, recorded as
- * provisional at the time because which organization a group-wide run's inserts
- * belong to was the part that was not yet thought through. It is answered now:
- * the swept record's own, which is the subject-first order `sys_automation_run`
- * was already ruled to use. ⛔ Do not re-derive this row from
- * `postureEnforcesWall` — `group` DOES enforce a wall, and that is precisely
- * why its reads span the group and its writes still need an owner. The
- * predicate that separates it is {@link postureUsesUnionScope}.
  *
  * `requiresActingOrganization` is `false` when the switch is OFF because
  * nothing binds there at all: reporting a declaration requirement for a flow
@@ -340,10 +321,9 @@ export function readScheduledWorkSwitch(): ScheduledWorkSwitch {
  * OFF row above says "the posture's rule" rather than a value for exactly that
  * reason: it answers a question about the POSTURE — where a bound run's writes
  * would get their organization — so with the switch off it still reports
- * `'per-record'` under `group` and `'declared'` under `isolated`, not
- * `'unscoped'`. Nothing binds there, so no run can reach the state it names:
- * ⛔ never read `runOwnership` alone as evidence that a run exists or that one
- * is going to; {@link ScheduledWorkPolicy.enabled} is the discriminator, and
+ * `'declared'` under `isolated`, not `'unscoped'`. Nothing binds there, so no
+ * run can reach the state it names: ⛔ never read `runOwnership` alone as
+ * evidence that a run exists or that one is going to; {@link ScheduledWorkPolicy.enabled} is the discriminator, and
  * the OFF reason above is what an operator gets told. Both halves are pinned in
  * `env.test.ts`.
  *
@@ -364,10 +344,7 @@ export function readScheduledWorkSwitch(): ScheduledWorkSwitch {
  *
  * It is a separate axis from {@link ScheduledWorkPolicy.requiresActingOrganization}
  * because the two answer different doors: that boolean decides whether BIND
- * refuses, this decides what a run that DID bind carries. Collapsing them is
- * what made `group` walled by analogy in the first place — the posture has a
- * wall (so an org-less insert is refused) AND group-wide reads (so the batch is
- * legitimate), and only a second axis can say both.
+ * refuses, this decides what a run that DID bind carries.
  */
 export type ScheduledRunOwnership =
   /**
@@ -376,16 +353,6 @@ export type ScheduledRunOwnership =
    * guard resolves it beneath every tenant-scoped insert.
    */
   | 'unscoped'
-  /**
-   * `group`: the run acts as the SWEPT RECORD's own organization. Reads stay
-   * group-wide — inherent to the posture (ADR-0105 D1) — and ownership follows
-   * the row, which is the order `ObjectStoreSuspendedRunStore` already uses for
-   * `sys_automation_run` (`organizationOf(record) ?? ctx.tenantId`, subject
-   * first). A run with no record to derive from resolves nothing and takes the
-   * existing `walled-posture` refusal at its first tenant-scoped write; ⛔ there
-   * is no limb that picks one instead.
-   */
-  | 'per-record'
   /**
    * `isolated`: the declaration, or the flow does not arm. The 2026-09-08
    * ruling on cross-organization scheduled tasks, unchanged.
@@ -400,13 +367,13 @@ export interface ScheduledWorkPolicy {
   /**
    * Whether an armed time-triggered flow must declare `config.organization`.
    * True only under `isolated` with the switch on — the 2026-09-08 ruling on
-   * cross-organization scheduled tasks, narrowed to that posture by #18378.
+   * cross-organization scheduled tasks.
    */
   readonly requiresActingOrganization: boolean;
   /**
    * What an armed run that declared nothing acts as. ⚠️ A fact about
    * {@link posture}, NOT about the switch: it reports that posture's rule
-   * (`group` ⇒ `'per-record'`, `isolated` ⇒ `'declared'`) whether or not
+   * (`single` ⇒ `'unscoped'`, `isolated` ⇒ `'declared'`) whether or not
    * {@link enabled}. With the switch off nothing binds, so no run can reach the
    * state this names — ⛔ read it together with {@link enabled}, never alone as
    * evidence that a run exists.
@@ -451,18 +418,9 @@ export interface ScheduledWorkPolicy {
 
 /**
  * Which ownership rule a posture implies, independent of the switch.
- *
- * ⛔ Deliberately NOT `postureEnforcesWall ? 'declared' : 'unscoped'`. Both
- * walled postures enforce a wall; what separates them is READ REACH, and
- * {@link postureUsesUnionScope} is the protocol's existing name for exactly
- * that distinction (`group` only). A posture whose reads already span every
- * organization in the deployment is one where a batch job is a capability
- * rather than a boundary violation — so it is the one posture that can own its
- * writes per-row instead of demanding a declaration up front.
  */
 function scheduledRunOwnershipFor(posture: TenancyPosture): ScheduledRunOwnership {
-  if (!postureEnforcesWall(posture)) return 'unscoped';
-  return postureUsesUnionScope(posture) ? 'per-record' : 'declared';
+  return postureEnforcesWall(posture) ? 'declared' : 'unscoped';
 }
 
 /** Resolve {@link ScheduledWorkPolicy} from the environment. */
