@@ -99,7 +99,7 @@ let membersRefused: boolean;
 type Params = { $select?: string[]; $filter?: { organization_id?: string; user_id?: { $in: string[] } } } | undefined;
 function source() {
   return {
-    find: vi.fn(async (resource: string, params?: Params) => {
+    find: vi.fn(async (resource: string, params?: Params): Promise<{ data: object[]; total?: number }> => {
       if (resource === 'sys_member') {
         if (membersRefused) throw new Error('403');
         const { organization_id: org, user_id: ids } = params!.$filter!;

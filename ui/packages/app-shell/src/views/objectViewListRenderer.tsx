@@ -797,7 +797,7 @@ export function useObjectViewListRenderer({
             // objectstack#36194 — and the footer calculations the draft holds,
             // drawn at once (`summaryColumns`).
             // objectstack#48186 — and, on the Users list, the organization role.
-            columns: holdBlock('columns', organizationRole ? organizationRole.columns(viewDef.id, summaryColumns) : summaryColumns),
+            columns: holdBlock('columns', organizationRole ? organizationRole.columns(activeView.id, summaryColumns) : summaryColumns),
             // objectui#10035 — the refresh signal, in place of the remount the
             // key used to force. The spread above carries only the plugin
             // ObjectView's counter; this page's own counter (actions, import,
