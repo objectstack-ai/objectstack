@@ -26,6 +26,9 @@
  *      the fields the other save changed, when the 409 carries the record
  *      (objectstack#47371), and a host that can show the stored record again
  *      passes `onLoadTheirs`, which adds **Load their version**.
+ *   3. A conflict that only a roll-up total brought about (a child was saved
+ *      meanwhile) asks nothing: the save goes out again on the version the 409
+ *      names (objectstack#48347, `computed-only-change.ts` in `@object-ui/core`).
  *
  * `saveBatchWithOcc` is the same guard for a host that saves a record with its
  * child rows as ONE cross-object batch (MasterDetailForm, LineItemsPanel, the
@@ -54,9 +57,12 @@ import {
 import { AlertTriangle } from 'lucide-react';
 import { createSafeTranslation, useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { declaredUserMessage } from '@object-ui/react';
-import { formatDateTime, runBatchTransaction, toDisplayDate } from '@object-ui/core';
+import { formatDateTime, runBatchTransaction, toDisplayDate, versionPastMovedTotals, writePastMovedTotals } from '@object-ui/core';
 import type { BatchTransactionOperation, BatchTransactionOptions } from '@object-ui/types';
 import { isSameStoredValue, SERVER_OWNED_FIELD_NAMES } from './sanitize';
+
+/** How many times, beyond once for each operation, one batch follows a total that moved before it asks. */
+const TOTALS_FOLLOWED = 3;
 
 // Localized strings for the conflict dialog. Falls back to English when no
 // i18n provider is mounted (createSafeTranslation handles that).
@@ -151,6 +157,11 @@ function fieldsChangedBetween(
     if (!def || def.hidden || SERVER_OWNED_FIELD_NAMES.has(name) || DERIVED_TYPES.has(def.type ?? '')) return false;
     return name in read && name in now && !isSameStoredValue(lookupId(read[name]), lookupId(now[name]));
   });
+}
+
+/** The object's field definitions, as the data source serves them. */
+async function fieldsOf(dataSource: any, objectName: string): Promise<unknown> {
+  return (await dataSource?.getObjectSchema?.(objectName))?.fields;
 }
 
 /** The operation a refused batch names (`failedOperation.index`), when it names one. */
@@ -469,9 +480,14 @@ export function useOccSave(subject?: string): {
         else writtenRef.current.delete(key);
       };
       try {
-        const result = await dataSource.update(
-          objectName, recordId, payload, ifMatch ? { ifMatch } : undefined,
-        );
+        const result = await writePastMovedTotals({
+          version: ifMatch,
+          read: knownRecord(key, baseRecord),
+          loadFields: () => fieldsOf(dataSource, objectName),
+          write: (version) => dataSource.update(
+            objectName, recordId, payload, version ? { ifMatch: version } : undefined,
+          ),
+        });
         remember(result);
         return { status: 'saved', result };
       } catch (err) {
@@ -514,7 +530,9 @@ export function useOccSave(subject?: string): {
    * the result the caller sees is still index-aligned with `operations`. A
    * 409 that names no operation (a custom adapter's own batch) re-sends it
    * with every operation unguarded: the user chose to win, as `saveWithOcc`
-   * falls back to an unguarded write when the 409 names no version.
+   * falls back to an unguarded write when the 409 names no version. An
+   * `update` refused only because a total of its record moved is re-keyed
+   * without asking; a `delete` is always asked about.
    */
   const saveBatchWithOcc = React.useCallback(
     async ({ dataSource, operations, baseRecords, options, onLoadTheirs }: OccBatchArgs): Promise<OccBatchOutcome> => {
@@ -539,6 +557,7 @@ export function useOccSave(subject?: string): {
       // `operations`), with their echoes; `pending` is what is still to send.
       const committed = new Map<number, unknown>();
       let pending = operations.map((_, k) => k);
+      let followed = 0;
       for (;;) {
         const guarded = operations.map((op, k) => (versions[k] ? { ...op, expectedVersion: versions[k] } : op));
         try {
@@ -563,13 +582,14 @@ export function useOccSave(subject?: string): {
           const failed = index !== undefined ? pending[index] : undefined;
           const refused = failed !== undefined ? operations[failed] : undefined;
           const refusedKey = refused && keyOf(refused);
-          const overwrite = await askOverwrite(err, begunAt, {
-            dataSource,
-            objectName: refused?.object ?? '',
-            known: failed !== undefined && refusedKey ? knownRecord(refusedKey, baseRecords[failed]) : undefined,
-            onLoadTheirs,
-          });
-          if (!overwrite) return { status: 'cancelled' };
+          const known = failed !== undefined && refusedKey ? knownRecord(refusedKey, baseRecords[failed]) : undefined;
+          const past = refused?.action === 'update' && followed < operations.length + TOTALS_FOLLOWED
+            ? await versionPastMovedTotals(err, known, () => fieldsOf(dataSource, refused.object))
+            : undefined;
+          if (past !== undefined) followed += 1;
+          else if (!await askOverwrite(err, begunAt, { dataSource, objectName: refused?.object ?? '', known, onLoadTheirs })) {
+            return { status: 'cancelled' };
+          }
           if (failed !== undefined) {
             // No version named: that operation goes unguarded; the user chose to win.
             versions[failed] = conflictVersionOf(err);
