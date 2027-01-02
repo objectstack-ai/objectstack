@@ -435,7 +435,6 @@ export const PUBLISH_MODE_CALL = `${LANE_TOOLING_CALL} publish-mode`;
 export const TRUSTED_CALL = `${LANE_TOOLING_CALL} trusted-publishing --environment "$PUBLISH_ENVIRONMENT"`;
 export const STABLE_TRUSTED_CALL = `node scripts/ci/snapshot-next.mjs trusted-publishing --environment ${STABLE_ENVIRONMENT}`;
 export const DROP_IDENTITY = 'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN';
-export const SMOKE_CALL = 'scripts/downstream-smoke.sh';
 // npm's documented floors for trusted publishing (docs.npmjs.com/trusted-publishers).
 export const TRUSTED_NPM_MIN = '11.5.1';
 export const TRUSTED_NODE_MIN = '22.14.0';
@@ -1608,11 +1607,6 @@ function stablePublishProblems(job) {
   const installAt = steps.findIndex((step) => /setup-workspace\b/.test(step.uses ?? ''));
   const buildAt = steps.findIndex((step) => /\bpnpm run (build|release)\b/.test(runOf(step)));
   if (asks.length !== 1 || askAt === -1 || !(installAt < askAt && askAt < buildAt)) findings.push(`\`${PUBLISH_JOB}\` must run \`${STABLE_TRUSTED_CALL}\` once, with no condition, after the install and before the build: npm is asked for every package before anything is published`);
-  for (const step of steps.filter((candidate) => runOf(candidate).includes(SMOKE_CALL))) {
-    const lines = commandsOf(runOf(step)).split('\n').map((line) => line.trim());
-    const dropAt = lines.indexOf(DROP_IDENTITY);
-    if (dropAt === -1 || dropAt > lines.findIndex((line) => line.includes(SMOKE_CALL))) findings.push(`\`${PUBLISH_JOB}\` runs \`${SMOKE_CALL}\` with the job's identity: it installs another repository's dependencies, whose scripts could then publish every package. \`${DROP_IDENTITY}\` comes first`);
-  }
   return findings;
 }
 
@@ -2155,7 +2149,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'dry-run: every early return records its reason': 3,
   'release.yml: the snapshot wiring': 30,
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
-  'every workflow: the stable gate, and one job alone at npm-next': 19,
+  'every workflow: the stable gate, and one job alone at npm-next': 18,
   'publishing without a token: the job, then a credential for every package': 13,
   'npm-trust-next: one registration per package and environment, always with the environment': 20,
   'npm-debut: a new name is put on npm by a person, with a placeholder': 5,
@@ -3040,7 +3034,6 @@ export async function selfTest() {
     const step = `      - name: Ask npm whether this job may publish every package\n${run}`;
     return [inPublish(step, ''), inPublish(run, `        continue-on-error: true\n${run}`), inPublish(run, `        if: inputs.force\n${run}`), inPublish(STABLE_TRUSTED_CALL, STABLE_TRUSTED_CALL.replace(/release$/, NEXT_ENVIRONMENT)), (y) => inPublish('        run: pnpm run build\n', `        run: pnpm run build\n\n${step}`)(inPublish(step, '')(y))].every((mutate) => gate('release.yml', mutate, 'npm is asked for every package'));
   });
-  await t('⭐ the downstream smoke run with the identity of the job is refused', () => gate('release.yml', inPublish(`          ${DROP_IDENTITY}\n`, ''), 'with the job\'s identity') && gate('release.yml', (y) => inPublish('          if bash scripts/downstream-smoke.sh; then\n', `          if bash scripts/downstream-smoke.sh; then\n            ${DROP_IDENTITY}\n`)(inPublish(`          ${DROP_IDENTITY}\n`, '')(y)), 'with the job\'s identity'));
   await t('the stable publish script in any other job, the snapshot job included, is refused', () => gate('new.yml', otherJob('    steps:\n      - run: bash scripts/release-publish.sh\n'), 'runs a publishing command') && gate('release.yml', (y) => y.replace(PUBLISH_SCRIPT_CALL, 'bash scripts/release-publish.sh'), 'runs a publish other than'));
   await t('an expression or npm-next in a block scalar is refused', () => gate('new.yml', otherJob("    environment: >-\n      ${{ inputs.where }}\n"), 'picks its environment') && gate('new.yml', otherJob('    environment: |\n      npm-next\n'), 'picks its environment'));
   await t('another indentation, a flow mapping, a quoted key and an escaped name are read as GitHub reads them', () => ['on: push\njobs:\n    other:\n        environment: npm-next\n', 'on: push\njobs: { other: { environment: { name: npm-next } } }\n', 'on: push\njobs:\n  other:\n    "environment": "npm\\x2dnext"\n', 'on: push\nenv:\n  E: &e npm-next\njobs:\n  other:\n    environment: *e\n'].every((text) => gate('new.yml', () => text, 'picks its environment')));

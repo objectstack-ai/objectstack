@@ -96,6 +96,7 @@ export const ADAPTER_READS: ReadonlySet<string> = new Set([
   'queryDatasetBatch',
   'getDiscovery',
   'listImportMappings',
+  'getAuthoredObjectSchema',
 ]);
 
 /**
