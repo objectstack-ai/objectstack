@@ -39,6 +39,11 @@
  * pointer (a dotted path to the parent's code) is refused whatever the dataset
  * declares: no grouping makes it one currency.
  *
+ * A surface that writes its own aggregate query instead of selecting a measure
+ * is judged by the same verdict through {@link recordModeAggregateJudge}: its
+ * own `groupBy` stands where the dataset's dimensions do. The react
+ * `<ObjectChart aggregate>` asks it (`validate-react-page-props.ts`).
+ *
  * ## `measure-derived-unit-mixed-refused`
  *
  * A derived `sum` / `difference` that combines a record-unit quantity with a
@@ -110,6 +115,123 @@ interface RecordModes {
   codeField?: string;
   homeField?: string;
   unitField?: string;
+}
+
+/** What a refusal calls the declaration it judges: a dataset's measure, or a surface's own aggregate query. */
+interface AggregateWords {
+  /** What reads the amount or quantity: `measure`, `aggregate`. */
+  reader: string;
+  /** Says that nothing groups by `path`, and what the server answers. */
+  ungrouped: (path: string) => string;
+  /** What the server answers when no grouping can help. */
+  refused: string;
+  /** The grouping remedy: an imperative with no end, "add a dimension over …". */
+  groupBy: (path: string) => string;
+  /** Ends the unit remedy's first clause: where the dimension is added. */
+  unitTail: string;
+}
+
+/**
+ * The one verdict on a value aggregate over a record-mode field: refused
+ * unless `groups` says its code or unit field is grouped by; an amount that
+ * follows its parent's code is refused whatever is grouped. Both callers'
+ * sentences come from here, so they cannot disagree on what is refused.
+ */
+function ungroupedRefusal(
+  read: { aggregate: string; field: string; object: string; column: string; prefix: string; modes: RecordModes },
+  groups: (column: string) => boolean,
+  words: AggregateWords,
+): { message: string; hint: string } | undefined {
+  const { aggregate, field, object, column, prefix, modes: { codeField, homeField, unitField } } = read;
+  const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  if (codeField !== undefined && (codeField.includes('.') || !groups(codeField))) {
+    const codePath = `${prefix}${codeField}`;
+    const homeHint = homeField !== undefined
+      ? `point the ${words.reader} at "${prefix}${homeField}", the home-currency amount of "${field}", for one total in the home currency`
+      : `for one total in the home currency, declare \`currencyConfig.homeAmount\` on "${column}" of object "${object}" and point the ${words.reader} at its home field`;
+    return codeField.includes('.')
+      ? {
+          message:
+            `takes the ${aggregate} of "${field}", a record-currency amount whose currency is its parent's "${codeField}", `
+            + `which no ${words.reader === 'measure' ? 'dimension' : 'groupBy'} makes one currency, so ${words.refused}`,
+          hint: `${sentence(homeHint)}.`,
+        }
+      : {
+          message:
+            `takes the ${aggregate} of "${field}", a record-currency amount whose currency is each record's "${codeField}", `
+            + words.ungrouped(codePath),
+          hint: `${sentence(words.groupBy(codePath))} for one row per currency, or ${homeHint}.`,
+        };
+  }
+  if (unitField !== undefined && !groups(unitField)) {
+    const unitPath = `${prefix}${unitField}`;
+    return {
+      message:
+        `takes the ${aggregate} of "${field}", a quantity whose unit is each record's "${unitField}" `
+        + `(unitMode: 'record'), ${words.ungrouped(unitPath)}`,
+      hint: `${sentence(words.groupBy(unitPath))}${words.unitTail}, for one row per unit.`,
+    };
+  }
+  return undefined;
+}
+
+const MEASURE_REFUSED = 'every query of this measure is refused (400 DATASET_INVALID)';
+const MEASURE_WORDS: AggregateWords = {
+  reader: 'measure',
+  ungrouped: (path) => `and the dataset declares no dimension over "${path}", so ${MEASURE_REFUSED}`,
+  refused: MEASURE_REFUSED,
+  groupBy: (path) => `add a dimension over "${path}"`,
+  unitTail: ' to the dataset',
+};
+
+/** One aggregate query a surface declares on an object, as the engine is asked it. */
+export interface RecordModeAggregateQuery {
+  object: string;
+  function: string;
+  /** The field aggregated; a `count` may have none. */
+  field?: string | undefined;
+  /** Every field the query groups by, by name; empty when it does not group. */
+  groupBy: readonly string[];
+}
+
+/** The refusal of one {@link RecordModeAggregateQuery}; the caller adds where it stands. */
+export interface RecordModeAggregateRefusal {
+  rule: typeof MEASURE_RECORD_MODE_UNGROUPED_REFUSED;
+  message: string;
+  hint: string;
+}
+
+const QUERY_REFUSED = 'the query is refused (400 INVALID_FIELD)';
+const QUERY_WORDS: AggregateWords = {
+  reader: 'aggregate',
+  ungrouped: (path) => `and it does not group by "${path}", so ${QUERY_REFUSED}`,
+  refused: QUERY_REFUSED,
+  groupBy: (path) => `group by "${path}"`,
+  unitTail: '',
+};
+
+/**
+ * [#45562] The same rule for a surface that writes its own aggregate query
+ * over an object, no dataset between: the refusal the engine's aggregate doors
+ * make (`record-currency-aggregate-door.ts`, `record-unit-aggregate-door.ts`
+ * in `@objectstack/objectql`). Judged on the object as served. No verdict when
+ * the stack does not define the object, or the field is not one of its own (a
+ * dotted path included: those doors read the object's own fields only).
+ */
+export function recordModeAggregateJudge(
+  stack: unknown,
+): (query: RecordModeAggregateQuery) => RecordModeAggregateRefusal | undefined {
+  const index = fieldIndex(stack, undefined);
+  return ({ object, function: aggregate, field, groupBy }) => {
+    const modes = field !== undefined ? index.get(object)?.get(field) : undefined;
+    if (field === undefined || !modes || !VALUE_AGGREGATES.has(aggregate)) return undefined;
+    const refusal = ungroupedRefusal(
+      { aggregate, field, object, column: field, prefix: '', modes },
+      (column) => groupBy.includes(column),
+      QUERY_WORDS,
+    );
+    return refusal && { rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED, ...refusal };
+  };
 }
 
 function recordModesOf(def: AnyRec): RecordModes {
@@ -215,46 +337,21 @@ export function datasetRecordModeMeasureFindings(
     measures.forEach((m, k) => {
       const raw = rawField(m);
       if (!raw) return;
-      const { field, object: on, column, prefix, modes } = raw;
       // A parent's code is refused whatever the dimensions are; every other verdict needs them all placed.
-      if (!groupingKnown && !modes.codeField?.includes('.')) return;
-      const aggregate = strName(m.aggregate);
-      const site = { where: `dataset "${dsName}" › measure "${strName(m.name) ?? `#${k}`}"`, path: `datasets[${di}].measures[${k}].field` };
-      const { codeField, homeField, unitField } = modes;
-      if (codeField !== undefined && (codeField.includes('.') || !groups(on, codeField))) {
-        const codePath = `${prefix}${codeField}`;
-        const homeHint = homeField !== undefined
-          ? `point the measure at "${prefix}${homeField}", the home-currency amount of "${field}", for one total in the home currency`
-          : `for one total in the home currency, declare \`currencyConfig.homeAmount\` on "${column}" of object "${on}" and point the measure at its home field`;
-        findings.push({
-          severity: 'error',
-          rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
-          ...site,
-          message: codeField.includes('.')
-            ? `takes the ${aggregate} of "${field}", a record-currency amount whose currency is its parent's "${codeField}", `
-              + 'which no dimension makes one currency, so every query of this measure is refused (400 DATASET_INVALID)'
-            : `takes the ${aggregate} of "${field}", a record-currency amount whose currency is each record's "${codeField}", `
-              + `and the dataset declares no dimension over "${codePath}", so every query of this measure is refused `
-              + '(400 DATASET_INVALID)',
-          hint: codeField.includes('.')
-            ? `${homeHint.charAt(0).toUpperCase()}${homeHint.slice(1)}.`
-            : `Add a dimension over "${codePath}" for one row per currency, or ${homeHint}.`,
-        });
-        return;
-      }
-      if (unitField !== undefined && !groups(on, unitField)) {
-        const unitPath = `${prefix}${unitField}`;
-        findings.push({
-          severity: 'error',
-          rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
-          ...site,
-          message:
-            `takes the ${aggregate} of "${field}", a quantity whose unit is each record's "${unitField}" `
-            + `(unitMode: 'record'), and the dataset declares no dimension over "${unitPath}", so every query of `
-            + 'this measure is refused (400 DATASET_INVALID)',
-          hint: `Add a dimension over "${unitPath}" to the dataset, for one row per unit.`,
-        });
-      }
+      if (!groupingKnown && !raw.modes.codeField?.includes('.')) return;
+      const refusal = ungroupedRefusal(
+        { ...raw, aggregate: strName(m.aggregate)! },
+        (column) => groups(raw.object, column),
+        MEASURE_WORDS,
+      );
+      if (!refusal) return;
+      findings.push({
+        severity: 'error',
+        rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
+        where: `dataset "${dsName}" › measure "${strName(m.name) ?? `#${k}`}"`,
+        path: `datasets[${di}].measures[${k}].field`,
+        ...refusal,
+      });
     });
 
     // ── measure-derived-unit-mixed-refused ──

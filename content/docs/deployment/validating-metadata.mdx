@@ -495,6 +495,23 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 `series[].name` — must name a column the aggregate actually returns (plus
 `<field>__comparison` when a comparison overlay is on).
 
+A `sum`, `avg`, `min` or `max` over an amount whose currency is per record, or a
+quantity whose unit is per record, must also group by the field that holds the
+code. Otherwise it is an error (`measure-record-mode-ungrouped-refused`, as for a
+dataset measure in §6), because the server refuses the query and the chart fails
+when the page is opened:
+
+```jsx
+<ObjectChart objectName="invoice" type="bar"
+  aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} />
+//             ↑ `total` is in each invoice's own `currency_code` → error
+```
+
+Group by the code field for one bar per currency, or aggregate the amount's home
+field (`currencyConfig.homeAmount.field`) for totals in one currency; an amount
+whose currency follows its parent takes the home field only. A `count` is not
+judged.
+
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
