@@ -250,7 +250,7 @@ export function heldText({ held, why }, tool, exit) {
     `${tool}: HELD BACK — ${held.map(({ op, pull }) => `\`${op}\` #${pull}`).join(', ')} would start a full test run, and CI is busy: ${why}.\n` +
     `  Nothing of this stroke was written. Keep it, and send the SAME command again at ${clock(Math.max(...held.map(({ until }) => until)))} or later; it says so again if CI is still busy.\n` +
     `  The stroke waits whole: a pull in it that is never held can go now, in a stroke of its own.\n` +
-    `  Never held: a pull of a p0 or p1 card (\`Fixes\`, or \`Refs\` or \`Part of\` on a line of its own), a change to CI, the Version Packages pull, and one with the label \`${GO_FIRST_LABEL}\` (add it on the maintainer's word alone). Exit ${exit}.`
+    `  Never held: a pull of a p0 or p1 card (\`Fixes\`, or \`Refs\` or \`Part of\` on a line of its own while the card is open and \`pm:dispatched\`), a change to CI, the Version Packages pull, and one with the label \`${GO_FIRST_LABEL}\` (add it on the maintainer's word alone). Exit ${exit}.`
   );
 }
 

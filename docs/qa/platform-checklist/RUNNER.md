@@ -90,9 +90,9 @@ selector handed you has a verdict; planned ids are listed, not chased.
      reproduction **privately** to the session that dispatched it, in a session-to-session
      message, and keeps it nowhere else; a runner with no such channel keeps it in its own
      session and reports the hand-off as blocked, without the reproduction. **That
-     dispatching PM session hands the finding to the seat that owns it**, privately again:
-     the repository that holds the root cause decides which seat that is
-     (`.claude/skills/pm-dispatch/references/security-findings.md`, section 9). ⛔ The
+     dispatching PM session hands the finding to the seat that owns it**, by the private card
+     that `.claude/skills/pm-dispatch/references/security-findings.md`, section 9, describes:
+     the repository that holds the root cause decides which seat that is. ⛔ The
      dispatching session does not fix the finding, and does not dispatch the repair itself;
      the owning seat does, by the rules of that same file.
    - **The runner only tests.** Its record, its defect cards, its comments, and every issue
