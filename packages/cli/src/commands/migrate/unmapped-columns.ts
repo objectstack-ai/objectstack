@@ -11,6 +11,7 @@ import {
   printSuccess,
   printError,
   printInfo,
+  printWarning,
   printStep,
   createTimer,
   emitJson,
@@ -32,6 +33,7 @@ import {
   refusedOver,
   unavailableDatasource,
 } from '../../utils/installed-packages-reading.js';
+import { describeUnreadSavedChanges, savedChangesOf } from '../../utils/saved-changes-reading.js';
 
 /** [#44990] What this answer is missing for an installed package that could not be read. */
 const MISSING = 'A column it adds to this object is listed as unmapped here although the app uses it.';
@@ -397,6 +399,9 @@ export default class MigrateUnmappedColumns extends Command {
 
       // [#21529] Not asked: the read-only boot measured this table absent, and
       // a table that does not exist holds no column to read.
+      // [#47834] A field added in Studio is unmapped here too while its saved row is unread.
+      const savedChanges = savedChangesOf(stack.kernel);
+      const unreadChanges = describeUnreadSavedChanges(savedChanges);
       if (stack.tableAbsent(object)) {
         const line = `${object} has no table in this database yet, so it holds no column to read and it was not read.`;
         if (flags.json) {
@@ -409,6 +414,7 @@ export default class MigrateUnmappedColumns extends Command {
             count: 0,
             records: [],
             installedPackages: installedPackagesOf(stack.composition),
+            savedChanges,
             duration: timer.elapsed(),
           });
           return;
@@ -416,6 +422,7 @@ export default class MigrateUnmappedColumns extends Command {
         printInfo(`Database: ${chalk.white(database)}`);
         printInfo(line);
         printInstalledPackages(stack.composition, MISSING);
+        if (unreadChanges !== null) printWarning(unreadChanges);
         printSuccess(`No unmapped column on ${object} — nothing to read.`);
         return;
       }
@@ -442,6 +449,7 @@ export default class MigrateUnmappedColumns extends Command {
           count: records.length,
           records,
           installedPackages: installedPackagesOf(stack.composition),
+          savedChanges,
           duration: timer.elapsed(),
         });
         return;
@@ -450,6 +458,7 @@ export default class MigrateUnmappedColumns extends Command {
       printInfo(`Database: ${chalk.white(database)}`);
       printInfo(`Object: ${chalk.white(object)} (table ${table})`);
       printInstalledPackages(stack.composition, MISSING);
+      if (unreadChanges !== null) printWarning(unreadChanges);
       console.log('');
       if (columns.length === 0) {
         printSuccess(`No unmapped column on ${object} — nothing to read.`);
@@ -459,9 +468,13 @@ export default class MigrateUnmappedColumns extends Command {
       printInfo(`${columns.length} unmapped column(s), as "os migrate plan" reports them:`);
       // [#44990] A live field of an installed app this run did not read: nothing replaced it, and `apply` keeps it.
       const inUse = columnsRecordedByUnreadApps(stack.composition).get(table);
+      // [#47834] A field of a saved record that is not in effect: `apply` keeps its column, and its values can be copied.
+      const savedFields = new Set((savedChanges?.unservedObjects ?? []).filter((row) => row.name === object).flatMap((row) => row.fields));
       for (const c of columns) {
         const app = inUse?.get(c.column);
-        console.log(`    ${chalk.bold(c.column)}  ${chalk.dim(c.actual)}${app ? `  a field of the installed app ${app.package}, KEPT` : ''}`);
+        const use = app ? `  a field of the installed app ${app.package}, KEPT`
+          : savedFields.has(c.column) ? '  a field an earlier release saved on this object, no longer in effect: its column stays' : '';
+        console.log(`    ${chalk.bold(c.column)}  ${chalk.dim(c.actual)}${use}`);
       }
       console.log('');
       for (const r of records) console.log(`  ${String(r.id)}  ${JSON.stringify(r.values)}`);
@@ -471,12 +484,17 @@ export default class MigrateUnmappedColumns extends Command {
       if (kept === columns.length) {
         printSuccess(`Read ${records.length} record(s). There is nothing to convert: an installed app uses each of these columns.`);
       } else {
-        // `apply` refuses every destructive change while an installed app is unread.
-        const when = refusedOver(stack.composition).length === 0 ? '' : 'once each installed app can be read, ';
+        // `apply` refuses every destructive change while an installed app or a saved change is unread.
+        const unread = [
+          ...(refusedOver(stack.composition).length === 0 ? [] : ['each installed app']),
+          ...(unreadChanges === null ? [] : ['every change saved in Studio']),
+        ];
+        const when = unread.length === 0 ? '' : `once ${unread.join(' and ')} can be read, `;
         const them = kept === 0 ? 'these values' : 'the values of the columns not marked KEPT';
+        const saved = columns.filter((c) => !inUse?.has(c.column) && savedFields.has(c.column)).length;
         printSuccess(
           `Read ${records.length} record(s). Convert ${them} into the declared fields that replaced the columns` +
-            (owner ? `. ${describeKeptTable(owner)}` : `, then${when && ','} ${when}run "os migrate apply --allow-destructive" to drop them.`),
+            (saved > 0 ? `. "os migrate apply" keeps the ${saved} column(s) of saved fields, with --allow-destructive too.` : owner ? `. ${describeKeptTable(owner)}` : `, then${when && ','} ${when}run "os migrate apply --allow-destructive" to drop them.`),
         );
       }
       console.log(chalk.dim(`  ${timer.display()}`));
