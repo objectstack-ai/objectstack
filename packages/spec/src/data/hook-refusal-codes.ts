@@ -157,7 +157,7 @@ function maskedSource(source: string): string {
       afterValue = close !== -1;
     } else if (WORD_CHAR.test(ch)) {
       let end = i + 1;
-      while (end < source.length && WORD_CHAR.test(source[end])) end++;
+      while (WORD_CHAR.test(source[end] ?? '')) end++;
       const word = source.slice(i, end);
       afterValue = member || !BEFORE_OPERAND.has(word);
       headNext = !member && STATEMENT_HEADS.has(word);
