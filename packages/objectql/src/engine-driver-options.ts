@@ -95,6 +95,7 @@ import {
 } from '@objectstack/spec/security';
 import { isFederatedObject } from './federated-object.js';
 import { LockRowsRefusedError } from './lock-rows-refusal-error.js';
+import { endsBeforeSave } from './short-unit.js';
 import type { ObjectQL } from './engine.js';
 import type { DriverTenantScopeCheck } from './engine-top-level.js';
 
@@ -573,16 +574,28 @@ export function buildDriverOptions(
   }
   // [#34373] A caller's `lockRows` is a promise it will act on, so it reaches a
   // driver only where it holds: the object's driver declares
-  // `supports.lockRows`, and a transaction reaches that driver for the call
-  // (the open unit's handle, or the caller's own). Otherwise it is refused
+  // `supports.lockRows`, or `supports.lockRowsInShortTransaction`, and a
+  // transaction reaches that driver for the call (the open unit's handle, or
+  // the caller's own). Otherwise it is refused
   // here, before any driver runs, rather than read unlocked in silence. See
   // {@link LockRowsRefusedError}.
   if (declared?.lockRows === true) {
     const driver = this.getDriver(object);
     if (driver?.supports?.lockRows !== true) {
-      throw new LockRowsRefusedError(object, 'driver-cannot-lock', driver?.name);
-    }
-    if (!hasTx && declared.transaction === undefined) {
+      if (driver?.supports?.lockRowsInShortTransaction !== true) {
+        throw new LockRowsRefusedError(object, 'driver-cannot-lock', driver?.name);
+      }
+      // [#48213] No row locks, but an open short transaction holds the whole
+      // database. Only a transaction that is open and reaches this driver will do.
+      const handle = declared.transaction ?? tx;
+      if (handle === undefined || this.isClosedUnitHandle(handle)) {
+        throw new LockRowsRefusedError(object, 'no-short-transaction', driver.name);
+      }
+      if (!this.transactionCoversDriverFor(object, handle)) {
+        throw new LockRowsRefusedError(object, 'uncovered-datasource', driver.name);
+      }
+      if (endsBeforeSave(handle)) throw new LockRowsRefusedError(object, 'ends-before-save', driver.name);
+    } else if (!hasTx && declared.transaction === undefined) {
       throw new LockRowsRefusedError(object, 'no-transaction', driver.name);
     }
   }
