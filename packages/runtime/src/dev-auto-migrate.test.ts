@@ -91,7 +91,7 @@ describe('devAutoMigrateConfig — the one decision (#21733)', () => {
     }
   });
 
-  it('the set is the three SQL kinds — sqlite-wasm, mongodb, turso and memory get nothing', () => {
+  it('the set is the three SQL kinds — sqlite-wasm and turso get nothing, and neither do the two retired drivers', () => {
     const armed = BUILTIN_DRIVER_IDS.filter((id) => devAutoMigrateConfig(id, true).autoMigrate === 'safe');
     expect([...armed].sort()).toEqual(['mysql', 'postgres', 'sqlite']);
   });
@@ -109,7 +109,7 @@ describe('createStandaloneStack — the `default` definition reads the decision 
     expect(config).toEqual({ filename: join(dir, 'A.db'), autoMigrate: 'safe' });
   }, BOOT_TIMEOUT);
 
-  it('a dev boot on postgres and mysql carries it too; on sqlite-wasm and mongodb it does not', async () => {
+  it('a dev boot on postgres and mysql carries it too; on sqlite-wasm it does not', async () => {
     clearUrlEnv();
     const dir = scratch();
     expect(await defaultConfigOf({ projectRoot: dir, databaseUrl: 'postgres://u:p@localhost:5432/db', dev: true }))
@@ -117,8 +117,6 @@ describe('createStandaloneStack — the `default` definition reads the decision 
     expect(await defaultConfigOf({ projectRoot: dir, databaseUrl: 'mysql://u:p@localhost:3306/db', dev: true }))
       .toEqual({ url: 'mysql://u:p@localhost:3306/db', autoMigrate: 'safe' });
     expect(await defaultConfigOf({ projectRoot: dir, databaseUrl: `wasm-sqlite://${join(dir, 'w.db')}`, dev: true }))
-      .not.toHaveProperty('autoMigrate');
-    expect(await defaultConfigOf({ projectRoot: dir, databaseUrl: 'mongodb://localhost:27017/db', dev: true }))
       .not.toHaveProperty('autoMigrate');
   }, BOOT_TIMEOUT);
 

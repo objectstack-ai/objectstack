@@ -29,6 +29,19 @@
  * drives oclif's real parser to prove they are still refused at parse time.
  */
 
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import { describe, it, expect } from 'vitest';
 import { Parser } from '@oclif/core';
 import type { Interfaces } from '@oclif/core';
@@ -104,13 +117,19 @@ describe('#6969 — the flag is derived from the shared driver table', () => {
         // names the rejected value and the legal set. Both are asserted, because
         // a bare "it threw" would also be satisfied by a flag that had lost its
         // `options:` allowlist and failed for some unrelated reason.
+        // `inmemory` names a retired engine, so it gets the platform's sentence
+        // for that engine instead (`database-driver-flag.ts`).
         await expect(
           Parser.parse(['--database-driver', spelling], {
             flags: flags as unknown as Interfaces.FlagInput,
             strict: false,
           }),
           `${name} accepted --database-driver ${spelling}`,
-        ).rejects.toThrow(new RegExp(`expected .*${spelling}.* to be one of`, 'i'));
+        ).rejects.toThrow(
+          resolveDriverId(spelling) === 'memory'
+            ? new RegExp(`"${spelling}" selects the in-memory \\(mingo\\) engine, which is no longer a boot store`)
+            : new RegExp(`expected .*${spelling}.* to be one of`, 'i'),
+        );
       }
     },
   );

@@ -66,7 +66,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "부여 경로",
-        help: "source != manual일 때의 규칙 이름/팀 ID"
+        help: "이 접근 권한이 비롯된 공유 규칙 또는 팀입니다. 누군가 직접 공유한 경우에는 비어 있습니다."
       },
       granted_by: {
         label: "부여자",
@@ -144,7 +144,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "수신자 유형",
-        help: "누가 접근 권한을 받는지 정합니다. 팀, 사업부, 직위, 대기열을 고르면 그 안의 모든 사람이 접근 권한을 받습니다. \"사업부 및 하위 사업부\"는 고른 사업부 아래의 모든 사업부도 포함합니다. \"레코드의 사용자\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요.",
+        help: "누가 접근 권한을 받는지 정합니다. \"사용자\"는 한 사람에게 줍니다. \"팀\", \"사업부\", \"직위\", \"대기열\"은 고른 대상에 속한 모든 사람에게 주며, \"사업부 및 하위 사업부\"는 그 아래의 모든 사업부도 포함합니다. \"레코드의 사용자\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요. 선택지에 나오는 경우, \"레코드의 사업부\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사업부의 모든 사람에게 공유하고, \"레코드의 사업부 및 하위 사업부\"는 그 아래의 모든 사업부도 포함합니다.",
         options: {
           user: "사용자",
           team: "팀",
@@ -263,7 +263,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       email_allowlist: {
         label: "이메일 허용 목록",
-        help: "audience=email일 때 확인하는 소문자 주소"
+        help: "대상이 \"지정한 이메일\"일 때만 해당합니다. 이 링크를 쓸 수 있는 이메일 주소입니다."
       },
       password_hash: {
         label: "비밀번호 해시",
