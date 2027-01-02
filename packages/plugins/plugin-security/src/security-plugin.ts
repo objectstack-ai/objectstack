@@ -1467,7 +1467,7 @@ export class SecurityPlugin implements Plugin {
   version = '1.0.0';
   dependencies = ['com.objectstack.engine.objectql'];
 
-  private permissionEvaluator = new PermissionEvaluator();
+  private permissionEvaluator = new PermissionEvaluator((object) => this.ql?.getSchema?.(object));
   private rlsCompiler = new RLSCompiler();
   private fieldMasker = new FieldMasker();
   private readonly bootstrapPermissionSets: PermissionSet[];

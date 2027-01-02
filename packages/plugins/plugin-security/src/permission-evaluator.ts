@@ -15,6 +15,7 @@ import {
   viewAllFieldsReadVote,
   type FieldConditionVerdict,
 } from '@objectstack/core';
+import { agentCeilingCoversPrivate, type ReadObjectDeclaration } from './agent-ceiling-private-object.js';
 
 /**
  * [#25866] How a caller judges a row-conditioned field permission entry's
@@ -208,19 +209,25 @@ export function crudBucketForOperation(operation: string): CrudBucket | null {
  *  - for a `private` object the `'*'` wildcard applies ONLY when it carries the
  *    super-user bypass bits (`viewAllRecords`/`modifyAllRecords` — the Salesforce
  *    "View/Modify All Data" power). A plain `'*': {allowRead:true}` does NOT cover
- *    a private object; access then requires an explicit per-object grant.
+ *    a private object; access then requires an explicit per-object grant;
+ *  - [#48407] a browser-signed-in assistant's ceiling set is the exception:
+ *    its plain `'*'` covers a private business object, and the person's own
+ *    grant, asked beside it, decides ({@link agentCeilingCoversPrivate}).
  */
 function resolveObjectPermission(
   ps: PermissionSet,
   objectName: string,
   isPrivate: boolean,
+  readObject?: ReadObjectDeclaration,
 ): ObjectPermission | undefined {
   const explicit = ps.objects?.[objectName];
   if (explicit) return explicit;
   const wild = ps.objects?.['*'];
   if (!wild) return undefined;
   if (!isPrivate) return wild;
-  return wild.viewAllRecords || wild.modifyAllRecords ? wild : undefined;
+  return wild.viewAllRecords || wild.modifyAllRecords || agentCeilingCoversPrivate(ps, objectName, readObject)
+    ? wild
+    : undefined;
 }
 
 /**
@@ -270,13 +277,14 @@ function mergeResolvedObjectPermissions(
   objectName: string,
   permissionSets: PermissionSet[],
   isPrivate: boolean,
+  readObject?: ReadObjectDeclaration,
 ): EffectiveObjectPermission | undefined {
   let merged: Record<string, boolean> | undefined;
   for (const ps of permissionSets) {
     // [ADR-0066 D2] Honour the `'*'` wildcard sentinel — admin permission
     // sets grant blanket access via a single `objects: { '*': … }` entry —
     // but a `private` object is excluded from a non-super-user wildcard.
-    const objPerm = resolveObjectPermission(ps, objectName, isPrivate);
+    const objPerm = resolveObjectPermission(ps, objectName, isPrivate, readObject);
     if (!objPerm) continue;
     merged ??= {};
     for (const [key, value] of Object.entries(objPerm)) {
@@ -293,6 +301,13 @@ function mergeResolvedObjectPermissions(
  * Resolves aggregated permissions from roles to concrete allow/deny decisions.
  */
 export class PermissionEvaluator {
+  /**
+   * @param readObject [#48407] Reads a registered object's declaration, so a
+   *   private object can be told from a private system object. Without it an
+   *   assistant's ceiling set reaches no private object.
+   */
+  constructor(private readonly readObject?: ReadObjectDeclaration) {}
+
   /**
    * Check if an operation is allowed on an object for the given permission sets.
    * Uses "most permissive" merging: if ANY permission set allows, it's allowed.
@@ -353,7 +368,7 @@ export class PermissionEvaluator {
     // grant, as export's does above. An object permission that edits or
     // deletes a record also reads it: no set list grants either verb to a
     // caller it does not let read.
-    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false, this.readObject);
     return merged !== undefined && objectPermissionGrants(merged, permKey);
   }
 
@@ -398,7 +413,7 @@ export class PermissionEvaluator {
     permissionSets: PermissionSet[],
     opts: { isPrivate?: boolean } = {},
   ): boolean {
-    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false, this.readObject);
     return merged !== undefined && objectPermissionGrants({ ...merged, allowRead: true }, OPERATION_TO_PERMISSION[operation]!);
   }
 
@@ -415,7 +430,7 @@ export class PermissionEvaluator {
     permissionSets: PermissionSet[],
     opts: { isPrivate?: boolean } = {},
   ): boolean {
-    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false, this.readObject);
     return merged !== undefined && objectPermissionGrants({ ...merged, modifyAllRecords: false }, 'allowTransfer');
   }
 
@@ -442,7 +457,7 @@ export class PermissionEvaluator {
     let widest = -1;
     let matched = false;
     for (const ps of permissionSets) {
-      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false);
+      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false, this.readObject);
       if (!op) continue;
       matched = true;
       if (opClass === 'read' && (op.viewAllRecords || op.modifyAllRecords)) return 'org';
@@ -484,7 +499,7 @@ export class PermissionEvaluator {
     const ORDER = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'] as const;
     let widest = -1;
     for (const ps of permissionSets) {
-      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false);
+      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false, this.readObject);
       if (!op) continue;
       if (opClass === 'read' && (op.viewAllRecords || op.modifyAllRecords)) return 'org';
       if (opClass === 'write' && op.modifyAllRecords) return 'org';
@@ -510,7 +525,7 @@ export class PermissionEvaluator {
     opts: { isPrivate?: boolean } = {},
   ): boolean {
     return permissionSets.some((ps) => {
-      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false);
+      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false, this.readObject);
       return (opClass === 'read' ? op?.readScope : op?.writeScope) === 'company';
     });
   }

@@ -575,6 +575,11 @@ can reach is the **default exposure policy (v1)**:
   that names a record (`object_name` + `record_id`) is served with that pair as
   stored; the agent learns that record's name only by reading the record
   itself, as you. No write tool opens either.
+  An object marked `access: { default: 'private' }` is served to an assistant you
+  signed in through the browser where your own grant opens it to you: read with
+  `data:read`, changed with `data:write`, the same as with your API key. What an
+  assistant may still not do is listed under
+  [what an assistant may write](/docs/ai/agents#what-an-assistant-may-write).
 - **Actions require the author's opt-in**: `ai: { exposed: true }` plus an
   `ai.description` of at least 40 characters, and the action must be callable
   without a UI. In the open framework that means three types — `script`

@@ -254,6 +254,14 @@ attach a file to such a record, and remove a file or a comment that someone else
 put on it. The [access explanation](/docs/permissions/explain) of a record
 answers for the assistant what its write is then answered.
 
+An object marked `access: { default: 'private' }` is no exception. The assistant
+reads its records where your own grant lets you read them, and with write access
+changes and deletes those you may change and delete. `search_knowledge` and
+`get_record_context` follow the same rule. So an administrator's assistant reads
+every record of every private business object, as the administrator does, and no
+setting on the object keeps assistants off it. Decide who holds the grant, and
+who connects an assistant.
+
 It still may not:
 
 - give a record to another owner, queue or company, even where you may.
@@ -261,7 +269,8 @@ It still may not:
 - manage a record's shares;
 - bring back a deleted record, or remove one from the recycle bin for good;
 - write user accounts and the other platform tables behind sign-in and access;
-- reach an object marked `access: { default: 'private' }`;
+- reach a system object the platform marks private, such as a stored secret or a
+  saved personal view;
 - change a record that only a
   [row-level policy](/docs/permissions/rls) opens to you, outside your record
   scope and your shares;
