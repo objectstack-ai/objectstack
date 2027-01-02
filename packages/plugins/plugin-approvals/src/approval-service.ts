@@ -7409,6 +7409,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: recordedActor(context), acted_as: slot ?? null,
       comment: input.comment.trim(), created_at: now,
     }), { context: SYSTEM_CTX });
+    if (raw.submitter_id) await this.markInfoRequested(requestId, now);
 
     if (raw.submitter_id) {
       await this.notifier.notify({
@@ -7425,6 +7426,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
+  }
+
+  /**
+   * [#47919] Whether the request waits for its submitter's answer
+   * (`info_requested_at`): `at` is when an approver asked, `null` once the
+   * submitter has answered. Only a request still pending is written, so a
+   * question that crosses a decision leaves no mark on an ended request.
+   * The thread already holds the message, so a failed mark is reported and
+   * does not fail the call, which would be sent again and post it twice.
+   */
+  private async markInfoRequested(requestId: string, at: string | null): Promise<void> {
+    try {
+      await this.engine.update('sys_approval_request', { info_requested_at: at }, {
+        where: { id: requestId, status: 'pending' }, multi: true, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not mark whether a request waits for its submitter\'s answer; their Home may not say so', {
+        request: requestId, asked: at !== null, error: err?.message ?? String(err),
+      });
+    }
   }
 
   /** Free-form reply on the thread (submitter or any pending approver). */
@@ -7457,6 +7478,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       created_at: now,
       // Acts in the request's organization, as the decision row does.
     }), { context: { ...SYSTEM_CTX, ...(raw.organization_id ? { tenantId: raw.organization_id } : {}) } });
+
+    if (isSubmitter && raw.info_requested_at) await this.markInfoRequested(requestId, null);
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);
