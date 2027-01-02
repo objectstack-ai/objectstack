@@ -1,9 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /** [ADR-0171 D6] What two versions of one definition make together, and what neither can decide alone (#47285). */
-// `documents.ts` reaches sources that import these dynamically; loaded here, at collection, and not inside a case's time limit.
-import '@objectstack/spec';
-import '@objectstack/spec/automation';
 import { describe, expect, it } from 'vitest';
 import { mergeValues } from './merge-values.js';
 

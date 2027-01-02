@@ -21,7 +21,8 @@
  * as an error.
  *
  * 「Cancel」 asks first while anything is staged (objectstack#43645); with
- * nothing staged it leaves the mode at once.
+ * nothing staged it leaves the mode at once. What a save asks while it is
+ * under way ({@link DesignModeValue.question}) is drawn here too.
  */
 
 import * as React from 'react';
@@ -90,6 +91,7 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
         <DesignModeStudioReturn mode={mode} />
       </div>
       {discard.dialog}
+      {mode.question}
     </div>
   );
 }
