@@ -2302,14 +2302,15 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
 
 /**
  * A node with an effect outside the data: `notify`, `http`,
- * `connector_action`, `script` and `save_notice`. ⛔ Nothing was sent or
- * called.
+ * `connector_action`, `script`, `save_notice` and the approvals plugin's
+ * `approval_reassign`. ⛔ Nothing was sent, called or moved.
  */
 export interface FlowDryRunOutboundStep extends FlowDryRunStepBase {
     kind: 'outbound';
     /**
      * What the node would send, as it computed it: the message, the request,
-     * the connector input, or (`script`) the function name and its inputs.
+     * the connector input, (`script`) the function name and its inputs, or
+     * (`approval_reassign`) the step's keys, evaluated. A `from` left out stays out.
      */
     payload: unknown;
 }

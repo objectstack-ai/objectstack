@@ -1415,7 +1415,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A flow does the same with the [`approval_reassign` step](#reassign-step). |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
@@ -1543,6 +1543,89 @@ refused at runtime. Changing the node's `type` and publishing opens `revise` for
 the requests opened afterwards. A request already waiting keeps the refusal while
 the version its run started on can still be found; otherwise it is judged on the
 registered flow, the changed one. Approve and reject are unaffected.
+
+### Let a flow reassign a waiting approval [#reassign-step]
+
+The approvers of a request are fixed when it opens. If the record names another
+approver afterwards, the request still waits on the first one. To move it, give
+the app a record-change flow with an `approval_reassign` step:
+
+```ts
+{
+  name: 'expense_approver_changed',
+  label: 'Move the approval to the new approver',
+  type: 'record_change',
+  runAs: 'system',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Approver changed',
+      config: {
+        objectName: 'expense_report', triggerType: 'record-after-update',
+        condition: 'record.approver != previous.approver',
+      } },
+    { id: 'hand_over', type: 'approval_reassign', label: 'Hand over the approval',
+      config: {
+        to: { dialect: 'cel', source: 'record.approver' },
+        from: { dialect: 'cel', source: 'previous.approver' },
+        comment: 'The report names another approver',
+      } },
+    { id: 'done', type: 'end', label: 'Done' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'hand_over' },
+    { id: 'e2', source: 'hand_over', target: 'done' },
+  ],
+}
+```
+
+The step does what the *Reassign* action does: the previous approver can no
+longer decide, the new one is notified, and the history of the request holds a
+`reassign` row. It does not pause the run. A request that holds one person twice,
+by user id and by email, loses one of the two places per step, and that person
+can still decide in the other.
+
+| Key | |
+| :--- | :--- |
+| `to` | Required. Who takes over: a user id, an email or `position:<name>`. |
+| `from` | Whose place moves. A user id and an email name the same person, whichever of the two the request holds; `position:<name>` names a place held by a position. Left out, it is the one person waiting. With several people waiting the step fails and asks for it. |
+| `objectName`, `recordId` | The record whose approval moves. Left out, the record the flow runs on. `objectName` needs `recordId`. |
+| `comment` | A note for the history. |
+
+Every key but `objectName` takes a text or a CEL value envelope. A key the step
+does not declare is refused when the flow is published.
+
+**What the step gives the flow.** `{ reassigned: true, requestId }`, or
+`{ reassigned: false, reason }` when there was nothing to move. The run goes on
+in both cases. A later step reads `vars.hand_over.reassigned`. The reasons are:
+
+| `reason` | |
+| :--- | :--- |
+| `no_pending_request` | No request on that record waits for a decision, or none that the run can reach. |
+| `from_not_waiting` | `from` has no value, or the person it names is not waiting on the request. Nobody is replaced. |
+| `same_approver` | `to` already holds that place. |
+
+Everything else the *Reassign* action refuses fails the step: a `to` that does
+not exist, one who is already waiting on the request, the submitter where the
+action refuses them, or somebody the approval step
+[excludes](#people-who-may-not-approve). Add a `fault` edge if the flow should go
+on.
+
+**Who may move what.** The step acts as the run does, and moves a request only
+where the run itself can reach it. With `runAs: 'system'` it moves any place on
+such a request. A run started for a person stays within that person's
+organization, as its data steps do. With `runAs: 'user'` it may do what that
+person may do with the *Reassign* action: an approver moves their own place, an
+administrator any place, and anybody else who can read the request is refused.
+
+Before you use it:
+
+- **A pending record is locked by default**, so nobody changes its approver
+  field by hand. Set `lockRecord: false` on the approval step, or let a flow or
+  an action that runs as the system write the field.
+- **`from` names who is waiting now.** When a delegate stands in for an approver
+  who is out of office, or somebody reassigned the request by hand, the field's
+  old value is not waiting, and the step answers `from_not_waiting`.
+- **Writing `pending_approvers` directly does not reassign a request.** Use this
+  step, or the action.
 
 ### Acting on requests in the console
 

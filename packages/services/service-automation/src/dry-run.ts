@@ -103,7 +103,7 @@ const WRITE_NODE_OPERATIONS: Readonly<Record<string, 'create' | 'update' | 'dele
     delete_record: 'delete',
 };
 /** The nodes with an effect outside the data (`FlowDryRunOutboundStep`). */
-const OUTBOUND_NODE_TYPES: ReadonlySet<string> = new Set(['notify', 'http', 'connector_action', 'script', 'save_notice']);
+const OUTBOUND_NODE_TYPES: ReadonlySet<string> = new Set(['notify', 'http', 'connector_action', 'script', 'save_notice', 'approval_reassign']);
 /** The `stop` reason a pausing node type reports (`FlowDryRunStopStep.reason`). */
 const STOP_REASONS: Readonly<Record<string, FlowDryRunStopStep['reason']>> = {
     approval: 'approval',

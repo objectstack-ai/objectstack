@@ -28,7 +28,7 @@
  * the subtree, and use `resolveModalTarget` to ask — without opening anything —
  * whether a target names something this hook can render.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -182,13 +182,32 @@ function drawnText(text: unknown, language: string | undefined): string | undefi
   return typeof text === 'string' ? text : metadataText(text, language);
 }
 
+/** One window the handler opened, and the ask it answers. */
+interface OpenWindow {
+  id: number;
+  d: ModalDescriptor;
+  /** The record the action was pressed on, as it stood at the press. */
+  from: ActionRecord | null;
+  /** A record form that opened over another open dialog: this hook's, or the page's own form. */
+  over: boolean;
+  resolve: (r: ActionResult) => void;
+}
+
+/** A record form, and not a page or other content. */
+function isObjectForm(d: ModalDescriptor): d is ModalDescriptor & { objectName: string } {
+  return Boolean(d.objectName && !d.content);
+}
+
 export function useActionModal(dataSource?: any) {
-  const [state, setState] = useState<{
-    d: ModalDescriptor;
-    /** The record the action was pressed on, as it stood at the press. */
-    from: ActionRecord | null;
-    resolve: (r: ActionResult) => void;
-  } | null>(null);
+  // The open windows, the top one last. A create form's lookup opens another
+  // create form, and the one below keeps what was typed in it
+  // (objectstack#47884). The ref is the same list, for the handlers: a window
+  // can open or close between two renders.
+  const [windows, setWindows] = useState<readonly OpenWindow[]>([]);
+  const openNow = useRef<readonly OpenWindow[]>([]);
+  const lastId = useRef(0);
+  /** The windows a person can see: a form's code may still be loading. */
+  const drawn = useRef(new Set<number>());
   // Object metadata — degrades to an empty list outside a MetadataProvider
   // (see useMetadata). Used to lay the create/edit modal out the way the
   // console's New/Edit dialog does: the object's field groups, its listed
@@ -205,19 +224,26 @@ export function useActionModal(dataSource?: any) {
   // layout needs, and an action is when it is needed.
   const metadata = useMetadata();
   const { getItem, ensureType } = metadata;
-  // The object form's title when the descriptor names none (below).
-  const { t, direction, language } = useObjectTranslation();
-  const { objectLabel } = useObjectLabel();
+  const { language } = useObjectTranslation();
 
-  // What had the focus when the bottom drawer opened (below).
-  const drawerOpener = useRef<Element | null>(null);
-
-  const close = useCallback((r: ActionResult) => {
-    setState((s) => {
-      s?.resolve(r);
-      return null;
-    });
+  const keep = useCallback((next: readonly OpenWindow[]) => {
+    openNow.current = next;
+    setWindows(next);
   }, []);
+
+  const closeWindow = useCallback((id: number, r: ActionResult) => {
+    const closing = openNow.current.find((w) => w.id === id);
+    if (!closing) return;
+    drawn.current.delete(id);
+    keep(openNow.current.filter((w) => w !== closing));
+    closing.resolve(r);
+  }, [keep]);
+
+  /** Closes the top window. */
+  const close = useCallback((r: ActionResult) => {
+    const top = openNow.current[openNow.current.length - 1];
+    if (top) closeWindow(top.id, r);
+  }, [closeWindow]);
 
   /**
    * Turn whatever the ActionRunner handed us into a descriptor this hook can
@@ -304,6 +330,7 @@ export function useActionModal(dataSource?: any) {
   // (objectstack#43695).
   const modalHandler = useCallback(
     async (schema: any, context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
+      const atPress = openNow.current.filter((w) => drawn.current.has(w.id));
       const d = await resolveModalTarget(schema, servedPackageId(action));
       if (!d) {
         const name = normalizeModalSchema(schema).targetName;
@@ -319,165 +346,274 @@ export function useActionModal(dataSource?: any) {
         await ensureType('object');
       }
       return new Promise<ActionResult>((resolve) => {
-        setState({ d, from: actionRecordOf(context), resolve });
+        // The new window goes over those that were on the page at the press. A
+        // page opened from a page takes its place, as it always did. Any other
+        // window came from a second press of the same control, and the last
+        // press wins.
+        const below = openNow.current.filter((w) => atPress.includes(w));
+        const under = below[below.length - 1];
+        if (under && !isObjectForm(under.d) && !isObjectForm(d)) below.pop();
+        const replaced = openNow.current.filter((w) => !below.includes(w));
+        // The place keeps its id, so its dialog changes shape and still returns
+        // focus to the first one's opener (objectstack#44279).
+        const id = replaced[0]?.id ?? (lastId.current += 1);
+        const over = replaced[0]?.over
+          ?? (isObjectForm(d) && document.querySelector('[role="dialog"][data-state="open"]') !== null);
+        keep([...below, { id, d, from: actionRecordOf(context), over, resolve }]);
+        for (const w of replaced) w.resolve({ success: false });
       });
     },
-    [resolveModalTarget, ensureType],
+    [resolveModalTarget, ensureType, keep],
   );
+
+  // Each window returns focus by itself (`ActionModalWindow`). This one opens
+  // nothing: it has the helper listen from the start, so the first window too
+  // knows which control was pressed.
+  useActionDialogReturnFocus(false);
+
+  const modalElement: React.ReactNode = windows.length === 0 ? null : windows.map((shown) => (
+    <ActionModalWindow
+      key={shown.id}
+      descriptor={shown.d}
+      from={shown.from}
+      over={shown.over}
+      dataSource={dataSource}
+      metadata={metadata}
+      onClose={(r) => closeWindow(shown.id, r)}
+      onDrawn={() => { drawn.current.add(shown.id); }}
+    />
+  ));
+
+  return { modalHandler, modalElement, closeModal: close, resolveModalTarget };
+}
+
+/** The windows a history entry stands for, in its state: the ids, the top one last. */
+const ENTRY_WINDOWS = '__osOpenWindows';
+let lastEntryId = 0;
+/** A window closed by itself and its entry is being left: the browser says so later. */
+let leavingEntry = false;
+
+function entryWindows(): readonly number[] {
+  const held = (window.history.state as Record<string, unknown> | null)?.[ENTRY_WINDOWS];
+  return Array.isArray(held) ? held : [];
+}
+
+/**
+ * Back closes the top window alone (objectstack#47884). The page's own record
+ * form has a history entry (`?form=new`), and a window over it had none: Back
+ * closed the form below it. So a record form that opened over another dialog
+ * holds an entry too. One with nothing below it holds none, as before.
+ *
+ * The entry has the address and the router's own state of the one it goes over,
+ * so to the router nothing moved, and the page is not drawn again for it.
+ */
+function useBackClosesWindow(over: boolean, close: () => void): void {
+  const latest = useRef(close);
+  useEffect(() => { latest.current = close; });
+  useEffect(() => {
+    if (!over) return;
+    // Above the ids a reload left in this entry too: `history.state` outlives the page.
+    const id = (lastEntryId = Math.max(lastEntryId, ...entryWindows()) + 1);
+    const onPopState = () => {
+      if (!entryWindows().includes(id)) latest.current();
+    };
+    const hold = () => {
+      window.history.pushState({ ...window.history.state, [ENTRY_WINDOWS]: [...entryWindows(), id] }, '');
+      window.addEventListener('popstate', onPopState);
+    };
+    if (leavingEntry) window.addEventListener('popstate', hold, { once: true });
+    else hold();
+    return () => {
+      window.removeEventListener('popstate', hold);
+      window.removeEventListener('popstate', onPopState);
+      // Closed by Back, or the page moved on: the entry is not the current one.
+      const held = entryWindows();
+      if (held[held.length - 1] !== id) return;
+      leavingEntry = true;
+      window.addEventListener('popstate', () => { leavingEntry = false; }, { once: true, capture: true });
+      window.history.back();
+    };
+  }, [over]);
+}
+
+/** Says that the window it is drawn with is on the page. */
+function Drawn({ onDrawn }: { onDrawn: () => void }) {
+  // Once, as the window appears: what it reports is kept by the window's id.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { onDrawn(); }, []);
+  return null;
+}
+
+/** The container of one open window, by its `placement`, and what is in it. */
+function ActionModalWindow({ descriptor: d, from, over, dataSource, metadata, onClose: close, onDrawn }: {
+  descriptor: ModalDescriptor;
+  from: ActionRecord | null;
+  over: boolean;
+  dataSource?: any;
+  metadata: ReturnType<typeof useMetadata>;
+  onClose: (r: ActionResult) => void;
+  onDrawn: () => void;
+}) {
+  // The object form's title when the descriptor names none (below).
+  const { t, direction } = useObjectTranslation();
+  const { objectLabel } = useObjectLabel();
+
+  // What had the focus when the bottom drawer opened (below).
+  const drawerOpener = useRef<Element | null>(null);
 
   // The `Sheet` and the `Dialog` below open from the runner, with no trigger, so
   // focus returns to the control that started the action (see the helper).
-  const returnFocus = useActionDialogReturnFocus(state !== null);
+  const returnFocus = useActionDialogReturnFocus(true);
 
-  let modalElement: React.ReactNode = null;
-  if (state) {
-    const d = state.d;
-    const onOpenChange = (open: boolean) => {
-      if (!open) close({ success: false });
-    };
+  const onOpenChange = (open: boolean) => {
+    if (!open) close({ success: false });
+  };
+  useBackClosesWindow(over, () => close({ success: false }));
 
-    if (d.objectName && !d.content) {
-      // objectstack-ai/objectstack#36425 — unless the action descriptor passed
-      // its own field list, the modal is laid out as the global New/Edit
-      // dialog in AppContent lays it out, so an action-opened form matches:
-      // the object's listed fields (a create leaves out a `showOnCreate:
-      // false` field), arranged by its field groups, with the child
-      // collections its field groups place. No internal form view is read.
-      const formMode = (d.mode as 'create' | 'view' | 'edit') || 'create';
-      const objectDef = metadata.objects.find((o: any) => o?.name === d.objectName);
-      const flow = formMode === 'create' ? 'create' : 'edit';
-      const subforms = recordFormSubforms(objectDef);
-      const viewLayout = (d.fields || (d as any).sections || !objectDef)
-        ? {}
-        : {
-          fields: recordFormFieldNames(objectDef.fields, flow),
-          ...(subforms ? { subforms } : {}),
-        };
-      // A create form is titled by its object, the way the console's own
-      // New dialog is (`form.createTitle`). The lookup field's inline "create
-      // the referenced record" hands a descriptor with no title, and its
-      // dialog opened straight onto the first section's heading.
-      const title = d.title
-        ?? (formMode === 'create' && objectDef
-          ? t('form.createTitle', {
-            defaultValue: 'Create {{object}}',
-            object: objectLabel({ name: objectDef.name, label: objectDef.label ?? objectDef.name }),
-          })
-          : undefined);
+  let modalElement: React.ReactNode;
+  if (isObjectForm(d)) {
+    // objectstack-ai/objectstack#36425 — unless the action descriptor passed
+    // its own field list, the modal is laid out as the global New/Edit
+    // dialog in AppContent lays it out, so an action-opened form matches:
+    // the object's listed fields (a create leaves out a `showOnCreate:
+    // false` field), arranged by its field groups, with the child
+    // collections its field groups place. No internal form view is read.
+    const formMode = (d.mode as 'create' | 'view' | 'edit') || 'create';
+    const objectDef = metadata.objects.find((o: any) => o?.name === d.objectName);
+    const flow = formMode === 'create' ? 'create' : 'edit';
+    const subforms = recordFormSubforms(objectDef);
+    const viewLayout = (d.fields || (d as any).sections || !objectDef)
+      ? {}
+      : {
+        fields: recordFormFieldNames(objectDef.fields, flow),
+        ...(subforms ? { subforms } : {}),
+      };
+    // A create form is titled by its object, the way the console's own
+    // New dialog is (`form.createTitle`). The lookup field's inline "create
+    // the referenced record" hands a descriptor with no title, and its
+    // dialog opened straight onto the first section's heading.
+    const title = d.title
+      ?? (formMode === 'create' && objectDef
+        ? t('form.createTitle', {
+          defaultValue: 'Create {{object}}',
+          object: objectLabel({ name: objectDef.name, label: objectDef.label ?? objectDef.name }),
+        })
+        : undefined);
+    modalElement = (
+      <LazyModalForm
+        schema={{
+          type: 'object-form',
+          formType: 'modal',
+          objectName: d.objectName,
+          mode: formMode,
+          recordId: d.recordId,
+          ...(formMode === 'create' && d.initialValues ? { initialValues: d.initialValues } : {}),
+          title,
+          description: d.description,
+          fields: d.fields,
+          ...viewLayout,
+          modalSize: d.size,
+          open: true,
+          onOpenChange,
+          onSuccess: (data: any) => close({ success: true, reload: true, data }),
+          onCancel: () => close({ success: false }),
+          showSubmit: true,
+          showCancel: true,
+        }}
+        dataSource={dataSource}
+        // The definition this host already holds, so the dialog opens at its
+        // final width (objectstack#42904).
+        objectDef={objectDef}
+      >
+        <Drawn onDrawn={onDrawn} />
+      </LazyModalForm>
+    );
+  } else {
+    const placement: Placement = d.placement || 'center';
+    // The container that draws `d.title` below says so to the page in it, which
+    // then draws none; with no title the page draws its own, whatever the page
+    // behind was told (objectstack#45856).
+    const body = d.content ? (
+      <PageTitleHostContext.Provider value={Boolean(d.title)}>
+        <SchemaRenderer schema={d.content} />
+      </PageTitleHostContext.Provider>
+    ) : d.description ? (
+      <p className="text-sm text-muted-foreground">{d.description}</p>
+    ) : null;
+
+    if (placement === 'side') {
       modalElement = (
-        <LazyModalForm
-          schema={{
-            type: 'object-form',
-            formType: 'modal',
-            objectName: d.objectName,
-            mode: formMode,
-            recordId: d.recordId,
-            ...(formMode === 'create' && d.initialValues ? { initialValues: d.initialValues } : {}),
-            title,
-            description: d.description,
-            fields: d.fields,
-            ...viewLayout,
-            modalSize: d.size,
-            open: true,
-            onOpenChange,
-            onSuccess: (data: any) => close({ success: true, reload: true, data }),
-            onCancel: () => close({ success: false }),
-            showSubmit: true,
-            showCancel: true,
-          }}
-          dataSource={dataSource}
-          // The definition this host already holds, so the dialog opens at its
-          // final width (objectstack#42904).
-          objectDef={objectDef}
-        />
+        <Sheet open onOpenChange={onOpenChange}>
+          <SheetContent
+            ref={returnFocus.contentRef}
+            onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+            side={direction === 'rtl' && d.side ? OTHER_SIDE[d.side] : d.side || 'right'}
+            className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
+          >
+            {d.title && (
+              <SheetHeader>
+                <SheetTitle>{d.title}</SheetTitle>
+                {d.description && <SheetDescription>{d.description}</SheetDescription>}
+              </SheetHeader>
+            )}
+            <div className="py-3">{body}</div>
+          </SheetContent>
+        </Sheet>
+      );
+    } else if (placement === 'bottom') {
+      modalElement = (
+        <Drawer open onOpenChange={onOpenChange}>
+          {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
+              take no focus, so its own element takes it, not a field that would
+              raise a phone's keyboard, and it goes back on close to where it was. */}
+          <DrawerContent
+            className="outline-none"
+            onOpenAutoFocus={(event) => {
+              drawerOpener.current = document.activeElement;
+              (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
+            }}
+          >
+            {d.title && (
+              <DrawerHeader>
+                <DrawerTitle>{d.title}</DrawerTitle>
+                {d.description && <DrawerDescription>{d.description}</DrawerDescription>}
+              </DrawerHeader>
+            )}
+            <div className="max-h-[75vh] overflow-y-auto px-4 pb-6">{body}</div>
+          </DrawerContent>
+        </Drawer>
       );
     } else {
-      const placement: Placement = d.placement || 'center';
-      // The container that draws `d.title` below says so to the page in it, which
-      // then draws none; with no title the page draws its own, whatever the page
-      // behind was told (objectstack#45856).
-      const body = d.content ? (
-        <PageTitleHostContext.Provider value={Boolean(d.title)}>
-          <SchemaRenderer schema={d.content} />
-        </PageTitleHostContext.Provider>
-      ) : d.description ? (
-        <p className="text-sm text-muted-foreground">{d.description}</p>
-      ) : null;
-
-      if (placement === 'side') {
-        modalElement = (
-          <Sheet open onOpenChange={onOpenChange}>
-            <SheetContent
-              ref={returnFocus.contentRef}
-              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-              side={direction === 'rtl' && d.side ? OTHER_SIDE[d.side] : d.side || 'right'}
-              className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
-            >
-              {d.title && (
-                <SheetHeader>
-                  <SheetTitle>{d.title}</SheetTitle>
-                  {d.description && <SheetDescription>{d.description}</SheetDescription>}
-                </SheetHeader>
-              )}
-              <div className="py-3">{body}</div>
-            </SheetContent>
-          </Sheet>
-        );
-      } else if (placement === 'bottom') {
-        modalElement = (
-          <Drawer open onOpenChange={onOpenChange}>
-            {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
-                take no focus, so its own element takes it, not a field that would
-                raise a phone's keyboard, and it goes back on close to where it was. */}
-            <DrawerContent
-              className="outline-none"
-              onOpenAutoFocus={(event) => {
-                drawerOpener.current = document.activeElement;
-                (event.currentTarget as HTMLElement).focus({ preventScroll: true });
-              }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
-              }}
-            >
-              {d.title && (
-                <DrawerHeader>
-                  <DrawerTitle>{d.title}</DrawerTitle>
-                  {d.description && <DrawerDescription>{d.description}</DrawerDescription>}
-                </DrawerHeader>
-              )}
-              <div className="max-h-[75vh] overflow-y-auto px-4 pb-6">{body}</div>
-            </DrawerContent>
-          </Drawer>
-        );
-      } else {
-        modalElement = (
-          <Dialog open onOpenChange={onOpenChange}>
-            <DialogContent
-              ref={returnFocus.contentRef}
-              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-              className={cn(
-                placement === 'fullscreen'
-                  ? 'h-[95vh] w-full max-w-[98vw] overflow-y-auto'
-                  : SIZE_CLASS[d.size || 'default'],
-              )}
-            >
-              {d.title && (
-                <DialogHeader>
-                  <DialogTitle>{d.title}</DialogTitle>
-                  {d.description && <DialogDescription>{d.description}</DialogDescription>}
-                </DialogHeader>
-              )}
-              <div>{body}</div>
-              {!d.content && (
-                <div className="flex justify-end">
-                  <Button onClick={() => close({ success: true })}>OK</Button>
-                </div>
-              )}
-            </DialogContent>
-          </Dialog>
-        );
-      }
+      modalElement = (
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent
+            ref={returnFocus.contentRef}
+            onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+            className={cn(
+              placement === 'fullscreen'
+                ? 'h-[95vh] w-full max-w-[98vw] overflow-y-auto'
+                : SIZE_CLASS[d.size || 'default'],
+            )}
+          >
+            {d.title && (
+              <DialogHeader>
+                <DialogTitle>{d.title}</DialogTitle>
+                {d.description && <DialogDescription>{d.description}</DialogDescription>}
+              </DialogHeader>
+            )}
+            <div>{body}</div>
+            {!d.content && (
+              <div className="flex justify-end">
+                <Button onClick={() => close({ success: true })}>OK</Button>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      );
     }
   }
 
@@ -485,13 +621,10 @@ export function useActionModal(dataSource?: any) {
   // host's record bar (objectstack#43736): with no bar it draws its own row.
   // The page reads the record it was opened from here, not off the address
   // (objectstack#45410).
-  if (state && modalElement) {
-    modalElement = (
-      <ActionRecordProvider record={state.from}>
-        <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
-      </ActionRecordProvider>
-    );
-  }
-
-  return { modalHandler, modalElement, closeModal: close, resolveModalTarget };
+  return (
+    <ActionRecordProvider record={from}>
+      <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+      {!isObjectForm(d) && <Drawn onDrawn={onDrawn} />}
+    </ActionRecordProvider>
+  );
 }
