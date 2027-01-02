@@ -406,3 +406,23 @@ describe('uniqueViolationIndex: the name of the index, where the database states
         expect(uniqueViolationIndex(undefined)).toBeUndefined();
     });
 });
+
+describe('[#48444] a statement\'s own words are not a violation', () => {
+    const UPSERT = "insert into `t` (`no`) values ('a') on duplicate key update `no` = `no`";
+
+    it('a MySQL upsert refused for another reason', () => {
+        for (const diagnostic of ["Data too long for column 'no' at row 1", 'Deadlock found when trying to get lock; try restarting transaction']) {
+            expect(isUniqueViolationError(`${UPSERT} - ${diagnostic}`)).toBe(false);
+            expect(isUniqueViolationError({ message: 'refused', cause: new Error(`${UPSERT} - ${diagnostic}`) })).toBe(false);
+        }
+    });
+
+    it('control: a MySQL upsert that did break a unique key, on its text alone', () => {
+        expect(isUniqueViolationError(`${UPSERT} - Duplicate entry 'a' for key 't.uniq_t_no'`)).toBe(true);
+    });
+
+    it('a lost lock, whatever the row it was writing says', () => {
+        const cause = Object.assign(new Error("insert into `t` (`title`) values ('Duplicate entry') - deadlock detected"), { code: '40P01' });
+        expect(isUniqueViolationError(Object.assign(new Error('lost'), { code: 'LOCK_CONFLICT', status: 409, cause }))).toBe(false);
+    });
+});

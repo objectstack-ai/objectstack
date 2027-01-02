@@ -153,7 +153,9 @@ interface UniqueViolationSignature {
  *  - `unique violation` — inherited verbatim from the same limb (SQLSTATE
  *    23505's condition name, which some transports render as prose).
  *  - `duplicate key` — Postgres' `duplicate key value violates ...`
- *    (from `service-messaging` and `driver-sql`).
+ *    (from `service-messaging` and `driver-sql`). ⛔ Not `duplicate key update`
+ *    ([#48444]): that is MySQL's upsert clause, which knex writes before the
+ *    diagnostic of EVERY error such a statement meets, a deadlock included.
  *  - `duplicate entry` — MySQL's `Duplicate entry 'x' for key 'i'`
  *    (from `service-messaging` and `driver-sql`). **This is the limb whose
  *    absence made every MySQL conflict a 500.**
@@ -216,8 +218,16 @@ interface UniqueViolationSignature {
 const UNIQUE_VIOLATION: UniqueViolationSignature = {
     codes: new Set(['23505', 'ER_DUP_ENTRY', 'SQLITE_CONSTRAINT_UNIQUE', 'ORA-00001', 'UNIQUE_VIOLATION']),
     errnos: new Set([1062]),
-    message: /unique constraint failed|violates unique constraint|unique violation|duplicate key|duplicate entry/i,
+    message: /unique constraint failed|violates unique constraint|unique violation|duplicate key(?! update)|duplicate entry/i,
 };
+
+/**
+ * [#48444] The platform's code for a statement that lost to another transaction
+ * (a deadlock, a lock that was not free in time). The driver's refusal keeps the
+ * dialect's error as its `cause`, whose message starts with the statement and its
+ * values, so the `message` limb would be read on the row's own text.
+ */
+const LOCK_CONFLICT = 'LOCK_CONFLICT';
 
 /** How far to follow an `error.cause` chain — drivers wrap, but not deeply. */
 const MAX_CAUSE_DEPTH = 4;
@@ -257,6 +267,7 @@ function matchesUniqueViolation(error: unknown, depth: number): boolean {
 
     const err = error as { code?: unknown; errno?: unknown; message?: unknown; cause?: unknown };
 
+    if (err.code === LOCK_CONFLICT) return false;
     if (typeof err.code === 'string' && UNIQUE_VIOLATION.codes.has(err.code)) return true;
     // Postgres drivers hand SQLSTATE back as a string; a numeric `code` is
     // MySQL's errno wearing the other field's name, so it is judged as one.
