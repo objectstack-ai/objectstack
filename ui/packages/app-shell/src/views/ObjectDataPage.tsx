@@ -53,7 +53,8 @@ import {
 import { Database, Lock, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMetadataError } from '@object-ui/data-objectstack';
-import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
+import { countryFieldText } from '@object-ui/fields';
+import { useDisplayLocale, useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions, useFieldPermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { optionDisplayLabel, parentRelationshipFieldDef, resolveAffordance, resolveFilterPlaceholders, type SchemaLike } from '@object-ui/core';
@@ -356,6 +357,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const createApp = useRuntimeCreateApp();
   const metadataLocale = useMetadataLocale();
   const { objectLabel, objectPluralLabel, fieldLabel, translateOptions } = useObjectLabel();
+  const displayLocale = useDisplayLocale();
   const navigate = useNavigate();
   // The router's root href, basename included (`documentHref`).
   const routerRootHref = useHref('/');
@@ -578,6 +580,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   //   translated at this seam like the operator labels;
   // - a lookup id as the name of the record it points at (above), the raw id
   //   while that read is in flight, fails or names nothing;
+  // - a country code as the country's name;
   // - a value of a field that declares `options` as its option's translated
   //   label: `translateOptions` over the declared list, then the matched
   //   option's label (objectstack#37259).
@@ -588,6 +591,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     const raw = String(value);
     const recordName = lookupNameOf(field, raw);
     if (recordName) return recordName;
+    const country = countryFieldText(objectDef?.fields?.[field], raw, displayLocale);
+    if (country) return country;
     const options = objectDef?.fields?.[field]?.options;
     if (!objectDef || !Array.isArray(options) || options.length === 0) return raw;
     const option = translateOptions(objectDef.name, field, options).find(

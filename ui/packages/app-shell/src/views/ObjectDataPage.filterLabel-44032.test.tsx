@@ -76,6 +76,7 @@ const OBJECTS = [
       f_checkboxes: { type: 'checkboxes', label: 'Checkboxes', options: [{ value: 'email', label: 'Email' }] },
       f_map: { type: 'text', label: { en: 'Mapped', 'zh-CN': '映射' } },
       f_bare: { type: 'text' },
+      f_country: { type: 'text', label: 'Country', valueDomain: 'iso_3166_alpha2' },
       f_blank: { type: 'text', label: '' },
       account: { type: 'lookup', label: 'Account', reference: 'showcase_account' },
     },
@@ -183,5 +184,18 @@ describe('the remove button of a filter tag names the field as the tag does (obj
     expect(screen.getByRole('button', { name })).toBe(
       screen.getByTestId(`object-data-remove-filter-${field}`),
     );
+  });
+});
+
+describe('a URL filter chip on a country code field (objectstack#48012)', () => {
+  it.each([
+    ['en', 'FR', 'France'],
+    ['zh-Hans', 'FR', '法国'],
+    ['en', 'ZZ', 'ZZ'],
+  ])('in %s, %s reads %s', (language, value, expected) => {
+    renderAt(language, `filter[f_country]=${value}`);
+    const remove = screen.getByTestId('object-data-remove-filter-f_country');
+    expect(remove.parentElement?.textContent).toContain(expected);
+    if (expected !== value) expect(remove.parentElement?.textContent).not.toContain(value);
   });
 });

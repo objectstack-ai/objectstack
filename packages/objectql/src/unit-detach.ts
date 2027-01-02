@@ -70,6 +70,7 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { runWithoutLockWaitLimit, type TurnRun } from '@objectstack/core';
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
+import { outsideEveryRide } from './unit-rollback.js';
 import { drainRuns, leaveForLastRow, turnRunOf, type RunDispatch } from './unit-row-runs.js';
 export type { RunDispatch } from './unit-row-runs.js';
 
@@ -145,7 +146,8 @@ export function runOutsideOpenUnits<T>(
   for (const around of handlesAround(txStore)) handles.add(around);
   if (threaded != null) handles.add(threaded);
   // Nobody waits for this work, so the time limit of whoever started it is not its own.
-  const run = () => runWithoutLockWaitLimit(() => detachedHandles.run(handles, body));
+  // [#48296] Nor is it part of the write it was started in, whatever becomes of that write's unit.
+  const run = () => outsideEveryRide(() => runWithoutLockWaitLimit(() => detachedHandles.run(handles, body)));
   return typeof txStore?.exit === 'function' ? txStore.exit(run) : run();
 }
 
