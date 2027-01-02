@@ -161,6 +161,12 @@ export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED_EXPLANATION: RuleExplanation 
       'dataset with a dimension over the code and one over the category. Not judged: an aggregate the page computes ' +
       'when it runs, a chart with a `{...spread}`, `data` or a `dataset`, a field reached by a path, and an object ' +
       'another package defines. A page saved on a server is not judged for it.',
+    'A page\'s `object-chart`, `object-metric` and `element:number` blocks send the same query, so they are refused ' +
+      'the same way, by the three commands and when the page is saved or published. An `object-metric` and an ' +
+      '`element:number` draw one figure, so for one total aggregate the home field, and for one per currency use an ' +
+      '`object-chart` grouped by the code. Not judged: a chart with a `dataset` or rows of its own, a field reached ' +
+      'by a path, and an object another package defines.',
+    'A formula field is computed on read and no server totals it, grouped or not: store the amount first.',
   ],
 };
 

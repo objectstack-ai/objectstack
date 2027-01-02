@@ -1025,6 +1025,10 @@ export {
 } from './validate-page-grid-column-conditions.js';
 export type { PageGridColumnConditionFinding } from './validate-page-grid-column-conditions.js';
 
+// #47978 — a page block that totals amounts in different currencies or quantities in different units.
+export { validatePageRecordModeTotals } from './validate-page-record-mode-totals.js';
+export type { PageRecordModeTotalFinding } from './validate-page-record-mode-totals.js';
+
 export {
   validateChartBindings,
   CHART_DIMENSION_UNKNOWN,
