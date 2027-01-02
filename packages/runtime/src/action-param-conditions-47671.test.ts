@@ -6,6 +6,8 @@
  * values the call carries, by the rule the console's dialogs use.
  */
 
+// Paid at collection: the source under test reaches it from inside a function.
+import '@objectstack/metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enforceActionParams, summarizeActionParams, type ActionExecutionDeps } from './action-execution.js';
 
