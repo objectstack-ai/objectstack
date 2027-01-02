@@ -302,7 +302,7 @@ const pushChannelListeners = new Set<() => void>();
  * `useSyncExternalStore`; the first one in starts the fetch and the poll, the
  * last one out stops it.
  */
-class SharedFeed<T> {
+export class SharedFeed<T> {
   /**
    * The published snapshot. Cached as ONE object and replaced only when the
    * value or the status actually changes: `useSyncExternalStore` re-renders in
@@ -852,7 +852,7 @@ export function __resetFirstPaint(): void {
  * (objectui#12980): until then the key is withheld, so the consumer is handed
  * the `idle` snapshot.
  */
-function useSharedFeed<T>(
+export function useSharedFeed<T>(
   feed: SharedFeed<T>,
   ownKey: string | null,
   runner: FeedRunner<T>,
@@ -883,7 +883,7 @@ function useSharedFeed<T>(
  * one language are not the answer in another. The store outlives the console's
  * language remount, so the key is what makes a switch read again.
  */
-function languageKey(key: string, language: string): string {
+export function languageKey(key: string, language: string): string {
   return `${key}@${language}`;
 }
 
@@ -1072,6 +1072,37 @@ export function useSharedPendingApprovalRequests(options: { enabled?: boolean } 
   });
 }
 
+/** A request as the approvals service serves it, in the shape Home's rows draw. */
+function pendingApprovalRequestOf(id: string, row: Record<string, unknown>): PendingApprovalRequest {
+  return {
+    id,
+    processLabel: str(row.process_label),
+    recordTitle: str(row.record_title),
+    submitterName: str(row.submitter_name),
+    processName: str(row.process_name),
+    createdAt: str(row.created_at),
+    organizationName: str(row.organization_name),
+    row,
+  };
+}
+
+/** One request by id from the approvals service, or `null` when it cannot be read (objectstack#47919). */
+export async function fetchApprovalRequest(id: string): Promise<PendingApprovalRequest | null> {
+  const serverUrl = (import.meta.env?.VITE_SERVER_URL || '').replace(/\/$/, '');
+  try {
+    const res = await authFetch(`${serverUrl}/api/v1/approvals/requests/${encodeURIComponent(id)}`, {
+      credentials: 'include',
+      headers: bearerAuthHeaders(),
+    });
+    if (!res.ok) return null;
+    // This door answers the row itself, not a `{ data }` envelope.
+    const row = await res.json();
+    return row && typeof row === 'object' ? pendingApprovalRequestOf(id, row as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One read of the pending approvals: the page, or why there is none. */
 export type PendingApprovalPageAnswer =
   | { status: 'ok'; page: PendingApprovalPage }
@@ -1123,16 +1154,7 @@ export async function fetchPendingApprovalPage(
     const id = String(row.id);
     if (seen.has(id)) continue;
     seen.add(id);
-    requests.push({
-      id,
-      processLabel: str(row.process_label),
-      recordTitle: str(row.record_title),
-      submitterName: str(row.submitter_name),
-      processName: str(row.process_name),
-      createdAt: str(row.created_at),
-      organizationName: str(row.organization_name),
-      row,
-    });
+    requests.push(pendingApprovalRequestOf(id, row));
   }
   return { status: 'ok', page: { requests, total } };
 }
@@ -1150,7 +1172,7 @@ const activityFeed = new SharedFeed<ActivityItem[]>(NO_ACTIVITIES, 0);
  */
 const adapterKeys = new WeakMap<object, string>();
 let adapterSeq = 0;
-function adapterKey(adapter: unknown): string | null {
+export function adapterKey(adapter: unknown): string | null {
   if (!adapter || typeof adapter !== 'object') return null;
   let key = adapterKeys.get(adapter as object);
   if (!key) {

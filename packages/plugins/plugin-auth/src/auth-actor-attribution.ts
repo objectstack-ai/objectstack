@@ -62,6 +62,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { agentForwardPerformedBy } from './agent-forward-identity-view.js';
 import { scimRequestConnectionId, scimServicePrincipal } from './scim-connection-service.js';
+import { actingDirectorySync } from './directory-sync-actor.js';
 
 /**
  * The human a better-auth write is credited to, as the session names them.
@@ -228,6 +229,9 @@ export async function authSystemWriteContext(): Promise<{
   if (scimConnectionId !== undefined) {
     return { isSystem: true, actor: scimServicePrincipal(scimConnectionId) };
   }
+  // [ADR-0166 D8 rule 9] A directory sync acts as a service name with no user.
+  const directorySync = actingDirectorySync();
+  if (directorySync !== undefined) return { isSystem: true, actor: directorySync };
   const actor = await resolveAttributedActor();
   const attributedUserId = actor?.userId;
   // An impersonation session's write is credited to the impersonated user

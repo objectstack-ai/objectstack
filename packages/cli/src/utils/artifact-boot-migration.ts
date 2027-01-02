@@ -77,10 +77,23 @@
  *     first: the change is to be applied once the app loads or is uninstalled.
  *   - What only the second reading finds (an installed app's own tables, or
  *     what it asks of the artifact's) is not the artifact's drift.
+ *
+ * ## [#46638] Another: the changes saved in Studio
+ *
+ * A field added in Studio is declared by its saved record alone. While a saved
+ * object or object extension could not be read, a proposed drop is not judged, as
+ * above: the gate names the record and the boot goes on. Another destructive
+ * change refuses still, and the refusal says to settle the record first, because
+ * `os migrate apply --allow-destructive` refuses until then
+ * (`saved-changes-reading.ts`). The columns of a saved record that is not in
+ * effect are kept by that command, so they refuse nothing here either
+ * (`saved-field-columns.ts`).
  */
 
 import chalk from 'chalk';
 import type { ManagedDriftEntry } from '@objectstack/driver-sql';
+import { savedChangesOf, unreadSavedChanges } from './saved-changes-reading.js';
+import { keepUnservedFields, keptSavedFieldsLine } from './saved-field-columns.js';
 import type { SqlDriverLike } from './schema-migrate.js';
 import { columnsOfInstalledApps, INSTALL_DOOR_PLUGIN, judgeDrops, proposesDrop, type HostInstallDoor } from './served-drift-report.js';
 
@@ -115,6 +128,7 @@ export function formatDestructiveDriftRefusal(
     destructive: ManagedDriftEntry[],
     artifactDisplay: string,
     installedApps?: { notLoaded: string[] },
+    unread: { what: string; fix: string } | null = null,
 ): string {
     const notLoaded = installedApps?.notLoaded ?? [];
     return [
@@ -136,8 +150,16 @@ export function formatDestructiveDriftRefusal(
             chalk.dim('     uninstall it. To do so, start this runtime on the artifact it ran before.'),
             chalk.dim('     An install record that cannot be read is repaired, or removed.'),
             '',
-            chalk.dim('     Only then, with a backup taken first:'),
-        ] : [chalk.dim('     Resolve deliberately, with a backup taken first:')]),
+        ] : []),
+        // [#46638] …nor while a saved change is unread: the command refuses then.
+        ...(unread !== null ? [
+            chalk.yellow(`     At this start ${unread.what}.`),
+            chalk.dim(`     Settle that first. ${unread.fix}`),
+            '',
+        ] : []),
+        chalk.dim(notLoaded.length > 0 || unread !== null
+            ? '     Only then, with a backup taken first:'
+            : '     Resolve deliberately, with a backup taken first:'),
         chalk.dim('       os migrate plan                          # review'),
         chalk.dim('       os migrate apply --allow-destructive     # apply'),
         ...(installedApps ? [
@@ -231,7 +253,9 @@ function reportIndexTheSyncPutOff(driver: SqlDriverLike, drift: ManagedDriftEntr
 async function decide(
     driver: SqlDriverLike,
     drift: ManagedDriftEntry[],
-    opts: { artifactDisplay: string; installedApps?: { notLoaded: string[] }; info: Say; warn: Say },
+    opts: {
+        artifactDisplay: string; installedApps?: { notLoaded: string[] }; unread?: { what: string; fix: string } | null; info: Say; warn: Say;
+    },
 ): Promise<ArtifactBootMigrationVerdict> {
     const destructive = drift.filter((d) => d.category === 'destructive');
     const safe = drift.filter((d) => d.category !== 'destructive');
@@ -268,7 +292,7 @@ async function decide(
         applied,
         skipped,
         destructive,
-        refusal: formatDestructiveDriftRefusal(destructive, opts.artifactDisplay, opts.installedApps),
+        refusal: formatDestructiveDriftRefusal(destructive, opts.artifactDisplay, opts.installedApps, opts.unread),
     };
 }
 
@@ -312,16 +336,39 @@ export function createArtifactBootMigrationGatePlugin(opts: {
     const { artifactDisplay, installDoor, info, warn } = opts;
     /** The destructive entries the first step left for the second one. */
     let waiting: ManagedDriftEntry[] = [];
+    /** [#46638] What this start could not read of the changes saved in Studio. */
+    let unread: { what: string; fix: string } | null = null;
+
+    /** [#46638] Leave out the drops that the saved changes speak for, or that nobody can judge without them. */
+    const judgedBySavedChanges = async (ctx: any, drift: ManagedDriftEntry[]): Promise<ManagedDriftEntry[]> => {
+        const reading = savedChangesOf(ctx);
+        const { drift: others, kept } = keepUnservedFields(reading, drift);
+        if (kept.length > 0) warn(`  ⚠ ${keptSavedFieldsLine(kept)}`);
+        unread = unreadSavedChanges(reading);
+        if (unread === null) return others;
+        const unjudged = others.filter(proposesDrop);
+        if (unjudged.length > 0) {
+            warn(
+                `  ⚠ Did not judge ${unjudged.length} column(s) and index(es) that nothing read by this start declares, because `
+                + `${unread.what}: ${unjudged.map((d) => (d.op.type === 'drop_index' ? `${d.table}.${d.op.indexName}` : `${d.table}.${d.column}`)).join(', ')}. `
+                + `Nothing was dropped, and the boot continues. ${unread.fix}`,
+            );
+        }
+        // The refusal says when to run the command, so its entries do not name it.
+        const { driftFindingWithoutRemedy } = await import('@objectstack/driver-sql');
+        return others.filter((d) => !proposesDrop(d)).map((d) => (d.category === 'destructive' ? { ...d, message: driftFindingWithoutRemedy(d) } : d));
+    };
 
     const settle = async (driver: SqlDriverLike, drift: ManagedDriftEntry[], installedApps?: { notLoaded: string[] }): Promise<void> => {
-        const verdict = await decide(driver, drift, { artifactDisplay, installedApps, info, warn });
+        const verdict = await decide(driver, drift, { artifactDisplay, installedApps, unread, info, warn });
         if (verdict.ok) return;
         opts.onRefusal(verdict.refusal!);
         throw new Error(
             `Refusing to boot: ${verdict.destructive.length} destructive schema change(s) `
             + `required by the artifact named by OS_ARTIFACT_URL. `
             + (installedApps?.notLoaded.length
-                ? `This start did not load ${installedApps.notLoaded.join(', ')}: settle that first, as described above. `
+                || unread !== null
+                ? `${installedApps?.notLoaded.length ? `This start did not load ${installedApps.notLoaded.join(', ')}` : `At this start ${unread!.what}`}: settle that first, as described above. `
                     + `Then run 'os migrate apply --allow-destructive' deliberately and restart.`
                 : `Run 'os migrate apply --allow-destructive' deliberately, then restart.`),
         );
@@ -334,9 +381,10 @@ export function createArtifactBootMigrationGatePlugin(opts: {
         init: async (ctx: any): Promise<void> => {
             ctx.hook('kernel:ready', async () => {
                 const driver = await opts.driver();
-                const drift = await readDrift(driver, warn);
-                if (!drift) return;
-                reportIndexTheSyncPutOff(driver!, drift, warn);
+                const found = await readDrift(driver, warn);
+                if (!found) return;
+                reportIndexTheSyncPutOff(driver!, found, warn);
+                const drift = await judgedBySavedChanges(ctx, found);
                 const installed = drift.length > 0 ? await columnsOfInstalledApps(ctx, installDoor) : null;
                 if (installed === null) return settle(driver!, drift);
                 const artifacts = drift.filter((d) => !d.column || !installed.get(d.table)?.has(d.column));

@@ -4874,7 +4874,7 @@ export const FormSectionSchema = lazySchema(() => strictObject({
    * `visibleWhen` and `collapse`, and a wizard step has no slot for either.
    */
   group: SectionGroupKeySchema.optional().describe(
-    'Field group key (snake_case) whose members and presentation this section inherits, from the bound object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `description`, `collapsible`, `collapsed`, `visibleWhen`). Not valid on a wizard step. Must name a declared group — checked by reference diagnostics.',
+    'Field group key (snake_case) whose members and presentation this section inherits, from the bound object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `description`, `collapsible`, `collapsed`, `visibleWhen`). Not valid on a wizard step, nor on a public form (one whose `sharing` opens it to anonymous visitors), which lists its `fields` and is refused at publish when a section names a group. Must name a declared group — checked by reference diagnostics.',
   ),
   /**
    * The section's members, enumerated.

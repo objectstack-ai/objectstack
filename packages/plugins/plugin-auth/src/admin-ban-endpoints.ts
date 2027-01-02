@@ -162,6 +162,7 @@ import {
 } from './last-local-credential.js';
 import { writeAdminAudit, type AdminActor, type EndpointResult } from './admin-user-endpoints.js';
 import { applyUserBan, applyUserUnban, type UserBanWriter } from './user-ban-write.js';
+import { runAsBanLiftHand } from './directory-ban-history.js';
 import { endRegistrationsOfARemovedAccount } from './removed-account-registrations.js';
 import { suspendAccountsOfBannedOwner } from './service-account-owner-leaves.js';
 import { isUserBanInForce } from '@objectstack/core';
@@ -292,7 +293,11 @@ export interface BanEnded {
  * mount reaches the vendor's session sweep outside any endpoint path, so it
  * runs that door's arm itself. Never throws.
  */
-async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: AdminActor, userId: string): Promise<BanEnded> {
+export async function endWhatTheBannedAccountRan(
+  deps: Pick<AdminBanEndpointDeps, 'getDataEngine' | 'logger'>,
+  actor: Pick<AdminActor, 'id'> & { servicePrincipal?: boolean },
+  userId: string,
+): Promise<BanEnded> {
   const warn = (message: string): void => deps.logger?.warn(message);
   const engine = deps.getDataEngine();
   if (!engine || typeof engine.find !== 'function') {
@@ -313,6 +318,7 @@ async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: Adm
   const suspension = await suspendAccountsOfBannedOwner(engine, userId);
   const registrations = await endRegistrationsOfARemovedAccount(engine, userId, {
     actorId: actor.id,
+    ...(actor.servicePrincipal ? { servicePrincipal: true } : {}),
     act: 'banning an account',
     warn,
   });
@@ -667,7 +673,9 @@ export async function runAdminUnbanUser(
   const host = await askHost(deps, 'reactivated', target, userId, actor);
   if (isRefused(host)) return hostRefusal(host);
 
-  await applyUserUnban(await banWriterFor(deps, ctx), userId);
+  // By hand, whatever the ban's expiry says (`directory-ban-history.ts`).
+  const writer = await banWriterFor(deps, ctx);
+  await runAsBanLiftHand('administrator', () => applyUserUnban(writer, userId));
   await auditBan(deps, actor, userId, 'user.admin_unbanned', host);
 
   return { status: 200, body: { success: true, data: { userId, banned: false, ...(host ? { host } : {}) } } };

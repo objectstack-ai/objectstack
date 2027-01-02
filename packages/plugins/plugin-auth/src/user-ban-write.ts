@@ -88,7 +88,10 @@ export interface UserBanWriter {
  *    deactivated by the directory, or was banned by an administrator
  *    (`service-account-owner-leaves.ts`);
  *  - `scim_deactivated`: a person the organization's directory (SCIM)
- *    deactivated or deleted (`reconcileScimUserLifecycle`, `auth-manager.ts`).
+ *    deactivated or deleted (`reconcileScimUserLifecycle`, `auth-manager.ts`);
+ *  - `directory_sync_disabled`: a person a directory sync disabled through the
+ *    directory door, because its vendor answered that they have left (ADR-0166
+ *    D8 rule 10, `directory-door.ts`).
  */
 export const USER_BAN_CAUSES = [
   'service_account_suspended',
@@ -96,6 +99,7 @@ export const USER_BAN_CAUSES = [
   'owner_deactivated',
   'owner_banned',
   'scim_deactivated',
+  'directory_sync_disabled',
 ] as const;
 
 export type UserBanCause = (typeof USER_BAN_CAUSES)[number];
@@ -126,6 +130,19 @@ export function isDirectoryDeactivationBan(row: unknown): boolean {
   const reason = r.ban_reason ?? r.banReason;
   if (reason === SCIM_DEACTIVATION_BAN_REASON) return true;
   return storedBanCause(row) === SCIM_DEACTIVATED_BAN_CAUSE && isEmptyValue(reason);
+}
+
+/** The cause a directory sync's disable records (ADR-0166 D8 rule 10). */
+export const DIRECTORY_SYNC_BAN_CAUSE = 'directory_sync_disabled' satisfies UserBanCause;
+
+/**
+ * Is this row's ban the directory sync's own, the only ban that sync lifts?
+ * The cause alone, with no reason beside it: a reason makes it someone else's.
+ */
+export function isDirectorySyncBan(row: unknown): boolean {
+  if (!row || typeof row !== 'object') return false;
+  const r = row as Record<string, unknown>;
+  return storedBanCause(row) === DIRECTORY_SYNC_BAN_CAUSE && isEmptyValue(r.ban_reason ?? r.banReason);
 }
 
 /**
