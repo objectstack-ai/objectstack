@@ -210,6 +210,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "Note"
+          },
+          handOver: {
+            label: "Transfert affiché"
+          },
+          seenApprovers: {
+            label: "Approbateurs affichés"
           }
         }
       },

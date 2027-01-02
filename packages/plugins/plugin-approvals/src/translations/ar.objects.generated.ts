@@ -210,6 +210,12 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "ملاحظة"
+          },
+          handOver: {
+            label: "التسليم المعروض"
+          },
+          seenApprovers: {
+            label: "الموافقون المعروضون"
           }
         }
       },

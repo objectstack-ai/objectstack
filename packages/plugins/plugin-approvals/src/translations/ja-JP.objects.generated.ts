@@ -210,6 +210,12 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "コメント"
+          },
+          handOver: {
+            label: "画面に表示された引き継ぎ"
+          },
+          seenApprovers: {
+            label: "画面に表示された承認者"
           }
         }
       },

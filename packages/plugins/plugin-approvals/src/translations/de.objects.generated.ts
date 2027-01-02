@@ -210,6 +210,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "Notiz"
+          },
+          handOver: {
+            label: "Angezeigte Übergabe"
+          },
+          seenApprovers: {
+            label: "Angezeigte Genehmigende"
           }
         }
       },

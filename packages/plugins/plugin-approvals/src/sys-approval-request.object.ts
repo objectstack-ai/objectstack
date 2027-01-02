@@ -940,6 +940,12 @@ export const SysApprovalRequest = ObjectSchema.create({
           ],
         },
         { name: 'comment', label: 'Comment', type: 'textarea', required: false },
+        // [#48274] Which hand-over the page showed the person, filled in by the
+        // Console and never asked for in the dialog. The action door admits
+        // declared params alone, so they are declared; the reassign route
+        // judges them (`approval-service/stated-hand-over.ts`).
+        { name: 'handOver', label: 'Hand-over shown', type: 'text', required: false, visible: 'false' },
+        { name: 'seenApprovers', label: 'Approvers shown', type: 'tags', required: false, visible: 'false' },
       ],
       visible:
         'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true' +
@@ -954,6 +960,11 @@ export const SysApprovalRequest = ObjectSchema.create({
         requiresConfirmation: true,
         paramHints: {
           to: { description: 'The user id of the person who takes over this approval step.' },
+          handOver: {
+            description: 'Which places are handed over: own_place for the place the user holds as an approver, whole_request for every place still waiting, which only an administrator who holds none may do. Refused when the approvers of the request no longer fit it.',
+            enum: ['own_place', 'whole_request'],
+          },
+          seenApprovers: { description: 'Only with handOver whole_request: the pending_approvers of the request as last read. Refused when they have changed since.' },
         },
       },
     },
