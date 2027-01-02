@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-auth/src/directory-door.ts",
+  "adrs": [
+    "ADR-0166"
+  ],
+  "invariant": "ADR-0166 D8 — a directory sync writes identities through this one in-process door and no other: it is on no HTTP route, never binds a person who already exists, sets no right, and never runs before a platform administrator exists or beside another source that creates people (rules 1 to 4, 7, 12). Every refusal is fail-closed: what cannot be read refuses the act. It disables no platform administrator and no last holder of a local password, writes over no ban that is not its own, disables for \"not found\" only after a day of hold, and restores by itself only within 30 days (rule 10)."
+}

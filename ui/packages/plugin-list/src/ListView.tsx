@@ -83,7 +83,7 @@ import {
   type CalendarWindow,
 } from './calendarWindow';
 import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEffectiveFilter';
-import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites, useSettledSchema } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
@@ -2978,12 +2978,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // week query takes the view filter and the date window, and no term.
   const searchlessViewOnScreen = currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet';
 
-  // The object definition, read from the data source below ("Fetch object
-  // definition"). Declared here because the toolbar's search decision reads it.
-  const [objectDef, setObjectDef] = React.useState<any>(null);
+  // The object definition. Declared here because the toolbar's search decision
+  // reads it; the data fetch below waits until it has settled. Read again in
+  // place when definitions changed on the server (objectstack#48074).
+  const { ready: objectDefLoaded, def: objectDef } = useSettledSchema<any>(schema.objectName ?? '', props.dataSource);
   // objectstack#35702 — the grid draws its resident footer row, which says the record count.
   const [gridDrawsCount, setGridDrawsCount] = React.useState(false);
-  const [objectDefLoaded, setObjectDefLoaded] = React.useState(false);
 
   /**
    * ONE read of the served per-column sortability projection
@@ -3854,19 +3854,41 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // read; it is declared below `perms` (objectui#11984).
 
   // Hidden Fields State (initialized from schema)
+  //
+  // objectstack#48000 — the view hides a column in two places: its
+  // `hiddenFields`, and `hidden: true` on the column itself. Both are the
+  // view's own. What the reader chose is one whole list of hidden names, so a
+  // column missing from it is shown, whatever the column declares. A host that
+  // keeps that choice lays it over the view's in `schema` and hands the view's
+  // own in `viewDefaults`: with no choice it passes one and the same value in
+  // both, so another value is the reader's, also when it names the same
+  // fields (the view hides A and declares B hidden; the reader showed B).
+  const authoredHiddenColumns = React.useMemo(() => authoredHiddenColumnNames(schema.columns), [schema.columns]);
+  const viewOwnHiddenFields = [
+    ...new Set([...((viewDefaults ? viewDefaults.hiddenFields : schema.hiddenFields) || []), ...authoredHiddenColumns]),
+  ];
+  const openHiddenFields =
+    viewDefaults && schema.hiddenFields && schema.hiddenFields !== viewDefaults.hiddenFields
+      ? schema.hiddenFields
+      : viewOwnHiddenFields;
   const [hiddenFields, setHiddenFields] = React.useState<Set<string>>(
-    () => new Set(schema.hiddenFields || [])
+    () => new Set(openHiddenFields)
   );
   // Sync when parent schema changes (e.g. switching between views, reload
   // pulls a saved override). Wrapped in JSON to avoid Set identity churn.
-  const schemaHiddenKey = React.useMemo(
-    () => JSON.stringify(schema.hiddenFields || []),
-    [schema.hiddenFields]
-  );
+  const schemaHiddenKey = JSON.stringify(openHiddenFields);
   React.useEffect(() => {
-    setHiddenFields(new Set(schema.hiddenFields || []));
+    setHiddenFields(new Set(openHiddenFields));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schemaHiddenKey]);
+  // The view's columns as the reader has them: one declared `hidden: true`
+  // loses the mark once it is shown, so the grid draws it and the reads below
+  // fetch what its cell needs. The view's own array, by identity, otherwise.
+  const shownAgainKey = JSON.stringify(authoredHiddenColumns.filter((name) => !hiddenFields.has(name)));
+  const listColumns = React.useMemo(
+    () => columnsShownAgain(schema.columns, JSON.parse(shownAgainKey) as string[]),
+    [schema.columns, shownAgainKey],
+  );
 
   // Setter that also notifies parent for persistence (debounced upstream).
   const updateHiddenFields = React.useCallback(
@@ -4257,38 +4279,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       : `listview-${schema.objectName}-view`;
   }, [schema.objectName, schema.id]);
 
-  // Fetch object definition
-  React.useEffect(() => {
-    let isMounted = true;
-    // Reset loaded flag so data fetch waits for the new schema
-    setObjectDefLoaded(false);
-    setObjectDef(null);
-    const fetchObjectDef = async () => {
-      if (!dataSource || !schema.objectName) {
-        setObjectDefLoaded(true);
-        return;
-      }
-      if (typeof dataSource.getObjectSchema !== 'function') {
-        setObjectDefLoaded(true);
-        return;
-      }
-      try {
-        const def = await dataSource.getObjectSchema(schema.objectName);
-        if (isMounted) {
-          setObjectDef(def);
-        }
-      } catch (err) {
-        console.warn("Failed to fetch object schema for ListView:", err);
-      } finally {
-        if (isMounted) {
-          setObjectDefLoaded(true);
-        }
-      }
-    };
-    fetchObjectDef();
-    return () => { isMounted = false; };
-  }, [schema.objectName, dataSource]);
-
   // Permissions context — must be read before the `$expand` memo below AND
   // before the data-fetch effect, so both can FLS-gate what they ask the server
   // for (preventing it from returning denied fields). Also feeds the column-list
@@ -4390,7 +4380,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // [ADR-0144 D2] A shown amount that follows its parent's currency reads the
     // parent's code off its `master_detail`, so that relation is expanded even
     // when no column shows it (`shownRecordCurrencyReads`).
-    for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
+    for (const read of shownRecordCurrencyReads(listColumns, objectDef?.fields)) {
       if (read.expand) collected.add(read.field);
     }
     // objectstack#41073 — the fields a card may draw beyond the shown
@@ -4451,7 +4441,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     objectDef,
     objectDef?.fields,
     groupingConfig,
-    schema.columns,
+    listColumns,
     schema.kanban,
     schema.calendar,
     schema.gallery,
@@ -5108,7 +5098,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // The amount a board totals on each lane (`summarizeField`) reads its
           // cards' codes too, whether or not a card shows it (objectstack#44733).
           const laneTotalled = [schema.kanban?.summarizeField];
-          for (const columns of [schema.columns, laneTotalled]) {
+          for (const columns of [listColumns, laneTotalled]) {
             for (const read of shownRecordCurrencyReads(columns, objectDef?.fields)) {
               if (!read.expand) addSpeculative(read.field);
             }
@@ -5336,11 +5326,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // the object does not declare is never sent. `ObjectGrid`'s
           // `getSelectFields` carries the same arm for the fetch a grouped
           // grid owns.
-          const hiddenColumns = new Set(
-            (Array.isArray(schema.columns) ? (schema.columns as unknown[]) : [])
-              .filter((c) => !!c && typeof c === 'object' && (c as { hidden?: unknown }).hidden === true)
-              .map((c) => columnIdentity(c)),
-          );
+          const hiddenColumns = new Set(authoredHiddenColumnNames(listColumns));
           const dependsOnDefs = objectDef?.fields as Record<string, { dependsOn?: DependsOnInput } | undefined> | undefined;
           for (const c of cols) {
             if (hiddenColumns.has(c)) continue;
@@ -5825,7 +5811,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // silently un-suppresses nothing, because the finding it was suppressing
     // simply moves elsewhere. Add prose ABOVE this point, never below it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, gridOwnsGroupedFetch, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields, relatedScope]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
+  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, listColumns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, gridOwnsGroupedFetch, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields, relatedScope]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
 
   // Any change to the result-defining inputs (object, filters, sort, search,
   // grouping, page size) invalidates the current page number — snap back to
@@ -6114,7 +6100,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const effectiveFields = React.useMemo(() => {
     // Defensive: `columns` is `string[] | ListColumn[]`, but metadata is
     // user-authored — anything non-array degrades to "no declared columns".
-    let fields: any[] = Array.isArray(schema.columns) ? (schema.columns as any[]) : [];
+    let fields: any[] = Array.isArray(listColumns) ? (listColumns as any[]) : [];
 
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
@@ -6153,7 +6139,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef, relatedColumn]);
+  }, [listColumns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef, relatedColumn]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -7904,7 +7890,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * (AGENTS.md #10).
    */
   const authoredGalleryCardSize: GalleryCardSize = (schema.gallery?.cardSize as GalleryCardSize | undefined) ?? 'medium';
-  const viewDefaultHiddenFields = viewDefaults ? viewDefaults.hiddenFields : schema.hiddenFields;
   // The same resolution `resolvedDensity` applies to `schema.rowHeight`.
   const viewDefaultDensity = viewDefaults
     ? rowHeightToDensityMode(viewDefaults.rowHeight) ?? 'compact'
@@ -7919,7 +7904,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     group: toolbarFlags.showGroup
       && JSON.stringify(offeredGroupingFields) !== JSON.stringify(readableLevels(initialGroupingConfig?.fields)),
     color: toolbarFlags.showColor && (rowColorConfig?.field ?? '') !== (viewDefaultRowColor?.field ?? ''),
-    hiddenFields: toolbarFlags.showHideFields && sortedNames(hiddenFields) !== sortedNames(viewDefaultHiddenFields),
+    hiddenFields: toolbarFlags.showHideFields && sortedNames(hiddenFields) !== sortedNames(viewOwnHiddenFields),
     density: toolbarFlags.showDensity && (currentView === 'gallery'
       ? galleryCardSize !== authoredGalleryCardSize
       : density.mode !== viewDefaultDensity),
@@ -8028,10 +8013,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (displayDeviation.color) changeRowColor(viewDefaultRowColor);
     if (displayDeviation.hiddenFields) {
       if (onRestoreViewDefaults) {
-        setHiddenFields(new Set(viewDefaultHiddenFields || []));
+        setHiddenFields(new Set(viewOwnHiddenFields));
         restoredParts.push('hiddenFields');
       } else {
-        updateHiddenFields(new Set(viewDefaultHiddenFields || []));
+        updateHiddenFields(new Set(viewOwnHiddenFields));
       }
     }
     if (displayDeviation.density) {
@@ -10532,6 +10517,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 });
 
 ListView.displayName = 'ListView';
+
+/** The columns a view declares `hidden: true`, by name (objectstack#48000). */
+function authoredHiddenColumnNames(columns: unknown): string[] {
+  if (!Array.isArray(columns)) return [];
+  return columns
+    .filter((c) => !!c && typeof c === 'object' && (c as { hidden?: unknown }).hidden === true)
+    .map((c) => columnIdentity(c))
+    .filter((name): name is string => !!name);
+}
+
+/** `columns` without the `hidden: true` of the named ones, the reader's to draw; `columns` itself when none is named. */
+function columnsShownAgain<T>(columns: T, shown: readonly string[]): T {
+  if (shown.length === 0 || !Array.isArray(columns)) return columns;
+  return columns.map((c) => {
+    if (!c || typeof c !== 'object' || !shown.includes(columnIdentity(c) ?? '')) return c;
+    const { hidden: _hidden, ...rest } = c as Record<string, unknown>;
+    return rest;
+  }) as T;
+}
 
 /**
  * What each shown record-mode amount column needs on its row for its currency

@@ -129,6 +129,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Sin evaluar desde",
         help: "Cuándo se decidió esta solicitud, mientras aún no se ha evaluado lo que sigue a la decisión."
       },
+      info_requested_at: {
+        label: "Información solicitada el",
+        help: "Cuándo un aprobador pidió al solicitante más información que aún no se ha respondido."
+      },
       resubmitting_since: {
         label: "Reenvío en curso desde",
         help: "Momento en que el solicitante reenvió esta solicitud devuelta para revisión, mientras no se haya abierto la ronda siguiente."

@@ -75,7 +75,8 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
-import { explainStory } from './explain-company.js';
+import { SHARING_RULES_SERVICE } from './access-upgrade-report.js';
+import { explainStory, type ExplainStoryHost } from './explain-company.js';
 import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
 import {
@@ -696,7 +697,12 @@ async function explainForCallerSettledOnce(
       // companies behind it: those from the row the asker reads, which is kept
       // only where they explain ANOTHER person.
       ...(rid && !recordIds
-        ? { explainStory: (story) => explainStory({ ql: this.ql, permissionEvaluator: this.permissionEvaluator, companyDepth: this.companyDepth, askerContext: callerContext, askerRow }, story) }
+        ? { explainStory: (story) => explainStory({
+            ql: this.ql, permissionEvaluator: this.permissionEvaluator, companyDepth: this.companyDepth, askerContext: callerContext, askerRow,
+            // The rules an app declares have no row to read: the sharing service answers them.
+            sharingRules: this.resolveKernelService?.(SHARING_RULES_SERVICE) as ExplainStoryHost['sharingRules'],
+            i18n: this.resolveKernelService?.('i18n') as ExplainStoryHost['i18n'],
+          }, story) }
         : {}),
       // [ADR-0090 Addendum] How a hierarchy depth is applied: asked of the
       // service that applies it, never read off the resolver a second time here.

@@ -337,7 +337,7 @@ describe('the `cardTitle` / `titleField` pair is read exactly once (objectui#830
     expect(insideRegionReads).toBeGreaterThan(0);
   });
 
-  it('routes BOTH of `ObjectKanban`\'s read points through the resolver', () => {
+  it('`ObjectKanban` reads the title field once, through the resolver', () => {
     const masked = mask(
       fs.readFileSync(path.join(SRC_DIR, 'ObjectKanban.tsx'), 'utf8'),
     );
@@ -346,11 +346,10 @@ describe('the `cardTitle` / `titleField` pair is read exactly once (objectui#830
       .slice(regionEnd)
       .match(/resolveKanbanTitleField\s*\(/g);
 
-    // The card list's `effectiveData` memo and the detail drawer's heading.
-    // Two, not "at least two": a third CALL is fine, but it would mean a third
-    // surface reads the title field, and that is worth a look rather than a
-    // silent pass.
-    expect(callSites?.length).toBe(2);
+    // One read serves the cards and the opened record's heading. A second CALL
+    // is fine, but it would mean another surface reads the title field, and
+    // that is worth a look rather than a silent pass.
+    expect(callSites?.length).toBe(1);
   });
 
   it('exports the resolver, so the pair is testable without mounting a board', () => {
