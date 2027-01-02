@@ -2032,14 +2032,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
-      # Mostly a CONSUMER now, not a seeder: this job used to run on every main
-      # push and warmed the cache for everyone; it now runs only when a human
-      # publishes. lint.yml's "Save Turbo cache (main only)" is the seeder. The
-      # key is namespaced by `github.job`, which changed from `release` to
-      # `publish` — the first release after this PR builds cold once. Keyed on
-      # the VERSION COMMIT, the tree actually built, not on `github.sha`
-      # (ADR-0125 D1 as amended 2026-09-29); turbo re-hashes its inputs either
-      # way, so the key names the entry and decides nothing about correctness.
+      # No Turbo cache: what this job publishes is built here, from this tree.
       #
       # ⚠️ From the checkout on, the steps are this FILE at `github.sha` while
       # the scripts they run are the VERSION COMMIT's. On the version push the
@@ -2047,14 +2040,6 @@ jobs:
       # dispatch they can be further apart. A step naming a script the version
       # commit predates fails on the missing file, which is the right failure:
       # a release is built by the version commit's own tooling.
-      - name: Setup Turbo cache
-        uses: actions/cache@v6
-        with:
-          path: .turbo/cache
-          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-${{ needs.release-integrity.outputs.version-commit }}
-          restore-keys: |
-            ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-
-            ${{ runner.os }}-turbo-${{ github.job }}-
 
       - name: Verify Changesets "fixed" group covers every public package
         run: pnpm check:changeset-fixed
@@ -2255,22 +2240,19 @@ jobs:
         run: node scripts/release-dist-tags.mjs --apply
 
   # ══════════════════════════════════════════════════════════════════════════
-  # Runtime image — fed by either lane. Building an image for a version that is
-  # already on npm cannot mint anything, so the push lane may request it.
-  # ══════════════════════════════════════════════════════════════════════════
-  # ══════════════════════════════════════════════════════════════════════════
   # DOWNSTREAM SMOKE — the about-to-publish @objectstack/spec against hotcrm's
   # latest release. Advisory; never publishes, and could not.
   # ══════════════════════════════════════════════════════════════════════════
   downstream-smoke:
     name: Downstream smoke against hotcrm (advisory)
-    # WHY A JOB OF ITS OWN (ADR-0125, the amendment for #48232). The smoke
+    # WHY A JOB OF ITS OWN (#48396). The smoke
     # installs hotcrm, and that install runs lifecycle scripts of packages this
     # repository does not choose. In `publish` they shared the runner with the
     # identity npm publishes every package for, and with the tree about to be
     # packed. ⛔ So no job that holds `id-token: write` runs it, and this one
-    # holds `contents: read` alone, no environment and no secret:
-    # `snapshot-next.mjs --self-test` reads both.
+    # holds `contents: read` alone and no environment, which
+    # `snapshot-next.mjs --self-test` reads, and the step that runs the smoke is
+    # given no secret.
     #
     # Pre-publish check (#2035): the about-to-publish spec should not break a
     # real third-party consumer pinned to a published release. The deterministic
@@ -2361,6 +2343,10 @@ jobs:
           fi
           echo "::warning::hotcrm@${HOTCRM_REF} (hotcrm's latest release) is incompatible with the about-to-publish @objectstack/spec. ADVISORY ONLY — the publish does not wait for this; the in-repo @objectstack/downstream-contract floor is the blocking check."
 
+  # ══════════════════════════════════════════════════════════════════════════
+  # Runtime image — fed by either lane. Building an image for a version that is
+  # already on npm cannot mint anything, so the push lane may request it.
+  # ══════════════════════════════════════════════════════════════════════════
   docker:
     name: Docker image
     needs: [release-integrity, publish]
