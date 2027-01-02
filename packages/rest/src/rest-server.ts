@@ -855,9 +855,11 @@ export const META_ITEM_REFERENCES_PARAMS: readonly string[] = [];
  * [#23072] The closed set of `GET {metaPath}/:type/:name/audit`.
  * **Measured**: `limit`, read through its declaration
  * (`AuditMetaItemRequestSchema.limit`, `readDeclaredQueryNumber`); the
- * authoring-door and per-caller refusals read the session.
+ * authoring-door and per-caller refusals read the session. [#44363] And
+ * `package`, the holder whose rows to read, through
+ * {@link metaItemPackageBinding}, as the history door reads it.
  */
-export const META_ITEM_AUDIT_PARAMS: readonly string[] = ['limit'];
+export const META_ITEM_AUDIT_PARAMS: readonly string[] = ['limit', 'package'];
 
 /**
  * [#23072] The closed set of `GET {metaPath}/:type/:name/diff`.
@@ -7014,18 +7016,22 @@ export class RestServer {
      * whose Change Owner switch is off). The second hands up to 500 of the
      * transferable records to another active user per call, each as an
      * ordinary update under the caller's context, and answers what moved, what
-     * failed and how many remain.
+     * failed and how many remain. Both answer for the approval requests
+     * waiting on the user too, through the approvals service where there is
+     * one.
      * Neither touches the ban. `@objectstack/core`'s `user-assigned-work.ts`
      * holds the rules.
      */
     private registerUserWorkEndpoints(basePath: string): void {
         // [#30205] The body lives in `user-work-routes.ts`. This literal hands it
-        // every member it reads (see `UserWorkRouteHost`); the engine provider
-        // FIELD goes as a getter, read when a handler reads it.
+        // every member it reads (see `UserWorkRouteHost`); the provider
+        // FIELDS go as getters, read when a handler reads them.
         const readObjectQLProvider = () => this.objectQLProvider;
+        const readApprovalsServiceProvider = () => this.approvalsServiceProvider;
         const host: UserWorkRouteHost = {
             routeManager: this.routeManager,
             get objectQLProvider() { return readObjectQLProvider(); },
+            get approvalsServiceProvider() { return readApprovalsServiceProvider(); },
             resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             enforceAuth: (...a) => this.enforceAuth(...a),

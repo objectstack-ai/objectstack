@@ -372,6 +372,18 @@ export interface DatasourceCreateLanding {
 /** What a probe answers: the test's result and, for a failure it recognised, which one (#47393). */
 export type ProbeResult = TestConnectionResult & { failure?: ConnectionFailure };
 
+/** What a host counts on a datasource: see {@link DatasourceAdminServiceConfig.countBoundObjectsDiagnosed}. */
+export interface BoundObjects {
+  count: number;
+  degraded: boolean;
+  errors: string[];
+  objects?: string[];
+  defaultOf?: string[];
+}
+
+/** A refusal that declares its own envelope. */
+type DeclaredRefusal = Error & { code: string; status: number };
+
 /**
  * Injected dependencies. The plugin supplies real implementations backed by the
  * driver registry, `IMetadataService` (runtime store), and the secret store;
@@ -445,10 +457,13 @@ export interface DatasourceAdminServiceConfig {
    * read, so the refusal's message and its `details` cannot disagree. Optional,
    * so a host that reports only the number keeps working: its refusal then
    * carries the count without the names.
+   *
+   * `defaultOf` names the packages whose `defaultDatasource` puts objects there,
+   * for the sentence of the refusal: such an object names no datasource itself.
    */
   countBoundObjectsDiagnosed?: (
     datasource: string,
-  ) => Promise<{ count: number; degraded: boolean; errors: string[]; objects?: string[] }>;
+  ) => Promise<BoundObjects>;
   /**
    * [ADR-0015 §4.2 · #25277] The objects that name `datasource` as theirs, each
    * with its `external` binding as declared (absent when it has none) — the
@@ -664,24 +679,29 @@ function assertSecretNotEmpty(heading: string, secret: SecretInput | undefined):
  * values of the ADR-0112 envelope. `count` is the number in the message.
  * `objects` is the full list, sorted, present when the host's read names them
  * (`countBoundObjectsDiagnosed` with `objects`); a host that reports only a
- * number gets `count` alone.
+ * number gets `count` alone. `packages` names the packages whose default
+ * datasource it is, when objects are there for that reason.
  *
  * `code` and `status` are set so the admin routes' `badRequest` can recognise a
  * refusal that declared its own envelope and relay its `details`, the same way
  * it relays the `503` and `404` ones; both are required there.
  */
-function boundObjectsError(name: string, count: number, objects: string[] | undefined): Error {
+function boundObjectsError(name: string, count: number, objects?: string[], defaultOf: string[] = []): DeclaredRefusal {
+  const packages = defaultOf.map((id) => `'${id}'`).join(', ');
   return datasourceAdminRefusal({
     reason: 'objects_bound',
-    message: `Cannot remove datasource '${name}': ${count} object(s) are still bound to it.`,
-    extra: { count, ...(objects ? { objects: [...objects].sort() } : {}) },
+    message: `Cannot remove datasource '${name}': ${count} object(s) are still bound to it.`
+      + (packages ? ` It is the default datasource of package ${packages}.` : ''),
+    extra: {
+      count,
+      ...(objects ? { objects: [...objects].sort() } : {}),
+      ...(defaultOf.length > 0 ? { packages: [...defaultOf] } : {}),
+    },
   });
 }
 
-function metadataIncompleteError(message: string, errors: string[]): Error {
-  const err = new Error(message) as Error & { code?: string; status?: number; cause?: unknown };
-  err.code = 'SERVICE_UNAVAILABLE';
-  err.status = 503;
+function metadataIncompleteError(message: string, errors: string[]): DeclaredRefusal {
+  const err: DeclaredRefusal & { cause?: unknown } = Object.assign(new Error(message), { code: 'SERVICE_UNAVAILABLE', status: 503 });
   if (errors.length > 0) err.cause = new Error(errors.join('; '));
   return err;
 }
@@ -945,6 +965,9 @@ export class DatasourceAdminService implements IDatasourceAdminService {
         origin: 'code' | 'runtime';
         hasSecret: boolean;
         redactedConfigKeys: string[];
+        /** What a delete would be refused for now: the objects it holds, and the packages whose default it is. */
+        boundObjects?: string[];
+        boundPackages?: string[];
       })
     | undefined
   > {
@@ -970,7 +993,19 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       hasSecret,
       redactedConfigKeys: redactedKeys,
       ...(rec.definedIn ? { definedIn: rec.definedIn } : {}),
+      ...(rec.origin === 'runtime' ? await this.boundDetail(name) : {}),
     };
+  }
+
+  /** {@link boundTo} for the detail read. A count that failed leaves it out: the edit form still opens. */
+  private async boundDetail(name: string): Promise<{ boundObjects?: string[]; boundPackages?: string[] }> {
+    try {
+      const { objects, defaultOf } = await this.boundTo(name);
+      return { ...(objects?.length ? { boundObjects: objects } : {}), ...(defaultOf?.length ? { boundPackages: defaultOf } : {}) };
+    } catch (err) {
+      this.logger?.warn(`reading the objects on datasource '${name}' failed`, err);
+      return {};
+    }
   }
 
   async testConnection(
@@ -1427,13 +1462,30 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       });
     }
 
-    const bound: { count: number; degraded: boolean; errors: string[]; objects?: string[] } =
-      this.config.countBoundObjectsDiagnosed
-        ? await this.config.countBoundObjectsDiagnosed(name)
-        : { count: await this.config.countBoundObjects(name), degraded: false, errors: [] };
+    const held = await this.boundRefusal(name);
+    if (held) throw held;
 
+    await this.config.deleteDatasourceRecord(name);
+    if (existing.external?.credentialsRef) await this.tryRemoveSecret(existing.external.credentialsRef);
+    await this.tryUnregisterPool(name);
+    // [#13805] The propagation half #13578 declared out of scope: the eviction
+    // above recovers THIS replica; the signal lets every other replica re-read
+    // the (now absent) shared record and evict its own copy of the driver.
+    this.publishDatasourceMutation(name);
+  }
+
+  /** What the host counts on `name`, in the one shape the guard and the detail read. */
+  private async boundTo(name: string): Promise<BoundObjects> {
+    return this.config.countBoundObjectsDiagnosed
+      ? this.config.countBoundObjectsDiagnosed(name)
+      : { count: await this.config.countBoundObjects(name), degraded: false, errors: [] };
+  }
+
+  /** The refusal {@link removeDatasource} owes while objects are on `name`; its docblock says why. */
+  private async boundRefusal(name: string): Promise<DeclaredRefusal | undefined> {
+    const bound = await this.boundTo(name);
     if (bound.degraded) {
-      throw metadataIncompleteError(
+      return metadataIncompleteError(
         `Cannot remove datasource '${name}': the metadata service could not be fully read, so the `
           + `number of objects bound to it is unknown (${bound.count} counted from the objects that `
           + 'WERE readable — the true number can only be higher). Removing it now could orphan '
@@ -1444,15 +1496,19 @@ export class DatasourceAdminService implements IDatasourceAdminService {
 
     // [#30444] One read: the count in the message and the names in `details`
     // both come from `bound`, so they cannot disagree.
-    if (bound.count > 0) throw boundObjectsError(name, bound.count, bound.objects);
+    return bound.count > 0 ? boundObjectsError(name, bound.count, bound.objects, bound.defaultOf) : undefined;
+  }
 
-    await this.config.deleteDatasourceRecord(name);
-    if (existing.external?.credentialsRef) await this.tryRemoveSecret(existing.external.credentialsRef);
-    await this.tryUnregisterPool(name);
-    // [#13805] The propagation half #13578 declared out of scope: the eviction
-    // above recovers THIS replica; the signal lets every other replica re-read
-    // the (now absent) shared record and evict its own copy of the driver.
-    this.publishDatasourceMutation(name);
+  /**
+   * What {@link removeDatasource} would refuse about the objects of `name`, for
+   * the metadata door, whose delete removes the same row
+   * (`protocol-datasource-removal.ts` in `@objectstack/metadata-protocol`). A
+   * name that is not stored here, or that code defines, is that door's own
+   * business: removing a stored row under a code name repairs it.
+   */
+  async removalRefusal(name: string): Promise<DeclaredRefusal | undefined> {
+    const existing = await this.config.getDatasourceRecord(name);
+    return existing?.origin === 'runtime' ? this.boundRefusal(name) : undefined;
   }
 
   /**

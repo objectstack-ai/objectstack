@@ -174,6 +174,11 @@ const CENSUS: ReadonlyArray<readonly [type: string, text: string, verdict: Verdi
   // A job's stored name (`job-ref`, objectstack#45905): an object value names
   // no job, so it draws the coerced name.
   ['job-ref', 'Acme Corp', 'fit'],
+  // A notification's topic and channel, and an approval action's note: an
+  // object value names none of them, so each draws the coerced name.
+  ['notification-topic', 'Acme Corp', 'fit'],
+  ['notification-channel', 'Acme Corp', 'fit'],
+  ['approval-note', 'Acme Corp', 'fit'],
   // The sharing-rule object picker's key (objectstack#31217): `object-ref`'s
   // default text face, the coerced name.
   ['shareable-object-ref', 'Acme Corp', 'fit'],
@@ -379,8 +384,9 @@ describe('objectui#8464 — the Badge-fit census: A is not free, and here is whi
     // `notification-template-preview` (objectstack#39569); 43 → 44:
     // `queue-ref`; 44 → 45: `sharing-rule-ref` (objectstack#39706); 45 → 46:
     // `setting-ref` (objectstack#41947); 46 → 47: `job-ref`
-    // (objectstack#45905).
-    expect(fitting.length, 'the fitting side is not empty').toBe(47);
+    // (objectstack#45905); 47 → 50: `notification-topic`,
+    // `notification-channel` and `approval-note` (objectstack#47693).
+    expect(fitting.length, 'the fitting side is not empty').toBe(50);
 
     for (const [type] of fitting) {
       const { container } = renderChip(type);

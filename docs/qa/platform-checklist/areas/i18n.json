@@ -9,7 +9,7 @@
       "title": "Notification mark-as-read is server-authoritative, the deep-link target is localized — and the title is the flow-authored literal string, because notification copy has no translation group",
       "since": "v16",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "browser",
       "personas": ["zh-CN session user receiving an app-flow notification", "en session recipient (the control that proves the title is recipient-INDEPENDENT)"],
@@ -45,7 +45,7 @@
         {
           "clause": "the deep-link target renders in zh-CN — the click-through lands on a localized page, not a mixed-language one",
           "oracle": "screenshot",
-          "verify": "detail-page screenshot in zh-CN (translated object label, field labels, section labels)",
+          "verify": "detail-page screenshot in zh-CN (translated object label, field labels, section labels). Record values are data and stay as stored: showcase_task.assignee is a text field (examples/app-showcase/src/data/objects/task.object.ts), so an id in it is no untranslated label",
           "evidence": "detail screenshot"
         },
         {
@@ -97,7 +97,13 @@
         { "revision": 9, "date": "2026-11-15", "change": "step-text correction, no clause change. steps[1]: the language switcher stores the platform locale tag 'zh-Hans', not 'zh-CN'; both spellings resolve to the zh bundle. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" },
         { "revision": 10, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" },
         { "revision": 11, "date": "2026-12-22", "change": "steps[4], steps[5] and fixtures.requires[1]: from 768 px up the bell sits in the sidebar and opens the inbox as a page (#36741), the popover panel being the narrow one; the entry's link opens the task, so the recipient must be able to read it. QA record #42782 read it. Not re-run", "ref": "#42853" },
-        { "revision": 12, "date": "2026-12-29", "change": "steps[4]. From 1024 px up the console draws no bell (#46560): the home key at the top left carries a dot, its tooltip and accessible name both counts, and the inbox page is the home's Notifications entry; from 768 to 1023 px the sidebar's bell stays. Not re-run", "ref": "#46739" }
+        { "revision": 12, "date": "2026-12-29", "change": "steps[4]. From 1024 px up the console draws no bell (#46560): the home key at the top left carries a dot, its tooltip and accessible name both counts, and the inbox page is the home's Notifications entry; from 768 to 1023 px the sidebar's bell stays. Not re-run", "ref": "#46739" },
+        {
+          "revision": 13,
+          "date": "2027-01-01",
+          "change": "acceptance[1]: showcase_task.assignee is a text field, so the page shows the stored value, an id included; that is record data, not a missing translation. Read in examples/app-showcase/src/data/objects/task.object.ts. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -105,32 +111,32 @@
       "title": "Studio follows the in-app locale switch — no mixed-language session",
       "since": "v16",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P2",
       "surface": "browser",
       "personas": ["admin"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the console's own zh catalogue for the Studio designers: the object editor's section and field labels are the console's `designer.object.*` strings in the Studio namespace of @object-ui/i18n (ui/packages/i18n/src/namespaces/studio/zh.ts; ui/packages/app-shell/src/views/metadata-admin/i18n.ts now holds no designer table and names that namespace as the strings' new home; read by inspectors/ObjectDefaultInspector.tsx), NOT the served metadataForms translation group — QA run #23951 read 标识、显示名与分类 / 显示名 where the served group carries …分类标签 / 显示名称. The metadataForms group stays platform-owned (platform-objects translates it, and scripts/check-i18n-coverage.mjs folds that baseline away)"
+          "the console's own zh catalogue for the Studio designers: the object editor's Settings tab takes its section headings from `engine.studio.settings.*` (ui/packages/app-shell/src/views/studio-design/ObjectSettingsPanel.tsx) and its field labels from `designer.object.*`, both in the Studio namespace of @object-ui/i18n (ui/packages/i18n/src/namespaces/studio/zh.ts; ui/packages/app-shell/src/views/metadata-admin/i18n.ts now holds no designer table and names that namespace as the strings' new home; read by inspectors/ObjectDefaultInspector.tsx), NOT the served metadataForms translation group — QA run #23951 read 标识、显示名与分类 / 显示名 where the served group carries …分类标签 / 显示名称. The metadataForms group stays platform-owned (platform-objects translates it, and scripts/check-i18n-coverage.mjs folds that baseline away)"
         ],
         "knownGaps": [
-          "the showcase's declared surface carries FROZEN untranslated debt, ratcheted by scripts/check-i18n-coverage.mjs + scripts/i18n-coverage-baseline.json (examples/app-showcase/objectstack.config.ts: 317 untranslated declared labels in scripts/i18n-coverage-baseline.json at base 895783a1, held flat — growth fails the gate, and the count only shrinks, so read the current count there rather than trusting this line). Residual English strings on an otherwise-Chinese Studio surface (#7640 recorded `Announcement`, `Business Unit`, `Owning Business Unit`, `Sales Region`) render their EN SOURCE label, never a raw key, and are legitimate — exactly as i18n.surface-matrix's knownGaps already declares for the same fixture. This item asserts consistency WITH the bundle, not 100% coverage"
+          "the showcase's declared surface carries FROZEN untranslated debt, ratcheted by scripts/check-i18n-coverage.mjs + scripts/i18n-coverage-baseline.json (examples/app-showcase/objectstack.config.ts: 152 untranslated declared labels in scripts/i18n-coverage-baseline.json at base c3d6cf3d, held flat — growth fails the gate, and the count only shrinks, so read the current count there rather than trusting this line). Residual English strings on an otherwise-Chinese Studio surface (#7640 recorded `Announcement`, `Business Unit`, `Owning Business Unit`, `Sales Region`) render their EN SOURCE label, never a raw key, and are legitimate — exactly as i18n.surface-matrix's knownGaps already declares for the same fixture. This item asserts consistency WITH the bundle, not 100% coverage"
         ]
       },
       "steps": [
         "sign in as admin on the showcase, switch the in-app locale to zh-CN, and confirm the app shell followed (nav in zh-CN). To switch, use the account menu's Language row and pick in the language dialog it opens (it writes the user's locale); seeding browser storage alone is not a language switch — a run that only seeds the UI language in browser storage leaves the user's stored locale empty, so dates follow the browser and a FAIL read off it is the harness's, not the product's",
         "navigate into Studio / metadata-admin: open the object editor for showcase_project and the dashboard designer for showcase_chart_gallery. The Studio object surface opens on its 记录 (records) tab; the object editor's form is the 设置 (settings) tab (engine.studio.data.tab.settings), so switch to it before steps[2]",
-        "screenshot the object editor's form — its section and field labels come from the Studio namespace's catalogue (`designer.object.*` in ui/packages/i18n/src/namespaces/studio/zh.ts, in this checkout), not from the served metadataForms translation group (packages/spec/src/system/translation.zod.ts): judge them against that catalogue (e.g. section 基础信息 with hint 标识、显示名与分类)",
+        "screenshot the object editor's form — its section and field labels come from the Studio namespace's catalogue (`engine.studio.settings.*` for the sections, `designer.object.*` for the fields, in ui/packages/i18n/src/namespaces/studio/zh.ts, in this checkout), not from the served metadataForms translation group (packages/spec/src/system/translation.zod.ts): judge them against that catalogue (e.g. section 基础信息 with field 显示名, and section 谁能看到哪些记录 with its hint; the Settings tab no longer draws the hint 标识、显示名与分类)",
         "read the relative date in the switched locale on the object designer's Records tab in Studio (/_console/studio/<package>/metadata/object/<object>, the tab the designer opens on). In a grid column a `date` field that declares no format paints the absolute face (10月28日 / Oct 28) and carries the relative phrase as the cell's title, its tooltip (6天前 / 6 days ago): the #25884 ruling, absolute in a sortable column and relative at most as a tooltip (DateCellRenderer and its inGridColumn prop, ui/packages/fields/src/index.tsx). Pick a record whose date is within the last 7 days. No seeded project carries one, so create a project with such a date first (POST /api/v1/data/showcase_project; its account is required) and delete it afterwards. Outside that window the relative phrase is the absolute face, and the title falls back to the ISO instant. Screenshot the grid, then read the cell's title attribute. The metadata list and history surfaces show none — history renders absolute timestamps — so they cannot score this step",
         "reload the browser fully and re-screenshot one Studio surface — the locale choice must survive the reload",
         "switch back to en through the same account-menu language dialog and re-screenshot the same two Studio surfaces"
       ],
       "acceptance": [
         {
-          "clause": "Studio's metadata-editor forms render in the switched locale — for the object editor through objectui's own metadata-admin catalogue (`designer.object.*`), which is where its strings come from; the served metadataForms group is not what this editor renders",
+          "clause": "Studio's metadata-editor forms render in the switched locale — for the object editor through objectui's own metadata-admin catalogue (`engine.studio.settings.*` and `designer.object.*`), which is where its strings come from; the served metadataForms group is not what this editor renders",
           "oracle": "screenshot",
-          "verify": "object-editor screenshot shows zh-CN section and field labels that match objectui's metadata-admin catalogue at the pin (e.g. section 基础信息, hint 标识、显示名与分类), not English",
+          "verify": "object-editor screenshot shows zh-CN section and field labels that match objectui's metadata-admin catalogue at the pin (e.g. sections 基础信息 and 谁能看到哪些记录 with its hint, field 显示名), not English",
           "evidence": "object-editor screenshot"
         },
         {
@@ -188,7 +194,13 @@
           "ref": "#40018"
         },
         { "revision": 11, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" },
-        { "revision": 12, "date": "2026-12-22", "change": "steps[3]: no seeded project carries a date within 7 days, so the run makes one, and a project requires an account. QA record #42782 read it. Not re-run", "ref": "#42853" }
+        { "revision": 12, "date": "2026-12-22", "change": "steps[3]: no seeded project carries a date within 7 days, so the run makes one, and a project requires an account. QA record #42782 read it. Not re-run", "ref": "#42853" },
+        {
+          "revision": 13,
+          "date": "2027-01-01",
+          "change": "steps[2], acceptance[0], fixtures.requires[0]: the object editor's Settings tab draws its headings from engine.studio.settings.* and no longer draws the hint 标识、显示名与分类; the field labels still come from designer.object.*. fixtures.knownGaps[0]: the showcase baseline is 152. Read in ui/packages/app-shell/src/views/studio-design/ObjectSettingsPanel.tsx, ui/packages/i18n/src/namespaces/studio/zh.ts and scripts/i18n-coverage-baseline.json. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -196,7 +208,7 @@
       "title": "Every translatable surface localizes on a zh-CN session — one pass over the full translation-group vocabulary, plus the runtime i18n routes it resolves through",
       "since": "v15",
       "status": "active",
-      "revision": 21,
+      "revision": 22,
       "priority": "P1",
       "surface": "browser",
       "personas": ["admin on a zh-CN session"],
@@ -275,7 +287,7 @@
         {
           "clause": "GET /i18n/locales lists exactly the configured locale set — data.locales carries the descriptors for the supportedLocales (showcase: en and zh-CN, served by its canonical tag zh-Hans), inside the declared { success, data } envelope (#3636), never a bare array and never a superset",
           "oracle": "api",
-          "verify": "the response body's data.locales equals toLocaleDescriptors(getLocales(), defaultLocale) for the configured locales; unwrapResponse keys on the success flag, so a flag-less body is itself the failure #3636 closed",
+          "verify": "the response body's data.locales equals toLocaleDescriptors(getLocales(), defaultLocale) for the configured locales; data may also carry sourceLocale, fallbackChain, fallbackFlows and flowSourceLocales beside it (GetLocalesResponseSchema, packages/spec/src/api/protocol.zod.ts), which are no superset of the locale set; unwrapResponse keys on the success flag, so a flag-less body is itself the failure #3636 closed",
           "evidence": "the /i18n/locales response"
         },
         {
@@ -400,7 +412,13 @@
         },
         { "revision": 19, "date": "2026-12-07", "change": "step-text correction, no clause change: the account menu's language globe and its own dropdown became one Language row that opens a language dialog (objectstack#39902), so the switch step names that row and dialog (ui/packages/app-shell/src/layout/LanguageDialog.tsx). It still writes the user's own sys_user.locale and the UI locale together, so a verdict for the previous revision carries", "ref": "#39902" },
         { "revision": 20, "date": "2026-12-22", "change": "steps, variants, fixtures.knownGaps[2] and acceptance[6], acceptance[7]: since ADR-0159 a record's New form is laid out by its object's field groups and the 'task' section belongs to the showcase_task.form item an action opens (examples/app-showcase/src/ui/forms/task.form.ts); contact's New form draws only the groups that hold a create field; the zh label of the connect page is 连接 AI 助手 (packages/platform-objects/src/apps/translations/zh-CN.ts); lead_score is read-only and left out of the create form, so field help is read on a platform form; the served zh tag is zh-Hans; packages and forms are declared translation groups. QA record #42782 read it. Not re-run", "ref": "#42853" },
-        { "revision": 21, "date": "2026-12-24", "change": "acceptance[7].clause and the appTranslationDataShape source line: list correction, no change of the clause's meaning. The declared vocabulary gained the `queues` group (a declared queue's label and description, queues.NAME), so the served platform face is twenty groups with queues named. The source line also omitted forms and packages, stale before this change; it now names them and carries no count", "ref": "#44750" }
+        { "revision": 21, "date": "2026-12-24", "change": "acceptance[7].clause and the appTranslationDataShape source line: list correction, no change of the clause's meaning. The declared vocabulary gained the `queues` group (a declared queue's label and description, queues.NAME), so the served platform face is twenty groups with queues named. The source line also omitted forms and packages, stale before this change; it now names them and carries no count", "ref": "#44750" },
+        {
+          "revision": 22,
+          "date": "2027-01-01",
+          "change": "acceptance[6]: the answer may carry the declared optional members sourceLocale, fallbackChain, fallbackFlows and flowSourceLocales beside data.locales. Read in packages/spec/src/api/protocol.zod.ts#GetLocalesResponseSchema. The locale set is still compared exactly. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {

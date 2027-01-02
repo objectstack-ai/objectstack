@@ -24,7 +24,7 @@ import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
 // multi-package stack no body declares, and the id they take. See
 // `unclaimedTopLevelObjects` below.
-import { unclaimedTopLevel, type UnclaimedTopLevel } from '@objectstack/metadata';
+import { isAmbiguousMetadataStemError, unclaimedTopLevel, type UnclaimedTopLevel } from '@objectstack/metadata';
 // [ADR-0130 D4] The residual-picklist refusal: which lists, and the words —
 // one judgement with `os validate` / `os build`. See `unreferencedResidualPicklistRefusal`.
 import { unreferencedResidualPicklists } from '@objectstack/metadata/picklist-references';
@@ -135,7 +135,7 @@ interface AuthoredActionRows {
  * `@objectstack/spec`, since it is a server-side bootstrap concern only.
  */
 interface ProtocolWithDbRestore {
-  loadMetaFromDb(): Promise<{
+  loadMetaFromDb(options?: { holdSealedOverlayReport?: boolean }): Promise<{
     loaded: number;
     errors: number;
     invalid?: number;
@@ -157,8 +157,20 @@ interface ProtocolWithDbRestore {
      * field the platform no longer adds. Absent when no row names one.
      */
     retiredFieldNotice?: () => string | undefined;
+    /**
+     * [#45525] Names the stored rows no read serves. Held by this plugin until
+     * every package of the boot is registered; absent when no row is a candidate.
+     */
+    sealedOverlayReport?: () => void;
   }>;
 }
+
+/**
+ * [#47175] The engine's slot for the kernel's `i18n` service, which core reads
+ * by this `Symbol.for` key (`security/workspace-locale.ts`). A wiring seam like
+ * `CONTEXT_TIMEZONE_SLOT`: ⛔ not a member of `ObjectQL`, and not exported.
+ */
+const I18N_SERVICE_SOURCE_SLOT: unique symbol = Symbol.for('objectstack.objectql.i18nServiceSource');
 
 /** Type guard — checks whether the service exposes `loadMetaFromDb`. */
 /**
@@ -731,6 +743,8 @@ export class ObjectQLPlugin implements Plugin {
 
   /** What the hydration kept for {@link logRetiredFieldNotice}. */
   private retiredFieldNotice?: () => string | undefined;
+  /** What the hydration kept for {@link reportSealedOverlays}. */
+  private sealedOverlayReport?: () => void;
   private readonly unservedPackageDefaults = new UnservedPackageDefaults();
 
   /**
@@ -1064,6 +1078,11 @@ export class ObjectQLPlugin implements Plugin {
         completed = await completeContextTimezone(context, { ql: this.ql, settings });
       }).then(() => completed);
     };
+    // [#47175] The kernel's `i18n` service, for the language of a request that
+    // names none where nobody set one (core's `security/workspace-locale.ts`):
+    // looked up at use, since `AppPlugin` may register the service after this
+    // plugin started. Not the bridge below, which binds the one present then.
+    (this.ql as unknown as Record<symbol, unknown>)[I18N_SERVICE_SOURCE_SLOT] = () => ctx.getService('i18n');
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
     // Only the closed-state refusal's title rule reads it, and only when the
@@ -1459,6 +1478,7 @@ export class ObjectQLPlugin implements Plugin {
             this.subscribeToMetadataEvents(metadataService, ctx);
         }
     } catch (e: any) {
+        if (isAmbiguousMetadataStemError(e)) throw e; // [#47381] stops the start, see `loadMetadataFromService`
         ctx.logger.debug('No external metadata service to sync from');
     }
 
@@ -1554,8 +1574,8 @@ export class ObjectQLPlugin implements Plugin {
         // {@link reconcileFederatedBindings}.
         await this.reconcileFederatedBindings(ctx);
         await this.buildHeldUniqueIndexes(ctx);
-        await this.resyncAuthoredHooks(ctx);
-        await this.resyncAuthoredActions(ctx);
+        await this.resyncAuthoredHooks(ctx, { atStart: true });
+        await this.resyncAuthoredActions(ctx, { atStart: true });
         // [ADR-0126 §8] Apply the packaged-ACTION activation ledger to the
         // registry that re-sync just finalized.
         //
@@ -1621,6 +1641,7 @@ export class ObjectQLPlugin implements Plugin {
         // Asked here and not at the hydration: only now is every object of this
         // boot registered, so an object that lacks the field really lacks it.
         this.logRetiredFieldNotice(ctx);
+        this.reportSealedOverlays(ctx);
         // The authored actions were bound at `kernel:ready`, before the
         // install-local rehydrate brought its packages back: bind them again
         // against every package of this boot, their declarations with them, so
@@ -1843,21 +1864,33 @@ export class ObjectQLPlugin implements Plugin {
         // UTC; a read that FAILS is the write's failure, not an unset setting.
         const isUnregisteredSetting = (e: any) => e?.code === 'SETTINGS_UNKNOWN_NAMESPACE' || e?.code === 'SETTINGS_UNKNOWN_KEY';
         const settingText = (resolved: { value?: unknown } | undefined) => (typeof resolved?.value === 'string' ? resolved.value : undefined);
-        const readLocalization = async (organizationId: string | undefined) => {
-            let settings: {
-                get?: (ns: string, key: string, c?: Record<string, unknown>) => Promise<{ value?: unknown } | undefined>;
-                getMany?: (ns: string, keys: string[], c?: Record<string, unknown>) => Promise<Record<string, { value?: unknown } | undefined>>;
-            } | undefined;
+        type LocalizationSettings = {
+            get: (ns: string, key: string, c?: Record<string, unknown>) => Promise<{ value?: unknown } | undefined>;
+            getMany?: (ns: string, keys: string[], c?: Record<string, unknown>) => Promise<Record<string, { value?: unknown } | undefined>>;
+        };
+        const settingsNow = (): LocalizationSettings | undefined => {
             try {
-                settings = ctx.getService('settings') as typeof settings;
+                const settings = ctx.getService('settings') as LocalizationSettings | undefined;
+                return typeof settings?.get === 'function' ? settings : undefined;
             } catch {
                 return undefined;
             }
-            if (!settings || typeof settings.get !== 'function') return undefined;
-            const scope = organizationId !== undefined ? { tenantId: organizationId } : {};
+        };
+        const scopeOf = (organizationId: string | undefined) => (organizationId !== undefined ? { tenantId: organizationId } : {});
+        const readOne = async (settings: LocalizationSettings, key: string, organizationId: string | undefined) => {
+            try {
+                return settingText(await settings.get('localization', key, scopeOf(organizationId)));
+            } catch (e: any) {
+                if (isUnregisteredSetting(e)) return undefined;
+                throw e;
+            }
+        };
+        const readLocalization = async (organizationId: string | undefined) => {
+            const settings = settingsNow();
+            if (!settings) return undefined;
             if (typeof settings.getMany === 'function') {
                 try {
-                    const many = await settings.getMany('localization', ['currency', 'timezone'], scope);
+                    const many = await settings.getMany('localization', ['currency', 'timezone'], scopeOf(organizationId));
                     return { currency: settingText(many?.currency), timezone: settingText(many?.timezone) };
                 } catch (e: any) {
                     // `getMany` is all-or-nothing: one unregistered key refuses
@@ -1865,15 +1898,12 @@ export class ObjectQLPlugin implements Plugin {
                     if (!isUnregisteredSetting(e)) throw e;
                 }
             }
-            const one = async (key: string) => {
-                try {
-                    return settingText(await settings!.get!('localization', key, scope));
-                } catch (e: any) {
-                    if (isUnregisteredSetting(e)) return undefined;
-                    throw e;
-                }
-            };
-            return { currency: await one('currency'), timezone: await one('timezone') };
+            return { currency: await readOne(settings, 'currency', organizationId), timezone: await readOne(settings, 'timezone', organizationId) };
+        };
+        // [#47769] The rounding of an amount needs no time zone, and a recorded currency is known without a read.
+        const currencyAlone = async (organizationId: string | undefined) => {
+            const settings = settingsNow();
+            return settings && await readOne(settings, 'currency', organizationId);
         };
         // [#46460] The settings service owns the currency's page and its
         // translations, so it words the refusal of an amount while no currency
@@ -1883,7 +1913,7 @@ export class ObjectQLPlugin implements Plugin {
             const settings = ctx.getService('settings') as { homeCurrencyUnsetWording?: HomeCurrencyUnsetWording } | undefined;
             return settings?.homeCurrencyUnsetWording?.(input);
         };
-        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { unsetCurrencyWording }));
+        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { currencyAlone, unsetCurrencyWording }));
         // [#44741] The same reading refuses an exchange rate for the home currency.
         installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
@@ -3565,8 +3595,9 @@ export class ObjectQLPlugin implements Plugin {
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice } = await protocol.loadMetaFromDb();
+      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice, sealedOverlayReport } = await protocol.loadMetaFromDb({ holdSealedOverlayReport: true });
       this.retiredFieldNotice = retiredFieldNotice;
+      this.sealedOverlayReport = sealedOverlayReport;
 
       if (storeUnavailable) {
         // #5897 — FIRST branch on purpose: "we could not read the store" out-
@@ -3647,6 +3678,25 @@ export class ObjectQLPlugin implements Plugin {
       if (line !== undefined) ctx.logger.warn(line);
     } catch (e: unknown) {
       ctx.logger.warn('The stored row rules, views and flows were not checked for fields the platform no longer adds', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  /**
+   * [#45525] Name the stored rows that no read serves, once a boot. Asked here
+   * and not at the hydration: a package made at run time comes back from
+   * `sys_packages` after it, and until then that package's own item of a
+   * shipped name reads as an overlay of the shipped one. A failure here never
+   * stops the boot.
+   */
+  private reportSealedOverlays(ctx: PluginContext): void {
+    const report = this.sealedOverlayReport;
+    this.sealedOverlayReport = undefined;
+    try {
+      report?.();
+    } catch (e: unknown) {
+      ctx.logger.warn('The stored rows that overlay a sealed item of a package were not reported', {
         error: e instanceof Error ? e.message : String(e),
       });
     }
@@ -4644,17 +4694,34 @@ export class ObjectQLPlugin implements Plugin {
    * exactly as before.
    *
    * Best-effort: when BOTH sources are unavailable the resync is a no-op —
-   * it never tears down live hooks on a failed read.
+   * it never tears down live hooks on a failed read. Two files that claim one
+   * hook are not a failed read: see {@link refuseAmbiguousResync}.
    */
-  private resyncAuthoredHooks(ctx: PluginContext): Promise<void> {
-    const run = this.authoredHookResyncChain.then(() => this.resyncAuthoredHooksNow(ctx));
+  private resyncAuthoredHooks(ctx: PluginContext, options?: { atStart?: boolean }): Promise<void> {
+    const run = this.authoredHookResyncChain.then(() => this.resyncAuthoredHooksNow(ctx, options?.atStart === true));
     // The chain itself must never hold a rejection (it would poison every
     // later resync); callers still see the failure through `run`.
     this.authoredHookResyncChain = run.catch(() => undefined);
     return run;
   }
 
-  private async resyncAuthoredHooksNow(ctx: PluginContext): Promise<void> {
+  /**
+   * [#47381] The re-read of `type` met two metadata files that claim one item,
+   * so the service answered none. Going on with "no items" would unbind every
+   * file-authored one. At the start that stops the boot, naming both files. On
+   * a running server nothing is re-bound: what was bound last stays, and the
+   * next re-read after the files are corrected binds again.
+   */
+  private refuseAmbiguousResync(ctx: PluginContext, type: 'hook' | 'action', error: Error, atStart: boolean): void {
+    if (atStart) throw error;
+    ctx.logger.error(
+      `[ObjectQLPlugin] ${type}s were NOT re-synced: two metadata files claim one ${type}. The ${type}s bound before stay `
+        + `in force, and no ${type} saved since takes effect until the files are corrected. ${error.message}`,
+      error,
+    );
+  }
+
+  private async resyncAuthoredHooksNow(ctx: PluginContext, atStart: boolean): Promise<void> {
     const ql: any = this.ql;
     if (!ql || typeof ql.bindHooks !== 'function') return;
 
@@ -4664,7 +4731,11 @@ export class ObjectQLPlugin implements Plugin {
       if (metadataService && typeof metadataService.loadMany === 'function') {
         serviceHooks = (await metadataService.loadMany('hook')) ?? [];
       }
-    } catch {
+    } catch (e) {
+      if (isAmbiguousMetadataStemError(e)) {
+        this.refuseAmbiguousResync(ctx, 'hook', e, atStart);
+        return;
+      }
       serviceHooks = null; // no metadata service on this kernel
     }
 
@@ -5246,8 +5317,8 @@ export class ObjectQLPlugin implements Plugin {
    * re-registered, so edits re-register and deleted rows unregister.
    * Best-effort: when BOTH sources are unreadable the resync is a no-op.
    */
-  private resyncAuthoredActions(ctx: PluginContext): Promise<void> {
-    const run = this.authoredActionResyncChain.then(() => this.resyncAuthoredActionsNow(ctx));
+  private resyncAuthoredActions(ctx: PluginContext, options?: { atStart?: boolean }): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => this.resyncAuthoredActionsNow(ctx, options?.atStart === true));
     // The chain must never hold a rejection (it would poison every later
     // resync); callers still see the failure through `run`.
     this.authoredActionResyncChain = run.catch(() => undefined);
@@ -5318,7 +5389,7 @@ export class ObjectQLPlugin implements Plugin {
     return run;
   }
 
-  private async resyncAuthoredActionsNow(ctx: PluginContext): Promise<void> {
+  private async resyncAuthoredActionsNow(ctx: PluginContext, atStart: boolean): Promise<void> {
     const ql: any = this.ql;
     if (!ql
         || typeof ql.registerAction !== 'function'
@@ -5332,7 +5403,11 @@ export class ObjectQLPlugin implements Plugin {
       if (metadataService && typeof metadataService.loadMany === 'function') {
         serviceActions = (await metadataService.loadMany('action')) ?? [];
       }
-    } catch {
+    } catch (e) {
+      if (isAmbiguousMetadataStemError(e)) {
+        this.refuseAmbiguousResync(ctx, 'action', e, atStart);
+        return;
+      }
       serviceActions = null; // no metadata service on this kernel
     }
 
@@ -5522,6 +5597,9 @@ export class ObjectQLPlugin implements Plugin {
                 }
             }
         } catch (e: any) {
+            // [#47381] Two files that claim one item are an authoring error,
+            // not a missing type: the start stops and names both.
+            if (isAmbiguousMetadataStemError(e)) throw e;
             // Type might not exist in metadata service - that's ok
             ctx.logger.debug(`No ${type} metadata found or error loading`, { 
                 error: e.message 

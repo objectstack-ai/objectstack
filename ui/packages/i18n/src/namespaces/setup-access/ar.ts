@@ -693,7 +693,8 @@ const ar = {
       notAllowed: "يتطلب فتح النظرة العامة على الوصول الإذن {{capability}}.",
       explain: {
         title: "التحقق من إمكانية وصول شخص ما",
-        person: "اختر شخصًا…", object: "اختر كائنًا…", operation: "العملية", record: "السجل (اختياري)",
+        person: "اختر شخصًا…", object: "اختر كائنًا…", operation: "العملية", record: "معرّف السجل (اختياري)",
+        pickRecord: "اختيار سجل", recordId: "معرّف السجل", enterRecord: "اضغط Enter للتحقق من هذا السجل.", clearRecord: "مسح السجل",
         op: { read: "عرض", create: "إنشاء", update: "تعديل", delete: "حذف", export: "تصدير" },
         verb: { read: "عرض", create: "إنشاء", update: "تعديل", delete: "حذف", export: "تصدير" },
         pick: "اختر شخصًا وكائنًا لمعرفة ما إذا كان الوصول ممكنًا.",
@@ -1199,6 +1200,9 @@ const ar = {
       deleteBody: "سيُزال الاتصال {{name}}. لا يمكن التراجع عن ذلك.", delete: "حذف",
       deleteBoundBody: "لا تزال هذه الكائنات تستخدم {{name}}، لذلك لا يمكن حذف مصدر البيانات بعد. احذف كل كائن أو انقله إلى مصدر بيانات آخر أولًا:",
       deleteBoundRefused: "لم يُحذف مصدر البيانات {{name}}. الكائنات التي لا تزال تستخدمه: {{objects}}. احذف هذه الكائنات أو انقلها إلى مصدر بيانات آخر، ثم احذف {{name}} مرة أخرى.",
+      deleteBoundPackages: "هو مصدر البيانات الافتراضي لهذه الحزم: {{packages}}. إذا كانت الحزمة تطبيقًا فألغِ تثبيته أولًا. أما حزم المنصة نفسها فتتوقف عن استخدامه عند إيقاف تشغيله. احذف أي كائن آخر أو انقله إلى مصدر بيانات آخر.",
+      deleteHeldBody: "لا تزال هذه الكائنات تستخدم {{name}}، لذلك لا يمكن حذف مصدر البيانات بعد:",
+      deleteHeldRefused: "لم يُحذف مصدر البيانات {{name}}. الكائنات التي لا تزال تستخدمه: {{objects}}.",
       boundObjectSeparator: "، ", title: "مصادر البيانات",
       subtitle: "اربط قواعد بيانات خارجية وزامِن جداولها ككائنات.", refresh: "تحديث",
       new: "مصدر بيانات جديد", loading: "جارٍ التحميل…",
@@ -1323,6 +1327,10 @@ const ar = {
         celBraces: "لا يمكن حساب هذا التعبير. إذا كان القصد من الأقواس المعقوفة الإشارة إلى حقل، فأزلها واكتب \u2066{{ref}}\u2069. السبب: \u2066{{detail}}\u2069",
         celListCompare: "يحتوي «{{reference}}» على عدة قيم، لذلك تعطي مقارنته بقيمة واحدة باستخدام \u2066{{operator}}\u2069 النتيجة \u2066{{answer}}\u2069 دائمًا. اكتب \u2066{{rewrite}}\u2069.",
         celInvalid: "لا يمكن حساب هذا التعبير: هناك شيء ناقص أو زائد أو في غير موضعه أو لا يناسب القيم المجاورة. السبب: \u2066{{detail}}\u2069",
+        celOptionalRead: "«\u2066{{reference}}\u2069» قراءة اختيارية قد لا تعطي أي قيمة، لذلك لا يمكن تطبيق \u2066{{operator}}\u2069 عليها مباشرة.",
+        celOptionalNullTest: "اكتب \u2066{{nullTest}}\u2069.",
+        celOptionalGuard: "يمكنك التحقق أولًا من وجود قيمة: \u2066{{guarded}}\u2069. ضع التعبير الأصلي بين القوسين، واستبدل فيه \u2066{{reference}}\u2069 بـ \u2066{{plain}}\u2069.",
+        celOptionalDefault: "يمكنك تحديد قيمة افتراضية: \u2066{{defaulted}}\u2069. تُستخدم القيمة الافتراضية فقط عند عدم وجود قيمة، وليس عندما يحتوي الحقل على \u2066null\u2069.",
       },
     },
     sharingRule: {
@@ -1354,6 +1362,16 @@ const ar = {
     studioCounterpart: {
       approvals: "تُصمَّم تدفقات الموافقة في App Studio.",
       assignmentRule: "تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "شخص غير معروف",
+      unknownTarget: "شخص أو منصب غير معروف",
+      handOver: "إعادة الإسناد إلى {{to}}",
+      notify: "إشعار المعتمدين",
+      notifyWith: "إشعار المعتمدين و{{to}}",
+      autoApprove: "الموافقة تلقائيًا",
+      autoReject: "الرفض تلقائيًا",
     },
   },
 };

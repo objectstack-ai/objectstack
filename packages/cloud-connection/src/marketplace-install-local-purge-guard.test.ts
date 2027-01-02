@@ -41,21 +41,42 @@ afterEach(async () => {
     for (const ql of engines.splice(0)) await ql.destroy();
 });
 
-/** A real engine over an in-memory SQLite, with `objects` registered, each by its own package. */
+const LANDED_KEY: TestObject = {
+    name: 'sys_seed_landed_key', managedBy: 'engine-owned', pkg: 'com.sys',
+    fields: { object_name: NAME, seed_key: NAME, record_id: NAME },
+};
+
+const AUDIT_LOG: TestObject = {
+    name: 'sys_audit_log', managedBy: 'engine-owned', pkg: 'com.sys',
+    fields: { object_name: NAME, action: NAME, record_id: NAME, user_id: NAME, new_value: NAME },
+};
+
+/**
+ * A real engine over an in-memory SQLite, with `objects` registered, each by its
+ * own package, and the two that tell a load's rows, which {@link insert} fills.
+ */
 async function boot(objects: TestObject[]): Promise<ObjectQL> {
     const ql = new ObjectQL();
     engines.push(ql);
     ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
     await ql.init();
-    for (const { pkg = 'com.sample', ...object } of objects) ql.registry.registerObject(object as never, pkg);
+    for (const { pkg = 'com.sample', ...object } of [...objects, LANDED_KEY, AUDIT_LOG]) ql.registry.registerObject(object as never, pkg);
     await ql.syncSchemas();
     return ql;
 }
 
-/** A row written as the system, in `org_a` where the object has a tenant column and `row` names no organization. */
+/**
+ * A row written as the system, in `org_a` where the object has a tenant column
+ * and `row` names no organization. Recorded as a load's own, which says nothing
+ * about a row no seed record names.
+ */
 async function insert(ql: ObjectQL, object: string, row: Record<string, unknown>): Promise<string> {
-    const scoped = ql.getSchema(object)?.fields?.organization_id ? { organization_id: 'org_a', ...row } : row;
-    return String((await ql.insert(object, scoped, { context: SYSTEM })).id);
+    const scoped: Record<string, unknown> = ql.getSchema(object)?.fields?.organization_id ? { organization_id: 'org_a', ...row } : row;
+    const id = String((await ql.insert(object, scoped, { context: SYSTEM })).id);
+    const organization_id = String(scoped.organization_id ?? 'org_a');
+    await ql.insert('sys_seed_landed_key', { object_name: object, seed_key: `[["id","${id}"]]`, record_id: id, organization_id }, { context: SYSTEM });
+    await ql.insert('sys_audit_log', { object_name: object, action: 'create', record_id: id, organization_id }, { context: SYSTEM });
+    return id;
 }
 
 async function names(ql: ObjectQL, object: string): Promise<string[]> {
@@ -467,5 +488,24 @@ describe('deleteSampleRows: the same purge, for rows named by id', () => {
         expect(purge).toEqual({ deleted: 2, skipped: 0, errors: 0, kept: { count: 1, holdingRecords: 1, needed: 0 } });
         expect(await names(ql, account)).toEqual(['Held']);
         expect(await names(ql, line)).toEqual(['Mine']);
+    });
+});
+
+describe('a sample with no recorded id, in an object registered under a prefixed name (#47862)', () => {
+    it.each(['account', 'smp__account'])('is found in the audit log when the dataset says %s', async (object) => {
+        const ql = await boot([{ name: 'smp__account', fields: { name: NAME, city: NAME } }]);
+        // The audit log's writer copies the name the engine gives a hook.
+        ql.registerHook('afterInsert', async (ctx: any) => {
+            if (ctx.object.startsWith('sys_')) return;
+            await ql.insert('sys_audit_log', {
+                object_name: ctx.object, action: 'create', record_id: String(ctx.result.id), organization_id: 'org_a', new_value: JSON.stringify(ctx.result),
+            }, { context: SYSTEM });
+        });
+        await ql.insert(object, { name: 'Acme', city: 'Oslo', organization_id: 'org_a' }, { context: SYSTEM });
+        expect(await ql.find('sys_audit_log', { context: SYSTEM })).toHaveLength(1);
+
+        const graph = { insertOrder: [object], nodes: [{ object, dependsOn: [], references: [] }] };
+        const datasets: PurgeSeedDataset[] = [{ object, externalId: 'name', records: [{ name: 'Acme', city: 'Oslo' }] }];
+        expect(await countSeedRows({ engine: ql, datasets, graph, report: vi.fn() })).toMatchObject({ count: 1 });
     });
 });

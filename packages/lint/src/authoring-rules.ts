@@ -121,6 +121,7 @@ import { validateNestedComponentNodes } from './validate-nested-component-nodes.
 import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
 import { validatePageVariables } from './validate-page-variables.js';
 import { validatePagePredicateBounds } from './validate-page-predicate-bounds.js';
+import { validatePageGridColumnConditions } from './validate-page-grid-column-conditions.js';
 import { validateResponsiveStyles } from './validate-responsive-styles.js';
 import { validateJsxPages } from './validate-jsx-pages.js';
 import { validateReactPages } from './validate-react-pages.js';
@@ -2779,9 +2780,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // hides the entry from every viewer. Before this, `"'org_owner' in"` there
   // saved, read `valid: true` as a draft, published and passed `os validate`,
   // while the same fault in a page `visibleWhen` was refused. The rule now
-  // walks `apps[].navigation` / `areas[].navigation` (and `children`) for the
-  // SYNTAX verdict alone — the rule's module note says why the root-binding
-  // verdicts stay off a nav entry. `app` maps to `apps`, and an app snapshot
+  // walks `apps[].navigation` / `areas[].navigation` (and `children`) for what
+  // no binding can repair: syntax, size, and since #46879 what the engine
+  // refuses on every evaluation. The rule's module note says why the
+  // root-binding verdicts stay off a nav entry. `app` maps to `apps`, and an app snapshot
   // holds the item as `apps: [item]` with no `views` or `pages`, so the view
   // and page halves contribute nothing on an app write, as the app half
   // contributes nothing on a view or page write. `validatePredicatePathRefs`
@@ -2873,13 +2875,30 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['page'],
     run: (stack) => validatePagePredicateBounds(stack),
   },
+  // #46579 — the `visibleWhen` / `readonlyWhen` / `requiredWhen` of a line
+  // grid column written in a page (`record:line_items` `columns`, an
+  // `object-master-detail-form` detail's `columns`), refused for what the same
+  // column on an object's field group is refused for. Gating: the grid can
+  // never evaluate such a condition. The header object's fields come with the
+  // write at the page door, as for the field bindings above.
+  {
+    name: 'validatePageGridColumnConditions',
+    tier: 'gating',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-page-grid-column-conditions.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validatePageGridColumnConditions(stack),
+  },
   // #1874 — flow authoring anti-patterns. Advisory by default; a finding marked
   // `error` gates. Three do today: `flow-runas-unscoped` (#3760 — metadata the
   // runtime REFUSES to execute), plus `flow-branch-label-unmatched` and
   // `flow-default-edge-with-condition` (#4414 — a declaration that is inert, so
   // the route silently differs from what the author wrote), and others since,
-  // `flow-approval-decision-unrouted` among them (an approval whose edges do not
-  // claim both decisions runs every branch on either). The bar for
+  // `flow-approval-decision-unrouted` among them (an approval step has one
+  // out-edge labelled `approve` and one labelled `reject`, and a decision goes on
+  // along the edge that carries its label). The bar for
   // promoting one is stated at the top of `lint-flow-patterns.ts`.
   {
     name: 'lintFlowPatterns',
@@ -4240,6 +4259,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // snapshot carries `objects` as context (`validateFormLayout` above reads it
   // the same way), and a position whose single bound object it does not carry
   // is not judged.
+  //
+  // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
+  // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
+  // `data.object` binding, and an object's own `listViews`. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

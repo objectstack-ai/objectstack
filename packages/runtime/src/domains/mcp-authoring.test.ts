@@ -211,6 +211,8 @@ async function serve(
     knowledge?: unknown;
     /** The rejection the classified lookup raises for `knowledge`: registered, and not resolvable. */
     knowledgeFault?: Error;
+    /** [#47682] The app's i18n service, whose default language answers a request that names none. */
+    i18n?: unknown;
   } = {},
 ): Promise<Served> {
   const { ql, reads } = userQl(opts.systemPermissions ?? ADMIN);
@@ -235,7 +237,7 @@ async function serve(
         automationAsks.push(scopeId);
         return opts.automation;
       }
-      return name === 'mcp' ? mcp : name === 'protocol' ? protocol : name === 'security' ? security : undefined;
+      return name === 'mcp' ? mcp : name === 'protocol' ? protocol : name === 'security' ? security : name === 'i18n' ? opts.i18n : undefined;
     },
     // The classified lookup: `tenancy`, and the knowledge service the draft
     // save asks. A `knowledgeFault` is a registered service that cannot be
@@ -888,6 +890,14 @@ async function authorThroughDomain(opts: Parameters<typeof serve>[1] & { posture
 }
 
 describe('save_metadata_draft saves a draft and answers with its publish verdict', () => {
+  it('[#47682] the verdict is worded in the language the door answers in, ahead of the envelope\'s placeholder', async () => {
+    const ec = await oauthEnvelope(['metadata:write'], ADMIN);
+    const served = await serve(ec, { i18n: { getDefaultLocale: () => 'zh-CN' } });
+    await call(served.authoring!, 'save_metadata_draft', { type: 'flow', name: 'lead_intake', item: FLOW_DRAFT, package: 'com.acme.crm' });
+    const judged = served.protocolCalls.find((c: any) => c[0] === 'draftPublishJudgement') as any[];
+    expect(judged[1].userTextLocales).toEqual(['zh-CN', 'en-US']);
+  });
+
   it('saves through saveMetaItem as an mcp draft by the token\'s client, and the reply carries the verdict whole and the Studio routes', async () => {
     const { authoring, served } = await authorThroughDomain();
     const saved = await call(authoring, 'save_metadata_draft', { type: 'flow', name: 'lead_intake', item: FLOW_DRAFT, package: 'com.acme.crm', ifMatch: 'v7' });

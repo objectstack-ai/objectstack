@@ -1387,6 +1387,15 @@ export interface ActionResumeRequest extends AIActionConfirmation {
      * current screen is resumed, whichever it is.
      */
     screenNodeId?: string;
+    /**
+     * The one showing of that screen the handed-off call was given on
+     * (`ActionConfirmationHandOff.run.screenVisitId`). A run that now shows a
+     * screen with the same node id for an answer of its own (the form of the
+     * flow it calls, or the same one again in a loop) is refused
+     * `409 RESOURCE_CONFLICT` and stays where it is. Omitted, the approval is
+     * held to {@link screenNodeId} alone.
+     */
+    screenVisitId?: string;
 }
 
 /**
@@ -1645,11 +1654,12 @@ export async function dispatchAction(kernel: ObjectKernel, request: ActionDispat
  * be paused on a screen (else `409`). Then it resumes, and nothing is
  * handed off again.
  *
- * A run that is no longer paused is the only replay refused here. A wizard
- * that this call moved on to its next screen is still paused under the same
- * run id, so a second call with the same hand-off passes every step again and
- * resumes that next screen with the values given. Deciding a pending item
- * once, and voiding an item whose run has moved on, are the host's.
+ * A wizard that this call moved on to its next screen is still paused under
+ * the same run id, so pass back the screen the hand-off names
+ * (`screenNodeId`, `screenVisitId`): a second call with the same hand-off is
+ * then refused `409`. Without them it passes every step again and resumes that
+ * next screen with the values given. Deciding a pending item once, and voiding
+ * an item whose run has moved on, are the host's.
  *
  * `kernel`, the placement and the gates that stay the host's job are
  * {@link dispatchAction}'s, and so is the answer's shape: `200` with
@@ -1661,7 +1671,8 @@ export async function dispatchAction(kernel: ObjectKernel, request: ActionDispat
  * // In the host's approve door, after a person's signed-in session approved
  * // a pending item whose hand-off carries `run`:
  * const answer = await dispatchActionResume(kernel, {
- *   executionContext: approver, runId: handOff.run.runId, values: handOff.run.values, confirm: true,
+ *   executionContext: approver, runId: handOff.run.runId, values: handOff.run.values,
+ *   screenNodeId: handOff.run.screenNodeId, screenVisitId: handOff.run.screenVisitId, confirm: true,
  * });
  * if (answer.status !== 200) recordRefusal(pendingId, answer.body.error);
  */

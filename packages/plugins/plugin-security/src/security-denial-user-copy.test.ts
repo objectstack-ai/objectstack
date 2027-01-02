@@ -374,7 +374,7 @@ describe.each(GATES)('#7451 — the 403 an end user reads: $label', ({ deny, key
   });
 
   it('falls back to en for a locale-less context and an uncarried locale', async () => {
-    for (const locale of [undefined, 'de-DE']) {
+    for (const locale of [undefined, 'it-IT']) {
       const out = await deny(locale);
       expect(out.message, `locale=${String(locale)}`).toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
     }

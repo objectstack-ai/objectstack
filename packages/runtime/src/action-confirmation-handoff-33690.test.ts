@@ -36,6 +36,7 @@ import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 
 import { ACTION_CONFIRMATION_SERVICE, AI_ACTION_CONFIRMATION_MEMBER, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import type { ActionConfirmationHandOff } from '@objectstack/spec/contracts';
 import { ANONYMOUS_DENY_CODE } from '@objectstack/core';
 
 import { HttpDispatcher } from './http-dispatcher.js';
@@ -756,10 +757,11 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
     async function handOffOf(h: ReturnType<typeof makeHarness>, service: ReturnType<typeof makeConfirmationService>, runId: string, reason: string) {
         const pending = await h.bridgeAs(PERSON).resumeRun(runId, { values: { reason } });
         expect(pending).toMatchObject({ status: 'pending_confirmation' });
-        return ((service.submit.mock.calls.at(-1) as any[])[0]).run as { runId: string; values: Record<string, unknown>; screenNodeId?: string };
+        return ((service.submit.mock.calls.at(-1) as any[])[0]).run as HandedOffRun;
     }
-    const approve = (h: ReturnType<typeof makeHarness>, run: { runId: string; values: Record<string, unknown>; screenNodeId?: string }) =>
-        h.resumeAsHost(PERSON, { runId: run.runId, values: run.values, screenNodeId: run.screenNodeId, confirm: true }) as Promise<any>;
+    type HandedOffRun = NonNullable<ActionConfirmationHandOff['run']>;
+    const approve = (h: ReturnType<typeof makeHarness>, run: HandedOffRun) =>
+        h.resumeAsHost(PERSON, { ...run, confirm: true }) as Promise<any>;
     const screenOf = async (h: ReturnType<typeof makeHarness>, runId: string) => ((await h.automation.getSuspendedScreen(runId)) as any)?.nodeId ?? null;
 
     it('the same hand-off approved twice: the first resumes its screen, the second is refused 409 and the run stays on the next screen', async () => {
@@ -845,6 +847,44 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
         expect(h.automation.resume).toHaveBeenCalledTimes(1); // the app's, not the agent's
     });
 
+    describe('where the next form has the same node id (a flow and the flow it calls, a loop)', () => {
+        const TWINS = [{ ...SCREEN, visitId: 'v1' }, { ...SCREEN, visitId: 'v2' }];
+        const showingOf = async (h: ReturnType<typeof makeHarness>, runId: string) => ((await h.automation.getSuspendedScreen(runId)) as any)?.visitId ?? null;
+
+        // Bound to the showing the call was handed off on, whether the call named it or not.
+        it.each([
+            ['named the showing', { screenNodeId: SCREEN.nodeId, screenVisitId: 'v1' }],
+            ['named no screen', {}],
+        ])('a hand-off whose call %s, approved twice: the second is refused 409 and the next form stays unanswered', async (_call, named) => {
+            const service = makeConfirmationService();
+            const h = makeHarness({ service, screens: TWINS });
+            const runId = await pausedWizard(h);
+            expect(await h.bridgeAs(PERSON).resumeRun(runId, { values: { reason: 'for form 1' }, ...named })).toMatchObject({ status: 'pending_confirmation' });
+            const { run } = (service.submit.mock.calls[0] as any[])[0] as { run: HandedOffRun };
+            expect(run).toEqual({ runId, values: { reason: 'for form 1' }, screenNodeId: SCREEN.nodeId, screenVisitId: 'v1' });
+
+            expect((await approve(h, run)).body.data.result).toMatchObject({ status: 'paused', screen: { visitId: 'v2' } });
+            expect((h.automation.resume.mock.calls[0] as any[])[1]).toMatchObject({ screenNodeId: SCREEN.nodeId, screenVisitId: 'v1' });
+
+            const second = await approve(h, run);
+            expect({ status: second.status, code: second.body?.error?.code }).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(h.automation.resume).toHaveBeenCalledTimes(1);
+            expect(h.runs.get(runId)?.status).toBe('paused');
+            expect(await showingOf(h, runId)).toBe('v2');
+        });
+
+        it('an approval that passes no showing is held to the node id alone, as before', async () => {
+            const service = makeConfirmationService();
+            const h = makeHarness({ service, screens: TWINS });
+            const runId = await pausedWizard(h);
+            const { screenVisitId: _dropped, ...run } = await handOffOf(h, service, runId, 'for form 1');
+
+            expect((await approve(h, run)).status).toBe(200);
+            expect((await approve(h, run)).body.data.result).toMatchObject({ status: 'completed' });
+            for (const [, signal] of h.automation.resume.mock.calls) expect(signal).not.toHaveProperty('screenVisitId');
+        });
+    });
+
     it('a call whose own values are for a screen the run has left is refused 409 before anyone is asked', async () => {
         const service = makeConfirmationService();
         const h = makeHarness({ service, screens: WIZARD });
@@ -873,9 +913,10 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             const read = h.automation.getSuspendedScreen.getMockImplementation()!;
             h.automation.getSuspendedScreen.mockImplementation(async (id: string) => (at.screen ? read(id) : null) as any);
             // The form the call first showed, as the engine keeps it with the pause; a batch keeps none.
-            const kept = { screen: SCREEN.nodeId as string | undefined };
+            const kept = { screen: SCREEN.nodeId as string | undefined, visit: undefined as string | undefined };
             Object.assign(h.automation, {
-                isSuspendedRunReadyToContinue: async (_id: string, named?: string) => !at.screen && (named === undefined || named === kept.screen),
+                isSuspendedRunReadyToContinue: async (_id: string, named?: string, visit?: string) =>
+                    !at.screen && (named === undefined || named === kept.screen) && (visit === undefined || (kept.visit ?? visit) === visit),
             });
             h.automation.resume.mockImplementation(async () => ({ success: true, status: 'completed' }) as any);
             return { service, h, runId, at, kept };
@@ -944,6 +985,19 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             expect(h.automation.resume).not.toHaveBeenCalled();
         });
 
+        it('an approval of an earlier form with the same node id is refused 409, one of the form it holds continues it', async () => {
+            const { service, h, runId, kept } = await readyRun();
+            const { runId: id, values } = await handOffOf(h, service, runId, 'x');
+            kept.visit = 'v2';
+            for (const bound of [{ screenNodeId: SCREEN.nodeId, screenVisitId: 'v1' }, { screenVisitId: 'v1' }]) {
+                const refused = await approve(h, { runId: id, values, ...bound });
+                expect({ status: refused.status, code: refused.body?.error?.code }, JSON.stringify(bound)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+                expect(refused.body.error.message).toContain('this approval was given for');
+            }
+            expect(h.automation.resume).not.toHaveBeenCalled();
+            expect((await approve(h, { runId: id, values, screenNodeId: SCREEN.nodeId, screenVisitId: 'v2' })).status).toBe(200);
+        });
+
         it('a restored batch refuses every named screen, and before anyone is asked', async () => {
             const { service, h, runId, at, kept } = await readyRun();
             at.screen = true;
@@ -964,11 +1018,13 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
         });
     });
 
-    it('a screenNodeId that is not a non-empty string is refused 400 before anything is read', async () => {
+    it('a screenNodeId or a screenVisitId that is not a non-empty string is refused 400 before anything is read', async () => {
         const h = makeHarness({ service: makeConfirmationService(), screens: WIZARD });
-        for (const screenNodeId of ['', 7]) {
-            const refused: any = await h.resumeAsHost(PERSON, { runId: 'run_1', screenNodeId, confirm: true });
-            expect(refused.status, JSON.stringify(screenNodeId)).toBe(400);
+        for (const named of ['', 7].flatMap((id) => [{ screenNodeId: id }, { screenVisitId: id }])) {
+            const refused: any = await h.resumeAsHost(PERSON, { runId: 'run_1', ...named, confirm: true });
+            expect(refused.status, JSON.stringify(named)).toBe(400);
+            // In the host's words: what it passed, not what an agent answers.
+            expect(refused.body.error.message).toContain(`dispatchActionResume's \`${Object.keys(named)[0]}\``);
         }
         expect(h.automation.getRun).not.toHaveBeenCalled();
     });

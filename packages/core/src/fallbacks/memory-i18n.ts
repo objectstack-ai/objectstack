@@ -334,6 +334,11 @@ export function createMemoryI18n() {
       }
     },
 
+    /** @see II18nService.getAuthoredTranslations — [#46993] the authored layer alone, for this one language. */
+    getAuthoredTranslations(locale: string): Record<string, unknown> {
+      return authored.get(bundleKey(locale)) ?? {};
+    },
+
     /**
      * Report the locales this stack offers.
      *
@@ -442,6 +447,7 @@ export type MemoryI18nMethodName = {
 export const MEMORY_I18N_METHOD_KINDS: Readonly<Record<MemoryI18nMethodName, 'read' | 'write'>> = Object.freeze({
   t: 'read',
   getTranslations: 'read',
+  getAuthoredTranslations: 'read',
   getLocales: 'read',
   getDefaultLocale: 'read',
   getSourceLocale: 'read',

@@ -16,8 +16,8 @@
  * analytics native-SQL face applies them too: `AGGREGATE_ACCUMULATION`
  * (#20387), the column class it and the boolean cast read
  * (`aggregandColumnClass`), the PostgreSQL boolean-aggregand cast (#11635) and
- * the double operand. The SQL text below is the text `driver-sql` emitted
- * before the move (its move proof, `sql-driver-21042-aggregate-policy-move
+ * the operand of each. [#47904] `aggregateCallSql` writes the whole call; the
+ * statements are pinned in `driver-sql` (its `sql-driver-21042-aggregate-policy-move
  * .test.ts`, pins the whole statements); each face pins the answers through
  * its own door.
  */
@@ -30,6 +30,7 @@ import {
   POSTGRES_BOOLEAN_AGGREGAND_CAST,
   aggregandColumnClass,
   aggregandOperandSql,
+  aggregateCallSql,
   doubleAccumulationOperand,
   presentAsNumber,
   type AggregandColumnClass,
@@ -94,12 +95,12 @@ describe("[#20889] presentAsNumber — the 'number' presenter", () => {
   });
 });
 
-describe('[#20387, #21042] AGGREGATE_ACCUMULATION — what each declared aggregate function accumulates in', () => {
+describe('[#20387, #21042] AGGREGATE_ACCUMULATION — which functions do arithmetic over fractions', () => {
   it('has exactly one row per declared aggregate function', () => {
     expect(Object.keys(AGGREGATE_ACCUMULATION).sort()).toEqual([...AggregationFunction.options].sort());
   });
 
-  it('avg accumulates in double, sum in double over a fractional column, the rest as stored', () => {
+  it('avg over every class, sum over a fractional column, the rest as stored', () => {
     expect(AGGREGATE_ACCUMULATION).toEqual({
       count: 'as-stored',
       count_distinct: 'as-stored',
@@ -187,19 +188,20 @@ describe('[#20387, #11635, #21042] aggregandOperandSql — the operand each face
   const X = 'COL';
   const pg = (f: AggregationFunction, c: AggregandColumnClass | undefined) => aggregandOperandSql(f, c, 'postgres', X);
   const my = (f: AggregationFunction, c: AggregandColumnClass | undefined) => aggregandOperandSql(f, c, 'mysql', X);
-  const PG_DOUBLE = (x: string) => `cast(cast(${x} as text) as double precision)`;
-  const MY_DOUBLE = (x: string) => `cast(cast(${x} as char) as double)`;
+  const PG_EXACT = (x: string) => `cast(cast(${x} as text) as numeric)`;
+  const PG_MEAN = (x: string) => `${PG_EXACT(x)} + 0.000000000000000000000000000000`;
+  const MY_EXACT = (x: string) => `cast(cast(${x} as char) as decimal(65,30))`;
 
-  it('PostgreSQL: sum over a fractional column and avg over every class accumulate in double', () => {
-    expect(pg('sum', 'fractional')).toBe(PG_DOUBLE(X));
-    expect(pg('avg', 'fractional')).toBe(PG_DOUBLE(X));
-    expect(pg('avg', 'integral')).toBe(PG_DOUBLE(X));
+  it('PostgreSQL: sum over a fractional column and avg over every class add exact decimals', () => {
+    expect(pg('sum', 'fractional')).toBe(PG_EXACT(X));
+    expect(pg('avg', 'fractional')).toBe(PG_MEAN(X));
+    expect(pg('avg', 'integral')).toBe(PG_MEAN(X));
     expect(pg('sum', 'integral'), 'an integer total stays exact').toBe(X);
   });
 
-  it('PostgreSQL: a boolean aggregand is cast to int for sum / avg / min / max, inside the double operand', () => {
+  it('PostgreSQL: a boolean aggregand is cast to int for sum / avg / min / max, inside the decimal', () => {
     expect(pg('sum', 'boolean')).toBe(`cast(${X} as int)`);
-    expect(pg('avg', 'boolean')).toBe(PG_DOUBLE(`cast(${X} as int)`));
+    expect(pg('avg', 'boolean')).toBe(PG_MEAN(`cast(${X} as int)`));
     expect(pg('min', 'boolean')).toBe(`cast(${X} as int)`);
     expect(pg('max', 'boolean')).toBe(`cast(${X} as int)`);
   });
@@ -213,10 +215,10 @@ describe('[#20387, #11635, #21042] aggregandOperandSql — the operand each face
     expect(pg('max', 'integral')).toBe(X);
   });
 
-  it('MySQL: the same accumulation, and no boolean cast (a boolean is tinyint(1) there)', () => {
-    expect(my('sum', 'fractional')).toBe(MY_DOUBLE(X));
-    expect(my('avg', 'integral')).toBe(MY_DOUBLE(X));
-    expect(my('avg', 'boolean')).toBe(MY_DOUBLE(X));
+  it('MySQL: the same, and no boolean cast (a boolean is tinyint(1) there)', () => {
+    expect(my('sum', 'fractional')).toBe(MY_EXACT(X));
+    expect(my('avg', 'integral')).toBe(MY_EXACT(X));
+    expect(my('avg', 'boolean')).toBe(MY_EXACT(X));
     expect(my('sum', 'boolean')).toBe(X);
     expect(my('min', 'boolean')).toBe(X);
     expect(my('sum', 'integral')).toBe(X);
@@ -228,12 +230,39 @@ describe('[#20387, #11635, #21042] aggregandOperandSql — the operand each face
     }
   });
 
-  it('SQLite and an unnamed dialect apply neither policy: SQLite already adds doubles and stores booleans as 0 / 1', () => {
+  it('SQLite and an unnamed dialect hand the column over as stored: SQLite has no decimals to add, and stores booleans as 0 / 1', () => {
     for (const d of ['sqlite', 'unknown'] as const satisfies readonly AggregandSqlDialect[]) {
       for (const f of AggregationFunction.options) {
         for (const c of ['fractional', 'integral', 'boolean'] as const) {
           expect(aggregandOperandSql(f, c, d, X), `${d} ${f} ${c}`).toBe(X);
         }
+      }
+    }
+  });
+});
+
+describe('[#47904] aggregateCallSql — the whole call', () => {
+  const call = (func: string, value: string) => `${func}(${value})`;
+
+  it('SQLite: a sum over fractions is rounded to the places its values have', () => {
+    expect(aggregateCallSql('sum', 'fractional', 'sqlite', 'x', call)).toBe(
+      'round(sum(x), max(case when x is null then null when x = round(x, 0) then 0 when x = round(x, 2) then 2 when x = round(x, 3) then 3'
+      + ' when x = round(x, 4) then 4 when x = round(x, 5) then 5 when x = round(x, 6) then 6 when x = round(x, 8) then 8'
+      + ' when x = round(x, 10) then 10 when x = round(x, 12) then 12 when x = round(x, 15) then 15 else 30 end))',
+    );
+  });
+
+  it('SQLite: every other call is the plain one', () => {
+    for (const f of AggregationFunction.options) {
+      for (const c of ['integral', 'boolean', undefined] as const) expect(aggregateCallSql(f, c, 'sqlite', 'x', call)).toBe(`${f}(x)`);
+      if (f !== 'sum' && f !== 'avg') expect(aggregateCallSql(f, 'fractional', 'sqlite', 'x', call)).toBe(`${f}(x)`);
+    }
+  });
+
+  it('PostgreSQL and MySQL: one call over the operand', () => {
+    for (const d of ['postgres', 'mysql', 'unknown'] as const) {
+      for (const f of AggregationFunction.options) {
+        expect(aggregateCallSql(f, 'fractional', d, 'x', call)).toBe(`${f}(${aggregandOperandSql(f, 'fractional', d, 'x')})`);
       }
     }
   });

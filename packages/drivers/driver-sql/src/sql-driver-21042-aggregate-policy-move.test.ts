@@ -1,26 +1,25 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#21042] The move proof for `driver-sql`'s aggregate operand policies: the
- * statement `SqlDriver.aggregate()` emits, per dialect, per aggregate function
- * and per declared column class, is the one this driver emitted before the
- * policies moved.
+ * [#21042, #47904] The statement `SqlDriver.aggregate()` emits, per dialect, per
+ * aggregate function and per declared column class.
  *
  * Three policies were module-private here and moved to `@objectstack/core`
  * (`utils/aggregate-answer.ts`), so the analytics native-SQL face applies the
  * same rules from one implementation:
  *
  * - `AGGREGATE_ACCUMULATION` (#20387): `sum` over a fractional column and `avg`
- *   over every numeric or boolean column accumulate in double on PostgreSQL
- *   and MySQL, through the column's text;
+ *   over every numeric or boolean column add exact decimals on PostgreSQL
+ *   and MySQL, through the column's text, and on SQLite round what the doubles
+ *   add up to (#47904);
  * - the column class each policy reads, now one predicate over the declared
  *   shape `{ type, multiple }` (it used to be `isFractionalNumericType` here,
  *   beside the registry reads);
  * - the PostgreSQL boolean-aggregand cast (#11635): `sum` / `avg` / `min` /
  *   `max` over a boolean column cast it to `int`, the counts never.
  *
- * Every expected expression below was captured from the driver BEFORE the move
- * (base `d34aa58a2a`), compiled through the real `aggregate()` offline: the
+ * The expressions no policy names were captured from the driver BEFORE the move
+ * (base `d34aa58a2a`). Each is compiled through the real `aggregate()` offline: the
  * probe captures knex's `toSQL()` where the statement would execute, so no
  * connection is opened. Both registration paths fill the registries the
  * policies read — a managed object (`registerObjectMetadata`) and a federated
@@ -32,8 +31,7 @@
  * driver's `float` alias (fractional), a `rating` and the `integer` alias
  * (integer-valued), `boolean` and `toggle`, and three the policies leave
  * alone — `text`, a multi-valued `select` (a JSON column) and a field that
- * declares no type. SQLite applies none of the policies; its control row
- * holds that.
+ * declares no type.
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
@@ -70,8 +68,14 @@ interface Cell {
   readonly external?: Readonly<Record<string, Row>>;
 }
 
-const pgDouble = (x: string) => `cast(cast(${x} as text) as double precision)`;
-const myDouble = (x: string) => `cast(cast(${x} as char) as double)`;
+const pgExact = (x: string) => `cast(cast(${x} as text) as numeric)`;
+const pgMean = (x: string) => `${pgExact(x)} + 0.000000000000000000000000000000`;
+const myExact = (x: string) => `cast(cast(${x} as char) as decimal(65,30))`;
+const liteSteps = (x: string, worth: (places: number) => string, otherwise: string) =>
+  `max(case when ${x} is null then null ${[0, 2, 3, 4, 5, 6, 8, 10, 12, 15].map((n) => `when ${x} = round(${x}, ${n}) then ${worth(n)}`).join(' ')} else ${otherwise} end)`;
+const liteSum = (x: string) => `round(sum(${x}), ${liteSteps(x, String, '30')})`;
+const liteScale = (x: string) => liteSteps(x, (n) => `1e${n}`, '1.6069380442589903e+60');
+const liteAvg = (x: string) => `round(sum(${x}) * ${liteScale(x)}) / (${liteScale(x)} * count(${x}))`;
 
 const CELLS: readonly Cell[] = [
   {
@@ -79,12 +83,12 @@ const CELLS: readonly Cell[] = [
     config: { client: 'pg', connection: {} } as SqlDriverConfig,
     q: (n) => `"${n}"`,
     expressions: {
-      f_number: ['count("f_number")', 'count(distinct "f_number")', `sum(${pgDouble('"f_number"')})`, `avg(${pgDouble('"f_number"')})`, 'min("f_number")', 'max("f_number")'],
-      f_float: ['count("f_float")', 'count(distinct "f_float")', `sum(${pgDouble('"f_float"')})`, `avg(${pgDouble('"f_float"')})`, 'min("f_float")', 'max("f_float")'],
-      i_rating: ['count("i_rating")', 'count(distinct "i_rating")', 'sum("i_rating")', `avg(${pgDouble('"i_rating"')})`, 'min("i_rating")', 'max("i_rating")'],
-      i_integer: ['count("i_integer")', 'count(distinct "i_integer")', 'sum("i_integer")', `avg(${pgDouble('"i_integer"')})`, 'min("i_integer")', 'max("i_integer")'],
-      b_boolean: ['count("b_boolean")', 'count(distinct "b_boolean")', 'sum(cast("b_boolean" as int))', `avg(${pgDouble('cast("b_boolean" as int)')})`, 'min(cast("b_boolean" as int))', 'max(cast("b_boolean" as int))'],
-      b_toggle: ['count("b_toggle")', 'count(distinct "b_toggle")', 'sum(cast("b_toggle" as int))', `avg(${pgDouble('cast("b_toggle" as int)')})`, 'min(cast("b_toggle" as int))', 'max(cast("b_toggle" as int))'],
+      f_number: ['count("f_number")', 'count(distinct "f_number")', `sum(${pgExact('"f_number"')})`, `avg(${pgMean('"f_number"')})`, 'min("f_number")', 'max("f_number")'],
+      f_float: ['count("f_float")', 'count(distinct "f_float")', `sum(${pgExact('"f_float"')})`, `avg(${pgMean('"f_float"')})`, 'min("f_float")', 'max("f_float")'],
+      i_rating: ['count("i_rating")', 'count(distinct "i_rating")', 'sum("i_rating")', `avg(${pgMean('"i_rating"')})`, 'min("i_rating")', 'max("i_rating")'],
+      i_integer: ['count("i_integer")', 'count(distinct "i_integer")', 'sum("i_integer")', `avg(${pgMean('"i_integer"')})`, 'min("i_integer")', 'max("i_integer")'],
+      b_boolean: ['count("b_boolean")', 'count(distinct "b_boolean")', 'sum(cast("b_boolean" as int))', `avg(${pgMean('cast("b_boolean" as int)')})`, 'min(cast("b_boolean" as int))', 'max(cast("b_boolean" as int))'],
+      b_toggle: ['count("b_toggle")', 'count(distinct "b_toggle")', 'sum(cast("b_toggle" as int))', `avg(${pgMean('cast("b_toggle" as int)')})`, 'min(cast("b_toggle" as int))', 'max(cast("b_toggle" as int))'],
       o_text: ['count("o_text")', 'count(distinct "o_text")', 'sum("o_text")', 'avg("o_text")', 'min("o_text")', 'max("o_text")'],
       o_select_multi: ['count("o_select_multi")', 'count(distinct "o_select_multi")', 'sum("o_select_multi")', 'avg("o_select_multi")', 'min("o_select_multi")', 'max("o_select_multi")'],
       o_untyped: ['count("o_untyped")', 'count(distinct "o_untyped")', 'sum("o_untyped")', 'avg("o_untyped")', 'min("o_untyped")', 'max("o_untyped")'],
@@ -95,28 +99,27 @@ const CELLS: readonly Cell[] = [
     config: { client: 'mysql2', connection: {} } as SqlDriverConfig,
     q: (n) => `\`${n}\``,
     expressions: {
-      f_number: ['count(`f_number`)', 'count(distinct `f_number`)', `sum(${myDouble('`f_number`')})`, `avg(${myDouble('`f_number`')})`, 'min(`f_number`)', 'max(`f_number`)'],
-      f_float: ['count(`f_float`)', 'count(distinct `f_float`)', `sum(${myDouble('`f_float`')})`, `avg(${myDouble('`f_float`')})`, 'min(`f_float`)', 'max(`f_float`)'],
-      i_rating: ['count(`i_rating`)', 'count(distinct `i_rating`)', 'sum(`i_rating`)', `avg(${myDouble('`i_rating`')})`, 'min(`i_rating`)', 'max(`i_rating`)'],
-      i_integer: ['count(`i_integer`)', 'count(distinct `i_integer`)', 'sum(`i_integer`)', `avg(${myDouble('`i_integer`')})`, 'min(`i_integer`)', 'max(`i_integer`)'],
-      b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', `avg(${myDouble('`b_boolean`')})`, 'min(`b_boolean`)', 'max(`b_boolean`)'],
-      b_toggle: ['count(`b_toggle`)', 'count(distinct `b_toggle`)', 'sum(`b_toggle`)', `avg(${myDouble('`b_toggle`')})`, 'min(`b_toggle`)', 'max(`b_toggle`)'],
+      f_number: ['count(`f_number`)', 'count(distinct `f_number`)', `sum(${myExact('`f_number`')})`, `avg(${myExact('`f_number`')})`, 'min(`f_number`)', 'max(`f_number`)'],
+      f_float: ['count(`f_float`)', 'count(distinct `f_float`)', `sum(${myExact('`f_float`')})`, `avg(${myExact('`f_float`')})`, 'min(`f_float`)', 'max(`f_float`)'],
+      i_rating: ['count(`i_rating`)', 'count(distinct `i_rating`)', 'sum(`i_rating`)', `avg(${myExact('`i_rating`')})`, 'min(`i_rating`)', 'max(`i_rating`)'],
+      i_integer: ['count(`i_integer`)', 'count(distinct `i_integer`)', 'sum(`i_integer`)', `avg(${myExact('`i_integer`')})`, 'min(`i_integer`)', 'max(`i_integer`)'],
+      b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', `avg(${myExact('`b_boolean`')})`, 'min(`b_boolean`)', 'max(`b_boolean`)'],
+      b_toggle: ['count(`b_toggle`)', 'count(distinct `b_toggle`)', 'sum(`b_toggle`)', `avg(${myExact('`b_toggle`')})`, 'min(`b_toggle`)', 'max(`b_toggle`)'],
       o_text: ['count(`o_text`)', 'count(distinct `o_text`)', 'sum(`o_text`)', 'avg(`o_text`)', 'min(`o_text`)', 'max(`o_text`)'],
       o_select_multi: ['count(`o_select_multi`)', 'count(distinct `o_select_multi`)', 'sum(`o_select_multi`)', 'avg(`o_select_multi`)', 'min(`o_select_multi`)', 'max(`o_select_multi`)'],
       o_untyped: ['count(`o_untyped`)', 'count(distinct `o_untyped`)', 'sum(`o_untyped`)', 'avg(`o_untyped`)', 'min(`o_untyped`)', 'max(`o_untyped`)'],
     },
     external: {
-      b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', `avg(${myDouble('(`b_boolean` + 0)')})`, 'min((`b_boolean` + 0))', 'max((`b_boolean` + 0))'],
-      b_toggle: ['count(`b_toggle`)', 'count(distinct `b_toggle`)', 'sum(`b_toggle`)', `avg(${myDouble('(`b_toggle` + 0)')})`, 'min((`b_toggle` + 0))', 'max((`b_toggle` + 0))'],
+      b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', `avg(${myExact('(`b_boolean` + 0)')})`, 'min((`b_boolean` + 0))', 'max((`b_boolean` + 0))'],
+      b_toggle: ['count(`b_toggle`)', 'count(distinct `b_toggle`)', 'sum(`b_toggle`)', `avg(${myExact('(`b_toggle` + 0)')})`, 'min((`b_toggle` + 0))', 'max((`b_toggle` + 0))'],
     },
   },
   {
-    // CONTROL: no policy applies on SQLite — every column is aggregated as stored.
     dialect: 'sqlite',
     config: { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true },
     q: (n) => `\`${n}\``,
     expressions: {
-      f_number: ['count(`f_number`)', 'count(distinct `f_number`)', 'sum(`f_number`)', 'avg(`f_number`)', 'min(`f_number`)', 'max(`f_number`)'],
+      f_number: ['count(`f_number`)', 'count(distinct `f_number`)', liteSum('`f_number`'), liteAvg('`f_number`'), 'min(`f_number`)', 'max(`f_number`)'],
       i_rating: ['count(`i_rating`)', 'count(distinct `i_rating`)', 'sum(`i_rating`)', 'avg(`i_rating`)', 'min(`i_rating`)', 'max(`i_rating`)'],
       b_boolean: ['count(`b_boolean`)', 'count(distinct `b_boolean`)', 'sum(`b_boolean`)', 'avg(`b_boolean`)', 'min(`b_boolean`)', 'max(`b_boolean`)'],
     },
@@ -158,7 +161,7 @@ afterAll(async () => {
 
 for (const cell of CELLS) {
   for (const fill of ['managed', 'external'] as const) {
-    describe(`[#21042] the aggregate statement is unchanged by the policy move (${cell.dialect}, ${fill} registration)`, () => {
+    describe(`[#21042] the aggregate statement (${cell.dialect}, ${fill} registration)`, () => {
       const table = `t_${fill}`;
       const probe = new AggregateProbe(cell.config);
       probes.push(probe);
@@ -177,7 +180,7 @@ for (const cell of CELLS) {
 
       const expressions = { ...cell.expressions, ...(fill === 'external' ? cell.external : {}) };
       for (const [column, row] of Object.entries(expressions)) {
-        it(`${column}: every function emits the pre-move expression`, async () => {
+        it(`${column}: the expression of every function`, async () => {
           for (const [i, fn] of FUNCTIONS.entries()) {
             expect(await probe.compile(table, fn, column), `${fn}(${column})`).toEqual({ sql: frame(row[i]!), bindings: [] });
           }

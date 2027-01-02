@@ -1093,6 +1093,42 @@ describe('[ADR-0153 D8] a connector source writes into its job\'s organization',
     });
 });
 
+describe('a connector source is read for the organization the run is recorded under', () => {
+    const ORG_A = { isSystem: true, tenantId: 'org_a' };
+    const handedTo = (h: Harness): unknown[] => h.handler.mock.calls.map((call) => (call as unknown[])[1]).map((ctx) => (ctx as { automation: unknown }).automation);
+
+    it('the job\'s organization, over the one a caller\'s own automation context names; its other keys stay', async () => {
+        const h = harness();
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: ORG_A });
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: ORG_A, automation: { userId: 'usr_1', tenantId: 'org_b' } });
+        expect(handedTo(h)).toEqual([{ tenantId: 'org_a' }, { userId: 'usr_1', tenantId: 'org_a' }]);
+    });
+
+    it('every page, not the first alone', async () => {
+        const mapping = baseMapping();
+        const h = harness({
+            mapping: {
+                ...mapping,
+                connectorSource: { ...(mapping.connectorSource as object), paging: { style: 'page', param: 'page', sizeParam: 'size', pageSize: 1 } },
+            },
+        });
+        h.handler.mockResolvedValueOnce({ status: 200, ok: true, body: [{ id: 'c1', name: 'N', updated_at: '2026-01-01' }] });
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: ORG_A });
+        expect(handedTo(h)).toEqual([{ tenantId: 'org_a' }, { tenantId: 'org_a' }]);
+    });
+
+    it('a pull that names none: the one its run record was filed under, else none', async () => {
+        const filed = harness({ committed: undefined });
+        filed.deps.runs!.open = async () => ({ id: 'sync_now', organizationId: 'org_only' });
+        await pullConnectorSource(filed.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
+        expect(handedTo(filed)).toEqual([{ tenantId: 'org_only' }]);
+
+        const none = harness({ committed: undefined });
+        await pullConnectorSource(none.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
+        expect(handedTo(none)).toEqual([{}]);
+    });
+});
+
 describe('[ADR-0153 D3] delete marking on a connector source, on a real engine', () => {
     const SYNCED_CONTACT = {
         name: 'contact',

@@ -347,15 +347,20 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "En qué terminó el inicio. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene filas propias para cada registro. Vacío significa que no hay ningún resultado anotado: la ejecución sigue en curso, se cortó, no se pudo guardar su resultado o la fila la escribió una versión anterior. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
+        help: "En qué terminó el inicio. «En espera»: la ejecución está en pausa y no se inicia otra hasta que termine. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo, enseguida o después de una pausa, y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene filas propias para cada registro. Vacío significa que no hay ningún resultado anotado: la ejecución sigue en curso, se cortó, no se pudo guardar su resultado o la fila la escribió una versión anterior. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
         options: {
+          waiting: "En espera",
           succeeded: "Completado",
           failed: "Falló"
         }
       },
       settled_at: {
         label: "Resultado anotado el",
-        help: "Cuándo se anotó el resultado, justo después de que el flujo iniciado respondiera. Vacío mientras «Resultado» esté vacío."
+        help: "Cuándo se anotó el resultado: en cuanto la ejecución iniciada aquí entró en pausa o terminó. Vacío mientras «Resultado» esté vacío."
+      },
+      paused_run_id: {
+        label: "Ejecución en pausa",
+        help: "La ejecución que está en espera. Si falla más tarde, queda aquí hasta que la siguiente ejecución del trabajo de este flujo haya informado del fallo. En los demás casos, vacío."
       },
       created_at: {
         label: "Creado el"

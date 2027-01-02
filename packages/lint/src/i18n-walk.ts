@@ -176,6 +176,7 @@
  *   positions.<position>.label / .description
  *   permissions.<permission_set>.label / .description
  *   capabilities.<capability>.label / .description
+ *   sharingRules.<sharing_rule>.label / .description
  *   queues.<queue>.label / .description
  *   knowledgeSources.<source>.label / .description
  *   books.<book>.label / .description
@@ -314,6 +315,7 @@ export interface ExpectedEntry {
     | 'position'
     | 'permission'
     | 'capability'
+    | 'sharingRule'
     | 'queue'
     | 'knowledgeSource'
     | 'book'
@@ -2399,15 +2401,16 @@ function walkReports(config: any, out: ExpectedEntry[]): void {
  *   positions.<name>.label / .description
  *   permissions.<name>.label / .description
  *   capabilities.<name>.label / .description
+ *   sharingRules.<name>.label / .description
  *   queues.<name>.label / .description
  *   knowledgeSources.<name>.label / .description
  *
  * Read off the stack's `positions[]`, `permissions[]` (the permission-set
  * collection — the bundle group is spelled as the stack spells it),
- * `capabilities[]`, `queues[]` and `knowledgeSources[]`, which has the same two
- * strings. All are served through `translatePosition` /
- * `translatePermissionSet` / `translateCapability` / `translateQueue` /
- * `translateKnowledgeSource`, registered in
+ * `capabilities[]`, `sharingRules[]`, `queues[]` and `knowledgeSources[]`, which
+ * has the same two strings. All are served through `translatePosition` /
+ * `translatePermissionSet` / `translateCapability` / `translateSharingRule` /
+ * `translateQueue` / `translateKnowledgeSource`, registered in
  * `METADATA_DOCUMENT_TRANSLATORS`, so the REST boundary localizes them; this
  * pass is the half that writes the skeleton and lets `os i18n check` see the
  * gap.
@@ -2423,6 +2426,7 @@ function walkSecurityCatalog(config: any, out: ExpectedEntry[]): void {
     { group: 'positions', items: config?.positions, source: 'position' },
     { group: 'permissions', items: config?.permissions, source: 'permission' },
     { group: 'capabilities', items: config?.capabilities, source: 'capability' },
+    { group: 'sharingRules', items: config?.sharingRules, source: 'sharingRule' },
     { group: 'queues', items: config?.queues, source: 'queue' },
     { group: 'knowledgeSources', items: config?.knowledgeSources, source: 'knowledgeSource' },
   ] as const;
