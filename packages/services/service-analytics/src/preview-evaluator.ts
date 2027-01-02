@@ -88,9 +88,9 @@ type Row = Record<string, unknown>;
  * cross-type silence on the drivers this direction ADDS rows: a drafted chart
  * showed numbers no published chart would.
  *
- * The population is real. `Field.datetime`'s storage form is a BSON `Date` on
- * `driver-mongodb` (ADR-0053 D-E2), so rows fetched from a mongo-backed dataset
- * arrive here as `Date` objects, while the comparands are wire text.
+ * A row or a comparand handed over in process can hold a `Date`, and a column
+ * whose type the host does not name is put in no storage form
+ * ({@link previewStorageRow}), so the pairing still reaches this function.
  * {@link utcInstantMs} is the same primitive `formula`'s write-side evaluator
  * uses for the same pairing, so the two type-blind surfaces cannot drift.
  *
@@ -189,8 +189,7 @@ function previewContains(
  * SAME seed, so any disagreement here makes the numbers jump across the publish
  * boundary for no reason an author can see.
  *
- * Vocabulary and evaluator are ONE table, the shape `memory-analytics`'
- * `MONGO_TO_CUBE_OPERATOR` took for this exact defect (#5345): adding a row
+ * Vocabulary and evaluator are ONE table: adding a row
  * here is the only way to widen what this face accepts, and forgetting to add
  * one is a loud refusal rather than a wrong number. A `Map`, not an object
  * literal, so a field constraint naming an `Object.prototype` member
@@ -239,8 +238,8 @@ const PREVIEW_FIELD_OPERATORS = new Map<string, PreviewPredicate>([
   // `$nin`, `$notContains`), and the guard it puts on each leaf of a `$not`
   // operand. The flag is a boolean by the time it reaches this table (the
   // `where` door's `assertBooleanNullFlags` refused anything else), and "no
-  // value" is `null` or an absent key — the reading `formula` and
-  // `driver-memory` give it, measured against `FILTER_LOGIC_CASES`' two `$null`
+  // value" is `null` or an absent key — the reading `formula`
+  // gives it, measured against `FILTER_LOGIC_CASES`' two `$null`
   // rows. Nothing wider joins with it: `$exists` and `$empty` stay refused.
   ['$null', (value, expected) => (expected === true ? value == null : value != null)],
   ['$in', (value, expected) => Array.isArray(expected) && expected.some((e) => value === e || String(value) === String(e))],
@@ -292,14 +291,12 @@ function previewUnevaluableOperatorError(op: string, field: string): Error {
  * [#19835] Is this field spec `{}` — a field constrained by ZERO operators?
  *
  * A plain object with no own enumerable keys, and nothing else — the predicate
- * `driver-memory`, `driver-mongodb`, `driver-sql` and `@objectstack/formula`
- * each apply under the same name. A `Date`, a `RegExp` or a class instance also
+ * `driver-sql` and `@objectstack/formula` each apply under the same name. A `Date`, a `RegExp` or a class instance also
  * enumerates to nothing, but it is a COMPARAND rather than a constraint, so the
  * prototype check keeps it out of this refusal exactly as it does there.
  *
- * Mirrored locally, not imported: the exported copy lives in `driver-memory`
- * (`filter-refusal.ts`), a package this service does not depend on, and a
- * dependency on a driver for a four-line predicate is the wrong direction.
+ * Mirrored locally, not imported: a dependency on a driver for a four-line
+ * predicate is the wrong direction.
  */
 function isEmptyFieldConstraint(spec: unknown): boolean {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
@@ -321,9 +318,8 @@ function isEmptyFieldConstraint(spec: unknown): boolean {
  * no lookup to fail.
  *
  * Every shipped backend already refuses this shape (#5240 ruled it: refused
- * everywhere, one wording): `driver-memory`'s and `driver-mongodb`'s
- * `emptyFieldConstraintError`, and `driver-sql`'s at the top level and inside
- * `$and`/`$or`/`$not` alike. This package's own `where` door refuses it too
+ * everywhere, one wording): `driver-sql`'s `emptyFieldConstraintError`, at the
+ * top level and inside `$and`/`$or`/`$not` alike. This package's own `where` door refuses it too
  * (`filter-normalizer`'s wrapper arm). So the draft preview charted every row
  * for a filter publish never answers at all — the preview/publish divergence
  * this evaluator's other refusals exist to make visible.
@@ -355,9 +351,7 @@ function previewEmptyFieldConstraintError(field: string, path: string): Error {
  * row reaches it, and a pending seed draft holding ZERO rows — the state a
  * draft is authored in, and the state a `$null` filter over an empty seed lands
  * in — would otherwise answer an unevaluable filter with an empty result and no
- * complaint. `driver-memory`'s `assertFilterConditionShape` runs ahead of that
- * driver's lowering for the same reason: the walk must not be a function of the
- * data.
+ * complaint. The walk must not be a function of the data.
  *
  * It mirrors {@link matchesWhere}'s own traversal exactly, malformed shapes
  * included — a non-array `$and` is left for `matchesWhere` to fault on as it
@@ -701,8 +695,8 @@ export interface PreviewDateRangeWindow {
 
 /**
  * [#16322] Lower one `dateRange` for the draft-preview face — the FOURTH
- * analytics face, now held to the same closed vocabulary as `driver-memory`'s
- * cube face and both `service-analytics` strategies.
+ * analytics face, now held to the same closed vocabulary as both
+ * `service-analytics` strategies.
  *
  * ⛔ It used to degenerate to the point window `[range, range]`, exactly the
  * shape this card abolished on the other three: a VALID `last_30_days` filtered
@@ -784,7 +778,7 @@ export function declaredPreviewLowering(
 
 /**
  * [#21505, ADR-0053 D-A1] The draft preview compares a temporal value in its
- * STORAGE form, on both sides, as `driver-memory` does. The preview has no
+ * STORAGE form, on both sides, as the drivers do. The preview has no
  * driver, so its counterpart of the engine door is the rule that door
  * applies, `@objectstack/core`'s `temporalStorageForm`, for the kind
  * `temporalComparandKind` gives the column's declared type. A drafted row
@@ -807,7 +801,7 @@ function previewTemporalKind(declaredType?: (field: string) => string | undefine
   };
 }
 
-/** The value comparisons whose comparand takes the storage form: `driver-memory`'s arm set. */
+/** The value comparisons whose comparand takes the storage form. */
 const STORAGE_FORM_OPERATORS = new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$between']);
 
 /** `value` in the storage form of `kind`; a list maps its members, as the drivers do. */
