@@ -25,6 +25,7 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import {
   dataInUseUnseen,
   engineWithinReach,
+  externalNames,
   installedPackagesOf,
   namedNotRead,
   printInstalledPackages,
@@ -36,6 +37,7 @@ import {
   rewritingBoot,
   skippedSchemaSyncField,
   unexaminedFields,
+  withExternalApart,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
@@ -150,9 +152,9 @@ const STORES_NOTHING = { upload: async (): Promise<void> => {} } as unknown as I
  *
  * [#46275] With a project, an object whose datasource cannot be connected closes
  * the gate in the same way, where it has a file field: it is left out, named, and
- * never read elsewhere. An object of an external datasource is not examined and
- * does not close the gate: no `os migrate` boot connects one. A
- * table that holds rows and that nothing declares is named, and the run is
+ * never read elsewhere. [#47951] An object of a datasource declared external is
+ * not examined and stops nothing: no `os migrate` boot connects one, and the run
+ * names it. A table that holds rows and that nothing declares is named, and the run is
  * recorded: an app since uninstalled may have left it.
  */
 export default class MigrateFilesToReferences extends Command {
@@ -322,7 +324,7 @@ export default class MigrateFilesToReferences extends Command {
         composeDeclaredDatasources: true,
       };
       if (apply && !narrowed) {
-        const composition = await compositionBeforeWriting(composed);
+        const composition = withExternalApart(await compositionBeforeWriting(composed));
         const refused = refusal(composition, true);
         if (refused !== null) { await refuse(refused, composition); return; }
       }
@@ -341,7 +343,7 @@ export default class MigrateFilesToReferences extends Command {
         // The check's own choice of objects, asked with no row.
         const { verifyFileReferences } = await import('@objectstack/service-storage');
         return (await verifyFileReferences({ getObject: (name: string) => engine.getObject(name), getConfigs: () => engine.getConfigs(), find: async () => [] })).scannedObjects;
-      }));
+      }, { fileFields: true }));
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -408,7 +410,10 @@ export default class MigrateFilesToReferences extends Command {
           includeUnreferenced: flags['include-unreferenced'],
           leaveRecords,
           // [#46275] Data in use that the run did not see closes the gate. A narrowed run records nothing as it is.
-          ...(narrowed ? {} : { notExamined: dataInUseUnseen(pass.stack.composition) }),
+          ...(narrowed ? {} : {
+            notExamined: dataInUseUnseen(pass.stack.composition),
+            externalObjects: externalNames(pass.stack.composition),
+          }),
         });
       const result = await runWithSealedObjects({
         command: 'os migrate files-to-references',

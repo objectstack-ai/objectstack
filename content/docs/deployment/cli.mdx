@@ -1748,10 +1748,11 @@ the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 that read or rewrite rows carry `incomplete`, `null` when the run covered the
 deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
 or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
-tables in `undeclaredTables`. They list the objects whose datasource could not be connected,
-and the external ones they name, in `objectsOutOfReach` (`object`, `package`, `datasource`), with
-`incomplete` at `installed_packages_not_read`. Both fields appear with a project
-as well as without one.
+tables in `undeclaredTables`. They list the objects whose datasource could not be connected
+in `objectsOutOfReach` (`object`, `package`, `datasource`), with
+`incomplete` at `installed_packages_not_read`. The objects of an external datasource stand
+in `externalObjects`, in the same shape, and leave `incomplete` at `null`. Each field
+appears with a project as well as without one.
 
 ##### Data a verified run did not see
 
@@ -1769,16 +1770,23 @@ text and under `--json`, except in the cases named below:
   `files-to-references` checks file fields, and `value-shapes` checks reference
   fields (a lookup, for example) and structured fields (a location, for example).
   An object without such a field has nothing to check, so it changes no answer.
-- **An external datasource** (`schemaMode` other than `managed`) is not examined.
-  No `os migrate` command connects one, because the remote owns its data, and
-  the flag can be recorded without it. This is about an object with an `external`
-  block. One without it in such a datasource counts as one that cannot be
-  connected, so give it the block. Without a project, beside an object made in
-  Studio, each external object with a field the command checks is named. In a
-  project it is not named, and `value-shapes` still fails over one, as an object it
-  cannot read. Where `--apply` is refused over an app's own datasource (without a
-  project and without an object made in Studio), it is refused over an external one
-  too.
+- **An external datasource stops nothing.** It is one whose own definition says
+  `schemaMode: 'external'` or `'validate-only'`: another system owns that database.
+  No `os migrate` command connects one, up or down, so its objects are **not
+  examined**, by design, and the recorded flag says nothing about their values.
+  Both commands name every such object in one sentence, and under `--json` in
+  `externalObjects`; the record lists the names too. The run goes on, exits `0` and
+  records the flag when the rest is clean.
+  An `external` block on the object does not count here. Where the datasource has no
+  `schemaMode`, or a mistyped one, the second row applies.
+  A lookup to an external object is stored in your own table, and its value is
+  checked there; whether the other system has that record is not.
+- **Files named in an external database.** A file that a record of an external object
+  took when it was written through the server has that record as its owner, and is
+  kept. Where the other system wrote a file id of this platform into its table
+  itself, no run sees it. With the flag recorded, the bytes of that file can be
+  deleted once it is released elsewhere. `files-to-references` names the objects
+  this can concern.
 - **A datasource made in Setup** is connected by the server when it starts, never
   by these commands, even when its database is up. While an object that the command
   checks names it, the second row applies, the message says so, and no verified run
