@@ -6,9 +6,9 @@
 
 feat(objectql): a hook can tell a recycle-bin restore that puts a reference back from an edit by hand
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — skills/objectstack-data hooks text
+Skills-docs: follow-up #48605
 
 Deleting a record empties the optional references to it in other records, and restoring it from the recycle bin fills them again. The `beforeUpdate` and `afterUpdate` hooks of those other records were told of the first write (`ctx.referentialFieldClear`) and not of the second. An app whose hook freezes settled records, such as accepted quotes, let the delete through and refused the restore, so a contact deleted by mistake could not come back.
 
