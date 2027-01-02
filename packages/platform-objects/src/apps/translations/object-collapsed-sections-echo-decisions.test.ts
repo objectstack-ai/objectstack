@@ -992,7 +992,7 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     expect(PANEL_LEAVES.length).toBe(156);
     expect(PANEL_LEAVES.every((l) => l.prop === 'label' || l.prop === 'helpText')).toBe(true);
     expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(20);
-    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(134);
+    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(136);
   });
 
   it('⭐ DARK, OUTWARD — the open sections are excluded, and `fields.placeholder` is the one that proves it', () => {
