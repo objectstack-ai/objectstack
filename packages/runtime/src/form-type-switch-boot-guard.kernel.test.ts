@@ -30,8 +30,8 @@
  *     why the host refuses that composition before it starts;
  * 12. a database the previous major left (the ownership act done, the switch
  *     not) is refused before the schema sync: every table and index is as it
- *     was. A composition whose ledger a mapping could still move is judged in
- *     `start()` instead, after the sync;
+ *     was, also where the stack has a second store or declares a datasource,
+ *     and the store judged is the one a `datasourceMapping` routes the ledger to;
  * 13. the early read reports nothing on a database whose ledger table is not
  *     there yet, and a read that fails on one that is there is still reported.
  */
@@ -43,7 +43,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { OBJECTQL_DRIVERS_READY_HOOK, ObjectQLPlugin } from '@objectstack/objectql';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import {
   FORM_TYPE_SWITCH_MIGRATION_ID,
@@ -76,6 +76,8 @@ import {
 
 const dirs: string[] = [];
 const kernels: ObjectKernel[] = [];
+/** The second store's driver name, which a mapping rule names as its datasource. */
+const SECOND_STORE = 'com.test.second-store';
 const MARKER = FORM_TYPE_SWITCH_MIGRATION_ID;
 const COMMAND = `os migrate protocol --to ${FORM_TYPE_SWITCH_PROTOCOL_MAJOR}`;
 
@@ -194,7 +196,7 @@ async function boot(file: string | null, opts: BootOptions = {}): Promise<{ kern
   if (opts.secondDriver) {
     const second = new SqlDriver({ client: 'better-sqlite3', connection: { filename: opts.secondDriver }, useNullAsDefault: true });
     // Its own name, so it registers as its own `driver.*` service beside the first.
-    Object.defineProperty(second, 'name', { value: 'com.test.second-store' });
+    Object.defineProperty(second, 'name', { value: SECOND_STORE });
     await kernel.use(new DriverPlugin(second as never));
   }
   try {
@@ -349,20 +351,45 @@ describe('a database the previous major left is refused before the boot writes a
     expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
   });
 
-  it('a second registered store a mapping could route the ledger to: no early verdict, start() refuses after the sync', async () => {
+  it('a second registered store: refused before the schema sync all the same', async () => {
     const file = await previousMajorDatabase();
+    const before = schemaOf(file);
     const { error } = await boot(file, { ownership: true, secondDriver: databaseFile() });
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
-    // Judged in start(), as before this boot could judge early: the sync ran first.
-    expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+    expect(schemaOf(file)).toEqual(before);
   });
 
-  it('a datasource declared in code a mapping could route the ledger to: no early verdict, start() refuses after the sync', async () => {
+  it('a datasource declared in code: refused before the schema sync all the same', async () => {
     const file = await previousMajorDatabase();
+    const before = schemaOf(file);
     const declares = { name: 'com.test.declares-archive', version: '1.0.0', init: async (ctx: never) => contributeCodeDatasourceNames(ctx, ['archive']), start: async () => {} };
     const { error } = await boot(file, { ownership: true, late: [declares] });
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
-    expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+    expect(schemaOf(file)).toEqual(before);
+  });
+
+  /** Routes every platform object to the second store, at the moment and through the door `AppPlugin` uses. */
+  const mapsToSecondStore = {
+    name: 'com.test.maps-to-second-store',
+    version: '1.0.0',
+    init: async (ctx: { hook: (name: string, handler: (engine: { setDatasourceMapping: (rules: unknown[]) => void }) => void) => void }) =>
+      ctx.hook(OBJECTQL_DRIVERS_READY_HOOK, (engine) => engine.setDatasourceMapping([{ objectPattern: 'sys_*', datasource: SECOND_STORE }])),
+    start: async () => {},
+  };
+
+  it('a mapping routes the ledger to the second store: that store is judged, and refused as it was', async () => {
+    const [file, second] = [await previousMajorDatabase('2026-12-01T00:00:01.000Z'), await previousMajorDatabase()];
+    const before = [schemaOf(file), schemaOf(second)];
+    const { error } = await boot(file, { ownership: true, secondDriver: second, late: [mapsToSecondStore] });
+    expect(refusalIn(error)?.reason, String(error)).toBe('absent');
+    expect([schemaOf(file), schemaOf(second)]).toEqual(before);
+  });
+
+  it('control: the second store is switched and the default one is not: the boot is served', async () => {
+    const [file, second] = [await previousMajorDatabase(), await previousMajorDatabase('2026-12-01T00:00:01.000Z')];
+    const { kernel, error } = await boot(file, { ownership: true, secondDriver: second, late: [mapsToSecondStore] });
+    expect(error).toBeNull();
+    expect(kernel.getState()).toBe('running');
   });
 });
 

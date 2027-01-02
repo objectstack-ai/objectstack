@@ -2,12 +2,12 @@
 
 /**
  * objectui#11788 — the notify node's recipients are picked, not typed: a field
- * of the trigger record, a user, a team or an email address.
+ * of the trigger record, a user, a team, a position or an email address.
  *
  * What is pinned:
  *   1. the stored spellings are the ones the platform reads — a CEL value
  *      envelope over `record.FIELD`, a bare user id, `team:ID`, an address, a
- *      CEL expression, `queue:NAME` — and every value the picker writes passes the installed
+ *      CEL expression, `position:NAME`, `queue:NAME` — and every value the picker writes passes the installed
  *      spec's `NotifyConfigSchema` (objectui#11824: `recipients` is a value
  *      slot, so the Record field row no longer writes `{record.FIELD}`);
  *   2. reading a stored value and writing it back never rewrites it, including
@@ -37,7 +37,7 @@ import { NotifyConfigSchema } from '@objectstack/spec/automation';
 
 const state = vi.hoisted(() => ({
   adapter: null as unknown,
-  metadataClient: { list: async () => [] as unknown[] },
+  metadataClient: { list: async (_type?: string) => [] as unknown[] },
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -142,6 +142,7 @@ describe('objectui#11788 — the stored spellings', () => {
   const CASES: Array<[string, string, string]> = [
     ['usr_ada', 'user', 'usr_ada'],
     ['team:team_ops', 'team', 'team_ops'],
+    ['position:sales_manager', 'position', 'sales_manager'],
     ['queue:lead_intake', 'queue', 'lead_intake'],
     ['ops@example.com', 'email', 'ops@example.com'],
     // "Other": kept as typed.
@@ -149,6 +150,7 @@ describe('objectui#11788 — the stored spellings', () => {
     ['owner_of:ticket:t1', 'custom', 'owner_of:ticket:t1'],
     ['queue_of:ticket:t1', 'custom', 'queue_of:ticket:t1'],
     ['user:usr_ada', 'custom', 'user:usr_ada'],
+    ['position: sales_head', 'custom', 'position: sales_head'],
   ];
 
   for (const [stored, kind, value] of CASES) {
@@ -233,6 +235,37 @@ describe('objectui#11788 — the picker', () => {
     expect(lookup.dataset.valueField).toBe('id');
     fireEvent.click(lookup);
     expect(last()).toEqual([cel('record.owner'), 'team:team_ops']);
+  });
+
+  it('a Position row lists the registered positions and commits the pick as position:NAME, which "only within the record\'s company" takes (objectstack#48515)', async () => {
+    state.adapter = { find: async () => [] };
+    const asked: string[] = [];
+    state.metadataClient.list = async (type?: string) => {
+      asked.push(String(type));
+      return type === 'position' ? [{ name: 'sales_manager', label: 'Sales manager' }] : [];
+    };
+    try {
+      const { last } = mount(['usr_ada']);
+      await userEvent.click(within(row(0)).getByRole('combobox', { name: 'Recipient type' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Position' }));
+      await waitFor(() => expect(within(row(0)).getByTestId('registry-pick').dataset.mode).toBe('select'));
+      expect(asked).toContain('position');
+      expect(row(0).textContent).toContain('Pick a position');
+      await userEvent.click(within(within(row(0)).getByTestId('registry-pick')).getByRole('combobox'));
+      await userEvent.click(await screen.findByRole('option', { name: /Sales manager/ }));
+      expect(last()).toEqual(['position:sales_manager']);
+      expect(
+        NotifyConfigSchema.safeParse({ recipients: last(), title: 'Ticket done', withinRecordCompany: true }).success,
+      ).toBe(true);
+    } finally {
+      state.metadataClient.list = async () => [];
+    }
+  });
+
+  it('a stored position:NAME opens as a Position row showing its name, not as Other (objectstack#48515)', () => {
+    mount('position:sales_manager');
+    expect(within(row(0)).getByRole('combobox', { name: 'Recipient type' }).textContent).toBe('Position');
+    expect(row(0).querySelector('[data-registry-type="position"]')).not.toBeNull();
   });
 
   it('a Work queue row offers the declared queues and the organization\'s own, and commits the pick as queue:NAME (objectstack#44899)', async () => {

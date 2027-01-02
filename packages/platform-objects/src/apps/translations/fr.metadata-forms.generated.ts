@@ -564,11 +564,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "Origine de l’entreprise",
-        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Un enregistrement qu’un flux ou un hook crée en tant que système prend l’entreprise de l’enregistrement déclencheur avant celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+        helpText: "Quels enregistrements liés donnent son entreprise à un enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Un enregistrement qu’un flux ou un hook crée en tant que système prend l’entreprise de l’enregistrement déclencheur avant celle de son propriétaire. Lu à la création, puis de nouveau quand une mise à jour donne un propriétaire à un enregistrement sans entreprise."
       },
       "owningCompany.inheritFrom": {
         label: "Champs de recherche",
-        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne au nouvel enregistrement."
+        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne à l’enregistrement."
       },
       sharingModel: {
         label: "Modèle de partage",
@@ -960,6 +960,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "currencyConfig.defaultCurrency": {
         label: "Devise par défaut",
         helpText: "L’unique devise d’un champ en mode fixed, sous forme de code ISO 4217 à trois caractères (par ex. USD, EUR). Obligatoire en mode fixed ; rien ne la renseigne automatiquement. Non lue en mode dynamic ; refusée en mode record."
+      },
+      "currencyConfig.maxDecimals": {
+        label: "Plus de décimales que la devise",
+        helpText: "Ce qu’il advient d’un montant qui a plus de décimales que sa devise (2 pour USD, 0 pour JPY, 3 pour KWD). Non déclaré : le serveur l’enregistre tel quel et la console en demande un plus court. Refusé sur une formule et sur un champ calculé.",
+        options: {
+          currency: "Refuser — pour toute écriture",
+          any: "Autoriser — par ex. un prix unitaire"
+        }
       },
       step: {
         label: "Pas",

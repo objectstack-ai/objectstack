@@ -367,6 +367,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'detail.cancelApprovalTooltipUnlocked': 'Recall the pending approval request',
   'detail.cancelApprovalFailed': 'Failed to recall approval',
   'detail.cancelApprovalUnavailable': 'Recalling approvals is not supported on this data source',
+  'detail.cancelApprovalIncomplete': 'The request is recalled, but the steps that follow did not all run. If the record still shows the old status, tell your administrator.',
   // `record:path`'s own container label — the accessible name of the stage LIST
   // (objectui#5956). Was a hardcoded `'Record path'` literal in the renderer, so
   // a zh/ja/ar session heard English for the list while every stage inside it

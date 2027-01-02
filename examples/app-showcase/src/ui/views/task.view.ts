@@ -200,6 +200,16 @@ export const TaskViews = defineView({
           // that field over them (#48142).
           confirmText: 'Recalculate the estimates of {{ count }} task(s), {{ sum.estimate_hours }} hours in total?',
         },
+        {
+          // One date for every ticked task, opening on today: the
+          // organization's day, worked out at each opening (#48143).
+          name: 'set_start_date',
+          label: 'Set Start Date',
+          operation: 'update',
+          params: [
+            { name: 'start_date', label: 'Start Date', type: 'date', required: true, default: { dialect: 'cel', source: 'today()' } },
+          ],
+        },
       ],
     },
 

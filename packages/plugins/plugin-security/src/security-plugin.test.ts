@@ -238,9 +238,8 @@ describe('SecurityPlugin', () => {
   });
 
   // [ADR-0105 D2 / #3623] start() hands the engine a posture accessor so the
-  // driver-level native tenant scope can widen to the membership union under
-  // `group`. Wired from the enforcement layer on purpose: no SecurityPlugin,
-  // no widening.
+  // driver-level native tenant scope follows the posture in force. Wired from
+  // the enforcement layer on purpose.
   it('wires the tenancy-posture provider onto the engine, reporting the LIVE cached posture', async () => {
     const plugin = new SecurityPlugin();
     const registerMiddleware = vi.fn();
@@ -251,7 +250,7 @@ describe('SecurityPlugin', () => {
       registerService: vi.fn(),
       getService: vi.fn().mockImplementation((name: string) => {
         if (name === 'manifest') return manifestService;
-        if (name === 'tenancy') return { posture: 'group' };
+        if (name === 'tenancy') return { posture: 'isolated' };
         return { registerMiddleware, setTenancyPostureProvider };
       }),
     };
@@ -259,7 +258,7 @@ describe('SecurityPlugin', () => {
     await plugin.start(ctx);
     expect(setTenancyPostureProvider).toHaveBeenCalledWith(expect.any(Function));
     const provider = setTenancyPostureProvider.mock.calls[0][0] as () => string;
-    expect(provider()).toBe('group');
+    expect(provider()).toBe('isolated');
   });
 
   it('an engine without the provider seam is tolerated (older engine)', async () => {
@@ -271,7 +270,7 @@ describe('SecurityPlugin', () => {
       registerService: vi.fn(),
       getService: vi.fn().mockImplementation((name: string) => {
         if (name === 'manifest') return manifestService;
-        if (name === 'tenancy') return { posture: 'group' };
+        if (name === 'tenancy') return { posture: 'isolated' };
         return { registerMiddleware };
       }),
     };

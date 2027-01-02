@@ -389,7 +389,7 @@ describe('declared webhooks — the organization dimension follows the posture (
             await plugin.destroy();
             return calls;
         };
-        for (const tenancy of [{ posture: 'single' }, { posture: 'group' }, { posture: 'isolated' }, undefined]) {
+        for (const tenancy of [{ posture: 'single' }, { posture: 'isolated' }, undefined]) {
             const calls = await boot(tenancy);
             expect(calls.map((c: any) => c.organizationId), JSON.stringify(tenancy)).toEqual(['org_default']);
         }

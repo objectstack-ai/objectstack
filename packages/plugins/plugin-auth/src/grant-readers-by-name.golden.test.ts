@@ -21,7 +21,7 @@
  * Principals: the platform administrator (`single`: the promoted first user, a
  * grant row; walled: the declared `OS_PLATFORM_OWNER_EMAIL` owner, no row), the
  * organization administrator (the owner membership), a member and an agent
- * (each holding a direct grant). Three postures: `single`, `group` and
+ * (each holding a direct grant). Two postures: `single` and
  * `isolated`.
  *
  * The golden below was recorded on the tree BEFORE the readers moved to the
@@ -248,8 +248,8 @@ describe('[ADR-0131 D4] grant readers by name (plugin-auth) — platform standin
 });
 
 /**
- * Recorded on the tree before the readers moved to the name; `group` and
- * `isolated` were recorded identical, so they share one literal. `single` and the two walled postures differ where platform standing does: under
+ * Recorded on the tree before the readers moved to the name.
+ * `single` and `isolated` differ where platform standing does: under
  * `single` the platform administrator is a grant row, so revoking it or
  * deactivating `admin_full_access` takes the last administrator away and is
  * refused; under a wall the declared owner carries no grant row and outlives

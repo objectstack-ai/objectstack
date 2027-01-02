@@ -709,7 +709,7 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   // notify's offline table and the engine-published configSchema share these
   // field ids, so one overlay localizes both forms.
   notify: {
-    recipients: { label: '收件人', help: '接收通知的人：触发记录的某个字段、用户、团队或邮箱地址。至少需要一个。' },
+    recipients: { label: '收件人', help: '接收通知的人：触发记录的某个字段、用户、团队、岗位或邮箱地址。至少需要一个。' },
     withinRecordCompany: {
       label: '只给记录所属公司的人',
       help: '仅在收件人全部是岗位时可用。只通知任职范围覆盖该记录所属公司的岗位人员：在这家公司或它的部门任职，或在它的上级任职。记录取这条通知链接到的记录，没有写链接时取启动流程的记录；两者都没有时这一步失败。没有所属公司的记录只通知集团顶层的岗位人员。公司不足两家时不起作用。',

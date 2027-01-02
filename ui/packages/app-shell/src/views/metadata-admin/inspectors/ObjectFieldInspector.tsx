@@ -155,6 +155,7 @@ import {
   ObjectCurrencyConfigField,
   homeAmountCandidates,
   nextCurrencyCodeFieldName,
+  pointAtCurrencyCodeField,
   newCurrencyCodeFieldDef,
   type CurrencyConfigDraft,
 } from './CurrencyConfigField.js';
@@ -1286,7 +1287,7 @@ export function ObjectFieldInspector({
     const nextEntries = [...view.entries];
     nextEntries[idx] = {
       ...entry,
-      def: { ...def, currencyConfig: { currencyMode: 'record', currencyField: codeName } },
+      def: { ...def, currencyConfig: pointAtCurrencyCodeField(def.currencyConfig as CurrencyConfigDraft | undefined, codeName) },
     };
     nextEntries.splice(idx + 1, 0, {
       name: codeName,
@@ -2021,6 +2022,7 @@ export function ObjectFieldInspector({
                 self={name}
                 objectName={objectName || undefined}
                 homeCandidates={type === 'currency' ? homeAmountCandidates(view.entries, name) : undefined}
+                limitsDecimals={type === 'currency' && def.expression === undefined}
                 onCommit={(next) => patchDef({ currencyConfig: next })}
                 onCreateCodeField={createCurrencyCodeField}
                 disabled={locked}

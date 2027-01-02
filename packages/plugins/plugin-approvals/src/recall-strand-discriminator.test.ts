@@ -50,6 +50,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objects
 import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 
@@ -257,6 +258,8 @@ describe('#15970 — a recall whose resume strands carries the discriminator', (
     // Presence is the signal (the member's docblock): omitted, never set to
     // `undefined`, so `in` reads it correctly.
     expect(Object.prototype.hasOwnProperty.call(result, 'resumeFailure')).toBe(true);
+    // [#48354] What the Recall action shows the person is picked by this.
+    expect(result.outcome).toBe('continuation_failed');
 
     // ── `repairable: true` is a PROMISE, so it is cashed here rather than
     //    asserted as a literal: the verb it names actually re-arms this run.
@@ -288,6 +291,7 @@ describe('#15970 — a recall whose resume strands carries the discriminator', (
     // is what makes PIN 1's presence a measurement.
     expect(result.resumeFailure).toBeUndefined();
     expect(Object.prototype.hasOwnProperty.call(result, 'resumeFailure')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result, 'outcome')).toBe(false);
     expect(await automation.hasSuspendedRun(runId)).toBe(false);
     expect(logger.lines.filter(l => l.level === 'error')).toEqual([]);
   });
@@ -325,6 +329,27 @@ describe('#15970 — a recall whose resume strands carries the discriminator', (
     expect(result.resumeError, 'still told, in prose').toMatch(/RUN_NOT_FOUND/);
     expect(result.request.status, 'and the withdrawal is still durable').toBe('recalled');
     expect(result.resumeFailure).toBeUndefined();
+    expect(result.outcome, 'the steps after the recall did not run here either').toBe('continuation_failed');
+  });
+
+  it('[#48354] a run that another call is moving on is not told as a failure', async () => {
+    const automation = boot();
+    const req = await park(automation);
+    vi.spyOn(automation, 'resume').mockResolvedValue({
+      success: false, code: 'RESUME_IN_PROGRESS', error: 'the run is being resumed',
+    } as never);
+
+    const result = await service.recall(req.id, { actorId: 'submitter' }, SYSTEM_CTX);
+
+    expect(result.resumed).toBe(false);
+    expect(result.resumeError).toContain('the run is being resumed');
+    expect(Object.prototype.hasOwnProperty.call(result, 'outcome')).toBe(false);
+  });
+
+  it('[#48354] the Recall action has a sentence and a warning tone for that outcome', () => {
+    const recall = (SysApprovalRequest.actions ?? []).find((action) => action.name === 'approval_recall');
+    expect(Object.keys(recall?.outcomeMessages ?? {})).toEqual(['continuation_failed']);
+    expect(recall?.outcomeSeverity).toEqual({ continuation_failed: 'warning' });
   });
 
   it('CONTROL — the identical strand through `decide` throws the #13807 envelope', async () => {

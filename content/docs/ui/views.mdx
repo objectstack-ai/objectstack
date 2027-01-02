@@ -324,6 +324,22 @@ bulkActionDefs: [
 ]
 ```
 
+A def's `params` are asked once, before the run, and the answers go to every
+selected record (or to the one aggregate call). A param's `default` is the value
+the dialog opens with. For a date it may be a CEL expression, worked out each
+time the dialog opens, in the organization's time zone:
+
+```typescript
+bulkActionDefs: [
+  {
+    name: 'set_paid', label: 'Mark paid', operation: 'update', patch: { status: 'paid' },
+    params: [
+      { name: 'paid_on', type: 'date', label: 'Paid on', default: { dialect: 'cel', source: 'today()' } },
+    ],
+  },
+]
+```
+
 An aggregate dispatch delivers the selection to the handler as
 `params._selectedIds: string[]` — read that, **not** `recordId`. Per-row retry
 is replaced by re-running the action. `batchSize` does not apply (the call is

@@ -157,6 +157,9 @@ itself is: a longer one is refused by `os validate`, `os lint`, `os build` and
 the publish of a translation (`dataset-translation-description-too-long`). So is
 a translated `label` that another member lists as a synonym
 (`dataset-translation-label-is-synonym`): a word answers to one member.
+A synonym added after the translation was published hides that label: readers of
+the language see the fallback, and the save of the dataset answers a warning that
+names the language and both members (`dataset-synonym-hides-translated-label`).
 </Callout>
 
 <Callout type="info">

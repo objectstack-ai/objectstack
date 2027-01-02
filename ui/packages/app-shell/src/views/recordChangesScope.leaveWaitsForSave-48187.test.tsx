@@ -10,7 +10,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import '@testing-library/jest-dom';
 // Reached through a dynamic import: pay its load at collection, never inside a
@@ -62,7 +62,9 @@ function PageOut() {
   return (
     <>
       <button type="button" onClick={() => leaveRecordPage(() => navigate('/list'), '/list')}>leave the page</button>
-      <Link to="/elsewhere">elsewhere</Link>
+      <Link to="/elsewhere" state={{ via: 'link' }}>elsewhere</Link>
+      <Link to="/record/L1">to the record</Link>
+      <Link to="/record/L1?tab=notes">same page, another tab</Link>
       <output data-testid="address">{useLocation().pathname}</output>
     </>
   );
@@ -204,5 +206,125 @@ describe('objectstack#48187 — unsaved values in the page and in the panel over
     await pass();
     expect(ask).not.toHaveBeenCalled();
     expect(pane()).toBeNull();
+  });
+});
+
+/**
+ * objectstack#48452 — the same page, left by a plain link and by the browser's
+ * own Back and Forward. Real timers: jsdom moves the history in a task.
+ */
+describe('objectstack#48452 — a plain link, Back and Forward over a save under way', () => {
+  const at = (path: string) => waitFor(() => expect(address()).toBe(path));
+  const asked = (times: number) => waitFor(() => expect(ask).toHaveBeenCalledTimes(times));
+  /** The document was sent `steps` back to the page's entry, and is there. */
+  const held = (go: { mock: { calls: unknown[][] } }, steps: number) => waitFor(() => {
+    expect(go.mock.calls.at(-1)).toEqual([steps]);
+    expect(window.location.pathname).toBe('/record/L1');
+  });
+
+  async function openOverList() {
+    vi.useRealTimers();
+    window.history.replaceState(null, '', '/list');
+    openPage(BrowserRouter);
+    press('to the record');
+    await at('/record/L1');
+    return vi.spyOn(window.history, 'go');
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('holds a link until the refusal is there, then asks: Cancel stays, OK follows it once', async () => {
+    await openOverList();
+    press('send L1');
+    press('elsewhere');
+    expect(address()).toBe('/record/L1');
+    expect(ask).not.toHaveBeenCalled();
+    press('refuse L1');
+    await asked(1);
+    expect(ask).toHaveBeenCalledWith('Leave L1?');
+    expect(address()).toBe('/record/L1');
+
+    ask.mockReturnValue(true);
+    press('send L1');
+    press('elsewhere');
+    press('refuse L1');
+    await at('/elsewhere');
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("follows the link without a question once the save has landed, with the link's own state", async () => {
+    await openOverList();
+    press('send L1');
+    press('elsewhere');
+    expect(address()).toBe('/record/L1');
+    press('accept L1');
+    await at('/elsewhere');
+    expect(ask).not.toHaveBeenCalled();
+    expect(window.history.state.usr).toEqual({ via: 'link' });
+  });
+
+  it('holds Back until the refusal is there, then asks: Cancel stays, OK goes back', async () => {
+    const go = await openOverList();
+    const entry = window.history.state;
+    press('send L1');
+    window.history.back();
+    await held(go, 1);
+    expect(window.history.state).toEqual(entry);
+    expect(address()).toBe('/record/L1');
+    expect(ask).not.toHaveBeenCalled();
+    press('refuse L1');
+    await asked(1);
+    expect(ask).toHaveBeenCalledWith('Leave L1?');
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(address()).toBe('/record/L1');
+
+    ask.mockReturnValue(true);
+    press('send L1');
+    window.history.back();
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(2));
+    await held(go, 1);
+    press('refuse L1');
+    await at('/list');
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes back without a question once the save has landed', async () => {
+    const go = await openOverList();
+    press('send L1');
+    window.history.back();
+    await held(go, 1);
+    press('accept L1');
+    await at('/list');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('holds Forward the same way, and the last one pressed is the one that goes on', async () => {
+    const go = await openOverList();
+    press('elsewhere');
+    window.history.back();
+    await at('/record/L1');
+    press('send L1');
+    window.history.forward();
+    await held(go, -1);
+    window.history.back();
+    await held(go, 1);
+    expect(address()).toBe('/record/L1');
+    press('accept L1');
+    await at('/list');
+  });
+
+  it('lets a link to the page shown through, and a Back once the save is over', async () => {
+    const go = await openOverList();
+    press('send L1');
+    press('same page, another tab');
+    expect(window.location.search).toBe('?tab=notes');
+    press('accept L1');
+    window.history.back();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    window.history.back();
+    await at('/list');
+    expect(go).not.toHaveBeenCalled();
   });
 });

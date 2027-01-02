@@ -132,7 +132,7 @@ function schemaOf(name: string) {
 /** The verified results the fake verifier answers, by bearer. */
 type Verified = { userId: string; scopes: string[]; clientId?: string; organizationId?: string };
 
-function rig(posture: 'isolated' | 'group' | 'single' | undefined) {
+function rig(posture: 'isolated' | 'single' | undefined) {
   const t = tables();
   let middleware: any;
   const ql: any = bindCatalogFromTables({
@@ -380,14 +380,13 @@ describe('the same token under the single posture (no wall) — the real D10 mid
 /**
  * The vetting is the session arm's, so the token's organization answers
  * exactly what a browser session's does in every posture: vetted against the
- * user's current memberships under every posture (`isolated`, `group`,
+ * user's current memberships under every posture (`isolated`,
  * `single`, or no `tenancy` service — ADR-0093 D8.1, as amended), the same
  * vetting a REST session's `activeOrganizationId` gets.
  */
 describe('the token\'s organization follows the session arm in every posture', () => {
-  const CASES: Array<['isolated' | 'group' | 'single' | undefined, { member: string | undefined; stranger: string | undefined }]> = [
+  const CASES: Array<['isolated' | 'single' | undefined, { member: string | undefined; stranger: string | undefined }]> = [
     ['isolated', { member: ALPHA, stranger: undefined }],
-    ['group', { member: ALPHA, stranger: undefined }],
     ['single', { member: ALPHA, stranger: undefined }],
     [undefined, { member: ALPHA, stranger: undefined }],
   ];

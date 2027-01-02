@@ -93,7 +93,7 @@ async function deployment({ walled = false } = {}) {
     dataEngine: engine as never,
     plugins: { admin: true },
     getTenancy: () => ({
-      posture: 'group', requestedPosture: 'group', isolationActive: true, requested: true, degraded: false,
+      posture: 'isolated', requestedPosture: 'isolated', isolationActive: true, requested: true, degraded: false,
       defaultOrgId: async () => ORG,
     }),
   } as never);

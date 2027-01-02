@@ -114,9 +114,7 @@ describe('the body a customization is written with (objectstack#28562)', () => {
 
 describe('whether the ensure door refuses this caller (objectstack#28562)', () => {
   it.each([
-    ['group', false, true],
     ['isolated', false, true],
-    ['group', true, false],
     ['isolated', true, false],
     ['single', false, false],
     [undefined, false, false],
@@ -172,7 +170,7 @@ describe('the ensure door client (objectstack#28562)', () => {
   });
 
   it('a refusal rejects with the server’s own sentence', async () => {
-    const sentence = 'Only the platform operator may create a customization package under the group posture.';
+    const sentence = 'Only the platform operator may create a customization package under the isolated posture.';
     vi.stubGlobal('fetch', vi.fn(async () => json({ success: false, error: { code: 'FORBIDDEN', message: sentence } }, 403)));
     await expect(ensureCustomizationPackage(BASE)).rejects.toMatchObject({ message: `${sentence} (FORBIDDEN)` });
   });

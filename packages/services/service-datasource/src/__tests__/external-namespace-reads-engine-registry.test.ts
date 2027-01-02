@@ -36,6 +36,8 @@
  * `showcase_external`) is the dogfood pin's.
  */
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/driver-sqlite-wasm';
 import { describe, it, expect, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import type { IntrospectedSchema, IExternalDatasourceService } from '@objectstack/spec/contracts';
@@ -298,7 +300,7 @@ describe('[#30469 item 2] an import lands in the package of its datasource', () 
   async function compose(opts: {
     datasource?: Record<string, unknown>;
     packages?: Record<string, { manifest: Record<string, unknown> }>;
-    posture?: 'single' | 'group' | 'isolated';
+    posture?: 'single' | 'isolated';
     doors?: ReturnType<typeof readOnlyBase>;
   } = {}) {
     const h = harness();
@@ -409,7 +411,7 @@ describe('[#30469 item 2] an import lands in the package of its datasource', () 
     expect(saveMetaItem).not.toHaveBeenCalled();
   });
 
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: a walled posture never creates the pair from an import, and refuses it naming the platform operator`, async () => {
       const { service, saveMetaItem, ensureCustomizationPackage, introspect } = await compose({ posture });
 

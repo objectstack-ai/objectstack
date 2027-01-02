@@ -15,7 +15,7 @@ const item = (type: string, name: string) => ({ type, name, path: `${type}s[0]`,
 describe('plannedObjectsOf', () => {
     it('names the objects and the datasets of the file, each under its own key', () => {
         expect(plannedObjectsOf([item('dashboard', 'crm_custom_board'), item('dataset', 'crm_custom_ds'), item('object', 'crm_custom_visit')]))
-            .toEqual({ plannedObjectNames: ['crm_custom_visit'], plannedDatasetNames: ['crm_custom_ds'] });
+            .toEqual({ plannedObjectNames: ['crm_custom_visit'], plannedDatasets: [{ name: 'crm_custom_ds' }] });
     });
 
     it('states neither key for a file that brings neither', () => {

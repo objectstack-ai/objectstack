@@ -323,9 +323,9 @@
         },
         "defaultValue": {
           "status": "live",
-          "verifiedAt": "2026-11-05",
+          "verifiedAt": "2027-01-02",
           "evidenceScope": "in-repo",
-          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (`rowDefault ?? param.defaultValue`); ui/packages/app-shell/src/views/ActionParamDialog.tsx#ActionParamDialog (seeds the dialog state with it, so an untouched control submits it verbatim)"
+          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (`rowDefault ?? param.defaultValue`); ui/packages/app-shell/src/views/ActionParamDialog.tsx#ActionParamDialog (seeds the dialog state with it, so an untouched control submits what it shows); ui/packages/core/src/evaluator/dialogParamDefault.ts#dialogParamDefault (a `{ dialect: 'cel', source: 'today()' }` default is worked out when the dialog opens, in the organization's time zone, #48143)"
         },
         "multiple": {
           "status": "live",

@@ -813,12 +813,15 @@ export interface DataSource<T = any> {
    * Returns the recalled request id and final status. Throws when no
    * pending request exists or when the caller is not the submitter.
    *
+   * `incomplete`: the request is recalled, and the steps its flow takes after a
+   * recall did not all run, so the person is to be told (objectstack#48354).
+   *
    * Optional — adapters that don't speak to an approvals service can omit it.
    */
   cancelPendingApproval?(
     objectName: string,
     recordId: string,
-  ): Promise<{ requestId: string; status: string }>;
+  ): Promise<{ requestId: string; status: string; incomplete?: boolean }>;
 
   /**
    * The field projection of ONE stored record (objectstack#26594): which

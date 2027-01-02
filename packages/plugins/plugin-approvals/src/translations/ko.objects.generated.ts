@@ -244,6 +244,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "회수",
         description: "이 요청을 회수할까요? 승인자가 더 이상 처리할 수 없으며, 레코드 잠금이 풀립니다. 레코드의 값이 요청 전의 값으로 되돌아갈 수 있습니다.",
         successMessage: "\"{{ result.request.record_title }}\" 회수됨",
+        outcomeMessages: {
+          continuation_failed: "\"{{ result.request.record_title }}\" 회수됨. 하지만 이후 단계가 모두 실행되지는 않았습니다. 레코드를 확인하고, 이전 상태가 그대로 표시되면 관리자에게 알려 주세요."
+        },
         params: {
           comment: {
             label: "의견"

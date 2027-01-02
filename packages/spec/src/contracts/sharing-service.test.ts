@@ -657,7 +657,7 @@ describe('sharing / approval enforcement takes the full ExecutionContext', () =>
     const buildReadFilter: ISharingService['buildReadFilter'] = async (object, context) => {
       seen.push({
         object,
-        // ADR-0105 D2 — under the `group` posture this set IS the Layer 0 wall.
+        // ADR-0105 D2 — the caller's membership set.
         accessible_org_ids: context.accessible_org_ids,
         // ADR-0095 D2 — resolved once upstream and carried, never re-derived here.
         posture: context.posture,

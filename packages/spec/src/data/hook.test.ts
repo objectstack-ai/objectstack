@@ -554,6 +554,25 @@ describe('HookContextSchema', () => {
     });
   });
 
+  // [#48491] The declared restore marker, the twin of the block above for the
+  // write that takes the clear back. The populate half is pinned in objectql's
+  // recycle-bin restore suite, the sandbox half in runtime's QuickJS pin.
+  describe('Referential-Restore Marker — declared, and true only on the re-link of a recycle-bin restore', () => {
+    const base = { object: 'quote', event: 'beforeUpdate', input: { id: 'q1', data: { contact: 'c1' }, options: {} }, ql: {} };
+
+    it('keeps referentialFieldRestore through a parse, typed, and is no spelling of the clear', () => {
+      const context = HookContextSchema.parse({ ...base, referentialFieldRestore: true });
+
+      // Typed read, no cast — the declaration is what makes this compile.
+      expect(context.referentialFieldRestore === true).toBe(true);
+      expect('referentialFieldClear' in context).toBe(false);
+    });
+
+    it('is ABSENT — never false — on a context that does not carry it', () => {
+      expect('referentialFieldRestore' in HookContextSchema.parse(base)).toBe(false);
+    });
+  });
+
   // [#23221] The declared cascade-delete marker, the delete twin of the block
   // above. Same reason for the parse legs: an undeclared key is stripped by
   // `.parse()`, so the declaration is what lets a parsed context keep it. The

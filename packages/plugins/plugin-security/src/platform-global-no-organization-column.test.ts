@@ -84,7 +84,7 @@ const seenAtProviderInit: { declaredHadColumn?: boolean } = {};
  * `init()` — the order ADR-0116 gives no guarantee for.
  */
 function orgScopingFixture(declaration: Record<string, unknown>, phase: 'init' | 'start' = 'init'): Plugin {
-  const service = { name: 'test.org-scoping', supportedPostures: ['group', 'isolated'], ...declaration };
+  const service = { name: 'test.org-scoping', supportedPostures: ['isolated'], ...declaration };
   const register = (ctx: PluginContext) => {
     const ql = ctx.getService<ObjectQL>('objectql');
     seenAtProviderInit.declaredHadColumn = !!(ql.getSchema(DECLARED) as any)?.fields?.organization_id;

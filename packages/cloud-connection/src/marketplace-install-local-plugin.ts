@@ -5002,8 +5002,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#34405] A row the landed-key record keeps out (a person deleted it)
         // is in `skipped` too, and is not there: it is taken off again. The
         // listing reads the rows, not this flag.
+        // [#48121] So is a row held back because the samples were purged.
         // [#48059] So are the rows that are no sample data.
-        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + (tally.sample === false ? 0 : tally.withdrawn), 0);
+        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + (tally.sample === false ? 0 : tally.withdrawn + tally.heldBack), 0);
         const needed = neededRowsOf(seededSummary.seeded.objects);
         const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0) - keptOut
             - needed.inserted - needed.updated - needed.skipped;
@@ -10430,7 +10431,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // [#39681] The run by object, and why each skipped row was not
             // written. Which objects are the package's is the caller's to say.
             objects: tallySeedObjects(result?.results, undefined,
-                (r) => typeof seedLoader.isNeededResult === 'function' && seedLoader.isNeededResult(r)),
+                (r) => typeof seedLoader.isNeededResult === 'function' && seedLoader.isNeededResult(r),
+                (r) => typeof seedLoader.isHeldBackResult === 'function' && seedLoader.isHeldBackResult(r)),
         };
     };
 

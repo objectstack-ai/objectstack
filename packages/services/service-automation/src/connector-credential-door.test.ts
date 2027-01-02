@@ -642,7 +642,7 @@ describe('[#27237] seat review r1: the door refuses what it must, and serializes
 });
 
 describe('[#27237] seat review r1: under a walled posture the store is not in the chain', () => {
-    it.each(['group', 'isolated'])('%s: a stored row is not read, and the door refuses to write, naming the posture', async (posture) => {
+    it.each(['isolated'])('%s: a stored row is not read, and the door refuses to write, naming the posture', async (posture) => {
         const single = await boot([billing()]);
         await single.engine.setConnectorCredential({ ref: REF, value: DUMMY_VALUE, context: ADMIN });
         await single.kernel.shutdown();

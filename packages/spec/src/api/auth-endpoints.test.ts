@@ -16,6 +16,7 @@ import {
   OneTimeTokenVerifyResponseSchema,
   OrganizationEditionChoiceSchema,
   SignUpOfferTextSchema,
+  SignUpOfferApplicationSchema,
   AuthProviderInfoSchema,
 } from './auth-endpoints.zod';
 import {
@@ -228,7 +229,7 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     twoFactor: false,
     organization: true,
     multiOrgEnabled: true,
-    tenancyPosture: 'group',
+    tenancyPosture: 'isolated',
     audiencePosture: 'invite_only',
     degradedTenancy: false,
     oidcProvider: true,
@@ -422,6 +423,46 @@ describe('SignUpOfferText', () => {
     expect(description).toMatch(/request language/);
     expect(description).toMatch(/invitation/);
     expect(description).toMatch(/first account/);
+  });
+});
+
+describe('SignUpOfferApplication', () => {
+  const application = {
+    heading: 'Host heading, «quoted»',
+    tagline: 'One host sentence.',
+    iconUrl: 'https://cdn.example.com/icon.svg',
+  };
+  const offer = { title: 'Host title', lines: ['Host line one'], application };
+
+  it('keeps a well-formed application unchanged through a parse', () => {
+    expect(AuthFeaturesConfigSchema.parse({ signUpOffer: offer }).signUpOffer).toEqual(offer);
+  });
+
+  it('CONTROL: a heading alone is enough, and no application stays absent', () => {
+    expect(SignUpOfferApplicationSchema.parse({ heading: 'H' })).toEqual({ heading: 'H' });
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: ['one'] })).not.toHaveProperty('application');
+  });
+
+  it('CONTROL: the longest heading and tagline pass', () => {
+    const longest = { heading: '免'.repeat(80), tagline: 'x'.repeat(160) };
+    expect(SignUpOfferApplicationSchema.parse(longest)).toEqual(longest);
+  });
+
+  it.each([
+    ['no heading', { heading: undefined }, 'heading'],
+    ['a blank heading', { heading: '  ' }, 'heading'],
+    ['an 81-character heading', { heading: 'x'.repeat(81) }, 'heading'],
+    ['a blank tagline', { tagline: ' ' }, 'tagline'],
+    ['a 161-character tagline', { tagline: 'x'.repeat(161) }, 'tagline'],
+    ['an http icon', { iconUrl: 'http://cdn.example.com/icon.svg' }, 'iconUrl'],
+    ['a javascript: icon', { iconUrl: 'javascript:alert(1)' }, 'iconUrl'],
+    ['a data: icon', { iconUrl: 'data:image/svg+xml,x' }, 'iconUrl'],
+    ['a relative icon', { iconUrl: '/icon.svg' }, 'iconUrl'],
+  ])('refuses %s', (_name, change, key) => {
+    const result = SignUpOfferTextSchema.safeParse({ ...offer, application: { ...application, ...change } });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((issue) => issue.path)).toContainEqual(['application', key]);
   });
 });
 

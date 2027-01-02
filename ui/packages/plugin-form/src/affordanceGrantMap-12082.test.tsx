@@ -992,6 +992,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: create': mapped(['createFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: update': mapped(['editFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/occSave.tsx :: useOccSave > saveWithOcc :: update': helper('saveWithOcc'),
+  // The first write, which goes out again when only a total moved (objectstack#48347).
+  'packages/plugin-form/src/occSave.tsx :: useOccSave > saveWithOcc > write :: update': helper('saveWithOcc'),
   'packages/plugin-form/src/occSave.tsx :: useOccSave > saveBatchWithOcc :: batch': helper('saveBatchWithOcc'),
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':

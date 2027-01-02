@@ -1435,12 +1435,8 @@ const TABLE: Row[] = [
       explain: await r.explain(SHARING_OWN, 'read', 'l_own'), enforce: await r.find(SHARING_OWN, 'l_own'), recordId: 'l_own',
     })),
   },
-  // #20580 (the removed member) and #20604 position 3 (the current member), under each walled posture.
+  // #20580 (the removed member) and #20604 position 3 (the current member), under the walled posture.
   ...principalRows('#20580 · #20604 P3', { tenancy: 'isolated' }, '`isolated`', {
-    removed: { LEDGER: REFUSED_DENIED, PROBE: REFUSED_DENIED, NOTES: REFUSED_DENIED },
-    member: { LEDGER: 'rows', PROBE: 'rows', NOTES: REFUSED_DENIED },
-  }),
-  ...principalRows('#20580 · #20604 P3', { tenancy: 'group' }, '`group`', {
     removed: { LEDGER: REFUSED_DENIED, PROBE: REFUSED_DENIED, NOTES: REFUSED_DENIED },
     member: { LEDGER: 'rows', PROBE: 'rows', NOTES: REFUSED_DENIED },
   }),

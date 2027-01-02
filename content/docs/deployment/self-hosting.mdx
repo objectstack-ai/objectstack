@@ -634,6 +634,16 @@ See [Docker → Reverse proxy and TLS](https://docs.objectos.ai/docs/deploy/dock
 In a new deployment, set the public address in `OS_BASE_URL`. `OS_AUTH_URL`,
 which that page shows, is its older name and still works.
 
+### Idle connections
+
+A reverse proxy keeps its connections to the server open and reuses them. If
+the server closes an idle connection first, a save sent at that moment is
+answered with the proxy's `502`. The server therefore keeps an idle connection
+for 65 seconds, longer than the 60 seconds that nginx, ingress-nginx and many
+load balancers keep theirs. If yours keeps them longer, set
+`OS_HTTP_KEEP_ALIVE_TIMEOUT_MS` on the server a few seconds above the proxy's
+value: for a proxy at 120 seconds, `OS_HTTP_KEEP_ALIVE_TIMEOUT_MS=125000`.
+
 ### Serve HTTP/2 to browsers
 
 Serve the public origin over HTTP/2 (HTTP/3 too, if your front offers it).

@@ -12,6 +12,8 @@
  * The real reader over a stubbed `fetch`.
  */
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -28,7 +30,7 @@ vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCanAuthorMetadata: () => true,
 }));
-const tenancy = vi.hoisted(() => ({ posture: 'single' as 'single' | 'isolated' | 'group' }));
+const tenancy = vi.hoisted(() => ({ posture: 'single' as 'single' | 'isolated' }));
 vi.mock('../../../hooks/useTenancyPosture', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useTenancyPosture: () => tenancy.posture,
@@ -191,7 +193,7 @@ describe('a read-only package while the full list is still on the wire', () => {
 
 /** objectstack#45242 — behind an organization wall the server takes these writes from the platform operator alone. */
 describe('a writable package behind an organization wall', () => {
-  it.each(['isolated', 'group'] as const)('is read-only under `%s`, but for the platform operator', (posture) => {
+  it.each(['isolated'] as const)('is read-only under `%s`, but for the platform operator', (posture) => {
     tenancy.posture = posture;
     const { result, rerender } = renderHook(() => useStudioAccessReadOnly(CODE, false));
     expect(result.current).toBe('walled');

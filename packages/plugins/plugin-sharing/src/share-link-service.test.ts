@@ -1467,7 +1467,7 @@ describe('[ADR-0111 D8 rule 1 / ruling A′] mint authority: visibility, or the 
   });
 
   describe('where the alternatives are withheld', () => {
-    it.each(['isolated', 'group'])(
+    it.each(['isolated'])(
       'an organization wall (%s): visibility alone admits, so the owner and Modify-All are refused',
       async (walled) => {
         posture = walled;

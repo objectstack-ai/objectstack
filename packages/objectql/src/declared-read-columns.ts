@@ -139,9 +139,8 @@ export function rowsWithDeclaredColumnsOnly<T>(rows: T[], declared: ReadonlySet<
  *
  * ## The defect this closes
  *
- * A driver that stores only the columns a write touched (driver-mongodb drops
- * a field given no value at its insert doors; driver-memory keeps stored
- * `null` and a never-written key apart) answered such a field with NO key,
+ * A driver that stores only the columns a write touched (the MongoDB and
+ * in-memory drivers, removed in 19.2, were two) answered such a field with NO key,
  * while driver-sql, whose table has the column, answered `null`. One record,
  * two shapes, by driver: a client predicate such as an action's `visible`
  * reading `record.x` faulted on the missing key on one and evaluated on the

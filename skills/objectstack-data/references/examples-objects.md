@@ -244,16 +244,17 @@ artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
 `placeholder`, and an option's `label` keyed by its stored `value`; the type,
-values and rules stay the owner's. A key the tenant edited keeps the tenant's
+values and rules stay the owner's. A key the tenant edited keeps that
 text; between two extensions the higher `priority` wins. A patch naming a field
 or option value the target lacks is refused at install and by `os validate`, and
-a `picklist`-bound field's options are never patchable. Example:
+a `picklist`-bound field's options are never patchable.
 `defineObjectExtension({ extend: 'crm_account', fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } } })`.
-Translate patched text in the patching package's `translations`, under the
+Translate it in the patching package's `translations`, under the
 owner's keys (`objects.crm_account.fields.industry.label`, `.help`,
 `.options.<value>`): the owner's translation of the replaced text never applies. A
-translation stored in the environment for the reader's language (in any
-package) comes first everywhere; a locale with neither serves the patch text.
+translation stored in the environment for the reader's language (any package;
+not the object's own language) comes first everywhere; a locale with
+neither serves the patch text.
 
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**

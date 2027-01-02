@@ -7,7 +7,7 @@
  * ## The defect
  *
  * Every approval notification body named its record by the object's label and
- * the record id (`Your Contract C8Mp7TjRYta8mOWx was approved.`), the
+ * the record id (`Contract C8Mp7TjRYta8mOWx was approved.`), the
  * #23556 / #23594 ruling B form. A recipient could not tell which record it
  * was without opening it, while the app's own notifications in the same bell
  * named it by title.
@@ -208,7 +208,7 @@ describe('[#26181] an approval notification names the record by the title its re
 
     await svc.decide(requestId, { decision: 'approve', actorId: READER }, asUser(READER));
     const [approved] = toldTo('approval.approved', requestId, SUBMITTER);
-    expect(approved?.payload?.body).toBe(`Your Contract ${TITLE} was approved.`);
+    expect(approved?.payload?.body).toBe(`Contract ${TITLE} was approved.`);
     expect(approved?.keyedText?.params?.record).toBe(TITLE);
   });
 

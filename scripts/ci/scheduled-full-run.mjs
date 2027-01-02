@@ -955,13 +955,15 @@ export function renderBody({
 // the full-run cards, and no second filer:
 //
 //   refusal          the preflight failed for a reason that is NOT one of the
-//                    five expected ones (a NOT MEASURED read, a group that is
+//                    seven expected ones (a NOT MEASURED read, a group that is
 //                    not the publishable set, a dry run that fails, a step that
 //                    died). An EXPECTED refusal -- the candidate already on
 //                    `next`, an RC cycle, a member not yet on npm, no fully
 //                    green commit on main, a stable prompt waiting or a stable
-//                    publish running -- is a quiet skip on the schedule (green,
-//                    nothing queued, a notice) and a loud red on a dispatch,
+//                    publish running, another run's snapshot running, a
+//                    candidate from before the newest stable release -- is a
+//                    quiet skip on the schedule (green, nothing queued, a
+//                    notice) and a loud red on a dispatch,
 //                    and files NOTHING either way: the dispatcher sees their
 //                    own red run, and the red full battery already has its own
 //                    full-run card above;
@@ -994,8 +996,8 @@ export function snapshotCardIdentity() {
   });
 }
 
-/** The five expected refusals, as the preflight job's `refusal` output spells them. */
-export const SNAPSHOT_EXPECTED_REFUSALS = Object.freeze(['same-commit', 'rc-cycle', 'debut', 'no-green-commit', 'stable-lane']);
+/** The seven expected refusals, as the preflight job's `refusal` output spells them. */
+export const SNAPSHOT_EXPECTED_REFUSALS = Object.freeze(['same-commit', 'rc-cycle', 'debut', 'no-green-commit', 'stable-lane', 'snapshot-running', 'behind-stable']);
 
 /**
  * Which case this run is, from the two jobs' results and the preflight's
@@ -1042,10 +1044,11 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
       ? [
           '## An UNEXPECTED preflight refusal',
           '',
-          'The preflight refused for a reason that is none of the five expected ones (the candidate already on `next`,',
+          'The preflight refused for a reason that is none of the seven expected ones (the candidate already on `next`,',
           'an RC cycle, a fixed-group member not yet on npm, no fully green commit on `main`, a stable prompt waiting or',
-          'a stable publish running -- each of those is a quiet skip on the schedule and files nothing). Nothing was',
-          'queued at the `release` environment and nothing was published.',
+          "a stable publish running, another run's snapshot running, or a candidate from before the newest stable release --",
+          'each of those is a quiet skip on the schedule and files nothing). Nothing was queued at the `release`',
+          'environment and this run published nothing.',
           '',
           `- Reason: ${why}`,
           '',

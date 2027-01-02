@@ -92,7 +92,7 @@ const AI_POSITION = 'u1_ai_desk';
 const AI_ACCOUNT = { id: 'usr_u1_bot', name: 'Field Assistant', email: 'bot@u1.example', principal_kind: 'agent' };
 
 async function boot(
-  posture: 'single' | 'isolated' | 'group',
+  posture: 'single' | 'isolated',
   renamed: boolean,
   ownerOrganization?: string,
   messagingMembers: Record<string, unknown> = {},

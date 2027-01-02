@@ -69,6 +69,8 @@ const en = {
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
     pageOf: 'Page {{current}} of {{total}}',
+    // objectstack#48429 — after a sort the server refused.
+    sortRefused: 'Cannot sort by {{field}}, so the order has not changed.',
     filters: 'Filters',
     clear: 'Clear',
     yes: 'Yes',
@@ -1907,6 +1909,7 @@ const en = {
     cancelApprovalTooltipUnlocked: 'Recall the pending approval request',
     cancelApprovalFailed: 'Failed to recall approval',
     cancelApprovalUnavailable: 'Recalling approvals is not supported on this data source',
+    cancelApprovalIncomplete: "The request is recalled, but the steps that follow did not all run. If the record still shows the old status, tell your administrator.",
     // objectui#5916 — `record:path` stage state in the ACCESSIBLE NAME.
     // Each stage is a `role="listitem"`, which is name-from-AUTHOR only, so
     // visually-hidden text inside it computes to an EMPTY name; these compose
@@ -4470,9 +4473,9 @@ const en = {
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
       // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
-      passwordPlaceholder: 'Create a password (min. {min} characters)',
+      passwordPlaceholder: 'At least {min} characters',
       confirmPasswordLabel: 'Confirm Password',
-      confirmPasswordPlaceholder: 'Confirm your password',
+      confirmPasswordPlaceholder: 'Repeat it',
       passwordMismatchError: 'Passwords do not match',
       passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
@@ -4656,6 +4659,7 @@ const en = {
     shell: {
       tenantHostHint: 'You are signing in to this system',
       poweredBy: 'Powered by ObjectStack',
+      poweredByProduct: 'Powered by {{product}}',
     },
     // These were previously supplied only as inline `defaultValue:` args at the
     // SetPasswordPage call sites, so `zh` was the only pack that could carry a

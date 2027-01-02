@@ -106,7 +106,7 @@ afterEach(async () => {
   for (const d of open.splice(0)) await d.disconnect().catch(() => undefined);
 });
 
-async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated', storage?: 'unit rows' | 'person rows') {
+async function boot(posture: 'single' | 'isolated' = 'isolated', storage?: 'unit rows' | 'person rows') {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
@@ -323,7 +323,7 @@ describe('[#42847] an update is judged on what it changes', () => {
   });
 
   it('a move to another organization judges the stored recipient there', async () => {
-    const h = await boot('group');
+    const h = await boot();
     await h.seed('srule_a', { recipientType: 'team', recipientId: 'team_a' });
     await h.seed('srule_b', { recipientType: 'team', recipientId: 'team_b' });
     expect((await h.update('srule_a', { organization_id: ORG_B }))?.message).toContain('does not name a team');

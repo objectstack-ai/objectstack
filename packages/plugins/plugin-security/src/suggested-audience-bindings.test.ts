@@ -112,7 +112,7 @@ const CRM_PACKAGE = {
 };
 
 /** The security plugin's re-derivation, as it composes it: baseline + accepted. */
-function makeDeps(ql: any, posture?: 'single' | 'group' | 'isolated'): SuggestionDeps {
+function makeDeps(ql: any, posture?: 'single' | 'isolated'): SuggestionDeps {
   return {
     ql,
     posture: () => posture,
@@ -1196,7 +1196,7 @@ describe('[ADR-0131 D5] the walled posture: deployment-level acceptance is host 
     );
     expect(() => refuseAcceptedDefaultsWithoutWall('single', undefined)).not.toThrow();
     expect(() => refuseAcceptedDefaultsWithoutWall('isolated', [])).not.toThrow();
-    expect(() => refuseAcceptedDefaultsWithoutWall('group', ['crm_readonly'])).not.toThrow();
+    expect(() => refuseAcceptedDefaultsWithoutWall('isolated', ['crm_readonly'])).not.toThrow();
   });
 });
 

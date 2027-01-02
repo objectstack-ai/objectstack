@@ -96,7 +96,7 @@ type Way = 'field-entry' | 'capability' | 'no-object-read' | 'row-not-shared';
 const WAYS: Way[] = ['field-entry', 'capability', 'no-object-read', 'row-not-shared'];
 /** The ways that withhold the cost as a FIELD, on every product row. */
 const FIELD_WAYS: Way[] = ['field-entry', 'capability', 'no-object-read'];
-type Posture = 'single' | 'isolated' | 'group';
+type Posture = 'single' | 'isolated';
 
 interface BootOptions {
   way: Way;
@@ -528,7 +528,7 @@ describe('the repair run (`os migrate stored-expressions`)', () => {
   });
 });
 
-describe.each(['isolated', 'group'] as Posture[])('under the organization wall (%s)', (posture) => {
+describe.each(['isolated'] as Posture[])('under the organization wall (%s)', (posture) => {
   it('a writer computes from a product of their organization', async () => {
     const { engine } = await boot({ way: 'field-entry', posture });
     await seed(engine, ORG_A);

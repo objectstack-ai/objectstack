@@ -1183,6 +1183,8 @@ async function writeBack(
         // `readonly` or `readonlyWhen`-locked lookup is re-linked rather than
         // stripped as a caller forgery under the caller's context. ⛔ Not
         // `isSystem`, and ⛔ not the `__referentialFieldClear` context marker.
+        // The holder's hooks are told by the declared
+        // `HookContext.referentialFieldRestore`, which `update()` reads off it.
         // The undo below is the same kind of write and carries the same channel.
         const relink: ReferentialClearOption = { kind: 'relink', object: ref.object, id: ref.id, field: ref.field };
         await this.update(ref.object, { id: ref.id, [ref.field]: next }, { context: writeContext, [REFERENTIAL_CLEAR_OPTION]: relink });

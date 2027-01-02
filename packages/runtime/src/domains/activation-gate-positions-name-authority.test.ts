@@ -28,7 +28,7 @@
 //
 // ## POPULATION OF THIS PIN — stated because a pin proves only what it covers
 //
-// Covers: the `group` and `isolated` (wall-enforcing) postures, on the
+// Covers: the `isolated` (wall-enforcing) posture, on the
 // automation toggle door, for a tenant org admin who already holds
 // `manage_metadata` — so the tier-above gate passes and THIS gate is the only
 // thing left. Three shapes: a D4 row spelling the built-in name with no
@@ -45,6 +45,8 @@
 // `manage_metadata` tier above, or engine self-invocation. Those are other
 // suites' populations and their passing is NOT evidence about this one.
 
+// The source under test loads this on demand; loaded here, no test clock pays for it.
+import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 import { BUILTIN_IDENTITY_PLATFORM_ADMIN, ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { hasPlatformAdminStanding, resolveUserAuthzGrants } from '@objectstack/core';
@@ -69,7 +71,7 @@ interface Harness {
 }
 
 /** A dispatcher whose `tenancy` service reports the given posture. */
-function boot(posture: 'group' | 'isolated'): Harness {
+function boot(posture: 'isolated'): Harness {
     const toggleFlow = vi.fn(async () => undefined);
     const services: Record<string, unknown> = {
         automation: {
@@ -178,7 +180,7 @@ const messageOf = (response: unknown): string => String((response as any)?.body?
 const toggle = (h: Harness, ctx: HttpProtocolContext) =>
     h.dispatcher.handleAutomation(`/${FLOW}/toggle`, 'POST', { enabled: false }, ctx, undefined);
 
-for (const posture of ['group', 'isolated'] as const) {
+for (const posture of ['isolated'] as const) {
     describe(`[#15981] \`${posture}\` — a D4 row spelling \`platform_admin\` does NOT open the install-wide switch`, () => {
         it('the name IS in positions[] while the rung says TENANT_ADMIN — the premise, without which the rest is vacuous', async () => {
             const { context, grants, rung } = await resolve('name-only');

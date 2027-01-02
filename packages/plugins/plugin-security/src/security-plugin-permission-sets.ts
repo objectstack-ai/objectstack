@@ -92,6 +92,7 @@ import { humanBaselineFor } from './external-baseline.js';
 import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
 import type { CatalogSetLoader } from './permission-evaluator.js';
 import { clampPermissionSetsToAgentCeiling } from './agent-ceiling-clamp.js';
+import { isDelegatedAgent, markAgentCeilings } from './agent-ceiling-private-object.js';
 
 /**
  * The `SecurityPlugin` members the functions below read — every one of them,
@@ -129,6 +130,7 @@ export function permissionSetMemoKey(
     permissions,
     context?.principalKind ?? null,
     context?.userId ? 1 : 0,
+    context?.onBehalfOf?.userId ? 1 : 0,
     addresses,
   ]);
 }
@@ -239,6 +241,9 @@ export async function resolvePermissionSetsForContextUnmemoized(
   // because every evaluator reads its sets through this one function, and a
   // set can be edited after the refusal at assignment let it through.
   if (isAgent) permissionSets = clampPermissionSetsToAgentCeiling(permissionSets);
+  // [#48407] The private-object rule applies to agent principals only, so the
+  // ceiling sets of an agent acting for a person are marked here, per request.
+  if (isDelegatedAgent(context)) permissionSets = markAgentCeilings(permissionSets);
   return permissionSets;
 }
 

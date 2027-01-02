@@ -71,7 +71,7 @@ const intakeAdvisories = (verdict: ReturnType<typeof evaluateRuntimeAuthoringGat
     verdict.advisories.filter((a) => a.rule === PUBLIC_FORM_INTAKE_UNAVAILABLE);
 
 describe('#21476 — public-form intake advisory (pure gate)', () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`'${posture}', walled object: exactly one warning, at the form's sharing, with the admin read's reason`, () => {
             const verdict = judge({ tenancyPostureInForce: posture });
             expect(verdict.error).toBeNull();

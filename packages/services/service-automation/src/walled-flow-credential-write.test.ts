@@ -12,7 +12,7 @@
  * Pinned here, on a real engine over SQLite: saving a flow that carries a
  * credential writes its `sys_flow_credential` row and, through the engine's
  * secret field, its `sys_secret` ciphertext — both organization-less, both
- * landing under `isolated` and `group`, with no bridge. If either table took a
+ * landing under `isolated`, with no bridge. If either table took a
  * tenant column back, both writes would be refused with
  * `ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`.
  */
@@ -54,7 +54,7 @@ afterEach(async () => {
     }
 });
 
-async function boot(posture: 'isolated' | 'group'): Promise<ObjectQL> {
+async function boot(posture: 'isolated'): Promise<ObjectQL> {
     const ql = new ObjectQL();
     engines.push(ql);
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -84,7 +84,7 @@ function inbound() {
 }
 
 describe('[C8 stage 8b] a flow credential saved under a wall', () => {
-    it.each(['isolated', 'group'] as const)(
+    it.each(['isolated'] as const)(
         '%s: the organization-less sys_flow_credential row and its sys_secret ciphertext land',
         async (posture) => {
             const ql = await boot(posture);

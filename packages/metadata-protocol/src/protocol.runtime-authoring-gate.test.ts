@@ -1551,7 +1551,7 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
         },
     });
 
-    type Tenancy = 'isolated' | 'group' | 'degraded' | 'single' | 'no-service';
+    type Tenancy = 'isolated' | 'degraded' | 'single' | 'no-service';
     /** A `tenancy` service as plugin-auth registers it: `posture` is the posture IN FORCE. */
     const tenancyService = (t: Exclude<Tenancy, 'no-service'>) => ({
         posture: t === 'degraded' ? 'single' : t,
@@ -1590,7 +1590,7 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
         else process.env.OS_TENANCY_POSTURE = savedPosture;
     });
 
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         for (const [door, write] of [['PUT', put], ['publish', publish]] as const) {
             it(`'${posture}' in force, walled object — ${door} succeeds with exactly one warning, the admin read's reason at the form's sharing`, async () => {
                 const { protocol, rows } = hostOn(posture);

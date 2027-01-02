@@ -16,8 +16,8 @@
  *
  * with `findUnscopedGlobalUniques()` re-asserting the same gate on its first
  * line. `postureGatesGlobalUniques()` is true for `isolated` (and its legacy
- * alias `multi`) and false for `single` and `group`, so under those two
- * postures `readInstalledPackageEntries()` was never called at all: whether the
+ * alias `multi`) and false for `single`, so under that posture
+ * `readInstalledPackageEntries()` was never called at all: whether the
  * ledger could be read, and whether any file in it was corrupt, was a question
  * `os doctor` did not ask and said nothing about.
  *
@@ -30,7 +30,7 @@
  * ── Why posture is the wrong gate for this fact ──────────────────────────
  *
  * "Is this environment's `unique: 'global'` dangerous?" IS a posture question —
- * `'global'` is unambiguous under `single` (one customer) and `group` (the
+ * `'global'` is unambiguous under `single` (one customer: the
  * installation is the customer), and only `isolated` makes it a finding. Gating
  * THAT on the posture is correct and stays.
  *

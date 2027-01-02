@@ -53,7 +53,7 @@ const newFile = (): string => {
   return join(dir, 'boot.db');
 };
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 
 async function boot(file: string, posture: Posture) {
   let driver!: SqlDriver;
@@ -175,7 +175,7 @@ async function seeded(posture: Posture) {
   return { file, ...t };
 }
 
-describe.each<Posture>(['single', 'group', 'isolated'])('a rule\'s grant ends with the holding (%s)', (posture) => {
+describe.each<Posture>(['single', 'isolated'])('a rule\'s grant ends with the holding (%s)', (posture) => {
   it('when the membership role changes, for that member only', async () => {
     const t = await seeded(posture);
     try {

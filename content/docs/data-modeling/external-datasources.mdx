@@ -706,7 +706,7 @@ the platform derives from the datasource name:
 
 The name is upper-cased and every character outside `A-Z0-9` becomes `_`. The
 value is handed to the driver as the connection's secret: the password for
-`postgres`, `mysql` and `mongodb`, the `authToken` for `turso`. It is never
+`postgres` and `mysql`, the `authToken` for `turso`. It is never
 logged, stored or answered.
 
 ```typescript
@@ -820,7 +820,7 @@ its header or query parameter. The rules:
 - **One channel.** `connector` beside a `credentialsRef` is refused. Keep the one that
   should supply the credential.
 - **API-backed datasources only.** `connector` is refused on a built-in driver
-  (`postgres`, `mysql`, `mongodb` and the rest), which takes a database credential: bind
+  (`postgres`, `mysql`, `turso` and the rest), which takes a database credential: bind
   that with `credentialsRef`. It is refused on a `managed` datasource too, since an API's
   schema is never ObjectStack's to manage: set `schemaMode: 'external'` (or
   `'validate-only'`).

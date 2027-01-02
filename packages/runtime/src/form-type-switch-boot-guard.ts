@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext } from '@objectstack/core';
-import { OBJECTQL_DRIVERS_READY_HOOK } from '@objectstack/objectql';
+import { OBJECTQL_ROUTING_SETTLED_HOOK } from '@objectstack/objectql';
 import {
   isDataMigrationFlagVerified,
   organizationOwnershipShapeGenerationOf,
@@ -11,7 +11,6 @@ import {
   ORGANIZATION_OWNERSHIP_SHAPE_GENERATION,
   type DataMigrationFlag,
 } from '@objectstack/spec/system';
-import { CODE_DATASOURCE_NAMES_SERVICE } from './code-datasource-names.js';
 import { resolveRuntimeVersion } from './runtime-version.js';
 
 /**
@@ -62,19 +61,18 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * ## When it judges: before the first write when it can, in `start()` always
  *
  * A refused boot must leave the database as it found it. So the guard asks
- * first at `objectql:drivers-ready`, inside the engine's `start()`, where the
- * drivers are connected and nothing has been schema-synced, reconciled,
+ * first at `objectql:routing-settled`, inside the engine's `start()`, where the
+ * drivers are connected, the stack's `datasourceMapping` has decided which
+ * store holds the ledger, and nothing has been schema-synced, reconciled,
  * hydrated or written ({@link formTypeSwitchRefusalBeforeWrites}). It reads
  * the ledger rows with a plain driver read and refuses there when they
  * already prove the refusal: the organization-ownership act is done (its row
  * verified at this release's shape generation, so that guard would pass and
  * this refusal is the one owed) and the switch row is absent or not verified.
- * It decides nothing there when the ledger cannot be read yet, or when the
+ * It decides nothing there when the ledger cannot be read yet, when the
  * driver's catalog says its table is not there (a store the schema sync is
- * about to create), when the older act is still owed, or when
- * the stack's `datasourceMapping` could still move the ledger to another
- * store (a declared datasource, or a second registered driver): those boots
- * are judged in `start()`, below, as before.
+ * about to create), or when the older act is still owed: those boots are
+ * judged in `start()`, below.
  *
  * In `start()` it is ordered after the engine (whose `start()` connects the
  * drivers and runs the schema sync the "created from empty" observation is
@@ -367,8 +365,6 @@ interface GuardEngine {
   getObject?: (name: string) => unknown;
   wasDatastoreCreatedFromEmpty?: () => boolean;
   invalidateDataMigrationFlags?: () => void;
-  getDefaultDriverName?: () => string | undefined;
-  getDriverByName?: (name: string) => unknown;
 }
 
 /** What the guard read of the switch's `sys_migration` row. */
@@ -581,57 +577,6 @@ function asFlag(row: Record<string, unknown>): DataMigrationFlag {
   return { ...row, blocking: Number(row.blocking) } as DataMigrationFlag;
 }
 
-/** The slice of a plugin context the early probe reads: the service registry, never a write. */
-interface ProbeContext {
-  getService?: (name: string) => unknown;
-  getServices?: () => Map<string, unknown>;
-}
-
-/**
- * Can the ledger still move to another store during this boot? The stack's
- * `datasourceMapping` is installed by `AppPlugin` on the same
- * `objectql:drivers-ready` moment, after this guard's handler, and a rule can
- * route `sys_migration` to a declared datasource (connected only then) or to
- * another registered driver. So the store is final only when every declared
- * datasource is `default` and the ledger is on the default driver (the one
- * `os serve` declares itself), and every registered `driver.*` service is the
- * ledger's own store. "Cannot say" is not final.
- */
-function ledgerStoreIsFinal(ctx: ProbeContext, engine: GuardEngine, ledger: GuardDriver): boolean {
-  let onDefault = false;
-  try {
-    const name = engine.getDefaultDriverName?.();
-    onDefault = typeof name === 'string' && engine.getDriverByName?.(name) === ledger;
-  } catch {
-    onDefault = false;
-  }
-  let declared: unknown;
-  try {
-    declared = ctx.getService?.(CODE_DATASOURCE_NAMES_SERVICE);
-  } catch {
-    declared = undefined; // no producer declared a datasource
-  }
-  if (declared !== undefined) {
-    try {
-      const names = (declared as { list?: () => string[] }).list?.();
-      if (!Array.isArray(names) || names.some((name) => !(name === 'default' && onDefault))) return false;
-    } catch {
-      return false;
-    }
-  }
-  let services: Map<string, unknown> | undefined;
-  try {
-    services = ctx.getServices?.();
-  } catch {
-    return false;
-  }
-  if (!(services instanceof Map)) return false;
-  for (const [name, service] of services) {
-    if (name.startsWith('driver.') && service !== ledger) return false;
-  }
-  return true;
-}
-
 /**
  * Does the store's own catalog say the ledger table is not there? On a database
  * the schema sync is about to create it is not, and reading it anyway makes a
@@ -651,19 +596,19 @@ async function ledgerTableIsAbsent(ledger: ProbeDriver): Promise<boolean> {
 }
 
 /**
- * [ADR-0159 D7] The early half of the guard, run at `objectql:drivers-ready`:
+ * [ADR-0159 D7] The early half of the guard, run at `objectql:routing-settled`:
  * throws {@link FormTypeSwitchBootRefusal} when the ledger already proves the
  * refusal, before the schema sync or any other boot step writes to the
  * database. Reads the rows straight from the store's driver: nothing is
  * synced yet, so no engine pipeline is asked to read an object it has not
- * installed. Decides nothing, and returns, on any composition it cannot be
- * sure of; `start()` judges those.
+ * installed. The store is the one the engine routes the ledger to, which the
+ * stack's mapping has settled by now, however many datasources it declares.
+ * Decides nothing, and returns, where no store serves the ledger or its table
+ * is not there yet; `start()` judges those.
  */
-async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: FormTypeSwitchBootGuardOptions): Promise<void> {
+async function refuseBeforeWrites(engine: GuardEngine, opts: FormTypeSwitchBootGuardOptions): Promise<void> {
   const ledger = storeOf(engine, DATA_MIGRATION_FLAG_OBJECT) as (GuardDriver & ProbeDriver) | undefined;
   if (!ledger || typeof ledger.findOne !== 'function') return;
-  if (storeOf(engine, METADATA_OBJECT) !== ledger) return;
-  if (!ledgerStoreIsFinal(ctx, engine, ledger)) return;
   if (await ledgerTableIsAbsent(ledger)) return;
   const refusal = await formTypeSwitchRefusalBeforeWrites(
     (id) => ledger.findOne!(DATA_MIGRATION_FLAG_OBJECT, { where: { id } }),
@@ -761,7 +706,7 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
 
   /**
    * [ADR-0159 D7] Subscribes the early half ({@link refuseBeforeWrites}) to
-   * the engine's `objectql:drivers-ready`, the moment before its first schema
+   * the engine's `objectql:routing-settled`, the moment before its first schema
    * sync. A handler's throw propagates out of the engine's `start()` and
    * fails the boot with the refusal down the `cause` chain, as `start()`'s
    * own does. A context with no hook bus leaves the judgment to `start()`.
@@ -774,9 +719,9 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
    */
   async init(ctx: PluginContext): Promise<void> {
     if (typeof (ctx as { hook?: unknown }).hook !== 'function') return;
-    ctx.hook(OBJECTQL_DRIVERS_READY_HOOK, async (engine: unknown) => {
+    ctx.hook(OBJECTQL_ROUTING_SETTLED_HOOK, async (engine: unknown) => {
       if (!engine || typeof (engine as GuardEngine).getDriverForObject !== 'function') return;
-      await refuseBeforeWrites(ctx as unknown as ProbeContext, engine as GuardEngine, this.options);
+      await refuseBeforeWrites(engine as GuardEngine, this.options);
     });
     ctx.hook('kernel:bootstrapped', () => reportUnreadableForms(ctx));
   }

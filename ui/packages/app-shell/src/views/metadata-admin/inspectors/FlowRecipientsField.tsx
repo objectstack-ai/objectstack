@@ -13,6 +13,7 @@
  * | Email field   | the trigger object's `email`-typed fields     | `{ emailField: 'FIELD' }`, the whole value |
  * | User          | a `sys_user` lookup                           | the user id                                |
  * | Team          | a `sys_team` lookup                           | `team:ID`                                  |
+ * | Position      | the registered positions                      | `position:NAME`                            |
  * | Work queue    | the declared and the organization's queues    | `queue:NAME`                               |
  * | Email address | free text, checked for an email's shape       | the address                                |
  * | Expression    | CEL with the bare-reference picker            | `{ dialect: 'cel', source }`               |
@@ -48,7 +49,7 @@
  * Record field row suggests no such field, and a stored one says why it may
  * fail.
  *
- * "Other" keeps every stored string editable that is none of the four — a
+ * "Other" keeps every stored string editable that is none of these types — a
  * `role:NAME`, `owner_of:OBJECT:ID` or `queue_of:OBJECT:ID` selector, a `user:ID`, or a stored
  * single-brace token such as `{ownerId}` — byte for byte, and an unedited
  * envelope or email-field recipient is written back as it was read: reading a
@@ -89,13 +90,14 @@ import { useObjectFields } from '../previews/useObjectFields.js';
 import { t, type SupportedLocale } from '../i18n.js';
 
 /** The recipient types a row can hold. `custom` is "Other": stored as typed. */
-export type RecipientKind = 'field' | 'emailField' | 'user' | 'team' | 'queue' | 'email' | 'expression' | 'custom';
+export type RecipientKind = 'field' | 'emailField' | 'user' | 'team' | 'position' | 'queue' | 'email' | 'expression' | 'custom';
 
 export const RECIPIENT_KINDS: readonly RecipientKind[] = [
   'field',
   'emailField',
   'user',
   'team',
+  'position',
   'queue',
   'email',
   'expression',
@@ -134,6 +136,8 @@ export type RecipientsAlongside = Readonly<Record<string, unknown>>;
 
 /** The `team:` audience prefix `RecipientResolver` expands to the team's members. */
 const TEAM_PREFIX = 'team:';
+/** The `position:` audience prefix it expands to the people who hold that position now. */
+const POSITION_PREFIX = 'position:';
 /** The `queue:` audience prefix it expands to the members of an ownership queue (ADR-0142). */
 const QUEUE_PREFIX = 'queue:';
 
@@ -210,6 +214,8 @@ export function readRecipient(raw: StoredRecipient): RecipientEntry {
   }
   // A queue's machine name carries no colon, so anything past one is kept as typed.
   if (/^queue:[^\s{}:]+$/.test(raw)) return { kind: 'queue', value: raw.slice(QUEUE_PREFIX.length) };
+  // So is a position's: `position: NAME`, which the resolver trims, stays as typed too.
+  if (/^position:[^\s{}:]+$/.test(raw)) return { kind: 'position', value: raw.slice(POSITION_PREFIX.length) };
   if (looksLikeEmail(raw)) return { kind: 'email', value: raw };
   // A bare token is a user id to the resolver; anything carrying a brace, a
   // colon (another selector) or whitespace is kept as typed.
@@ -231,6 +237,8 @@ export function writeRecipient(entry: RecipientEntry): StoredRecipient {
       return { dialect: 'cel', source: v };
     case 'team':
       return `${TEAM_PREFIX}${v}`;
+    case 'position':
+      return `${POSITION_PREFIX}${v}`;
     case 'queue':
       return `${QUEUE_PREFIX}${v}`;
     default:
@@ -278,6 +286,7 @@ const KIND_REF: Partial<Record<RecipientKind, ResolvedRef>> = {
   emailField: { kind: 'object-field', objectSource: '$trigger', onlyFieldTypes: EMAIL_FIELD_TYPES },
   user: { kind: 'user' },
   team: { kind: 'team' },
+  position: { kind: 'position' },
   queue: { kind: 'queue' },
 };
 
@@ -298,6 +307,7 @@ const KIND_LABEL_KEYS: Record<RecipientKind, string> = {
   emailField: 'engine.inspector.recipients.kind.emailField',
   user: 'engine.inspector.recipients.kind.user',
   team: 'engine.inspector.recipients.kind.team',
+  position: 'engine.inspector.recipients.kind.position',
   queue: 'engine.inspector.recipients.kind.queue',
   email: 'engine.inspector.recipients.kind.email',
   expression: 'engine.inspector.recipients.kind.expression',
@@ -308,6 +318,7 @@ const KIND_PLACEHOLDER_KEYS: Record<RecipientKind, string> = {
   emailField: 'engine.inspector.recipients.placeholder.emailField',
   user: 'engine.inspector.recipients.placeholder.user',
   team: 'engine.inspector.recipients.placeholder.team',
+  position: 'engine.inspector.recipients.placeholder.position',
   queue: 'engine.inspector.recipients.placeholder.queue',
   email: 'engine.inspector.recipients.placeholder.email',
   expression: 'engine.inspector.recipients.placeholder.expression',

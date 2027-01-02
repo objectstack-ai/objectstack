@@ -710,6 +710,15 @@ describe('[#44074] install-local — a pair is checked whole before its first it
         expect(Math.max(...judge.mock.invocationCallOrder)).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
     });
 
+    it("[#48282] the file's datasets are stated whole beside every item, in the check and in the write", async () => {
+        const h = await mount(dir);
+        const gallery = { name: 'showcase_custom_gallery', label: 'Gallery', object: 'showcase_task', dimensions: [], measures: [{ name: 'n', aggregate: 'count' }] };
+        await h.install(exportedPair({ datasets: [gallery] }));
+        const saved = h.saveMetaItem.mock.calls.map(([request]: any[]) => request);
+        expect(saved.map(({ type }: any) => type)).toEqual(['view', 'dataset', 'dashboard']);
+        for (const request of [...saved, ...judge.mock.calls.map(([, asked]) => asked)]) expect(request.plannedDatasets).toEqual([gallery]);
+    });
+
     it('the package the check needed is deleted again when the install made it', async () => {
         const h = await mount(dir, { judge: refuseBoth });
         const res = await h.install(exportedPair());

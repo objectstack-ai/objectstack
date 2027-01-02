@@ -5,7 +5,7 @@
  * `POST /`, `PUT /:name`, `DELETE /:name` and `POST /:name/clone` — ask the
  * walled refusal (`walledCatalogWriteVerdict`, `@objectstack/metadata-core`)
  * right after the `manage_metadata` gate: a flow definition is registered at
- * environment scope, so under `isolated` / `group` it is the platform
+ * environment scope, so under `isolated` it is the platform
  * operator's to create, change, deregister or clone (ruling A on #23231).
  *
  * Pinned here: a `manage_metadata` holder below the operator rung is refused
@@ -27,7 +27,7 @@ const DEFINITION = {
     edges: [{ id: 'e1', source: 'start', target: 'end' }],
 };
 
-function boot(posture: 'single' | 'isolated' | 'group' | null) {
+function boot(posture: 'single' | 'isolated' | null) {
     const automation = {
         handlerReady: true,
         registerFlow: vi.fn(async () => undefined),
@@ -65,7 +65,7 @@ const touched = (stack: ReturnType<typeof boot>) =>
     (['registerFlow', 'unregisterFlow', 'cloneFlow'] as const).filter((fn) => stack.automation[fn].mock.calls.length > 0);
 
 describe('[ADR-0131 D12 items 7–8] /automation definition writes — the walled refusal', () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         for (const write of WRITES) {
             it(`${posture} · ${write.method} ${write.path}: a tenant holder is refused 403 PERMISSION_DENIED naming the posture, and the service is not touched`, async () => {
                 const stack = boot(posture);

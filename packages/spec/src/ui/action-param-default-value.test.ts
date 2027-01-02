@@ -225,6 +225,29 @@ describe('ActionParamSchema.defaultValue — authored defaults meet the param va
     }
   });
 
+  // ── A day worked out when the dialog opens (#48143) ───────────────────────
+  const TODAY = { dialect: 'cel', source: 'today()' };
+
+  it('takes a CEL expression on a `date` param, inline or over a field', () => {
+    expect(defaultValueIssue({ name: 'paid_on', type: 'date', defaultValue: TODAY })).toBeNull();
+    expect(defaultValueIssue({ field: 'paid_on', type: 'date', defaultValue: TODAY })).toBeNull();
+    expect(ActionParamSchema.parse({ name: 'paid_on', type: 'date', defaultValue: TODAY }).defaultValue).toEqual(TODAY);
+  });
+
+  it.each(['today', 'today()', 'NOW()', '{today}', { dialect: 'template', source: '{{ today }}' }, { source: 'today()' }])(
+    'refuses %j on a `date` param and names the spelling that works',
+    (defaultValue) => {
+      expect(defaultValueIssue({ name: 'paid_on', type: 'date', defaultValue })!.message)
+        .toContain("write `{ dialect: 'cel', source: 'today()' }`");
+    },
+  );
+
+  it('refuses the expression on any other type, and says where it is read', () => {
+    for (const type of ['datetime', 'text', 'number']) {
+      expect(defaultValueIssue({ name: 'x', type, defaultValue: TODAY })!.message).toContain('on a `date` param only');
+    }
+  });
+
   /**
    * The ruling's actual claim: `defaultValue` goes through the SAME
    * `valueSchemaFor` machinery the dispatcher uses — no second rule set. This

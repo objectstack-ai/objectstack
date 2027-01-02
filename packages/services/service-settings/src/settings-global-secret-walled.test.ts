@@ -8,7 +8,7 @@
  * organization (`settings-secret-organization.test.ts` pins the row shape,
  * over a fake engine). `sys_secret` declares no organization column
  * (`systemFields: { tenant: false }`, the steps 5+6 flip; epic ruling record
- * 6270035914 on #15194, item 2), so under `group` / `isolated` that
+ * 6270035914 on #15194, item 2), so under `isolated` that
  * organization-less system insert lands on the engine's own rule: with no
  * tenant field, `Engine.resolveSystemInsertOrganization` has nothing to stamp
  * or refuse. If the table took an organization column back, the operator's
@@ -86,7 +86,7 @@ function makeMemoryDriver() {
   return { driver, rowsOf };
 }
 
-async function boot(posture: 'isolated' | 'group') {
+async function boot(posture: 'isolated') {
   const engine = new ObjectQL();
   const { driver, rowsOf } = makeMemoryDriver();
   engine.registerDriver(driver, true);
@@ -104,7 +104,7 @@ async function boot(posture: 'isolated' | 'group') {
 }
 
 describe('[C8 stage 8b] a global encrypted setting under a wall, on a real engine', () => {
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s: the platform operator sets one, and its organization-less sys_secret row lands',
     async (posture) => {
       const { svc, secrets } = await boot(posture);

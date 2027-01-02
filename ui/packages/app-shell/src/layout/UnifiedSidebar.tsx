@@ -117,6 +117,7 @@ import type { DesignModeAreas } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
 import { appMenus, areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
+import { isAppDocsPath } from './consoleRoutePaths.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
 import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
 import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
@@ -570,12 +571,13 @@ export function UnifiedSidebar({
   // user's selection, and a user's own pick holds on a page it addresses.
   //
   // The page is remembered for the area elected here, not for the one shown a
-  // frame earlier, and only when an entry of that area addresses it.
+  // frame earlier, and only when an entry of that area addresses it. Reading
+  // the docs is no use of an area, whichever holds an entry for them.
   React.useEffect(() => {
     const id = electArea(activeAreaId);
     setAreaChoice((prev) => (prev.appKey === activeAppKey && prev.id === id ? prev : { appKey: activeAppKey, id }));
     const elected = areas.length > 0 ? drawnMenus.find((area) => area.id === id) : drawnMenus[0];
-    if (elected && areaRoute && activeAppKey && areaAddressesRoute(elected, areaRoute)) {
+    if (elected && areaRoute && activeAppKey && !isAppDocsPath(location.pathname) && areaAddressesRoute(elected, areaRoute)) {
       rememberArea(
         { userId: areaUserId, orgId: areaOrgId },
         activeAppKey,

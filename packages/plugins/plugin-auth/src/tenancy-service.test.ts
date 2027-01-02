@@ -33,6 +33,12 @@ describe('createTenancyService', () => {
     expect(t.degraded).toBe(false);
   });
 
+  // [ADR-0105 D1 / ADR-0105 D12] Multi-organization operation is an ENTITLEMENT.
+  // The wall's code is open, but activating it requires the
+  // org-scoping runtime. The iron rule (cloud ADR-0016) is
+  // satisfied by refusing to run an unwalled multi-org deployment, not by giving
+  // the posture away: an unenforceable request resolves to `single` + degraded,
+  // and the CLI fails fast on that (ADR-0093 D5).
   it('degraded: isolated requested but isolation NOT active', () => {
     const t = createTenancyService({ requested: 'isolated', probeIsolation: () => false });
     expect(t.posture).toBe('single'); // behaves single-org-like — nothing isolates
@@ -60,45 +66,6 @@ describe('createTenancyService', () => {
     active = true; // org-scoping registers later
     expect(t.posture).toBe('isolated');
     expect(t.degraded).toBe(false);
-  });
-
-  // [ADR-0105 D1 / ADR-0105 D12] Multi-organization operation is an ENTITLEMENT.
-  // The wall's code is open, but activating either walled posture requires the
-  // enterprise org-scoping runtime — otherwise `group` would be a free multi-org
-  // back door around the `isolated` gate. The iron rule (cloud ADR-0016) is
-  // satisfied by refusing to run an unwalled multi-org deployment, not by giving
-  // the posture away: an unenforceable request resolves to `single` + degraded,
-  // and the CLI fails fast on that (ADR-0093 D5).
-  describe('group posture (entitled, like isolated)', () => {
-    it('is ACTIVE when the enterprise org-scoping service is present', () => {
-      const t = createTenancyService({ requested: 'group', probeIsolation: () => true });
-      expect(t.posture).toBe('group');
-      expect(t.isolationActive).toBe(true);
-      expect(t.degraded).toBe(false);
-    });
-
-    it('DEGRADES without the enterprise package — never a silent free multi-org', () => {
-      const probe = vi.fn(() => false);
-      const t = createTenancyService({ requested: 'group', probeIsolation: probe });
-      expect(t.requestedPosture).toBe('group');
-      expect(t.posture).toBe('single'); // behaves single-org — nothing walls it
-      // The probe is lazy — org-scoping registers after plugin-auth — so it
-      // fires on the first read of a derived fact, not at construction.
-      expect(probe).toHaveBeenCalled();
-      expect(t.isolationActive).toBe(false);
-      expect(t.requested).toBe(true);
-      expect(t.degraded).toBe(true);
-    });
-
-    it('never guesses a default org while active — membership is explicit', async () => {
-      const engine = makeEngine([{ id: 'org_default', slug: 'default' }]);
-      const t = createTenancyService({
-        requested: 'group',
-        probeIsolation: () => true,
-        getEngine: () => engine,
-      });
-      expect(await t.defaultOrgId()).toBeNull();
-    });
   });
 
   // The legacy boolean shape stays accepted so an embedding that passes
@@ -152,7 +119,7 @@ describe('createTenancyService', () => {
     it('degraded does not guess the slug=default org either', async () => {
       const engine = makeEngine([{ id: 'org_default', slug: 'default' }, { id: 'org_b' }]);
       const t = createTenancyService({
-        requested: 'group',
+        requested: 'isolated',
         probeIsolation: () => false,
         getEngine: () => engine,
       });
@@ -226,15 +193,14 @@ describe('resolveDefaultOrgId', () => {
 // [ADR-0105 D12] Posture ENTITLEMENT is declared by the commercial runtime.
 //
 // Presence-of-package answers "may this deployment run multi-org at all", not
-// "which shapes of it". Whether `group` and `isolated` are one tier or two is a
-// packaging decision the enterprise runtime owns, so the open core asks instead
-// of assuming — and fails closed on anything not entitled.
+// "which shapes of it". That is a packaging decision the runtime owns, so the
+// open core asks instead of assuming — and fails closed on anything not entitled.
 // ---------------------------------------------------------------------------
 describe('posture entitlement declared by the org-scoping runtime', () => {
   const installed = () => true;
 
   it('entitles every walled posture when the runtime declares nothing (back-compat)', () => {
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
       const t = createTenancyService({
         requested: posture,
         probeIsolation: installed,
@@ -247,23 +213,23 @@ describe('posture entitlement declared by the org-scoping runtime', () => {
 
   it('activates a posture the runtime DOES entitle', () => {
     const t = createTenancyService({
-      requested: 'group',
+      requested: 'isolated',
       probeIsolation: installed,
-      probeEntitledPostures: () => ['group'],
+      probeEntitledPostures: () => ['isolated'],
     });
-    expect(t.posture).toBe('group');
+    expect(t.posture).toBe('isolated');
     expect(t.isolationActive).toBe(true);
     expect(t.degraded).toBe(false);
   });
 
   it('DEGRADES a posture the runtime does not entitle, even though it is installed', () => {
-    // e.g. a licence covering legal-entity isolation but not the group shape.
+    // e.g. a licence that covers no walled posture.
     const t = createTenancyService({
-      requested: 'group',
+      requested: 'isolated',
       probeIsolation: installed,
-      probeEntitledPostures: () => ['isolated'],
+      probeEntitledPostures: () => ['single'],
     });
-    expect(t.requestedPosture).toBe('group');
+    expect(t.requestedPosture).toBe('isolated');
     expect(t.posture).toBe('single');
     expect(t.isolationActive).toBe(false);
     expect(t.degraded).toBe(true); // → the CLI refuses to boot (ADR-0093 D5)
@@ -281,7 +247,7 @@ describe('posture entitlement declared by the org-scoping runtime', () => {
 
   it('fails closed when the entitlement probe throws', () => {
     const t = createTenancyService({
-      requested: 'group',
+      requested: 'isolated',
       probeIsolation: installed,
       probeEntitledPostures: () => {
         throw new Error('licence service unreachable');
@@ -292,9 +258,9 @@ describe('posture entitlement declared by the org-scoping runtime', () => {
   });
 
   it('never consults entitlement when the runtime is absent (already degraded)', () => {
-    const entitle = vi.fn(() => ['group'] as const);
+    const entitle = vi.fn(() => ['isolated'] as const);
     const t = createTenancyService({
-      requested: 'group',
+      requested: 'isolated',
       probeIsolation: () => false,
       probeEntitledPostures: entitle,
     });
@@ -399,7 +365,7 @@ describe('single-posture organization census (#17010)', () => {
   });
 
   it('a WALLED posture pays nothing and says nothing — the organizations are declared', async () => {
-    for (const requested of ['group', 'isolated'] as const) {
+    for (const requested of ['isolated'] as const) {
       const engine = makeCensusEngine(orgs(3));
       const logger = makeSink();
       const t = createTenancyService({

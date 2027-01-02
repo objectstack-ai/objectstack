@@ -244,6 +244,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Recolher",
         description: "Recolher esta solicitação? Os aprovadores não poderão mais agir sobre ela e o registro é desbloqueado. O registro pode voltar aos valores que tinha antes da solicitação.",
         successMessage: "\"{{ result.request.record_title }}\" recolhida",
+        outcomeMessages: {
+          continuation_failed: "\"{{ result.request.record_title }}\" recolhida, mas nem todas as etapas seguintes foram executadas. Verifique o registro e avise o administrador se ele ainda mostrar o status antigo."
+        },
         params: {
           comment: {
             label: "Comentário"

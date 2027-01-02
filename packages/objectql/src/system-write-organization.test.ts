@@ -184,7 +184,7 @@ describe('#8844 the decision — the ruling as one pure function', () => {
     })).toEqual({ kind: 'derived', organizationId: ORG_ID });
   });
 
-  it.each(['group', 'isolated'] as const)(
+  it.each(['isolated'] as const)(
     '[binding point 2] the walled posture %s refuses, without asking the database anything',
     async (posture) => {
       const probeOrganizations = vi.fn(async () => [ORG_ID]);
@@ -253,7 +253,7 @@ describe('ObjectQL#systemWriteOrganization — the engine answers the decision i
       .toEqual({ kind: 'refuse', reason: 'ambiguous-organization', organizationCount: 2 });
   });
 
-  it.each(['group', 'isolated'] as const)('the injected %s posture: refuse (walled), and nothing is probed', async (posture) => {
+  it.each(['isolated'] as const)('the injected %s posture: refuse (walled), and nothing is probed', async (posture) => {
     const { engine, observed } = await makeEngine({ posture });
     expect(await engine.systemWriteOrganization()).toEqual({ kind: 'refuse', reason: 'walled-posture' });
     expect(probes(observed)).toBe(0);
@@ -356,7 +356,7 @@ describe('#8844 single-tenant — the system write is stamped like a session wri
 });
 
 describe('#8844 multi-organization — the write is REFUSED, never defaulted', () => {
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     'refuses a system-context insert on the %s posture with the ADR-0112 envelope',
     async (posture) => {
       const { engine, observed } = await makeEngine({ posture });
@@ -449,7 +449,7 @@ describe('#8844 multi-organization — the write is REFUSED, never defaulted', (
 });
 
 describe('#8844 the exclusions — populations the refusal must not touch', () => {
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '[C8 stage 8b] %s posture: a platform-namespace object is no longer excluded — its org-less system insert is REFUSED, and never written',
     async (posture) => {
       // ⚠️ [#13491] The old exclusion read an UNCLASSIFIED verdict, not a

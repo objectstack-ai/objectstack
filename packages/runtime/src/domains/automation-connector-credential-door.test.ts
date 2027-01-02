@@ -42,7 +42,7 @@ interface Harness {
 }
 
 function boot(opts: {
-    posture?: 'single' | 'group' | 'isolated' | null;
+    posture?: 'single' | 'isolated' | null;
     service?: Record<string, unknown>;
     set?: (req: any) => Promise<unknown>;
 } = {}): Harness {
@@ -126,7 +126,7 @@ describe('[#27237] connector credential door — who may reach it', () => {
         expect(h.clear).not.toHaveBeenCalled();
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
         it.each([
             ['GET', (h: Harness, ctx: HttpProtocolContext) => get(h, ctx)],
             ['PUT', (h: Harness, ctx: HttpProtocolContext) => put(h, ctx, { value: DUMMY_VALUE })],

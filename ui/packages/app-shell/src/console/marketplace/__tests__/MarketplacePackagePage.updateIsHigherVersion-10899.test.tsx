@@ -17,6 +17,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The page's source loads this module on demand; loading it here keeps the load out of a case's own time limit.
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
@@ -42,6 +44,7 @@ const getMarketplacePackage = vi.fn();
 const getCloudInstallationInfo = vi.fn();
 
 vi.mock('../marketplaceApi', () => ({
+  countHostedSampleData: async () => null,
   getMarketplacePackage: (...a: unknown[]) => getMarketplacePackage(...a),
   getCloudInstallationInfo: (...a: unknown[]) => getCloudInstallationInfo(...a),
   listLocalInstalls: async () => [],

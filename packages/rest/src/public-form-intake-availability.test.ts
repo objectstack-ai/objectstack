@@ -60,7 +60,7 @@ const notRegistered = (): Error => Object.assign(new Error("Service 'tenancy' no
   __objectstackServiceNotRegistered: true, code: 'SERVICE_NOT_REGISTERED', serviceName: 'tenancy',
 });
 
-type Tenancy = 'isolated' | 'group' | 'degraded' | 'single' | 'not-registered';
+type Tenancy = 'isolated' | 'degraded' | 'single' | 'not-registered';
 
 /** `tenancyDisabled`: the control object (ADR-0066); `allowAnonymous: false`: the withdrawn reference; `cached`: the default admin-read arm. */
 interface Setup { tenancy: Tenancy; tenancyDisabled?: boolean; allowAnonymous?: boolean; cached?: boolean }
@@ -88,7 +88,6 @@ function build(setup: Setup) {
   const tenancyServiceProvider = async () => {
     switch (setup.tenancy) {
       case 'isolated': return { posture: 'isolated', requestedPosture: 'isolated', defaultOrgId: async () => null };
-      case 'group': return { posture: 'group', requestedPosture: 'group', defaultOrgId: async () => null };
       // A walled request the deployment cannot enforce: in force it is `single`.
       case 'degraded': return { posture: 'single', requestedPosture: 'isolated', defaultOrgId: async () => null };
       case 'single': return { posture: 'single', requestedPosture: 'single', defaultOrgId: async () => ORG };
@@ -149,7 +148,7 @@ describe('[#21476] a public form that cannot take intake on this posture is not 
       .toEqual(['GET /api/v1/forms/:slug', 'POST /api/v1/forms/:slug/submit']);
   });
   for (const door of doors) {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
       it(`${door.method} ${door.path} · '${posture}', walled object: the withdrawn form's answer byte for byte, nothing written`, async () => {
         const s = build({ tenancy: posture });
         const route = s.formDoors.find((r) => r.method === door.method && r.path === door.path)!;

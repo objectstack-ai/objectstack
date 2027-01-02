@@ -156,6 +156,21 @@ import PackagePublish from '../src/commands/package/publish.js';
 import PluginSign from '../src/commands/plugin/sign.js';
 import Init from '../src/commands/init.js';
 
+// Pay the first load of what the commands `import()` at the point of use,
+// outside any clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
+
 // ---------------------------------------------------------------------------
 // Seams for the driven halves. Replaced, never value-imported: the commands'
 // own control flow is what runs.
@@ -888,7 +903,7 @@ const SCRATCH = mkdtempSync(join(tmpdir(), 'exit-signal-pin-'));
 const MISSING_ARTIFACT = join(SCRATCH, 'does-not-exist.json');
 const ARTIFACT = join(SCRATCH, 'objectstack.json');
 writeFileSync(ARTIFACT, JSON.stringify({ manifest: { id: 'com.acme.pin', name: 'pin', version: '1.0.0' } }));
-/** An icon whose type `os package publish` cannot infer: its refusal sits inside the icon step's own `try`. */
+/** An icon whose type `os package publish` cannot infer: it is refused ahead of the first request. */
 const UNTYPED_ICON = join(SCRATCH, 'icon.bmp');
 writeFileSync(UNTYPED_ICON, 'not an image');
 const OSPLUGIN = join(SCRATCH, 'pin.osplugin');
@@ -1004,12 +1019,12 @@ describe('the text-face members, driven — ONE error line, the exit status unch
     expect(fetchStub).not.toHaveBeenCalled();
   });
 
-  it("os package publish, an icon whose type it cannot infer (refused inside the icon step's own try): ONE error line, exit 1", async () => {
+  it("os package publish, an icon whose type it cannot infer (refused ahead of the first request): ONE error line, exit 1", async () => {
     fetchStub.mockImplementation(async () => answer(200, { data: { id: 'pkg_pin', created: true } }));
     const run = await driveText(PackagePublish, [ARTIFACT, '--token', 'pin-token', '--server', CLOUD, '--icon-file', UNTYPED_ICON]);
     expectOneRefusal(run, UNTYPED_ICON);
-    // The package was registered, and the refusal came before any icon upload.
-    expect(fetchStub).toHaveBeenCalledTimes(1);
+    // Nothing was registered: the icon is judged before the package request.
+    expect(fetchStub).not.toHaveBeenCalled();
   });
 
   it('os plugin sign, a signature that fails its self-verification: ONE error line, exit 1, no sidecar', async () => {

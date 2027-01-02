@@ -183,8 +183,8 @@ export const FIXTURES: Fixture[] = [
     // Here that merge is a privilege escalation with no error anywhere:
     // `u_lapsed`'s OWN membership in org_a has lapsed (ADR-0091), while peers
     // hold ACTIVE `owner` rows in org_a. A merged read would put those peer rows
-    // through the `accessible_org_ids` loop (granting org_a — the `group`
-    // posture's whole read reach) and through the `activeMembers` role loop
+    // through the `accessible_org_ids` loop (granting org_a as
+    // accessible) and through the `activeMembers` role loop
     // (granting `org_owner`, and with it TENANT_ADMIN).
     //
     // Golden provenance (#10982 handoff, 2026-08-22 maintainer ruling item 2):

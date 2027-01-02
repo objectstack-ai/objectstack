@@ -82,8 +82,8 @@ const PLAIN = member();
 const ORG_HIDDEN = member('qa_reread_org_hidden');
 const MASTER_ORG_HIDDEN = member('qa_reread_master_org_hidden');
 
-type Posture = 'single' | 'group' | 'isolated';
-const WALLED: Posture[] = ['group', 'isolated'];
+type Posture = 'single' | 'isolated';
+const WALLED: Posture[] = ['isolated'];
 const NOWHERE = 'zz_nowhere_0001';
 
 const engines: ObjectQL[] = [];
