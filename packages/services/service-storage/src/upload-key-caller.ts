@@ -37,8 +37,10 @@ export interface UploadKeyCallerSources {
 /**
  * Who an API key uploads as: its owner, in the key's organization.
  *
- * The answer is the one request-to-context composition's, with the download
- * authorizer's parameters (`buildFileReadAuthorizer`), so a key is admitted or
+ * The answer is the one request-to-context composition's, with the parameters
+ * that decide admission as the download authorizer passes them
+ * (`buildFileReadAuthorizer`; only the user and the organization are read here,
+ * so no session bearer and no credential kind are asked for), so a key is admitted or
  * refused here exactly as it is on a download and on the data API: revoked,
  * expired and idle keys, a banned or absent owner, an ended membership and a
  * key the tenancy posture refuses. The upload doors then treat the owner as

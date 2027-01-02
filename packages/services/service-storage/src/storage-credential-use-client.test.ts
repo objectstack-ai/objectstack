@@ -1,16 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#31898] The storage family's three API-key doors hand where the request
+ * [#31898] The storage family's four API-key doors hand where the request
  * came from to the key's use stamp: the family's ADR-0069 gate reader (its
  * key arm calls the key-admission seam itself), the parent-governed download
- * authorizer and the upload attacher (both through the request composition).
+ * authorizer, the upload attacher and the upload routes' key reader (all three
+ * through the request composition).
  * Each hands the transport's peer address and the headers to the auth
  * service's trust rule, and the address it establishes is what the
  * `credential_use` row records, with the user agent. No door reads a forwarded
  * header itself.
  *
- * The three are package-internal closures `composeStorageRoutes` binds into
+ * The four are package-internal closures `composeStorageRoutes` binds into
  * `registerStorageFamily`, so the composition is driven for real and the
  * closures are taken from that call; `storage-routes.request-context-door.pin.test.ts`
  * holds what they answer on the mounted routes.
@@ -95,13 +96,15 @@ function compose(opts: { gateActive: boolean }) {
   captured.args = undefined;
   composeStorageRoutes({} as never, registry, { storage: {} as IStorageService, engine: engine as never });
   if (!captured.args) throw new Error('fixture: the storage family was not registered');
-  const [, , , options, readGatedSessionUser, attachUpload] = captured.args as [
+  const args = captured.args;
+  const readUploadKeyCaller = args[10] as ((req: IHttpRequest) => Promise<unknown>) | undefined;
+  const [, , , options, readGatedSessionUser, attachUpload] = args as [
     unknown, unknown, unknown,
     { authorizeFileRead?: (file: unknown, req: IHttpRequest) => Promise<unknown> },
     ((req: IHttpRequest) => Promise<unknown>) | undefined,
     ((req: IHttpRequest, upload: unknown) => Promise<unknown>) | undefined,
   ];
-  return { stamps, handed, authorizeFileRead: options.authorizeFileRead, readGatedSessionUser, attachUpload };
+  return { stamps, handed, authorizeFileRead: options.authorizeFileRead, readGatedSessionUser, attachUpload, readUploadKeyCaller };
 }
 
 const keyRequest = () =>
@@ -143,6 +146,13 @@ describe('[#31898] the storage doors hand their client facts to the key\'s use s
   it('the upload attacher: the stamp runs with the established address and the user agent', async () => {
     const door = compose({ gateActive: false });
     await door.attachUpload!(keyRequest(), { fileId: 'f', parentObject: 'contract', parentId: 'r' });
+    expectHandedRaw(door.handed, 1);
+    expect(door.stamps).toEqual([EXPECTED]);
+  });
+
+  it('the upload routes\' key reader: the stamp runs with the established address and the user agent', async () => {
+    const door = compose({ gateActive: false });
+    expect(await door.readUploadKeyCaller!(keyRequest())).toEqual({ userId: OWNER, organizationId: ORG });
     expectHandedRaw(door.handed, 1);
     expect(door.stamps).toEqual([EXPECTED]);
   });
