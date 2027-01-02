@@ -452,7 +452,8 @@ defineSeed(TestUser, {
 `env` is the author's choice and is in the package. The choice of the person who
 runs the server is `OS_SKIP_SEED_DATA=1`: the apps this server starts load none
 of their seed data. That is the app of the configuration, the one `os start
---artifact` names, and a plugin's app.
+--artifact` names, and the app of a plugin, one added with `os plugin install`
+included.
 
 ```bash
 OS_SKIP_SEED_DATA=1 os start --artifact ./dist/objectstack.json
@@ -477,7 +478,8 @@ The start says it in the banner, and is otherwise an ordinary start:
 - **All seed data is left out, not only the samples.** An app that ships rows it
   needs in its seed, such as a settings record, starts without them too. Create
   them by hand, or do not use the setting for such an app.
-- **A package somebody installs is not affected.** Its install, its reseed and
+- **A package somebody installs in the running server is not affected**, from the
+  marketplace for example. Its install, its reseed and
   its rows for a new organization work as without the setting.
 
 ---
