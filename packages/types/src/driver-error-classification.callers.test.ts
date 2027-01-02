@@ -418,6 +418,10 @@ const OPERATOR_TEXT_CALLERS: Readonly<Record<string, { readonly calls: number; r
     calls: 1,
     sentinelPin: 'packages/cli/src/commands/db/clean.operator-text-21418.test.ts',
   },
+  'packages/cli/src/utils/installed-packages-reading.ts': {
+    calls: 1,
+    sentinelPin: 'packages/cli/src/utils/installed-packages-reading.remote-packages.test.ts',
+  },
   'packages/cli/src/utils/schema-sync-indexes.ts': {
     calls: 2,
     sentinelPin: 'packages/cli/src/utils/schema-sync-indexes.operator-text-21418.test.ts',

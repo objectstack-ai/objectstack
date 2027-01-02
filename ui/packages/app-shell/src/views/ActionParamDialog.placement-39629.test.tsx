@@ -87,12 +87,12 @@ const apiFetch = vi.fn(async (input: RequestInfo | URL) =>
     ? new Response(JSON.stringify({ type: 'position', items: [{ name: 'shift_lead', label: 'Shift Lead' }] }), { status: 200 })
     : new Response('{}', { status: 404 }));
 
-function mount(run = vi.fn(async (_values: Record<string, unknown>) => ({ success: true }))) {
+function mount(run = vi.fn(async (_values: Record<string, unknown>) => ({ success: true })), params = PARAMS) {
   const resolve = vi.fn();
   render(
     <SchemaRendererContext.Provider value={{ apiFetch } as any}>
       <ActionParamDialog
-        state={{ open: true, params: PARAMS, title: 'Invite User', resolve, run }}
+        state={{ open: true, params, title: 'Invite User', resolve, run }}
         onOpenChange={() => {}}
       />
     </SchemaRendererContext.Provider>,
@@ -159,6 +159,18 @@ describe('Invite User placement params (objectstack#39629)', () => {
     fireEvent.click(confirm());
     expect(await screen.findByText('actionDialog.placementIncomplete {"label":"Business Unit","field":"Business Unit"}')).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not mark a unit that its own `visibleWhen` leaves out (objectstack#47671)', async () => {
+    const { run } = mount(undefined, PARAMS.map((p) => (
+      p.name === 'businessUnitId' ? { ...p, visibleWhen: "record.email != 'lee@example.com'" } : p)));
+    await screen.findByTestId('widget-businessUnitId');
+    fireEvent.change(screen.getByTestId('widget-positions'), { target: { value: 'line_operator' } });
+    fireEvent.change(screen.getByTestId('widget-email'), { target: { value: 'lee@example.com' } });
+    await waitFor(() => expect(screen.queryByTestId('widget-businessUnitId')).toBeNull());
+    fireEvent.click(confirm());
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/placementIncomplete/)).toBeNull();
   });
 
   it('submits a unit without positions', async () => {
