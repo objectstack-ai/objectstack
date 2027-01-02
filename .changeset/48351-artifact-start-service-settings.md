@@ -20,7 +20,7 @@ transport got the hosted relay, or did not start under `OS_CLOUD_URL=off`.
 
 `createDefaultHostConfig` now returns these keys from the artifact, so that
 start builds the services as a start in the project directory does. The
-`OS_APP_NAME`, `OS_EMAIL_*` and `OS_SMS_*` variables still win.
+`OS_APP_NAME` and `OS_EMAIL_*` variables still win.
 
 **BREAKING** for a server started this way whose artifact names a mail provider
 and gives it no way to deliver, for example `email: { provider: 'resend' }` with
