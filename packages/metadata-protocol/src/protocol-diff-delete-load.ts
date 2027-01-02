@@ -87,7 +87,7 @@ import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hi
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
-import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { packagesStoringRowBeside, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { storedSpecInvalidRemedy } from './protocol-stored-spec-invalid-remedy.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -2134,7 +2134,7 @@ export class ProtocolDiffDeleteLoadFacet {
             // [ADR-0146 D3] Beside one enabled holder, a row names that holder's pair.
             const report = () => host.reportSealedOverlayRows(sealedOverlays
                 .filter((record) => !servedByItsPackage(record))
-                .map((record) => sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name))));
+                .map((record) => ({ ...sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name)), beside: packagesStoringRowBeside(records, record) })));
             if (options.holdSealedOverlayReport !== true) report();
             else if (sealedOverlays.length > 0) sealedOverlayReport = report;
         } catch (e: unknown) {

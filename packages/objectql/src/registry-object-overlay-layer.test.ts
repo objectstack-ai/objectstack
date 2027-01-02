@@ -325,6 +325,9 @@ describe('ADR-0029 D9.5 — the single-owner assertion, unchanged, plus one clas
 
     expect(kinds(r, 'myapp_invoice')).toEqual(['overlay']);
     expect(() => r.assertSingleOwnerPerObject()).toThrow(/orphan overlay layer/);
+    // [#48176] The way out is a request, not a table to edit.
+    expect(() => r.assertSingleOwnerPerObject()).toThrow('remove the stored overlay with DELETE /api/v1/meta/object/myapp_invoice');
+    expect(() => r.assertSingleOwnerPerObject()).not.toThrow(/sys_metadata row/);
     // …and it is not mis-described as an extender problem.
     expect(() => r.assertSingleOwnerPerObject()).not.toThrow(/only extend contributions/);
   });
