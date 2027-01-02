@@ -39,8 +39,8 @@ on all but `separator`): `group` `expanded`, `children[]`; `object`
 > **`requiresObject` / `requiresService`** hide an item whose optional
 > system object or kernel service is missing.
 > `AppContextSelector` ids (e.g. `{active_package}`) resolve in navigation
-> `recordId`, `filters` values and a page's `params`. `{data}` is refused in
-> the latter two.
+> `recordId`, `filters` values and a page's or a `metadata:` component's
+> `params`. `{data}` is refused in `filters` and a page's `params`.
 
 **A record only the server can name** (its id differs per organization):
 `nav_our_company` below; `path` selects the id itself (`{data.id}` is no
@@ -133,9 +133,8 @@ The nav item's shape selects the mode:
 navigation pointing at objects. Escalate only on explicit signals:
 
 - **`filters` slice** — the entry is a one-off / parameterized condition
-  (dashboard drill-through, a shared URL). Don't
-  author a view for it; a slice graduates to a named view only when it is
-  curated and reused. Values support `{current_user_id}` / `{current_org_id}`.
+  (dashboard drill-through, a shared URL). No view
+  for it; a slice becomes a named view only when curated and reused. Values support `{current_user_id}` / `{current_org_id}`.
   Not security: the surface shows what row-level permissions
   allow.
 - **Interface page** — persona split ("sales reps see…", customer portal);
@@ -149,8 +148,8 @@ forever.
 binds an object (`interfaceConfig.source`) and carries its **own** `columns` /
 `sort` / `filterBy`, plus presentation policy (`userFilters`,
 `appearance.allowedVisualizations`, `userActions`).
-`sourceView` (inherit from a named object view) is **deprecated**: still
-honored as a fallback when the page defines no `columns`.
+`sourceView` (inherit a named object view) is **deprecated**: still
+read when the page defines no `columns`.
 
 <!-- os:check -->
 ```typescript

@@ -156,14 +156,14 @@ tax added or a cap is a field of its own that reads it:
 { "type": "summary", "summaryOperations": { "object": "invoice_line", "field": "amount", "function": "sum" } }
 ```
 
-`object` is the child object, `field` its field (`count`
+`object` is the child, `field` its field (`count`
 ignores it), `function` one of `count`/`sum`/`min`/`max`/`avg`. Optional:
 `filter` (below) and `relationshipField` (omitted: the child's `lookup` /
 `master_detail` referencing this parent). Refused at publish when omitted and the
 child has neither, or naming no child field
 (`rollup/child-without-parent-reference`).
 
-No children: `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
+No matching child: `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
 
 **Pick the function from the request's own words, and put every qualifier in
 `filter`.** "how many" / "number of" → `count`. A qualified roll-up — any "done / overdue / STATE" count
