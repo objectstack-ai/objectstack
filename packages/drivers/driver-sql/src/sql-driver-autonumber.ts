@@ -27,7 +27,6 @@
  *  - The small members the sequence-semantics block names (the counter key,
  *    the tenant bucket, the table definition and the two getters) and
  *    `attemptWithoutPoisoning` pay nothing to move.
- *  - `autonumberConnection` opens and keeps the driver's second pool.
  *
  * ## How the moved bodies reach the class
  *
@@ -67,6 +66,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
+import { autonumberConnection } from './sql-driver-autonumber-pool.js';
 import { lockConflictRefusal, lockWaitConflict } from './sql-driver-lock-conflict.js';
 import { AUTONUMBER_COLLISION_RETRIES } from './sql-driver-top-level.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
@@ -81,7 +81,6 @@ import { SEQUENCES_TABLE } from './sql-driver.js';
  * for which members are getters.
  */
 export interface AutonumberHost {
-  autonumberConnection: SqlDriver['autonumberConnection'];
   readonly autonumberWaitMs: SqlDriver['autonumberWaitMs'];
   autoNumberCounterKey: SqlDriver['autoNumberCounterKey'];
   readonly autoNumberFields: SqlDriver['autoNumberFields'];
@@ -103,7 +102,7 @@ export interface AutonumberHost {
 }
 
 /** The body of `SqlDriver#getNextSequenceValue`; the method's docblock there is its contract. */
-export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumberConnection' | 'autonumberWaitMs' | 'ensureSequencesTable' | 'isMysql' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, object: string, tableName: string, field: string, prefix: string, tenantField: string | null, tenantId: string | null, parentTrx?: Knex.Transaction, scope = '', suffix = ''): Promise<number> {
+export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumberWaitMs' | 'ensureSequencesTable' | 'isMysql' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, object: string, tableName: string, field: string, prefix: string, tenantField: string | null, tenantId: string | null, parentTrx?: Knex.Transaction, scope = '', suffix = ''): Promise<number> {
   // Pass the caller's transaction so a cold-cache first write inside a batch
   // transaction ensures the table on the right connection instead of dead-
   // locking on a second one (SQLite pool max=1). `initObjects` normally warms
@@ -146,7 +145,7 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumbe
   //
   // Every read of the DATA table stays on the caller's transaction, so the
   // rows it has written and not committed are counted.
-  const counter = this.autonumberConnection(parentTrx);
+  const counter = autonumberConnection(this.knex, parentTrx);
 
   // A save that waits here holds its own locks where the database cannot see
   // that it waits, so a cycle through the counter would never be broken. No
@@ -442,7 +441,7 @@ export async function collidingAutoNumberReservations(this: Pick<AutonumberHost,
 }
 
 /** The body of `SqlDriver#resyncSequenceToDataMax`; the method's docblock there is its contract. */
-export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'autonumberConnection' | 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
+export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
   await this.ensureSequencesTable(parentTrx);
   const resolvedTenantId = this.resolveSequenceTenantId(
     reservation.tenantField,
@@ -467,7 +466,7 @@ export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'autonu
     resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
     reservation.suffix,
   );
-  await this.autonumberConnection(parentTrx)(SEQUENCES_TABLE)
+  await autonumberConnection(this.knex, parentTrx)(SEQUENCES_TABLE)
     .where(key)
     .where('last_value', '<', observedMax)
     .update({ last_value: observedMax, updated_at: this.knex.fn.now() });

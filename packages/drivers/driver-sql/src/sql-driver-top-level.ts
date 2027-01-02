@@ -122,14 +122,6 @@ export function lastIdentifierSegment(raw: string): string {
 export const SEQUENCES_TABLE = '_objectstack_sequences';
 
 /**
- * The most connections `SqlDriver.autonumberConnection` opens, beside the main
- * pool, for the saves that hold a transaction. Each is held for one short
- * statement and the saves of one series queue on its row anyway, so two are
- * enough; none is kept open when idle.
- */
-export const AUTONUMBER_POOL_MAX = 2;
-
-/**
  * How many times `create()` will re-seed a stale autonumber counter and retry
  * a refused INSERT before giving the unique violation back to the caller
  * (#5495).

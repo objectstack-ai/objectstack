@@ -217,7 +217,7 @@ import {
 import { findMisplacedReadableIds, refuseReadableIdsOnce } from '@objectstack/core';
 import { isComposedReadableIds, type ComposedReadableIds } from '@objectstack/spec/data';
 // [#29520 codemod] The top-level declarations that moved whole to `sql-driver-top-level.ts`, as this file still reads them.
-import { AUTONUMBER_COLLISION_RETRIES, AUTONUMBER_POOL_MAX, SEQUENCES_TABLE } from './sql-driver-top-level.js';
+import { AUTONUMBER_COLLISION_RETRIES, SEQUENCES_TABLE } from './sql-driver-top-level.js';
 import type { DateFieldsOnInstantColumn } from './date-on-instant-column.js';
 import type {
   AutoNumberReservation, ConflictTargetVerdict, IntrospectedColumn, IntrospectedForeignKey, IntrospectedSchema,
@@ -1673,9 +1673,9 @@ export class SqlDriver implements IDataDriver {
     return ClassHeadFacet.withPostgresCalendarDayAsText(knexConfig);
   }
 
-  private installQueryTiming(on?: Knex): void {
+  private installQueryTiming(): void {
     // [#29520 codemod] The body moved to `sql-driver-class-head.ts`, its docblock with it (see `ClassHeadHost`).
-    return ClassHeadFacet.installQueryTiming.call(classHeadHost.of(this), on);
+    return ClassHeadFacet.installQueryTiming.call(classHeadHost.of(this));
   }
 
   /**
@@ -1877,11 +1877,9 @@ export class SqlDriver implements IDataDriver {
     return LifecycleFacet.checkHealth.call(lifecycleHost.of(this));
   }
 
-  async disconnect(): Promise<void> {
-    const numbers = this.autonumberKnex;
-    this.autonumberKnex = null;
+  disconnect(): Promise<void> {
     // [#29520 codemod] The body moved to `sql-driver-lifecycle.ts` (see `LifecycleHost`).
-    await Promise.all([LifecycleFacet.disconnect.call(lifecycleHost.of(this)), numbers?.destroy()]);
+    return LifecycleFacet.disconnect.call(lifecycleHost.of(this));
   }
 
   // ===================================
@@ -2332,7 +2330,7 @@ export class SqlDriver implements IDataDriver {
    *
    * The autonumber counter no longer asks for it: its seed is an idempotent
    * INSERT and its statements run outside the caller's transaction on Postgres
-   * ({@link autonumberConnection}). The presumed-timestamp update still does.
+   * (`sql-driver-autonumber-pool.ts`). The presumed-timestamp update still does.
    *
    * Returns a discriminated result rather than rethrowing, so the caller keeps
    * the ORIGINAL error to inspect or rethrow — an `ON CONFLICT DO NOTHING` that
@@ -2347,42 +2345,8 @@ export class SqlDriver implements IDataDriver {
     return (SequenceSemanticsFacet.attemptWithoutPoisoning<T>)(trx, attempt);
   }
 
-  /** The pool {@link autonumberConnection} opens on first use; `null` until then. */
-  private autonumberKnex: Knex | null = null;
-
   /** How long a save that holds a transaction waits for an autonumber counter before it is refused with a `LOCK_CONFLICT`. */
   protected autonumberWaitMs = 10_000;
-
-  /**
-   * Where a statement that writes an autonumber counter runs.
-   *
-   * On Postgres and MySQL, inside a caller's transaction, a small pool of its
-   * own. On the caller's transaction the counter row stayed locked until that
-   * transaction committed, so people saving records of one series waited for
-   * each other's whole save (#48587). It cannot be the main pool either: every
-   * connection there may be held by a save that is itself waiting for a number,
-   * and then none of them ever ends. Here a connection is held for one
-   * statement that waits for no other save, so it always comes back.
-   *
-   * SQLite has one writer, so a second connection would wait for the
-   * transaction that is waiting for it: the caller's transaction. Outside a
-   * transaction, the main pool on every dialect.
-   */
-  protected autonumberConnection(parentTrx?: Knex.Transaction): Knex | Knex.Transaction {
-    if (!parentTrx) return this.knex;
-    if (!this.isPostgres && !this.isMysql) return parentTrx;
-    if (!this.autonumberKnex) {
-      // The main pool's own configuration, so a statement meets the same
-      // session (time zone, type parsers, schema) on either pool.
-      const config = this.knex.client.config as Knex.Config;
-      this.autonumberKnex = withReportedConnectFailure(
-        knex({ ...config, pool: { ...config.pool, min: 0, max: AUTONUMBER_POOL_MAX } }),
-        SqlDriver.POSTGRES_WIRE_CLIENTS.has(SqlDriver.clientSpelling(this.config)),
-      );
-      this.installQueryTiming(this.autonumberKnex);
-    }
-    return this.autonumberKnex;
-  }
 
   /**
    * Atomically reserve and return the next sequence value for
@@ -2392,8 +2356,8 @@ export class SqlDriver implements IDataDriver {
    * Concurrency:
    *   - One `UPDATE … SET last_value = last_value + 1` answers the number, so
    *     two callers cannot read the same value on any dialect.
-   *   - Postgres/MySQL: that statement commits by itself, on
-   *     {@link autonumberConnection}, also when the caller holds a transaction
+   *   - Postgres/MySQL: that statement commits by itself, on a pool of its own
+   *     (`sql-driver-autonumber-pool.ts`) when the caller holds a transaction
    *     (`parentTrx`). Saves of one series no longer wait for each other's
    *     commit (#48587).
    *   - SQLite has one writer, so the statement stays on the caller's
@@ -2449,7 +2413,6 @@ export class SqlDriver implements IDataDriver {
     const readAutonumberWaitMs = () => this.autonumberWaitMs;
     const host: ThisParameterType<typeof getNextSequenceValue> = {
       get autonumberWaitMs() { return readAutonumberWaitMs(); },
-      autonumberConnection: (...a) => this.autonumberConnection(...a),
       ensureSequencesTable: (...a) => this.ensureSequencesTable(...a),
       get isMysql() { return readIsMysql(); },
       get knex() { return readKnex(); },
@@ -2642,7 +2605,6 @@ export class SqlDriver implements IDataDriver {
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
     const host: ThisParameterType<typeof resyncSequenceToDataMax> = {
-      autonumberConnection: (...a) => this.autonumberConnection(...a),
       ensureSequencesTable: (...a) => this.ensureSequencesTable(...a),
       get knex() { return readKnex(); },
       resolveSequenceTenantId: (...a) => this.resolveSequenceTenantId(...a),

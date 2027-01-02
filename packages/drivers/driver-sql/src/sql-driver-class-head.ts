@@ -514,12 +514,12 @@ export class ClassHeadFacet {
    * built, so the order of the line for that instance's connections is set here
    * too ({@link serveByArrival}). SQLite keeps the pool's own order.
    */
-  static installQueryTiming(this: Pick<ClassHeadHost, 'isSqlite' | 'knex'>, on: Knex = this.knex): void {
-    if (!this.isSqlite) serveByArrival(on.client?.pool);
+  static installQueryTiming(this: Pick<ClassHeadHost, 'isSqlite' | 'knex'>): void {
+    if (!this.isSqlite) serveByArrival(this.knex.client?.pool);
     // uid → { start, collector }, populated only while a collector is active,
     // and always removed when the query settles (bounded by in-flight queries).
     const inflight = new Map<string, { t0: number; timing: PerfTiming }>();
-    on.on('query', (q: any) => {
+    this.knex.on('query', (q: any) => {
       const timing = currentPerfTiming();
       if (!timing) return;
       const uid = q?.__knexQueryUid;
@@ -540,8 +540,8 @@ export class ClassHeadFacet {
         rec.timing.recordDetail('db', q.sql, dur);
       }
     };
-    on.on('query-response', (_response: any, q: any) => settle(q));
-    on.on('query-error', (_error: any, q: any) => settle(q));
+    this.knex.on('query-response', (_response: any, q: any) => settle(q));
+    this.knex.on('query-error', (_error: any, q: any) => settle(q));
   }
 
   /** The body of `SqlDriver#assertSchemaMutable`; the method's docblock there is its contract. */
