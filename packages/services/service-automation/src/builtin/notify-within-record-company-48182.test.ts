@@ -15,14 +15,15 @@ const cel = (source: string) => ({ dialect: 'cel', source });
 
 const STORED: Record<string, Record<string, Record<string, unknown>>> = {
   deal: {
-    east: { id: 'east', owning_company_id: 'co_east', tell: 'position:head', who: 'usr_1' },
-    nobody: { id: 'nobody', owning_company_id: null },
+    east: { id: 'east', organization_id: 'org_a', owning_company_id: 'co_east', tell: 'position:head', who: 'usr_1' },
+    nobody: { id: 'nobody', organization_id: 'org_a', owning_company_id: null },
+    west: { id: 'west', owning_company_id: 'co_west', organization_id: 'org_b' },
   },
   note: { n1: { id: 'n1' } },
   broken: {},
 };
 const FIELDS: Record<string, Record<string, unknown>> = {
-  deal: { owning_company_id: {}, tell: {}, who: {} }, note: { name: {} }, broken: { owning_company_id: {} },
+  deal: { organization_id: {}, owning_company_id: {}, tell: {}, who: {} }, note: { name: {} }, broken: { owning_company_id: {} },
 };
 
 async function run(config: Record<string, unknown>, context: Record<string, unknown> = {}) {
@@ -68,7 +69,7 @@ describe('notify.withinRecordCompany', () => {
   it('hands over the company stored on the record that started the run, never the one the run carries', async () => {
     const told = await run(WITHIN, onDeal('east', { owning_company_id: 'co_forged' }));
     expect([told.ok, told.companies]).toEqual([true, [{ company: 'co_east' }]]);
-    expect(told.reads).toContainEqual({ object: 'deal', fields: ['id', 'owning_company_id'], system: true });
+    expect(told.reads).toContainEqual({ object: 'deal', fields: ['id', 'owning_company_id', 'organization_id'], system: true });
   });
 
   it('hands over `null` for a record marked with none, and for an object that keeps no company', async () => {
@@ -84,6 +85,11 @@ describe('notify.withinRecordCompany', () => {
     expect((await run({ ...WITHIN, actionUrl: '/somewhere' }, onDeal('east'))).companies).toEqual([{ company: 'co_east' }]);
   });
 
+  it('reads the record of a run that carries no organization, which the notification then takes from it', async () => {
+    const told = await run({ ...WITHIN, sourceObject: 'deal', sourceId: 'west' }, { tenantId: undefined });
+    expect([told.ok, told.companies, told.emitted[0]?.organizationId]).toEqual([true, [{ company: 'co_west' }], 'org_b']);
+  });
+
   it('says nothing of a company, and reads none, without the key or with `false`', async () => {
     for (const config of [{}, { withinRecordCompany: false }]) {
       const told = await run(config, onDeal('east'));
@@ -95,6 +101,7 @@ describe('notify.withinRecordCompany', () => {
     ['a run no record started', {}, {}, /no record started this run.*`sourceObject` and `sourceId`/],
     ['a record that is gone', {}, { object: 'deal', event: 'record-after-delete', record: { id: 'gone' } }, /'gone' of 'deal' does not exist/],
     ['a named record that does not exist', { sourceObject: 'deal', sourceId: 'gone' }, onDeal('east'), /'gone' of 'deal' does not exist/],
+    ['a named record the organization does not have', { sourceObject: 'deal', sourceId: 'west' }, onDeal('east'), /'west' of 'deal' does not exist/],
     ['half a record named', { sourceObject: 'deal' }, onDeal('east'), /`sourceId` is not written/],
     ['a named id that is empty in this run', { sourceObject: 'deal', sourceId: cel('record.missing_id') }, onDeal('east', { missing_id: null }), /`sourceId` is empty in this run/],
     ['a read that fails', { sourceObject: 'broken', sourceId: 'b1' }, {}, /could not be read \(store down\)/],

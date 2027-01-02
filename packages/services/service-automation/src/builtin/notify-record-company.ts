@@ -19,7 +19,6 @@ import type { NotifyConfigParsed } from '@objectstack/spec/automation';
 import { SystemFieldName } from '@objectstack/spec/system';
 
 const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
-const SYSTEM_READ = { context: { isSystem: true } } as const;
 const NAME_THE_RECORD =
     'write `sourceObject` and `sourceId` for the record whose company counts, or leave `withinRecordCompany` out to notify every holder';
 
@@ -56,12 +55,18 @@ function recordThatCounts(
         + `${cfg[missing] == null ? 'is not written' : 'is empty in this run'}: ${NAME_THE_RECORD}`;
 }
 
-/** The company the record that counts is marked with (`null`: none), or why it cannot be told. */
+/**
+ * The company the record that counts is marked with (`null`: none), or why it
+ * cannot be told. The record is one of the notification's organization, as the
+ * messaging service reads the record of an `owner_of:` or `queue_of:` recipient:
+ * any other answers as a missing one.
+ */
 export async function companyOfNotifiedRecord(
     data: IDataEngine | undefined,
     cfg: Pick<NotifyConfigParsed, 'sourceObject' | 'sourceId'>,
     written: { object: string | undefined; id: string | undefined },
     trigger: RecordRef | undefined,
+    organization: { of(): Promise<string | undefined>; columnOf(object: string): string | null | undefined },
 ): Promise<{ ok: true; company: string | null } | { ok: false; error: string }> {
     const refuse = (why: string) => ({ ok: false as const, error: `notify: \`withinRecordCompany\` sent nothing: ${why}.` });
     const record = recordThatCounts(cfg, written, trigger);
@@ -72,10 +77,14 @@ export async function companyOfNotifiedRecord(
         // An object that keeps no company marks none of its records with one.
         const schema = (data as { getSchema?(object: string): { fields?: unknown } | undefined }).getSchema?.(record.object);
         const keeps = !schema?.fields || typeof schema.fields !== 'object' || COMPANY_FIELD in schema.fields;
+        const organizationId = await organization.of();
+        const column = organizationId ? organization.columnOf(record.object) : undefined;
         const row = await data.findOne(
-            record.object, { where: { id: record.id }, fields: keeps ? ['id', COMPANY_FIELD] : ['id'] }, SYSTEM_READ,
+            record.object,
+            { where: { id: record.id }, fields: ['id', ...(keeps ? [COMPANY_FIELD] : []), ...(column ? [column] : [])] },
+            { context: { isSystem: true, ...(organizationId ? { tenantId: organizationId } : {}) } },
         ) as Record<string, unknown> | null | undefined;
-        if (!row) return refuse(`${named} does not exist (any more, or yet), so its company cannot be read. To notify about another record, ${NAME_THE_RECORD}`);
+        if (!row || (column && row[column] !== organizationId)) return refuse(`${named} does not exist (any more, or yet), so its company cannot be read. To notify about another record, ${NAME_THE_RECORD}`);
         const company = row[COMPANY_FIELD];
         return { ok: true, company: company == null || company === '' ? null : String(company) };
     } catch (err) {

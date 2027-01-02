@@ -1363,7 +1363,10 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // [#48182] Read before anything is sent or counted: a step that
             // cannot tell the company sends nothing and fails.
             const recordCompany = cfg.withinRecordCompany
-                ? await companyOfNotifiedRecord(getData(), cfg, { object: sourceObject, id: sourceId.value }, trigger)
+                ? await companyOfNotifiedRecord(getData(), cfg, { object: sourceObject, id: sourceId.value }, trigger, {
+                    of: organizationOfNotification,
+                    columnOf: (object) => wallResolverFor(getData()!).organizationFieldFor(object),
+                })
                 : undefined;
             if (recordCompany && !recordCompany.ok) return { success: false, error: recordCompany.error };
 
