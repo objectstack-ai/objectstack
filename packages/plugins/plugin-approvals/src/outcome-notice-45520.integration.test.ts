@@ -23,7 +23,8 @@
  * - the setting is read from the request's opening snapshot: a flow published
  *   while the request waits changes nothing for it, and does for the next one;
  * - only the outcome notice is concerned: the approver is still asked;
- * - a snapshot nobody can read leaves the notice with the platform.
+ * - a snapshot nobody can read leaves the notice with the platform;
+ * - [#45894] the same, for the rejection at the revision limit.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -46,6 +47,8 @@ const FLOW_APPROVED = 'deal.approved';
 const FLOW_REJECTED = 'deal.rejected';
 const PLATFORM_APPROVED = 'approval.approved';
 const PLATFORM_REJECTED = 'approval.rejected';
+/** [#45894] The auto-rejection at the revision limit tells the submitter on the send-back's topic. */
+const PLATFORM_AUTO_REJECTED = 'approval.returned';
 
 const text = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, type: 'text' as const, ...extra });
 const sysUser = {
@@ -101,6 +104,17 @@ function reviewed(name: string, config: Record<string, unknown> = {}): any {
   };
 }
 
+/** {@link reviewed}, with a revise window to send back to. */
+function revisable(name: string, config: Record<string, unknown> = {}): any {
+  const flow = reviewed(name, config);
+  flow.nodes.push({ id: 'rework', type: 'approval_revise', label: 'Rework' });
+  flow.edges.push(
+    { id: 'e6', source: 'review', target: 'rework', label: 'revise' },
+    { id: 'e7', source: 'rework', target: 'review', label: 'resubmit', type: 'back' },
+  );
+  return flow;
+}
+
 /** Two approval steps in series, each with its own setting; no notice of the flow's own. */
 function ladder(name: string, first: string, second: string): any {
   return {
@@ -148,6 +162,12 @@ describe('outcomeNotice: who tells the submitter how the approval ended (#45520)
     const out = await svc.decide(request.id, { decision, actorId, comment: 'Read it.' }, asUser(actorId));
     // The scene: the decision ended the request and the run went on.
     expect([out.finalized, out.resumed]).toEqual([true, true]);
+  };
+  /** A send-back with no revision left: recorded as a rejection, and the run goes on down `reject`. */
+  const sendBackPastTheLimit = async (request: any) => {
+    emits = [];
+    const out = await svc.sendBack(request.id, { actorId: 'u_alice', comment: 'Again.' }, asUser('u_alice'));
+    expect([out.autoRejected, out.resumed, out.request.status]).toEqual([true, true, 'rejected']);
   };
   /** Every topic that reached the submitter since the last submission, sorted. */
   const heard = () => emits
@@ -216,6 +236,35 @@ describe('outcomeNotice: who tells the submitter how the approval ended (#45520)
 
     await decide(await submit(flow), 'reject');
     expect(heard()).toEqual([...onReject].sort());
+  });
+
+  // [#45894] A send-back past `maxRevisions` is recorded as a rejection, and
+  // the platform's notice of it asks the same setting.
+  it.each([
+    ['omitted', {}, [PLATFORM_AUTO_REJECTED, FLOW_REJECTED]],
+    ['platform', { outcomeNotice: 'platform' }, [PLATFORM_AUTO_REJECTED, FLOW_REJECTED]],
+    ['flow', { outcomeNotice: 'flow' }, [FLOW_REJECTED]],
+    ['flow_on_approve', { outcomeNotice: 'flow_on_approve' }, [PLATFORM_AUTO_REJECTED, FLOW_REJECTED]],
+    ['flow_on_reject', { outcomeNotice: 'flow_on_reject' }, [FLOW_REJECTED]],
+  ] as const)('%s: what the submitter hears on the rejection at the revision limit', async (label, config, told) => {
+    const flow = `limit_${label}`;
+    automation.registerFlow(flow, revisable(flow, { ...config, maxRevisions: 0 }));
+    await sendBackPastTheLimit(await submit(flow));
+    expect(heard()).toEqual([...told].sort());
+  });
+
+  it('at the revision limit, a snapshot nobody can read leaves the notice with the platform', async () => {
+    automation.registerFlow('limit_unread', revisable('limit_unread', { outcomeNotice: 'flow' }));
+    let request = await submit('limit_unread');
+    // An unreadable snapshot has the default limit, three send-backs.
+    for (let round = 1; round <= 3; round++) {
+      await svc.sendBack(request.id, { actorId: 'u_alice' }, asUser('u_alice'));
+      await svc.resubmit(request.id, { actorId: SUBMITTER }, asUser(SUBMITTER));
+      request = await pendingOn(request.record_id);
+    }
+    await engine.update('sys_approval_request', { id: request.id, node_config_json: '{"outcomeNotice":' }, { context: SYSTEM } as any);
+    await sendBackPastTheLimit(request);
+    expect(heard()).toEqual([PLATFORM_AUTO_REJECTED, FLOW_REJECTED].sort());
   });
 
   it('with several steps, the step whose decision ended the approval counts', async () => {

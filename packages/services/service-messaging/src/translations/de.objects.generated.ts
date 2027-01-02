@@ -155,6 +155,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Sammelschlüssel",
         help: "Gruppierungsschlüssel recipient|channel|window für gebündelte Zustellungen (Zusammenfassung); null bei normalen Sendungen."
       },
+      title: {
+        label: "Titel der Benachrichtigung",
+        help: "Der Titel, mit dem die Benachrichtigung gesendet wurde, oder ihr Thema, wenn sie ohne Titel gesendet wurde."
+      },
       payload: {
         label: "Nutzlast",
         help: "Momentaufnahme des gerenderten Benachrichtigungsinhalts für den Versand."

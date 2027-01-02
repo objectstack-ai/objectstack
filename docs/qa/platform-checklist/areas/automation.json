@@ -1361,7 +1361,7 @@
       "title": "A paused record-change run's stored state serves its trigger record masked — credential-class fields as the mask, internal fields absent — to a run-state reader, hot and after a cold boot",
       "since": "v17",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1373,7 +1373,7 @@
         "requires": [
           "a FILE-backed database (the cold-boot clause is structurally unreachable on the in-memory store — record the db path in the run env)",
           "an object declaring one ordinary field, one password field, one secret field and one internal: true field, and an ACTIVE record-change flow on it (record-after-update) that pauses at a screen node and, after the resume, copies {record.<each field>} and {previous.<password field>} into a second object",
-          "a member persona whose permission set grants read on sys_automation_run (and on the echo object) but is not a platform admin — mint the member with POST /api/v1/auth/admin/create-user (then its password change), author the permission set at runtime, and grant it as the admin with POST /api/v1/data/sys_user_permission_set {user_id, permission_set, organization_id} (QA run #24545)"
+          "a member persona whose permission set grants read on sys_automation_run (and on the echo object) but is not a platform admin — mint the member with POST /api/v1/auth/admin/create-user (then its password change), author the permission set at runtime, and grant it as the admin with POST /api/v1/data/sys_user_permission_set {user_id, permission_set, organization_id, valid_until: <a future instant>, reason} (QA run #24545; a direct grant without valid_until or reason now answers 400 VALIDATION_FAILED, packages/plugins/plugin-security/src/grant-exception-terms.ts)"
         ],
         "knownGaps": [
           "Stock showcase has the credential-class object (showcase_field_zoo carries f_password and f_secret) but no ACTIVE record-change flow on it that pauses: the one flow on it, showcase_approver_bindings, is status 'obsolete' on purpose — loaded and listed, never handed to a trigger (examples/app-showcase/src/automation/flows/approver-bindings.flow.ts#ApproverBindingsFlow); it is not draft, which would bind and fire like active. Author the fixture flow at runtime (and the member's permission set) or score the item from its pin, recording which the verdict rests on.",
@@ -1469,6 +1469,12 @@
           "date": "2026-10-26",
           "change": "automated.ref says what the pin's reads are and which clauses they reach. Checklist-accuracy findings of the 18.2.0 sweep (QA run #25815, release-18.2.0-tier1, at 6679644a: a0, a3, n0; wave anchor #25807, card #25840): the column parse is an engine (isSystem) read plus an HTTP data-door read that checks only variables_json.record, and 'null where unset' is not exercised; the 'second process' is a second bootStack over the same SQLite file inside the same vitest process; every reader is the dev admin token. Re-read at base 9753d1637f (the pin reads through ql.find with context isSystem, signs in once per stack, and sets all three credential-class fields). No clause changed",
           "ref": "#25840"
+        },
+        {
+          "revision": 6,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: the member's direct grant carries valid_until and reason; without them the door answers 400. Read in packages/plugins/plugin-security/src/grant-exception-terms.ts. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -2482,7 +2488,7 @@
       "title": "The packaged-automation doors after ADR-0146 D4 (amended 2026-11-17)/D11: Setup nav serves neither retired page (the flows bookmark lands in Studio; the actions bookmark in Studio when it names a package, else on Setup → Packages), Studio's Flow list lists the packaged flows, a flow page's ledger switch persists, a read-only app's vendor actions carry the same switch on their object's Actions tab and platform actions none, Save as new is offered on flows only, no lineage surface, server refusals verbatim in role=alert",
       "since": "v17",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2508,7 +2514,7 @@
         "nav probe: GET /api/v1/meta/app?id=setup and confirm no served item names componentRef 'automation:packaged-actions' or 'automation:packaged' (nor the ids nav_packaged_actions / nav_packaged_automation), and that the rendered Setup sidebar has no Packaged actions entry. Then type each retired bookmark and record where it lands: /_console/apps/com.objectstack.setup/component/automation/packaged (no ?package= → /_console/studio/~all/metadata/flow; with ?package=com.example.showcase → /_console/studio/com.example.showcase/metadata/flow, the query kept, through the retired /automations address) and /_console/apps/com.objectstack.setup/component/automation/packaged-actions (no ?package= → Setup → Packages, /_console/apps/setup/component/developer/packages?face=admin; with ?package=com.example.showcase → /_console/studio/com.example.showcase/metadata/object, the package's Object list, the query kept, through the retired /data address)",
         "open Studio on the read-only package: /_console/studio/com.example.showcase/metadata/flow; screenshot the Flow list settled",
         "inventory: compare the Flow list's rows against GET /api/v1/automation/_status (the runtime list whose rows carry the ledger flag) and GET /api/v1/meta/flow (the items whose _packageId is com.example.showcase). Open a flow (its row opens /_console/studio/com.example.showcase/metadata/flow/NAME) and read the header switch data-testid auto-ledger-switch as two facts: aria-checked is the ledger flag of that flow's _status row, and data-reading says whether the flow RUNS ('on' — 'Switched on for this deployment'; 'not-running' — 'Switched on for this deployment, not running here', with the platform's reason in auto-ledger-not-running-reason; 'off' — 'Switched off for this deployment'; engine.studio.auto.ledger.*). The readings come from objectui packagedFlows.ts activationReading, the same rule the retired page used. Expect showcase_approver_bindings (authored status: 'obsolete') off, showcase_scheduled_digest and showcase_task_due_reminder on, on a default boot, and on a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false the same two not-running with unboundCause 'deployment_policy'. Reconcile against _status, not against counts: QA run #29124 read 32 flows on both the rail of the time and _status",
-        "toggle: on showcase_urgent_task_alert flip auto-ledger-switch OFF (POST /api/v1/automation/showcase_urgent_task_alert/toggle); reload the page fully and re-open the flow; record the switch state and the sys_metadata_activation row (metadata_type 'flow', name showcase_urgent_task_alert, active false); flip it back ON",
+        "toggle: on showcase_urgent_task_alert flip auto-ledger-switch OFF (the console sends POST /api/v1/automation/showcase/showcase_urgent_task_alert/toggle: NAMESPACE/NAME for a packaged flow, ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath); reload the page fully and re-open the flow; record the switch state and the sys_metadata_activation row (metadata_type 'flow', name showcase_urgent_task_alert, active false); flip it back ON",
         "Save as new: on an open packaged flow open the header's ⋯ menu → Save as new (auto-item-new-similar). The dialog (auto-new-similar-dialog) opens PREFILLED with NAME_copy and 'LABEL (copy)', both editable and submit enabled (FlowItemMoreMenu.tsx openNewSimilar), so clear each field first — then try submitting with name empty, label empty, then name 'Bad-Name!' + a label; record what renders; then make a legal copy and record the landing strip (auto-new-similar-strip, with the door's notice in auto-new-similar-notice) and where the copy opened; DELETE the copy via the API afterwards",
         "Packaged actions: open a showcase object that declares actions in the object designer, on its Actions tab (/_console/studio/com.example.showcase/metadata/object/OBJECT?tab=actions), and select a vendor action; read its header switch data-testid action-ledger-switch (aria-checked = the ledger flag, absence of a sys_metadata_activation row reads on). Flip it OFF (POST /api/v1/actions/_activation/OBJECT/ACTION), reload fully, re-open the action and record the switch, the list row's action-ledger-off-mark and the ledger row (metadata_type 'action', active false); flip it back ON. Then open a platform object in Studio by URL (e.g. /_console/studio/PLATFORM_PKG/metadata/object/sys_user?tab=actions, PLATFORM_PKG read off GET /api/v1/packages) and record that no action-ledger-switch renders on its actions",
         "refusal rendering (admin): open showcase_notify_owner in Studio and flip its auto-ledger-switch OFF — screenshot the studio-refusal strip after the 409 lands and read the role of studio-refusal-message",
@@ -2692,6 +2698,12 @@
           "date": "2026-12-29",
           "change": "package-authored scheduled work runs by default (#46522): the expected reading of the two time-triggered showcase flows on a default boot is 'on'; 'not-running' is read on a boot that switched them off. Not re-run",
           "ref": "#46522"
+        },
+        {
+          "revision": 19,
+          "date": "2027-01-01",
+          "change": "steps[4]: the switch posts to NAMESPACE/NAME, no longer to the bare name. Read in ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath. The bare door of steps[8] still answers and is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3131,7 +3143,7 @@
       "title": "Customize a read-only base's flow in Studio: the pair's item under the base's name, declaring the override, is armed in place of the base in one reload, keeps the base's ledger switch, lets a waiting run finish on the base, and Restore re-arms the base — Save as new stays a separate copy under a new name",
       "since": "v18",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3155,7 +3167,7 @@
       "steps": [
         "start a run on the BASE first: PATCH a showcase_project budget above 100000; GET /api/v1/automation/showcase_budget_approval/runs (the list is at data.runs, as on every runs read below) and record the paused run's id",
         "open /_console/studio/com.example.showcase/metadata/flow/showcase_budget_approval (its row on the package's Flow list opens it): the canvas is read-only and Customize (studio-customize) is offered; press it — nothing is sent",
-        "edit the flow (e.g. a node's label): nothing is sent, and the item header's Save and Cancel (studio-save, studio-cancel) appear. Press Save and capture POST /api/v1/packages/com.example.showcase/ensure-customization, PUT /api/v1/meta/flow/showcase_budget_approval?mode=draft&package=com.example.showcase.custom and POST /api/v1/meta/flow/showcase_budget_approval/publish?package=com.example.showcase.custom; confirm no POST /api/v1/automation/showcase_budget_approval/toggle and no sys_metadata_activation write",
+        "edit the flow (e.g. a node's label): nothing is sent, and the item header's Save and Cancel (studio-save, studio-cancel) appear. Press Save and capture POST /api/v1/packages/com.example.showcase/ensure-customization, PUT /api/v1/meta/flow/showcase_budget_approval?mode=draft&package=com.example.showcase.custom and POST /api/v1/meta/flow/showcase_budget_approval/publish?package=com.example.showcase.custom; confirm no toggle POST, at /api/v1/automation/showcase/showcase_budget_approval/toggle (the address the console uses, ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath) or at the bare /api/v1/automation/showcase_budget_approval/toggle, and no sys_metadata_activation write",
         "that Save published the override, so no separate publish is left; GET /api/v1/automation/_status (one row for the name) and GET /api/v1/meta/flow/showcase_budget_approval (no package); read the header: the override badge (studio-override-chip, 'Overrides ObjectStack Showcase'; at a narrow width it folds away with the header's other chips, studio-item-header-folded-chips) beside the ledger switch (auto-ledger-switch) — no definition switch",
         "as the approver, approve the step-1 run's pending request; GET /api/v1/automation/showcase_budget_approval/runs/RUN_ID",
         "PATCH the project budget again (a new value above 100000): the new run's step log. Then decide that run's pending request as in step 5 before any later budget change on this project: while an approval request on the same project is still pending, the next run's request is refused DUPLICATE_REQUEST and that run reads failed, so the runs acceptance[3] and acceptance[4] read would fail for the fixture's sake (QA run #33853). A fresh showcase_project per budget change avoids it too",
@@ -3198,13 +3210,13 @@
         {
           "clause": "Save as new is a different door: a whole copy under a NEW name, written switched off (status obsolete) into the pair and opened there — it overrides nothing",
           "oracle": "network",
-          "verify": "step 9 sends POST /api/v1/automation/showcase_budget_approval/clone with the new name and label and no package; the answer names com.example.showcase.custom and the copy opens there, on /_console/studio/com.example.showcase.custom/metadata/flow/NEW_NAME; the base stays armed. The clone door's own contract is automation.packaged-flow-clone-contract; the dialog's validation is automation.setup-packaged-automation-board — cite them",
+          "verify": "step 9 sends POST /api/v1/automation/showcase/showcase_budget_approval/clone with the new name and label and no package; the answer names com.example.showcase.custom and the copy opens there, on /_console/studio/com.example.showcase.custom/metadata/flow/NEW_NAME; the base stays armed. The clone door's own contract is automation.packaged-flow-clone-contract; the dialog's validation is automation.setup-packaged-automation-board — cite them",
           "evidence": "the clone request and answer + the landing's address and screenshot"
         },
         {
           "clause": "Save as new on a flow whose override is live copies what the name serves, the override's definition, and the copy declares no override: it is the pair's own item under its new name, never a 403 NOT_OVERRIDABLE",
           "oracle": "api",
-          "verify": "step 10: POST /api/v1/automation/showcase_budget_approval/clone answers 200 naming com.example.showcase.custom, the dialog closes and the copy opens in the pair; the answer's flow and GET /api/v1/meta/flow/NEW_NAME?package=com.example.showcase.custom carry the override's edited node label, status obsolete, and no overrides key; GET /api/v1/meta/flow/showcase_budget_approval still serves the override with its overrides block",
+          "verify": "step 10: POST /api/v1/automation/showcase/showcase_budget_approval/clone answers 200 naming com.example.showcase.custom, the dialog closes and the copy opens in the pair; the answer's flow and GET /api/v1/meta/flow/NEW_NAME?package=com.example.showcase.custom carry the override's edited node label, status obsolete, and no overrides key; GET /api/v1/meta/flow/showcase_budget_approval still serves the override with its overrides block",
           "evidence": "the clone request and answer + the copy's meta read + the source's meta read"
         }
       ],
@@ -3279,6 +3291,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the flow's address and the Save that replaced the autosave and the separate publish (#36511, #36902). Measured on the showcase at 54f3450e on showcase_budget_approval: Customize sends nothing; a node-label edit sends nothing and shows Save and Cancel; Save sends POST …/ensure-customization 200, PUT /api/v1/meta/flow/showcase_budget_approval?mode=draft&package=com.example.showcase.custom&surface=studio 200 and POST …/publish?package=com.example.showcase.custom 200, and toasts 'Saved, live now: Project Budget Approval'; the header then draws studio-override-chip 'Overrides ObjectStack Showcase' beside auto-ledger-switch, the address staying on the base; Restore package original from the chip's popover confirms in studio-restore-original-dialog and sends the two DELETEs at the pair (the draft, then the item), both 200, toasting that the flow is back to the package's version, with Customize offered again; New similar lands on /studio/com.example.showcase.custom/metadata/flow/COPY. Not re-driven: the run legs (steps 0, 4, 5, 6 and the post-restore run) and the live-override copy of step 9. No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 9,
+          "date": "2027-01-01",
+          "change": "steps[2], acceptance[5] and acceptance[6] name the request the console sends: NAMESPACE/NAME for a packaged flow, no longer the bare name. Read in ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath. steps[2] still forbids the toggle at both addresses. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },

@@ -365,6 +365,7 @@
     "isRoundNarrationPart (function)",
     "knowledgeSourceForm (const)",
     "legacyActionToolName (function)",
+    "optionalSkillTools (function)",
     "packageSkillTextCapMessage (function)",
     "packageSkillTextLength (function)",
     "packageSkillTextTotal (function)",

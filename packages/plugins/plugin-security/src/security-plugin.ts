@@ -1725,13 +1725,11 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readLogger = () => this.logger;
     const readEpoch = () => this.epoch;
-    const readTenancyPosture = () => this.tenancyPosture;
     const readResolveKernelService = () => this.resolveKernelService;
     return {
       get ql() { return readQl(); },
       get logger() { return readLogger(); },
       get epoch() { return readEpoch(); },
-      get tenancyPosture() { return readTenancyPosture(); },
       get resolveKernelService() { return readResolveKernelService(); },
     };
   }
@@ -2303,18 +2301,13 @@ export class SecurityPlugin implements Plugin {
         this.tenancyPosture = 'single';
       }
     }
-    // [ADR-0105 D2 / #3623] Hand the engine a posture accessor so its
-    // driver-level NATIVE tenant scoping can widen to the caller's membership
-    // union (`DriverOptions.tenantIds`) under the `group` posture. Wired from
-    // HERE — the enforcement layer — on purpose: widening the driver wall is
-    // only safe while the Layer 0 union wall enforces above it, so an
-    // embedding without SecurityPlugin never widens (drivers keep active-org
-    // equality — fail toward isolation).
+    // [ADR-0105 / #3623] Hand the engine a posture accessor, so its
+    // driver-level tenant scoping follows the posture this layer enforces.
     try {
       const engineSvc = ctx.getService<{ setTenancyPostureProvider?: (p: () => string | undefined) => void }>('objectql');
       engineSvc?.setTenancyPostureProvider?.(() => this.tenancyPosture);
     } catch {
-      /* engine absent — nothing to widen */
+      /* engine absent — nothing to hand it to */
     }
     // [ADR-0131 D5] The host's accepted package defaults are read only under a
     // wall; declared under `single` they are refused here, the first moment the
@@ -2355,9 +2348,7 @@ export class SecurityPlugin implements Plugin {
     if (this.orgScopingEnabled) {
       ctx.logger.info(
         `[security] tenancy posture '${this.tenancyPosture}' — the Layer 0 organization wall is ACTIVE ` +
-          `(${this.tenancyPosture === 'group'
-            ? 'organization_id IN accessible_org_ids — union access across the caller\'s memberships'
-            : 'organization_id = active organization'})`,
+          '(organization_id = active organization)',
       );
       // [#12699] Surface the deployment's grant-shaping declaration at arming
       // time: it is a security-relevant deployment fact, and this is also the
@@ -4224,9 +4215,8 @@ export class SecurityPlugin implements Plugin {
    *  - **Row-level and post-image refusals — the preview names no stored row.**
    *    The step 2.7 `using` pre-image, the ADR-0055 controlled-by-parent master
    *    edit (2.8), the RLS `check` post-image (3.6) and the Layer 0 tenant
-   *    post-image (3.7) — its union-scope no-active-organization insert arm
-   *    included, which judges the row a hook may still place — none of which
-   *    this method can judge because it is asked about no ROW.
+   *    post-image (3.7) — none of which this method can judge because it is
+   *    asked about no ROW.
    *  - **Payload-VALUE refusals the same caller passes by not sending the
    *    value** — the masked echo (2.5a) and the `owner_id` forge (3.5), which
    *    therefore widen the caller class by nothing.

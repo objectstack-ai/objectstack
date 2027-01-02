@@ -9,7 +9,7 @@
 
 import * as React from 'react';
 import { Loader2 } from 'lucide-react';
-import { leadWithNameField } from '@object-ui/core';
+import { leadWithNameField, referencedRecordTitle } from '@object-ui/core';
 import { RecordPickerDialog, deriveLookupColumns, getCellRenderer } from '@object-ui/fields';
 import { useObjectLabel } from '@object-ui/i18n';
 import { t as tr } from './i18n.js';
@@ -57,8 +57,11 @@ export interface TitledRecordPickerProps {
   /** The fields the caller writes on this object, if any. */
   written?: readonly string[];
   onClose: () => void;
-  onPick: (record: { id: unknown }) => void;
+  /** The picked record, with the title its row led with; no `title` where nothing names the record. */
+  onPick: (record: { id: unknown; title?: string }) => void;
   locale?: string;
+  /** The host's own words, for a page in a language the Studio designer does not speak. */
+  words?: { loading: string; recordId: string };
 }
 
 export function TitledRecordPicker({
@@ -69,6 +72,7 @@ export function TitledRecordPicker({
   onClose,
   onPick,
   locale,
+  words,
 }: TitledRecordPickerProps) {
   const { fieldLabel } = useObjectLabel();
   // The published definition, the one the picked records are served by. `undefined` while it is read.
@@ -90,7 +94,7 @@ export function TitledRecordPicker({
       ? {
           renderGrid: () => (
             <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground" data-testid="record-picker-loading">
-              <Loader2 className="h-4 w-4 animate-spin" /> {tr('engine.studio.loading', locale)}
+              <Loader2 className="h-4 w-4 animate-spin" /> {words?.loading ?? tr('engine.studio.loading', locale)}
             </div>
           ),
         }
@@ -99,7 +103,7 @@ export function TitledRecordPicker({
           written,
           // '' has the picker word the field name itself, as it does for a column with no label.
           (field, defined) => fieldLabel(objectName, field, defined ?? ''),
-          tr('engine.agentRun.record.placeholder', locale),
+          words?.recordId ?? tr('engine.agentRun.record.placeholder', locale),
         );
 
   return (
@@ -111,7 +115,10 @@ export function TitledRecordPicker({
       title={title}
       onSelect={() => {}}
       onSelectRecords={([picked]: Array<{ id?: unknown }>) => {
-        if (picked?.id != null) onPick({ id: picked.id });
+        if (picked?.id != null) {
+          const [titleField] = schema?.fields ? leadWithNameField(schema, []) : [];
+          onPick({ id: picked.id, title: referencedRecordTitle(schema, picked, titleField) });
+        }
         onClose();
       }}
       {...face}

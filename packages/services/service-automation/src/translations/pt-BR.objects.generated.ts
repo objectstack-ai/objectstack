@@ -347,15 +347,20 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "No que deu o início. “Concluído”: está feito, e uma repetição normal não o faz de novo. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Um fluxo que depende da data dos registros tem linhas próprias para cada registro. Vazio significa que não há resultado anotado: a execução ainda está em andamento, foi interrompida, o resultado não pôde ser salvo, ou a linha foi escrita por uma versão anterior. Nesse caso, uma repetição normal executa de novo um fluxo agendado, mas um registro de um fluxo por data só se for forçada.",
+        help: "No que deu o início. “Em espera”: a execução está em pausa, e nenhuma outra é iniciada até que ela termine. “Concluído”: está feito, e uma repetição normal não o faz de novo. “Falhou”: houve um erro no fluxo, na hora ou depois de uma pausa, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Um fluxo que depende da data dos registros tem linhas próprias para cada registro. Vazio significa que não há resultado anotado: a execução ainda está em andamento, foi interrompida, o resultado não pôde ser salvo, ou a linha foi escrita por uma versão anterior. Nesse caso, uma repetição normal executa de novo um fluxo agendado, mas um registro de um fluxo por data só se for forçada.",
         options: {
+          waiting: "Em espera",
           succeeded: "Concluído",
           failed: "Falhou"
         }
       },
       settled_at: {
         label: "Resultado anotado em",
-        help: "Quando o resultado foi anotado, logo depois do retorno do fluxo iniciado. Vazio enquanto “Resultado” estiver vazio."
+        help: "Quando o resultado foi anotado: assim que a execução iniciada aqui entrou em pausa ou terminou. Vazio enquanto “Resultado” estiver vazio."
+      },
+      paused_run_id: {
+        label: "Execução em pausa",
+        help: "A execução que está em espera. Se ela falhar depois, fica aqui até que a próxima execução do trabalho deste fluxo tenha informado a falha. Vazio nos demais casos."
       },
       created_at: {
         label: "Criado em"

@@ -279,9 +279,8 @@ describe('sys_unit — declaration (ADR-0158 U3)', () => {
   });
 
   describe('Setup', () => {
-    // Currency & Units since Setup was regrouped (epic #39050, #39057).
-    const currencyUnits = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_currency_units');
-    const items = (currencyUnits?.items ?? []) as any[];
+    // In Company Settings, which took Currency & Units in (#47926).
+    const items = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_company').flatMap((c) => c.items) as any[];
 
     it('lists the units directly under the exchange rates, opening the all-units view', () => {
       const at = items.findIndex((i) => i.id === 'nav_units_of_measure');

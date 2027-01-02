@@ -11,6 +11,7 @@ import { SharingRuleSchema } from '@objectstack/spec/security';
 import { appOf, pairOf } from '@objectstack/metadata-core';
 import { PlatformObjectsPlugin, WORK_OBJECTS_MANIFEST } from '../plugin.js';
 import * as PlatformObjects from '../index.js';
+import { SetupAppTranslations } from '../apps/translations/index.js';
 import {
   SysTask,
   SysNote,
@@ -141,6 +142,24 @@ describe('sys_task assignee sharing rule', () => {
       active: true,
     });
     expect(WORK_OBJECT_SHARING_RULES).toEqual([SYS_TASK_ASSIGNEE_SHARING_RULE]);
+  });
+
+  it('has its name and description in every language the platform ships (#47968)', () => {
+    const source = SetupAppTranslations.en?.sharingRules;
+    expect(source).toEqual({
+      sys_task_assignee: {
+        label: SYS_TASK_ASSIGNEE_SHARING_RULE.label,
+        description: SYS_TASK_ASSIGNEE_SHARING_RULE.description,
+      },
+    });
+    for (const [locale, data] of Object.entries(SetupAppTranslations)) {
+      if (locale === 'en') continue;
+      const own = data?.sharingRules?.sys_task_assignee;
+      for (const key of ['label', 'description'] as const) {
+        expect(own?.[key], `${locale} ${key}`).toBeTruthy();
+        expect(own?.[key], `${locale} ${key}`).not.toBe(source?.sys_task_assignee?.[key]);
+      }
+    }
   });
 
   it('names a user field the object declares, and only sys_task (a note keeps to its owner)', () => {

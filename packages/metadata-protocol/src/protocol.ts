@@ -2770,6 +2770,9 @@ export class ObjectStackProtocolImplementation implements
          * and a package filter in one round-trip. `locked` is the number
          * of items whose read envelope reports `lock` other than `'none'`
          * — the same derivation `getMetaItem` publishes (#21694).
+         * With `packageId`, `count` and `locked` cover only the items that
+         * package owns; `scannedItems`, `entries` and `packages` also cover
+         * the items of other packages it extends or overrides (#47802).
          */
         stats: Record<string, { count: number; locked: number; packages: string[] }>;
     }> {

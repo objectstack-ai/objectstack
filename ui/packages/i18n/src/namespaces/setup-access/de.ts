@@ -624,7 +624,8 @@ const de = {
       notAllowed: "Zum Öffnen der Zugriffsübersicht ist die Berechtigung {{capability}} nötig.",
       explain: {
         title: "Prüfen, ob jemand Zugriff hat",
-        person: "Person auswählen…", object: "Objekt auswählen…", operation: "Vorgang", record: "Datensatz (optional)",
+        person: "Person auswählen…", object: "Objekt auswählen…", operation: "Vorgang", record: "Datensatz-ID (optional)",
+        pickRecord: "Datensatz auswählen", recordId: "Datensatz-ID", enterRecord: "Drücken Sie die Eingabetaste, um diesen Datensatz zu prüfen.", clearRecord: "Datensatz entfernen",
         op: { read: "Ansehen", create: "Erstellen", update: "Bearbeiten", delete: "Löschen", export: "Exportieren" },
         verb: { read: "ansehen", create: "erstellen", update: "bearbeiten", delete: "löschen", export: "exportieren" },
         pick: "Wählen Sie eine Person und ein Objekt aus, um zu sehen, ob der Zugriff besteht.",
@@ -1076,6 +1077,9 @@ const de = {
       delete: "Löschen",
       deleteBoundBody: "Diese Objekte verwenden {{name}} noch, daher kann die Datenquelle noch nicht gelöscht werden. Löschen Sie zuerst jedes Objekt, oder verschieben Sie es in eine andere Datenquelle:",
       deleteBoundRefused: "{{name}} wurde nicht gelöscht. Noch in Verwendung durch: {{objects}}. Löschen Sie diese Objekte, oder verschieben Sie sie in eine andere Datenquelle, und löschen Sie {{name}} dann erneut.",
+      deleteBoundPackages: "Sie ist die Standarddatenquelle dieser Pakete: {{packages}}. Deinstallieren Sie eine App zuerst. Die eigenen Pakete der Plattform geben sie frei, sobald sie ausgeschaltet ist. Löschen Sie jedes andere Objekt, oder verschieben Sie es in eine andere Datenquelle.",
+      deleteHeldBody: "Diese Objekte verwenden {{name}} noch, daher kann die Datenquelle noch nicht gelöscht werden:",
+      deleteHeldRefused: "{{name}} wurde nicht gelöscht. Noch in Verwendung durch: {{objects}}.",
       boundObjectSeparator: ", ", title: "Datenquellen",
       subtitle: "Externe Datenbanken verbinden und deren Tabellen als Objekte synchronisieren.",
       refresh: "Aktualisieren", new: "Neue Datenquelle", loading: "Wird geladen…",
@@ -1233,6 +1237,16 @@ const de = {
     studioCounterpart: {
       approvals: "Genehmigungs-Flows werden im App Studio gestaltet.",
       assignmentRule: "Zuweisungsregeln, die Apps mitbringen, werden im App Studio gestaltet.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "Unbekannt",
+      unknownTarget: "eine unbekannte Person oder Position",
+      handOver: "Übergeben an {{to}}",
+      notify: "Genehmigende benachrichtigen",
+      notifyWith: "Genehmigende und {{to}} benachrichtigen",
+      autoApprove: "Automatisch genehmigen",
+      autoReject: "Automatisch ablehnen",
     },
   },
 };

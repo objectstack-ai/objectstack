@@ -64,6 +64,7 @@ function doors(opts: {
       return { basePackageId: id, packageId: `${id}.custom`, namespace: 'crm_custom', created: opts.created ?? false, writable: true };
     },
     client: {
+      list: async () => [],
       layered: async (...args) => {
         calls.push(['layered', ...args]);
         return opts.layers[String(args[2].packageId)] ?? NOT_FOUND;
@@ -200,7 +201,7 @@ describe('the menu Save publishes only the drafts it wrote (objectstack#37440)',
   function doorDoors() {
     const door = draftPublishDoor();
     const liveVersion = door.seedLive('app', 'crm', PKG, APP);
-    const d: Pick<AppMenuSaveDoors, 'client'> = { client: { ...door.client, layered: async () => NOT_FOUND } };
+    const d: Pick<AppMenuSaveDoors, 'client'> = { client: { ...door.client, list: async () => [], layered: async () => NOT_FOUND } };
     const prepared = { appName: 'crm', target: PKG, body: BODY, publishPin: { ifMatch: liveVersion } };
     return { door, d, prepared, liveVersion };
   }

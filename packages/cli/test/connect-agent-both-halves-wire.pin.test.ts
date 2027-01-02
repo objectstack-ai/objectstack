@@ -320,7 +320,8 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         expect(allowedIds).not.toContain('nav_settings_knowledge');
         expect(allowedIds).toContain('nav_recycle_bin');
         expect(allowedIds).toContain('nav_units_of_measure');
-        expect(allowedIds).toContain('nav_standard_unit_settings');
+        // Opened from the Units of Measure list's toolbar (#47925).
+        expect(allowedIds).not.toContain('nav_standard_unit_settings');
         expect(allowedIds).not.toContain('nav_settings_branding');
         // The two per-user stores are reached from the User record page, not
         // from Setup's menu (#23803).

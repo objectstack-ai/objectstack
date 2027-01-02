@@ -51,6 +51,7 @@ import {
   Package,
   PanelsTopLeft,
   Settings2,
+  Share2,
   ShieldCheck,
   SquareChevronDown,
   Users,
@@ -123,6 +124,8 @@ const CATEGORY_DEFS = {
   permissions: { label: 'engine.translationPreview.category.permissions', icon: ShieldCheck, flat: false },
   // A capability's label and description, headed by the type's own name (objectstack#47663).
   capabilities: { type: 'capability', icon: KeyRound, flat: false },
+  // A declared sharing rule's label and description, headed the same way (objectstack#47968).
+  sharingRules: { type: 'sharing_rule', icon: Share2, flat: false },
   // A declared ownership queue's label and description, headed by the type's own name.
   queues: { type: 'queue', icon: Inbox, flat: false },
   // A knowledge source's label and description, headed the same way (objectstack#47437).

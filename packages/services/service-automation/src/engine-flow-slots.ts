@@ -825,8 +825,29 @@ export class FlowSlotsModule {
 
     /** The body of `AutomationEngine#connectorNameRefusal`; the method's docblock there is its contract. */
     connectorNameRefusal(connectorId: string, context: AutomationContext | undefined): PackageScopedRefusal | undefined {
-        const resolved = this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
+        const resolved = this.resolveConnectorInstanceOfRun(connectorId, context);
         return resolved.status === 'refused' ? resolved.refusal : undefined;
+    }
+
+    /**
+     * [ADR-0150 D3] Which instance the bare name `connectorId` means for a step
+     * of the run `context` carries: {@link resolveConnectorInstanceFor} for the
+     * package that ships the flow ({@link flowCallerPackage}).
+     *
+     * A flow a package STORES (made in Studio) is that package's item too, so
+     * the step follows the rule its `subflow` call does ({@link resolveFlowCall}):
+     * where the caller with no package is refused, the name is asked again from
+     * the storing package ({@link storedFlowPackage}): its own instance, else the
+     * one holder in its declared closure, else that package's refusal. ⛔ Asked
+     * only of a refusal, so a name that resolves keeps its meaning.
+     */
+    resolveConnectorInstanceOfRun(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
+        const shipper = this.flowCallerPackage(context);
+        const resolved = this.resolveConnectorInstanceFor(connectorId, shipper);
+        if (shipper !== null || resolved.status !== 'refused') return resolved;
+        const caller = this.flowKeyOfRun(context);
+        const stored = caller === undefined ? null : this.storedFlowPackage(caller);
+        return stored === null ? resolved : this.resolveConnectorInstanceFor(connectorId, stored);
     }
 
     /** The body of `AutomationEngine#resolveConnectorInstanceFor`; the method's docblock there is its contract. */

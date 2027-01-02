@@ -199,7 +199,7 @@ import {
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
-import { useLinkTargets, useObjectsReferencing, useStartObjectsReferencing } from '../../console/appObjectScope.js';
+import { useLinkedRecordObject, useLinkTargets, useObjectsReferencing, useStartObjectsReferencing } from '../../console/appObjectScope.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../../hooks/servedObjectLabel.js';
 import { useReportRecordRead } from './recordReadReport.js';
 import { LazyRelatedList } from '../lazyDetailSurfaces.js';
@@ -387,6 +387,9 @@ export function useSubmittedRecord(request: {
   // objectstack#42692 — what points at the record's object is asked beside the
   // record, for the child tables drawn once it has read ({@link SubmittedChildTables}).
   useStartObjectsReferencing(hasSnapshot && recordId !== null && !readThroughApproval ? target : null);
+  // "Open record", and the page title's link, need the record's own object in
+  // the page's hands (objectstack#47919).
+  useLinkedRecordObject(current.status === 'readable' ? target : null);
   // The definition is withheld because the reader may not read the object,
   // not because it is still loading or names no object.
   const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading

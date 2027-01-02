@@ -290,7 +290,19 @@ export function defaultMapFromObject(objectDef: any): { locationField: string } 
   return { locationField: field };
 }
 
-export function InterfaceListPage({ page, className, onConfigChange, reserveEditAffordance, consoleHeader }: InterfaceListPageProps) {
+/**
+ * objectstack#47840 — another page is another list. The console keeps one
+ * element here while the sidebar moves between two interface pages, so without
+ * the key the second page opened with what the reader had set on the first: its
+ * tab, chips, search text, sort, grouping and ticked rows, none of them shown
+ * as the second page's own. `PageView` keys the pages it draws from regions by
+ * name for the same reason (objectstack#43805).
+ */
+export function InterfaceListPage(props: InterfaceListPageProps) {
+  return <InterfaceListPageBody key={props.page?.name} {...props} />;
+}
+
+function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAffordance, consoleHeader }: InterfaceListPageProps) {
   const { t, language } = useObjectTranslation();
   // objectui#12980 — the source object, read by name, not the whole registry:
   // reading `objects` would load every object to find one. Inside an app that

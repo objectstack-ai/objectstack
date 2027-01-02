@@ -192,6 +192,15 @@ export interface OpenAddress {
   new?: true;
 }
 
+/** The server's closed shape (`PlatformUnmet` in `@objectstack/metadata-core`). */
+export interface PlatformUnmet {
+  platformVersion: string;
+  /** Each package of the app whose range is not met. */
+  unmet: ReadonlyArray<{ packageId: string; requiredRange: string }>;
+  /** The release to upgrade to; absent when no newer one would do. */
+  minimumVersion?: string;
+}
+
 export interface MarketplacePackageVersion {
   id: string;
   version: string;
@@ -220,14 +229,17 @@ export interface MarketplacePackageVersion {
   /** Compatibility ranges ({ platform, protocol }). */
   engines?: { platform?: string; protocol?: string } | null;
   /**
-   * This server's verdict on that range, on the rows of the catalog list only:
-   * what its install door would answer, with the refusal's code. Absent when it
-   * did not judge the version (no range, or a server that serves no verdict),
+   * This server's verdict on those ranges: what its install door would answer,
+   * with the refusal's code, and with the versions when the release is what does
+   * not fit (`OS_PLATFORM_INCOMPATIBLE`). Absent when it did not judge the version (no range, or a server that serves no verdict),
    * which is never "fits". Of the range alone: the install door's dry run also
-   * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
+   * judges the content. The answer for one package carries it too, on each of
+   * its versions (objectstack#47392). `packages/cloud-connection/src/marketplace-row-verdict.ts`
    * makes it.
    */
-  protocol_check?: { compatible: true } | { compatible: false; code: string };
+  protocol_check?:
+    | { compatible: true }
+    | { compatible: false; code: string; platformVersion?: string; requiredRange?: string; minimumVersion?: string };
   /** Whether the artifact carries a verified publisher signature. */
   signed?: boolean;
   /** Whether the marketplace counter-signed (reviewed + approved) this version. */
@@ -1128,6 +1140,12 @@ export interface LocalInstallEntry {
    *  (objectui#11645). The entry is still installed: Uninstall and a
    *  compatible re-install act on it. */
   notLoaded?: LocalInstallNotLoaded;
+  /**
+   * objectstack#47767 — present when the app runs here and declares an
+   * ObjectStack release (`engines.platform`) this system does not run, as after
+   * the platform moved under it. Read with `readPlatformUnmet`.
+   */
+  platformUnmet?: PlatformUnmet;
   /**
    * objectstack#39798 — present when the package is installed and its sample
    * data was deliberately not loaded, while this scope holds none of its rows:

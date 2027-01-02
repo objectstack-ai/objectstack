@@ -57,7 +57,11 @@ const mockClient = vi.hoisted(() => ({
       { type: 'agent', domain: 'ai' },
     ],
   })),
-  diagnostics: vi.fn(async (_query: unknown) => ({ entries: [], stats: { object: { count: 1 }, flow: { count: 1 } } })),
+  // The packages own their items; a `.custom` pair adds none here (objectstack#47802: what it adds is counted).
+  diagnostics: vi.fn(async (query: { packageId?: string }) => ({
+    entries: [],
+    stats: query.packageId?.endsWith('.custom') ? {} : { object: { count: 1 }, flow: { count: 1 } },
+  })),
   layered: vi.fn(async (_t: string, name: string) => ({ effective: { name } })),
   getDraft: vi.fn(async () => null),
   get: vi.fn(async () => undefined),
@@ -440,7 +444,10 @@ describe('Studio keeps its surface across a package\'s pages (objectstack#43258)
     await page('agent helper');
     const row = await screen.findByTestId('studio-menu-entry-type:object');
     await waitFor(() => expect(row).toHaveTextContent('1'));
-    mockClient.diagnostics.mockResolvedValue({ entries: [], stats: { object: { count: 7 }, flow: { count: 1 } } });
+    mockClient.diagnostics.mockImplementation(async (query) => ({
+      entries: [],
+      stats: query.packageId?.endsWith('.custom') ? {} : { object: { count: 7 }, flow: { count: 1 } },
+    }));
 
     fireEvent.click(screen.getByText('delete'));
     await go(`/studio/${PKG}/overview`, 'overview');

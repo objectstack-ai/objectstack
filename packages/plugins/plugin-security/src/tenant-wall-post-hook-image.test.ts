@@ -30,8 +30,7 @@
  *   insert and a predicate update, with step 3.7's own refusal
  *   (`PERMISSION_DENIED` / 403), and the driver's table is unchanged; the
  *   same when a business `check` is installed beside it (one composed seam,
- *   which still runs the check), and under the `group` posture against the
- *   membership set;
+ *   which still runs the check);
  * - fail-closed: a host that never runs the installed judgement is refused
  *   rather than vouched for;
  * - the controls: an in-scope hook write is admitted; a supplied
@@ -57,8 +56,6 @@ import { SecurityPlugin } from './security-plugin.js';
 const OWN_ORG = 'org_a';
 /** An organization the caller does NOT hold. */
 const OTHER_ORG = 'org_b';
-/** A second organization the caller holds under `group` only. */
-const SISTER_ORG = 'org_c';
 
 /**
  * The hook shape: an app derives `organization_id` from another payload field
@@ -109,7 +106,6 @@ const PLATFORM_ADMIN: PermissionSet = {
 
 const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = {
   userId: 'usr_admin',
   tenantId: OWN_ORG,
@@ -118,7 +114,7 @@ const ADMIN_CTX = {
   posture: 'PLATFORM_ADMIN',
 };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -327,19 +323,6 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expect(outcome.status).toBe(403);
       expect(outcome.developerMessage).toContain('the insert would violate a row-level CHECK');
       expect(await b.table('qa_checked')).toEqual(SEEDED);
-    });
-
-    it('`group` posture: a hook-written organization outside the membership set is refused, and one inside it is admitted', async () => {
-      const b = await boot(makeDriver, 'group');
-
-      expectTenantRefusal(
-        await attempt(() => byId(b, 'qa_account', { id: 'r1', target_org: OTHER_ORG }, GROUP_CTX)),
-        'update',
-      );
-      expect(await b.table('qa_account')).toEqual(SEEDED);
-
-      expectAdmitted(await attempt(() => byId(b, 'qa_account', { id: 'r1', target_org: SISTER_ORG }, GROUP_CTX)));
-      expect((await b.table('qa_account'))[0]).toEqual({ id: 'r1', name: 'one', organization_id: SISTER_ORG });
     });
   });
 

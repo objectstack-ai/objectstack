@@ -3286,11 +3286,23 @@ export const GetMetaDiagnosticsResponseSchema = lazySchema(() => z.object({
   })).describe('One entry per item that failed validation (after filters).'),
   total: z.number().describe('Number of entries in this answer.'),
   scannedTypes: z.number().describe('How many metadata types the sweep visited.'),
-  scannedItems: z.number().describe('How many items the sweep visited.'),
+  scannedItems: z.number().describe(
+    'How many items the sweep visited. In a sweep scoped to one package this '
+    + 'includes items of other packages it extends or overrides, which '
+    + '`stats` does not count.',
+  ),
   stats: z.record(z.string(), z.object({
-    count: z.number().describe('Items of this type present.'),
-    locked: z.number().describe('Items of this type currently lock-protected.'),
-    packages: z.array(z.string()).describe('Packages contributing items of this type.'),
+    count: z.number().describe(
+      'Items of this type present. In a sweep scoped to one package, only the '
+      + 'items that package owns: an item of another package it extends or '
+      + 'overrides is not counted.',
+    ),
+    locked: z.number().describe('The items in `count` that are currently lock-protected.'),
+    packages: z.array(z.string()).describe(
+      'Packages contributing items of this type. In a sweep scoped to one '
+      + 'package this also names the owner of each item that package extends or '
+      + 'overrides, although `count` leaves those items out.',
+    ),
   })).describe(
     'Per-type aggregate stats, keyed by metadata type — computed in the same '
     + 'sweep so a directory page renders tile counts and a package filter in '

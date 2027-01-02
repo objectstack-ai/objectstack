@@ -250,7 +250,7 @@ export function settleProjectServer(projectRoot: string, { address, mayKeep, rec
 }
 
 /** What the server holds of the package, or a stop when it is not one that can be synced, or not all of it can be seen. */
-export async function readServed({ id, server }: SyncSession, held: { manifest: Record<string, unknown>; writable: boolean }): Promise<ServedPackage> {
+export async function readServed({ id, server, state }: SyncSession, held: { manifest: Record<string, unknown>; writable: boolean }): Promise<ServedPackage> {
   if (!held.writable) {
     throw new SyncStop(`The server holds '${id}' as a package of its own code or an installed one, which is read-only there. Only a package made in the environment is synced.`);
   }
@@ -259,7 +259,7 @@ export async function readServed({ id, server }: SyncSession, held: { manifest: 
       'Use the key of a person who may: one who holds the `manage_metadata` capability, and is the platform operator where several organizations share the server.',
     ]);
   }
-  const served = await server.read(id, held.manifest);
+  const served = await server.read(id, held.manifest, state?.items);
   if (served.others.length > 0) {
     throw new SyncStop(`'${id}' also holds what cannot be synced:`, [
       ...served.others, `A syncable package holds ${SYNCED_TYPES_IN_WORDS} only. Move the rest to another package, or delete it on the server.`,

@@ -23,6 +23,11 @@
  * `reason`: a multi-valued user field, or the owner of an object whose Change
  * Owner switch is off (that object keeps its records' owner).
  *
+ * The approval requests waiting on the user are a row of their own
+ * (objectstack#47939), worded as such and not as a record's field. They are
+ * "assigned", and the hand-over reassigns them under the Reassign action's
+ * rules; a request it refuses is a failure like any other.
+ *
  * ## Never in the ban's way
  *
  * The panel is optional and runs nothing on its own: the dialog's Confirm is
@@ -42,7 +47,7 @@ import { getLazyFieldWidget } from '@object-ui/fields';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { servedObjectLabel } from '@object-ui/core';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
-import { splitAssignedWork, type AssignedWorkSummary, type AssignedWorkTransferReport } from './userAssignedWork.js';
+import { PENDING_APPROVAL_OBJECT, splitAssignedWork, type AssignedWorkSummary, type AssignedWorkTransferReport } from './userAssignedWork.js';
 
 /** The `user` field widget the hand-over picks its person with (lazy until drawn). */
 const UserWidget = getLazyFieldWidget('user');
@@ -324,7 +329,9 @@ function AssignedWorkSummaryView({
               data-testid={`user-assigned-work-row-${row.object}-${row.field}`}
             >
               <span className="min-w-0">
-                {t('console.assignedWork.row', { object: objectText(row.object), field: fieldText(row.object, row.field) })}
+                {row.object === PENDING_APPROVAL_OBJECT
+                  ? t('console.assignedWork.approvals')
+                  : t('console.assignedWork.row', { object: objectText(row.object), field: fieldText(row.object, row.field) })}
                 {!row.transferable && (
                   <span className="block text-xs text-muted-foreground" data-testid="user-assigned-work-not-transferable">
                     {t(notTransferableKey(row.reason))}

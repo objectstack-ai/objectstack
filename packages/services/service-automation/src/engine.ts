@@ -468,7 +468,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
             (...a) => this.suspension.loadSuspendedRunStrict(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
-            (...a) => this.dispatch.noteRunStarted(...a),
+            () => this.dispatch,
             (...a) => this.extensions.executeNode(...a),
             () => this.extensions,
         );
@@ -481,9 +481,8 @@ export class AutomationEngine implements IAutomationService {
             options,
             this.collaborators,
             () => this.flows,
-            () => this.suspension.readStore(),
-            () => this.run.readMaxLogSize(),
-            (...a) => this.run.recordLog(...a),
+            () => this.suspension,
+            () => this.run,
         );
         this.extensions = new ExtensionsModule(
             this.collaborators,
@@ -521,13 +520,12 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.isDisabledHolderSlot(...a),
             (...a) => this.slots.loneSharedFlowKey(...a),
             (...a) => this.slots.settleFlowName(...a),
-            (...a) => this.dispatch.readScheduledWorkPolicy(...a),
+            () => this.dispatch,
             (...a) => this.enablement.describeUnboundReason(...a),
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.enablement.subflowTargets(...a),
-            (...a) => this.resolveConnectorInstanceFor(...a),
-            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.resolveConnectorInstanceOfRun(...a),
         );
     }
 
@@ -608,6 +606,7 @@ export class AutomationEngine implements IAutomationService {
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
     }
+    /** The runs that failed after a pause and that no job run has named yet, each answered once: see `DispatchModule#takePausedRunFailures`. */ takePausedRunFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]) { return this.dispatch.takePausedRunFailures(isOwn, keyPrefixes); }
 
     /**
      * [#25235] How many missed due times one detection may record for one
@@ -1226,14 +1225,11 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Dry-run a flow definition that need not be published: once, unarmed, as
-     * a named user, against a supplied start, without changing live data —
-     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
-     * docblock is this method's contract, implemented in `./dry-run.ts`.
+     * Dry-run a flow definition that need not be published: once, unarmed, as a named user, against
+     * a supplied start, without changing live data — `IAutomationService.dryRun`
+     * (`@objectstack/spec/contracts`), whose docblock is this method's contract, implemented in `./dry-run.ts`.
      */
-    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
-        return this.catalog.dryRun(definition, options);
-    }
+    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> { return this.catalog.dryRun(definition, options); }
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
@@ -1259,6 +1255,9 @@ export class AutomationEngine implements IAutomationService {
 
     /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
+
+    /** [#47696] {@link registerFlow}'s verdict on a flow a package is about to install, registering nothing; contract: `FlowCatalogModule.judgePackagedFlow`. */
+    judgePackagedFlow(name: string, definition: unknown, objectFields?: (objectName: string) => unknown): FlowParsed { return this.catalog.judgePackagedFlow(name, definition, objectFields); }
 
     /**
      * Unregister a flow — the `IAutomationService` removal door, which the
@@ -1697,7 +1696,8 @@ export class AutomationEngine implements IAutomationService {
      * The name is resolved for the package that ships the calling flow
      * ({@link flowCallerPackage}: a packaged flow names it from its package; an
      * environment-authored flow, or a call outside a run, names it with no
-     * package). A refusal — two holders in the caller's closure, holders only
+     * package; a flow a package stores does too, and is asked again from that
+     * package only where that answer is a refusal). A refusal — two holders in the caller's closure, holders only
      * outside it, an environment-only instance included (ADR-0150 D3 (a)), or,
      * for a caller with no package, two package holders of different
      * namespaces (ADR-0150 D9) — is answered with the resolver's own message,
@@ -1713,7 +1713,7 @@ export class AutomationEngine implements IAutomationService {
     /**
      * [ADR-0150 D3/D4, #31699] Which registered instance the bare name
      * `connectorId` means for the run of `context`'s flow
-     * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}).
+     * (see {@link connectorNameRefusal} for the package it is asked from).
      */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
         return this.extensions.resolveConnectorInstance(connectorId, context);
@@ -2301,7 +2301,7 @@ export class AutomationEngine implements IAutomationService {
         return this.suspension.hasSuspendedRun(runId);
     }
     /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); } /** [ADR-0093 D8.1] The run reads within `organizations`: `IAutomationService.runReadsWithin`. */ runReadsWithin(organizations: ReadonlyArray<string | null>) { return this.run.runReadsWithin(organizations); }
-    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId); }
+    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string, screenVisitId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId, screenVisitId); }
     /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its

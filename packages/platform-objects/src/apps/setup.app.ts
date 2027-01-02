@@ -49,12 +49,14 @@ export const SETUP_APP: App = {
   // Children are supplied by `navigationContributions` from the packages that
   // own the objects.
   //
-  // [#39053, epic #39050 ruling D1] Ten groups, in the ruled order: the first
-  // five (day-to-day administration) open by default, the last five (set once)
-  // start closed. Every group id was replaced; each retired id survives only in
-  // the `renamedFrom` of the group that took it over, so a third-party
-  // contribution still naming it lands there, and the contributing package is
-  // warned (`nav_contribution_group_renamed`) to name the new id. Each retired
+  // [#39053, epic #39050 ruling D1; regrouped by #47926] Nine groups. Company
+  // Settings, what a company sets once on its first day, is second and starts
+  // closed; the four groups of day-to-day administration around it open by
+  // default, and the last three start closed. Every group id of the first menu
+  // was replaced, and Currency & Units was folded into Company Settings later;
+  // each retired id survives only in the `renamedFrom` of the group that took
+  // it over, so a third-party contribution still naming it lands there, and
+  // the contributing package is warned (`nav_contribution_group_renamed`) to name the new id. Each retired
   // id maps to exactly one group. `group_overview` maps to none: its one entry
   // is the pinned item below, and a contribution into it moves to the top
   // level with the missing-group warning.
@@ -85,6 +87,16 @@ export const SETUP_APP: App = {
       icon: 'users',
       renamedFrom: ['group_people_org'],
       keywords: ['People & Organization'],
+      children: [],
+    },
+    {
+      id: 'group_company',
+      type: 'group',
+      label: 'Company Settings',
+      icon: 'building-2',
+      expanded: false,
+      renamedFrom: ['group_configuration', 'group_currency_units'],
+      keywords: ['Configuration', 'Currency & Units'],
       children: [],
     },
     {
@@ -137,24 +149,6 @@ export const SETUP_APP: App = {
       children: [],
     },
     {
-      id: 'group_company',
-      type: 'group',
-      label: 'Company Settings',
-      icon: 'building-2',
-      expanded: false,
-      renamedFrom: ['group_configuration'],
-      keywords: ['Configuration'],
-      children: [],
-    },
-    {
-      id: 'group_currency_units',
-      type: 'group',
-      label: 'Currency & Units',
-      icon: 'coins',
-      expanded: false,
-      children: [],
-    },
-    {
       id: 'group_notifications',
       type: 'group',
       label: 'Notifications',
@@ -176,8 +170,14 @@ export const SETUP_APP: App = {
       label: 'Integrations & Developer',
       icon: 'plug',
       expanded: false,
-      // The gate both retired groups carried.
-      requiredPermissions: ['manage_platform_settings'],
+      // No group gate, for the reason `group_audit_data` has none (#47926): the
+      // gate both retired groups carried would prune Calendar Subscriptions,
+      // an organization administrator's own setting, from everyone without
+      // `manage_platform_settings`. ⛔ A contributor into this slot gates its
+      // own entry: the slot does not gate it, and an entry with no gate shows
+      // to everyone who may open Setup.
+      // `packages/cli/test/setup-integrations-order.pin.test.ts` holds every
+      // entry this repository puts here to that.
       renamedFrom: ['group_integrations', 'group_advanced'],
       keywords: ['Integrations', 'Advanced'],
       children: [],
