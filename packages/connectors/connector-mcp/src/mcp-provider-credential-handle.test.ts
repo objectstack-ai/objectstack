@@ -10,12 +10,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LiteKernel } from '@objectstack/core';
+import { LiteKernel, type PluginContext } from '@objectstack/core';
 import { isConnectorUpstreamUnavailable } from '@objectstack/spec/integration';
 import type {
     ConnectorCredentialHandle,
     ConnectorCredentialRequest,
     ConnectorProviderContext,
+    ConnectorProviderFactory,
 } from '@objectstack/spec/integration';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { ConnectorMcpPlugin } from './connector-mcp-plugin.js';
@@ -235,6 +236,99 @@ describe('mcp provider — a grant-bearing instance over http through its creden
         await kernel.bootstrap();
         expect(kernel.getService<AutomationEngine>('automation').providerAppliesCredentialHandle('mcp')).toBe(true);
         await kernel.shutdown();
+    });
+});
+
+describe('mcp provider — the host supplies the fetch (`fetchImpl`)', () => {
+    /** Passes each request on to the server, recording the JSON-RPC method and the credential it left with. */
+    function hostFetch() {
+        const sent: Array<{ method: string; authorization?: string }> = [];
+        const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+            const authorization = new Headers(init?.headers).get('authorization') ?? undefined;
+            if (init?.method === 'POST') {
+                sent.push({ method: (JSON.parse(String(init.body)) as JsonRpc).method, ...(authorization ? { authorization } : {}) });
+            }
+            return fetch(input, init);
+        }) as typeof fetch;
+        return { fetchImpl, sent };
+    }
+    const SESSION = ['initialize', 'notifications/initialized', 'tools/list'];
+
+    it('an instance that asks its credential handle sends every request through it, credential applied', async () => {
+        const server = await startServer();
+        const { handle } = fakeHandle();
+        const { fetchImpl, sent } = hostFetch();
+        const bundle = await createMcpProviderFactory({ fetchImpl })(ctx(server.url, { credentialHandle: handle }));
+        try {
+            expect(textOf(await bundle.handlers.search({}, dispatch('org_a')))).toBe('called-with:tok-org_a-1');
+            expect(sent.map((s) => s.method)).toEqual([...SESSION, 'initialize', 'notifications/initialized', 'tools/call']);
+            // Nothing reached the server another way.
+            expect(sent).toEqual(server.received);
+        } finally {
+            await bundle.close?.();
+        }
+    });
+
+    it('the one resend after a 401 goes through it too', async () => {
+        const server = await startServer();
+        const { handle } = fakeHandle();
+        const { fetchImpl, sent } = hostFetch();
+        const bundle = await createMcpProviderFactory({ fetchImpl })(ctx(server.url, { credentialHandle: handle }));
+        try {
+            server.refuse.add('tok-none-1');
+            expect(textOf(await bundle.handlers.search({}, dispatch()))).toBe('called-with:tok-none-2');
+            expect(sent.slice(-2).map((s) => s.authorization)).toEqual(['Bearer tok-none-1', 'Bearer tok-none-2']);
+            expect(sent).toEqual(server.received);
+        } finally {
+            await bundle.close?.();
+        }
+    });
+
+    it('an instance with a static credential sends every request through it', async () => {
+        const server = await startServer();
+        const { fetchImpl, sent } = hostFetch();
+        const bundle = await createMcpProviderFactory({ fetchImpl })(ctx(server.url, { auth: { type: 'bearer', token: 'static' } }));
+        try {
+            await bundle.handlers.search({}, dispatch('org_a'));
+            expect(sent.map((s) => s.method)).toEqual([...SESSION, 'tools/call']);
+            expect(sent).toEqual(server.received);
+        } finally {
+            await bundle.close?.();
+        }
+    });
+
+    it('a request it refuses degrades the instance, and nothing is sent', async () => {
+        const server = await startServer();
+        const { handle } = fakeHandle();
+        const fetchImpl = (async () => { throw new Error('refused by the host'); }) as typeof fetch;
+        const err = await Promise.resolve(createMcpProviderFactory({ fetchImpl })(ctx(server.url, { credentialHandle: handle }))).catch((e: unknown) => e);
+        expect(isConnectorUpstreamUnavailable(err)).toBe(true);
+        expect(server.received).toEqual([]);
+    });
+
+    it('the plugin hands it to the provider and to a hand-wired http connector', async () => {
+        const server = await startServer();
+        const { fetchImpl, sent } = hostFetch();
+        const factories: ConnectorProviderFactory[] = [];
+        const automation = {
+            registerConnectorProvider: (_key: string, factory: ConnectorProviderFactory) => { factories.push(factory); },
+            registerConnector: () => {},
+            unregisterConnector: () => {},
+        };
+        const pluginCtx = { getService: () => automation, logger: { info() {}, warn() {} } } as unknown as PluginContext;
+        const plugin = new ConnectorMcpPlugin({
+            name: 'wired',
+            transport: { kind: 'http', url: server.url, headers: { Authorization: 'Bearer wired' } },
+            fetchImpl,
+        });
+        await plugin.init(pluginCtx);
+        await plugin.start(pluginCtx);
+        expect(sent.map((s) => s.authorization)).toEqual(SESSION.map(() => 'Bearer wired'));
+        const bundle = await factories[0](ctx(server.url, { auth: { type: 'bearer', token: 'static' } }));
+        await bundle.close?.();
+        await plugin.destroy();
+        expect(sent.map((s) => s.method)).toEqual([...SESSION, ...SESSION]);
+        expect(sent).toEqual(server.received);
     });
 });
 

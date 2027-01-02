@@ -15,6 +15,11 @@
  * ⛔ No component and no string here: pages of the running app load this, and
  * load both only when there is something to ask or to say
  * ({@link loadLiveMergeDialog}, {@link sayOnAppPage}).
+ *
+ * ⛔ And no `import()` of another package in a function here, only of a file
+ * beside this one. Most of this package's test files reach this one and
+ * few of them merge anything, yet `check:test-source-alias` asks each one
+ * that changes to load at its top whatever such an `import()` names.
  */
 
 import type { DraftPin } from './draftVersionGuard.js';
@@ -74,7 +79,7 @@ export async function putTogether(
 
 /** What `edit` and `other` each changed of `from`, in one document; null when both changed one place and the author goes on editing. */
 export async function bothOf(from: ItemDocument, edit: ItemDocument, other: ItemDocument, ask: (clash: LiveClash) => Promise<ClashAnswer>): Promise<ItemDocument | null> {
-  const { mergeValues } = await import('@objectstack/metadata-core');
+  const { mergeValues } = await import('./mergeRules.js');
   const merged = mergeValues(from, edit, other);
   if (merged) return merged;
   const clash: LiveClash = { ours: mergeValues(from, edit, other, 'ours'), theirs: mergeValues(from, edit, other, 'theirs') };
@@ -94,15 +99,8 @@ export function refusedTogether(err: unknown, edit: ItemDocument, sent: ItemDocu
 
 /** For a page of the running app: the question's dialog and the line on what came in, with their words, which are Studio's. */
 export async function loadLiveMergeDialog(language: string) {
-  const [dialog, { designerLocaleOf }, { loadStudioCatalogue }] = await Promise.all([
-    import('./LiveClashDialog.js'),
-    import('./i18n.js'),
-    import('@object-ui/i18n/namespaces/studio'),
-  ]);
-  const locale = designerLocaleOf(language);
-  // A catalogue that fails to load leaves the built-in English words.
-  await loadStudioCatalogue(locale).catch(() => undefined);
-  return { ...dialog, locale };
+  const dialog = await import('./LiveClashDialog.js');
+  return { ...dialog, locale: await dialog.loadDialogWords(language) };
 }
 
 /** Says on a page of the running app what a Save put into `edit` of what went live meanwhile. */

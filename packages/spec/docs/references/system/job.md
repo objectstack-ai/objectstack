@@ -24,7 +24,7 @@ const result = CronScheduleSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **type** | `'cron'` | ✅ |  |
 | **expression** | `string \| { dialect: 'cron'; source?: string; ast?: any; meta?: object }` | ✅ | Cron expression — cron`0 0 * * *` for daily at midnight. Build emits `{dialect:"cron",source}` envelope. |
-| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. |
+| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. Or the reserved value "organization": the cron is then evaluated in the time zone of the one organization the job or flow runs as (its Localization setting, the zone a job body reads as `ctx.timezone`), and a changed setting applies from the next run on, with no restart. |
 
 
 ---
@@ -75,7 +75,7 @@ const result = CronScheduleSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **type** | `'cron'` | ✅ |  |
 | **expression** | `string \| { dialect: 'cron'; source?: string; ast?: any; meta?: object }` | ✅ | Cron expression — cron`0 0 * * *` for daily at midnight. Build emits `{dialect:"cron",source}` envelope. |
-| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. |
+| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. Or the reserved value "organization": the cron is then evaluated in the time zone of the one organization the job or flow runs as (its Localization setting, the zone a job body reads as `ctx.timezone`), and a changed setting applies from the next run on, with no restart. |
 
 ### Nested Shape: `Job.schedule[type='interval']`
 
@@ -192,7 +192,7 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **type** | `'cron'` | ✅ |  |
 | **expression** | `string \| { dialect: 'cron'; source?: string; ast?: any; meta?: object }` | ✅ | Cron expression — cron`0 0 * * *` for daily at midnight. Build emits `{dialect:"cron",source}` envelope. |
-| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. |
+| **timezone** | `string` | optional (default: `"UTC"`) | IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. Or the reserved value "organization": the cron is then evaluated in the time zone of the one organization the job or flow runs as (its Localization setting, the zone a job body reads as `ctx.timezone`), and a changed setting applies from the next run on, with no restart. |
 
 ---
 

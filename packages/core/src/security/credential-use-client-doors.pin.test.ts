@@ -145,6 +145,12 @@ const CALLERS: Record<string, Classification> = {
     calls: { resolveApiKeyAdmission: 1, resolveRequestExecutionContext: 2 },
     pin: 'packages/services/service-storage/src/storage-credential-use-client.test.ts',
   },
+  'packages/services/service-storage/src/upload-key-caller.ts': {
+    kind: 'door',
+    door: 'storage: who an API key uploads as, on the upload routes',
+    calls: { resolveRequestExecutionContext: 1 },
+    pin: 'packages/services/service-storage/src/storage-credential-use-client.test.ts',
+  },
   'packages/services/service-settings/src/settings-service-plugin.ts': {
     kind: 'door',
     door: 'the settings routes',

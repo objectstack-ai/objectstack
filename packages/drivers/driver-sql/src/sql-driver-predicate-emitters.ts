@@ -72,15 +72,15 @@
 import { longListTest } from './sql-driver-in-list-ceiling.js';
 import { coreSqlDialectOf } from './sql-driver-oracle-dialect.js';
 import {
-  ASCII_LOWER_LETTERS,
-  ASCII_UPPER_LETTERS,
   dialectTextMatchSql,
   jsonMembershipPredicate,
   postgresStoredJsonbSql,
   mssqlAsciiLowerSql,
   mssqlCaseExactSql,
   mysqlAsciiLowerBinarySql,
+  oracleAsciiLowerSql,
   phoneDigitsMatchSql,
+  postgresAsciiLowerSql,
   textMatchLikePattern,
 } from '@objectstack/core';
 import { expandEmptyOperator, isPhoneDigits, likePatternToGlobPattern, type PhoneDigits } from '@objectstack/spec/data';
@@ -400,12 +400,13 @@ function sqliteLikePatternMatch(field: string, pattern: string, fold: boolean): 
  *   is matched by {@link sqliteLikePatternMatch}'s whole-value program instead
  *   (#20024).
  * - **Postgres → `LIKE`**, pattern bound verbatim with the bound `ESCAPE`, since
- *   `LIKE` is already case-exact there. The `$ilike` fold is `translate()` over
- *   the 26 ASCII letters — deliberately NOT Postgres's own `ILIKE`, which folds
- *   using the database collation and therefore matches `CAFÉ` against `café`,
- *   the over-fold #6518 measured and the Q1 = A boundary this must not cross.
- *   The pattern's `%`, `_` and `\` are not ASCII letters, so `translate()`
- *   passes them through untouched — the fold cannot corrupt the wildcards.
+ *   `LIKE` is already case-exact there. The `$ilike` fold is
+ *   {@link postgresAsciiLowerSql}, the 26 ASCII letters — deliberately NOT
+ *   Postgres's own `ILIKE`, which folds using the database collation and
+ *   therefore matches `CAFÉ` against `café`, the over-fold #6518 measured and
+ *   the Q1 = A boundary this must not cross.
+ *   The pattern's `%`, `_` and `\` are not ASCII letters, so the fold
+ *   passes them through untouched and cannot corrupt the wildcards.
  * - **MySQL → `LIKE` over `CAST(… AS BINARY)`**, byte-wise and so case-exact
  *   whatever the column collation says; `$ilike` adds
  *   {@link mysqlAsciiLowerBinarySql} on both sides. Not executed here for the same
@@ -416,8 +417,8 @@ function sqliteLikePatternMatch(field: string, pattern: string, fold: boolean): 
  *   in the shared pattern language; `$ilike` folds through
  *   {@link mssqlAsciiLowerSql}.
  * - **Oracle → the Postgres arm**, for the reasons {@link textMatchPredicate}
- *   gives: `LIKE` is byte-wise under the pinned `NLS_COMP = BINARY`, and
- *   `TRANSLATE` folds the 26 ASCII letters only.
+ *   gives: `LIKE` is byte-wise under the pinned `NLS_COMP = BINARY`. Only the
+ *   fold differs: {@link oracleAsciiLowerSql}, the same 26 letters.
  * - **`'unknown'` → plain `LIKE` / `LOWER()`**, the only shape that still RUNS
  *   on a client this driver does not model. Same residue the conformance ledger
  *   names for the `$contains` family.
@@ -446,9 +447,9 @@ export function likePatternPredicate(
   const bindings = [field, pattern, LIKE_ESCAPE_CHARACTER];
 
   if (dialect === 'postgres' || dialect === 'oracle') {
-    const asciiLower = (expr: string) =>
-      fold ? `translate(${expr}, '${ASCII_UPPER_LETTERS}', '${ASCII_LOWER_LETTERS}')` : expr;
-    return { sql: `${asciiLower('??')} LIKE ${asciiLower('?')} ESCAPE ?`, bindings };
+    const asciiLower = dialect === 'postgres' ? postgresAsciiLowerSql : oracleAsciiLowerSql;
+    const operand = (expr: string) => (fold ? asciiLower(expr) : expr);
+    return { sql: `${operand('??')} LIKE ${operand('?')} ESCAPE ?`, bindings };
   }
 
   if (dialect === 'mysql') {

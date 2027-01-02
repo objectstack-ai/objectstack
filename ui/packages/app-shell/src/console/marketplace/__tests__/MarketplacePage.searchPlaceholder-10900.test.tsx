@@ -26,6 +26,8 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+// The list page reaches `import('@objectstack/formula/eval-permissions')`; its first load is paid here.
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('react-router-dom', async () => ({
   Link: (await import('./routerLinkStub.js')).Link,
@@ -54,6 +56,7 @@ const listMarketplacePackages = vi.fn(async (params: { q?: string } = {}) => ({
 
 vi.mock('../marketplaceApi', () => ({
   listMarketplacePackages: (params: { q?: string }) => listMarketplacePackages(params),
+  getMarketplacePackage: async () => { throw new Error('not listed'); },
   listLocalInstalls: async () => [],
   listOrgPackages: async () => ({ items: [] }),
   listInstalledPackages: async () => ({ items: [] }),

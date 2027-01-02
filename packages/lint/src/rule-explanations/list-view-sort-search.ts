@@ -188,7 +188,8 @@ export const SEARCHABLE_FIELD_UNSEARCHABLE_EXPLANATION: RuleExplanation = {
       'matched 0 rows with no error on driver-sql. Otherwise, apart ' +
       'from a credential entry, the object\'s own `searchableFields` is existence-only: its declared ' +
       'branch scans any stored column, so a json or lookup column declared there is a narrow choice ' +
-      'the engine executes, not a finding. A system column outside the allowed set is not judged ' +
+      'the engine executes, never an error (a lookup one is the `searchable-field-by-record-id` ' +
+      'warning). A system column outside the allowed set is not judged ' +
       'either: its runtime metadata is registry-owned and invisible here.',
     'A `secret` or `password` entry is refused on EVERY surface as well, the object\'s own set ' +
       'included. The engine leaves every credential column out of the set a search scans (ADR-0100), ' +
@@ -203,6 +204,31 @@ export const SEARCHABLE_FIELD_UNSEARCHABLE_EXPLANATION: RuleExplanation = {
       'does not. An error, as a formula entry is: the entry can never match, and the narrowing is ' +
       'otherwise silent. The one fix is to drop it — mirroring the value onto a searchable column ' +
       'would publish what the withhold protects.',
+  ],
+};
+
+export const SEARCHABLE_FIELD_BY_RECORD_ID_EXPLANATION: RuleExplanation = {
+  rule: 'searchable-field-by-record-id',
+  covers: 'why search by a linked record\'s name finds nothing',
+  paragraphs: [
+    'A `lookup`, `master_detail`, `user` or `tree` field stores the id of the record it points at, and ' +
+      '`search` scans the stored value. So an entry naming one matches a pasted id and never the name the ' +
+      'list shows in that column: somebody who types the customer\'s name gets an empty list, which reads ' +
+      'as "no such record". The entry is scanned and nothing refuses it, so this is a warning.',
+    'To find a record by the name of a linked one, copy that name onto a stored text field of the same ' +
+      'object and list that field. A hook keeps the copy current: one on this object when the link is set ' +
+      'or changed, one on the related object when it is renamed. Records written past the hooks (a bulk ' +
+      'import, direct SQL) need a one-off backfill. A `formula` is no way round: it stores no value and ' +
+      'reads this record\'s own fields only. The copy is readable by everybody who may read the field it is ' +
+      'kept in, also by those who may not read the related record, so give it the permissions that name needs.',
+    'Where the search box is not needed, a filter reaches the related record without a copy: ' +
+      '`{ "customer": { "name": { "$icontains": "acme" } } }`. A dotted entry (`customer.name`) is not a ' +
+      'search target; it is `searchable-field-unknown`.',
+    'Judged on the object\'s own `searchableFields`, on a list view\'s and on a `<ListView searchableFields>` ' +
+      'of a react page, a column the platform adds (`owner_id`, `created_by`) included. A list view\'s entry ' +
+      'outside the object\'s allowed set is refused at search, and is `searchable-field-unsearchable` instead. ' +
+      'A field\'s own `searchable: true` scans the same stored id, and is not judged here.',
+    `${UNJUDGED_OBJECTS}, and a field two packages define at the same priority.`,
   ],
 };
 

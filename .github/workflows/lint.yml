@@ -199,11 +199,14 @@ concurrency:
 # hides every gate behind it once more — still red, one red per cycle.
 #
 # A gate of the shape `tsx X --self-test && tsx X` carries `timeout-minutes: 3`
-# (#48098): Node can stand still for ever in `process.exit()` after the
-# self-test, and without a limit of its own such a step held the lane until
-# the job's limit. Measured over 60 green runs of 2027-01-01: the
-# slowest took 22 s, so 3 minutes is eight times that. A step cut off there
-# has the outcome `failure`; the gates behind it run and the verdict names it.
+# (#48098): such a step stood still after its self-test, and without a limit
+# of its own it held the lane until the job's limit. The most likely cause, not
+# a proven one, is Node's `process.exit()` (nodejs/node#64274); the scripts of
+# this shape end by themselves since #48172. Measured over 60 green runs of
+# 2027-01-01: the slowest took 22 s, so 3 minutes is eight times that. A step
+# cut off there has the outcome `failure`; the gates behind it run and the
+# verdict names it. The limit is what these steps carry today: no gate checks
+# that a new one has it.
 #
 # One gate feeds a later one: `check:authorable-surface` writes the gitignored
 # json-schema tree that `check:docs` renders from (both in

@@ -49,7 +49,12 @@ export function translationItemName(owner: string, kind: string, locale: string,
 export function storedTranslation(layers: unknown): Record<string, unknown> {
   if (!holdsStoredApp(layers)) return {};
   const read = (layers ?? {}) as { effective?: unknown; code?: unknown };
-  const body = stripReadDecorations((read.effective ?? read.code ?? {}) as Record<string, unknown>) as Record<string, unknown>;
+  return translationBody((read.effective ?? read.code ?? {}) as Record<string, unknown>);
+}
+
+/** A served translation item, less what a read adds and what belongs to its package. */
+export function translationBody(served: Record<string, unknown>): Record<string, unknown> {
+  const body = stripReadDecorations(served) as Record<string, unknown>;
   const doc: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(body)) if (!key.startsWith('_')) doc[key] = value;
   return doc;
@@ -138,6 +143,28 @@ export async function planTranslationItems<T extends TranslationText>(
   return [...planned.values()];
 }
 
+/**
+ * Whether a draft is pending of an item that `texts` go to, which
+ * {@link writeTranslationItem} then refuses (objectstack#47973). An editor asks
+ * before it saves a thing whose new name goes with its translation, so that
+ * the refusal leaves both as they were. A read that fails answers `false`:
+ * the write is refused by the server's own word.
+ */
+export async function isTranslationDrafted(
+  client: Pick<TranslationItemClient, 'list'> & { readonly getDraft: (type: string, name: string, options: { packageId: string }) => Promise<unknown> },
+  target: string,
+  own: { readonly name: string; readonly locale: string },
+  texts: readonly TranslationText[],
+): Promise<boolean> {
+  try {
+    const items = await planTranslationItems(client, target, own, texts);
+    const drafts = await Promise.all(items.map(({ name }) => client.getDraft('translation', name, { packageId: target })));
+    return drafts.some(Boolean);
+  } catch {
+    return false;
+  }
+}
+
 /** The sentences a refused write is said with. */
 export interface TranslationItemTexts {
   /** A draft of the item is already pending. */
@@ -145,17 +172,19 @@ export interface TranslationItemTexts {
 }
 
 /**
- * Write the translation item `name` for `locale` in the package `target` and
- * publish it: `apply` is given the item as stored (`{}` when none is) and
- * answers its next body, or `null` when there is nothing to change, and then
- * nothing is written.
+ * One change to the translation item `name` for `locale`: `apply` is given the
+ * item as stored (`{}` when none is) and answers its next body, or `null` when
+ * there is nothing to change, and then nothing is written.
  */
+export interface TranslationItemWrite {
+  readonly name: string;
+  readonly locale: string;
+  readonly apply: (stored: Record<string, unknown>) => Record<string, unknown> | null;
+}
+
+/** Make `write` in the package `target` and publish it. */
 export async function writeTranslationItem(
-  write: {
-    readonly name: string;
-    readonly locale: string;
-    readonly apply: (stored: Record<string, unknown>) => Record<string, unknown> | null;
-  },
+  write: TranslationItemWrite,
   target: string,
   texts: TranslationItemTexts,
   doors: TranslationItemDoors,

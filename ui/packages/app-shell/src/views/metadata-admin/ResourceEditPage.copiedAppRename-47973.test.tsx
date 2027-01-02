@@ -195,6 +195,20 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_zh_cn']), { timeout: 8000 });
   });
 
+  it('refused for a pending draft of the translation, a rename in the source language writes nothing', async () => {
+    mockClient.getDraft.mockImplementation((async (type: string) => (type === 'translation' ? { item: {}, version: 'd0' } : null)) as never);
+    try {
+      const input = await open('en');
+      rename(input, 'Start');
+      await save();
+      expect(await screen.findByText(/names in this language have unpublished changes/, undefined, { timeout: 8000 })).toBeInTheDocument();
+      expect(srv.saves).toEqual([]);
+      expect(screen.getByLabelText('canvas name')).toHaveValue('Start');
+    } finally {
+      mockClient.getDraft.mockImplementation(async () => null);
+    }
+  });
+
   it.each([
     ['ours', 'Start', false],
     ['theirs', 'Welcome', false],
@@ -286,11 +300,39 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     expect(screen.queryByText('正在加载 action/convert…')).toBeNull();
   });
 
+  it('a saved name stays when the read after the save fails, and the old name typed again is a change', async () => {
+    const input = await open('zh-CN');
+    await waitFor(() => expect(input).toHaveValue('首页'), { timeout: 8000 });
+    const reads = () => mockClient.list.mock.calls.filter(([type]) => type === 'translation').length;
+    const wrote = () => mockClient.publish.mock.calls.filter(([type]) => type === 'translation').length;
+    let refused = 0;
+    srv.reading = async () => {
+      if (wrote() === 0) return;
+      refused += 1;
+      throw new Error('the list was refused');
+    };
+    rename(input, '主页');
+    await save();
+    await waitFor(() => expect(wrote()).toBe(1), { timeout: 8000 });
+    await waitFor(() => expect(refused).toBeGreaterThan(0), { timeout: 8000 });
+    expect(reads()).toBeGreaterThan(1);
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeDisabled(), { timeout: 8000 });
+    expect(screen.getByLabelText('canvas name')).toHaveValue('主页');
+    srv.reading = null;
+    rename(screen.getByLabelText('canvas name'), '首页');
+    await save();
+    await waitFor(() => expect(wrote()).toBe(2), { timeout: 8000 });
+    expect(srv.saves.at(-1)!.body.pages.home.label).toBe('首页');
+  });
+
   it('translations that cannot be read are said, and no name can be typed', async () => {
     srv.reading = () => Promise.reject(new Error('the list was refused'));
     mount('zh-CN');
     const said = await screen.findByTestId('studio-refusal-message', undefined, { timeout: 8000 });
     expect(said.textContent).toMatch(/^加载 .+\/home 失败：the list was refused$/);
     expect(screen.queryByLabelText('canvas name')).toBeNull();
+    srv.reading = null;
+    fireEvent.click(screen.getByTestId('own-texts-retry'));
+    await waitFor(() => expect(screen.getByLabelText('canvas name')).toHaveValue('首页'), { timeout: 8000 });
   });
 });

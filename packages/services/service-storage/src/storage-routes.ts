@@ -66,6 +66,7 @@ export { buildKey };
 // [#30892] The upload-link doors: the service verbs they call, the one
 // refusal an unusable link gets, and the page a link opens.
 import type { UploadLinkDoor, UploadLinkUpload, UploadLinkView } from './record-file-access.js';
+import type { StorageUploadKeyCaller } from './upload-key-caller.js';
 import { MAX_VERSION_NOTE_LENGTH } from './attachment-new-version.js';
 import {
   UPLOAD_LINK_FORM_COUNT_FIELD,
@@ -511,7 +512,8 @@ export interface StorageRoutesOptions {
   /**
    * Session resolver for the UPLOAD entry points (#2755). When wired, the
    * presigned/complete/chunked upload routes reject anonymous requests with
-   * 401 `AUTH_REQUIRED`, and new sys_file rows are stamped with
+   * 401 `AUTH_REQUIRED` (the composed mounts also admit an API key there, as
+   * its owner), and new sys_file rows are stamped with
    * `owner_id = session.userId` and — since #12745 — with the session's active
    * `organizationId`. Since #22046 the commit, chunked-completion and
    * progress doors also refuse a caller who is not the file's uploader
@@ -797,6 +799,7 @@ export function registerStorageFamily(
   uploadLinkWorkspaceLocale?: UploadLinkWorkspaceLocale,
   recordServedFile?: ServedFileRecorder,
   watermarkedCopySource?: WatermarkedCopySource,
+  readUploadKeyCaller?: StorageUploadKeyCaller,
 ): void {
   const basePath = opts.basePath ?? '/api/v1/storage';
   const downloadTtl = opts.downloadTtl ?? DEFAULT_DOWNLOAD_TTL;
@@ -1142,6 +1145,10 @@ export function registerStorageFamily(
   // ── Upload auth gate (#2755) ─────────────────────────────────────────
   // `false` ⇒ the 401 was already sent and the handler must stop.
   // `null` ⇒ open mode (no resolver wired) — proceed unauthenticated.
+  //
+  // The session answers first. A request it names nobody on is then asked for
+  // an API key, whose owner uploads as they would signed in
+  // (`upload-key-caller.ts`).
   let warnedOpenUploads = false;
   const requireUploadSession = async (
     req: IHttpRequest,
@@ -1161,6 +1168,20 @@ export function registerStorageFamily(
       session = await opts.resolveSession(req);
     } catch {
       session = null;
+    }
+    if (!session?.userId && readUploadKeyCaller) {
+      try {
+        session = await readUploadKeyCaller(req);
+      } catch (err) {
+        // Relayed as on the download gate: an unreadable authorization store is
+        // an outage (`503`), and a key its own lifecycle refused (revoked,
+        // expired, inactive) says which. Any other fault fails closed.
+        if (isAuthzStoreUnavailableError(err) || isApiKeyLifecycleRefusalError(err)) {
+          sendError(res, err.status, err.code, err.message);
+          return false;
+        }
+        session = null;
+      }
     }
     if (!session?.userId) {
       sendError(res, 401, 'AUTH_REQUIRED', 'Authentication required to upload files');

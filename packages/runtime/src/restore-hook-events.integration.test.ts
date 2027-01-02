@@ -90,6 +90,42 @@ describe('the rule of an app on a restore', () => {
     expect(await app.values()).toEqual([900]);
     expect(app.events.filter((e) => e.type === 'data.record.restored')).toEqual([{ type: 'data.record.restored', object: READING, recordId: id }]);
   });
+
+  it.each([
+    ['VALIDATION_FAILED', 'beforeRestore', { code: 'VALIDATION_FAILED', details: { fields: [] } }],
+    ['VALIDATION_FAILED', 'afterRestore', { code: 'VALIDATION_FAILED', details: { fields: [] } }],
+    ['NO_WAY_BACK', 'beforeRestore', { code: 'VALIDATION_ERROR', declaredCode: 'NO_WAY_BACK' }],
+    ['NO_WAY_BACK', 'afterRestore', { code: 'VALIDATION_ERROR', declaredCode: 'NO_WAY_BACK' }],
+  ])('[#48178] a refusal declared as %s and thrown from %s arrives with its sentence', async (thrown, event, answer) => {
+    const app = await boot();
+    const entry = await app.dropped(READING, await app.add(READING, { value: 900 }));
+    app.bind({
+      name: 'no_way_back', object: READING, events: [event, 'beforeInsert'],
+      refusals: { [thrown]: { message: EN, status: 400 } },
+      source: `const e = new Error(); e.code = '${thrown}'; throw e;`,
+    });
+    const refused = await app.restore(READING, entry);
+    expect(refused).toEqual({ status: 400, body: { success: false, error: { ...answer, message: EN, userMessage: EN } } });
+    // A create that the same hook refuses is answered with the same words.
+    const insert = await app.send('POST', READING, { value: 1 });
+    expect(insert).toMatchObject({ status: 400, body: { code: answer.code, error: EN, userMessage: EN } });
+    expect(await app.values()).toEqual([]);
+    expect(await app.entries()).toHaveLength(1);
+  });
+
+  it('[#48178] a VALIDATION_FAILED declared with another status is answered as a create answers it', async () => {
+    const app = await boot();
+    const entry = await app.dropped(READING, await app.add(READING, { value: 900 }));
+    app.bind({
+      name: 'no_way_back', object: READING, events: ['beforeRestore', 'beforeInsert'],
+      refusals: { VALIDATION_FAILED: { message: EN, status: 422 } },
+      source: `const e = new Error(); e.code = 'VALIDATION_FAILED'; throw e;`,
+    });
+    const insert = await app.send('POST', READING, { value: 1 });
+    const refused = await app.restore(READING, entry);
+    expect({ status: refused.status, message: refused.body.error.message }).toEqual({ status: insert.status, message: insert.body.error });
+    expect(insert).toMatchObject({ status: 400, body: { error: EN } });
+  });
 });
 
 describe('what a restore hook is handed', () => {
