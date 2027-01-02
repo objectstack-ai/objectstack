@@ -276,7 +276,7 @@ A navigation contribution: a package injecting nav items into an app it does not
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **platform** | `string` | optional | ObjectStack platform release range (SemVer, e.g. ">=4.0 &lt;5") |
+| **platform** | `string` | optional | ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.3.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced |
 | **protocol** | `string` | optional | Runtime/metadata protocol range, checked first (ADR §3.10 #3) |
 
 ---
@@ -387,7 +387,7 @@ A navigation contribution: a package injecting nav items into an app it does not
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **platform** | `string` | optional | ObjectStack platform release range (SemVer, e.g. ">=4.0 &lt;5") |
+| **platform** | `string` | optional | ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.3.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced |
 | **protocol** | `string` | optional | Runtime/metadata protocol range, checked first (ADR §3.10 #3) |
 
 

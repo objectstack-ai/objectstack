@@ -11,10 +11,17 @@
  *
  *   { "compatible": true }
  *   { "compatible": false, "code": "OS_PROTOCOL_INCOMPATIBLE" }
+ *   { "compatible": false, "code": "OS_PLATFORM_INCOMPATIBLE",
+ *     "platformVersion": "19.2.0", "requiredRange": ">=19.3.0", "minimumVersion": "19.3.0" }
  *
  * - The judge is the install door's own ({@link checkProtocolCompat},
- *   ADR-0087 D1), over the range the row carries (`latest_version.engines`).
+ *   ADR-0087 D1), over the range the version itself carries (`engines`).
  *   ⛔ No second rule here, and no manifest fetched to find a range.
+ * - `engines.platform` is judged after it, by the door's own check
+ *   ({@link checkPlatformRelease}), with the versions the Console names.
+ *   `minimumVersion` is absent when no newer release would do. The row carries
+ *   the app's own range only: one that an inner package alone declares is found
+ *   by the door's dry run, not here.
  * - Absent when the door would not judge the version either: no range, or one
  *   the judge cannot read. Absent is "not judged", never "fits".
  * - Of the range alone. A version the door refuses for its CONTENT reads
@@ -25,7 +32,11 @@
  */
 
 import {
+    checkPlatformRelease,
     checkProtocolCompat,
+    PlatformIncompatibleError,
+    platformUnmetOf,
+    type PlatformIncompatibleAnswer,
     type ProtocolHandshakeManifest,
     type ProtocolIncompatibleDiagnostic,
 } from '@objectstack/metadata-core';
@@ -33,7 +44,14 @@ import {
 /** `protocol_check` on a version of a catalog answer. */
 export type CatalogRowProtocolCheck =
     | { compatible: true }
-    | { compatible: false; code: ProtocolIncompatibleDiagnostic['code'] };
+    | { compatible: false; code: ProtocolIncompatibleDiagnostic['code'] }
+    | {
+        compatible: false;
+        code: PlatformIncompatibleAnswer['code'];
+        platformVersion: string;
+        requiredRange: string;
+        minimumVersion?: string;
+    };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -41,8 +59,19 @@ function protocolCheckOf(engines: unknown): CatalogRowProtocolCheck | undefined 
     if (!isRecord(engines)) return undefined;
     try {
         const compat = checkProtocolCompat({ engines: engines as ProtocolHandshakeManifest['engines'] });
-        if (compat.status === 'ok') return { compatible: true };
         if (compat.status === 'incompatible') return { compatible: false, code: compat.diagnostic.code };
+        const unmet = platformUnmetOf(checkPlatformRelease({ engines }));
+        if (unmet) {
+            const { platformVersion, minimumVersion } = unmet;
+            return {
+                compatible: false,
+                code: new PlatformIncompatibleError(unmet).code,
+                platformVersion,
+                requiredRange: unmet.unmet[0]!.requiredRange,
+                ...(minimumVersion !== undefined ? { minimumVersion } : {}),
+            };
+        }
+        if (compat.status === 'ok') return { compatible: true };
     } catch {
         // A range that is no string: the row is served without a verdict.
     }
