@@ -1,5 +1,5 @@
 ---
-"@objectstack/plugin-auth": minor
+"@objectstack/plugin-auth": patch
 ---
 
 Clause-②: yes (widening)
