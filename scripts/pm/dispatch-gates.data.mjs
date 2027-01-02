@@ -228,14 +228,15 @@ export const PATH_LIST_MARKER_KEYS = Object.freeze(['inherited-population', 'sel
  *
  * ## The defect
  *
- * `check:driver-memory-census` counts a `vi.mock` of a frozen driver package as
- * a module binding wherever in the tree it is written, and names no path
- * literal anywhere in its source — so this derivation scored it `undetermined`
+ * `check:driver-memory-census` (retired with its package, #47616) counted a
+ * `vi.mock` of a frozen driver package as a module binding wherever in the tree
+ * it was written, and named no path literal anywhere in its source — so this
+ * derivation scored it `undetermined`
  * for every card and no `--commands` harvest could contain it. A seat derived
  * its family, ran 57 of them with 53 green, and CI's lint job then failed on
  * the one gate the derivation could not offer. The gate was right; what was
  * missing was a way for a seat to be TOLD about it before the push, which is
- * exactly what the whole-tree channel above exists to be. It now declares.
+ * exactly what the whole-tree channel above exists to be. It then declared.
  *
  * ⚠️ Fixing that one gate is not the fix. The question worth answering is
  * "which gates does CI run that no derivation can name", mechanically, so the
@@ -2352,19 +2353,6 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes DateGranularity's VALUE SET (TimeUpdateInterval reuses its options) as the memory driver's time granularity pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
-    matches: 'date-granularity-memory-value-set',
-    gates: [
-      {
-        name: 'pnpm --filter @objectstack/driver-memory exec vitest run src/memory-analytics-time-granularity.test.ts',
-        ciJob: 'Test Core',
-        ciRunner: 'set -- pnpm turbo run test',
-        ciSubset: 'packages/drivers/driver-memory/src/memory-analytics-time-granularity.test.ts',
-        why: "it holds TimeUpdateInterval's options, which are DateGranularity's, equal to the driver's BUCKET_GRANULARITIES, so a granularity added reds it until the memory driver buckets it. Measured: one value added to DateGranularity reds it. ⚠ TimeUpdateInterval respelled to a list of its own moves no row (its declaration reads another enum's options, no literal). It is a driver-memory test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases the spec package to source, but the rest of its closure is read BUILT and a stale dist answers for your edit: build the closure first, pnpm --filter '@objectstack/driver-memory^...' build . Repair by bucketing the granularity in the memory driver",
-      },
-    ],
-  },
-  {
     kind: "changes DateGranularity's VALUE SET (TimeUpdateInterval reuses its options) as the analytics bucket enumeration holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
     matches: 'date-granularity-echo-value-set',
     gates: [
@@ -3213,7 +3201,6 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'invitation-status-client-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InvitationStatus']), throughSpreads: true }),
   'invitation-status-screens-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InvitationStatus']), throughSpreads: true }),
   'data-event-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DataEventType', 'BulkDataEventType']), throughSpreads: true }),
-  'date-granularity-memory-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DateGranularity']), throughSpreads: true }),
   'date-granularity-echo-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DateGranularity']), throughSpreads: true }),
   'hook-capability-token-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['HookBodyCapability']), throughSpreads: true }),
   'metric-type-lint-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationMetricType']), throughSpreads: true }),

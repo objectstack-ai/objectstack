@@ -94,6 +94,12 @@ function proofFor(engine: ObjectQL, object: string, context: ExecutionContext): 
   return driverSupportsShortTransactions(driver) ? undefined : { how: 'plain', driver, driverOptions };
 }
 
+/** [#48270] The driver of `object` and the options of a read that can lock its rows until the open transaction ends; `undefined` where none is open or it cannot. */
+export function openRowLock(engine: ObjectQL, object: string, context: ExecutionContext): Pick<Proof, 'driver' | 'driverOptions'> | undefined {
+  const proof = proofFor(engine, object, context);
+  return proof?.how === 'open' ? proof : undefined;
+}
+
 /**
  * Those of `parents` that seem to store their totals already, with one read per
  * object and 500 parents. A parent with its row needs no more. One without is

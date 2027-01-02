@@ -662,7 +662,7 @@ const maskedModuleBody = memoiseMask((source) => maskSelfTests(maskedComments(so
  * So `#` is masked FIRST now: shell prose never reaches the JS scanner and
  * cannot open a phantom comment. This UNCOVERS the code below such a comment
  * and therefore ADDS hints — 2 on this tree, `node_modules/@objectstack/spec/dist`
- * in `scripts/downstream-smoke.sh` and one site in
+ * in the release smoke of HotCRM, a script removed since, and one site in
  * `.claude/hooks/guard-tree-enum.sh`, both of them real code the follow was
  * blind to. ⛔ The shell hint set is therefore NOT a subset of the JS-masked one
  * any more, and the live sweep in the self-test pins what the additions ARE —
@@ -13338,7 +13338,7 @@ export function pendingChangesetLines(pending, probe = CHANGESET_PROBE_PATH) {
  * reader to look. Every dispatch brief in this lane says "run every family
  * `dispatch-gates` names", and nothing told a dev that the derived list is not
  * a local pre-flight equivalent of CI. A dev who followed the brief exactly
- * passed locally and then went red in CI on `check:driver-memory-census` — a
+ * passed locally and then went red in CI on `check:driver-memory-census` (retired since) — a
  * real defect, caught by a gate no derivation could ever have named. The flag
  * that would have shown it is one nobody was told to pass.
  *

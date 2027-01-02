@@ -100,6 +100,15 @@ export {
 } from './validate-dataset-member-vocabulary.js';
 export type { DatasetMemberVocabularyFinding } from './validate-dataset-member-vocabulary.js';
 
+// [#48237] [#48327] A translated dataset member text the dataset's own schema
+// refuses: a description over its limit, a label that is another member's synonym.
+export {
+  validateDatasetMemberTranslations,
+  DATASET_TRANSLATION_DESCRIPTION_TOO_LONG,
+  DATASET_TRANSLATION_LABEL_IS_SYNONYM,
+} from './validate-dataset-member-translations.js';
+export type { DatasetMemberTranslationFinding } from './validate-dataset-member-translations.js';
+
 // [#46940] A report, widget or chart that groups a balance measure in a way its
 // query is refused for.
 export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';
@@ -727,6 +736,7 @@ export {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
 } from './validate-searchable-fields.js';
 export type {
   SearchableFieldFinding,
@@ -1375,6 +1385,7 @@ export { BODY_UNRUNNABLE_READ } from './validate-body-unrunnable-reads.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
 export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap.js';
+export { HELD_READ_NEEDS_DATABASE, HELD_READ_UNSUPPORTED } from './held-read-support.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1382,6 +1393,8 @@ export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap
 export { SANDBOX_CAPABILITY_GATES, type SandboxCapabilityGate } from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 export { SEED_RECORD_KEY_REPEATED } from './validate-seed-repeated-keys.js';
+export { SEED_NEEDED_ROW_NAMES_SAMPLE } from './validate-seed-needed-links.js';
+export { SEED_NEEDED_OBJECT_NOT_OWN, foreignNeededSeeds, type SeedNeededObjectFinding } from './validate-seed-needed-objects.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
 // the registry and are not exported.

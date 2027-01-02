@@ -340,7 +340,7 @@
       "title": "Create → read → update → delete a record through the console UI",
       "since": "v15",
       "status": "active",
-      "revision": 25,
+      "revision": 26,
       "priority": "P0",
       "surface": "browser",
       "personas": [
@@ -365,7 +365,7 @@
         "click New; fill name with a distinctive value (os-qa-<runid>), status=active, and industry: the create form opens with Industry already on Technology (its option is default:true, examples/app-showcase/src/data/objects/account.object.ts), so pick another value if the run wants the field to carry a choice of its own; leave website empty; submit — the create form's button reads 'Create', not 'Save' (ui/packages/plugin-form: form.create / form.update). After the create the console lands on the NEW RECORD's page, not on the list (ui/packages/app-shell/src/console/AppContent.tsx, the objectstack#2604 save invariant: create takes you to the record), so acceptance[3]'s list read at create needs an explicit navigation back to the list and a reload",
         "capture the create request/response: the account's create form carries its body tables, so the create goes out as one POST /api/v1/batch, one transaction, not as POST /api/v1/data/showcase_account (ui/packages/plugin-form/src/MasterDetailForm.tsx, submitViaBatch; QA runs #41870 and #41871, at ce0c0e20); listen for both and read the account row's write out of the batch. The payload also carries the select defaults of fields the step leaves untouched — sales_region:'amer' (its AMER option is default:true, examples/app-showcase/src/data/objects/account.object.ts) — so expect that key in the body you diff (QA run #24556)",
         "re-read server-side: GET /api/v1/data/showcase_account?$filter=[[\"name\",\"=\",\"os-qa-<runid>\"]] — field-by-field vs the submitted payload",
-        "open the record detail; edit exactly one field, annual_revenue, to a new positive number; submit it: the record page's Edit opens the page's edit state, whose button reads 'Save' (sys_record_edit_save in ui/packages/app-shell/src/views/RecordDetailView.tsx; 'Update', form.update, labels a form opened in a modal or drawer, not this page). Capture the save's write: PATCH /api/v1/data/showcase_account/<id> when the edit state carries the record alone, or one POST /api/v1/batch, one transaction, when it carries the page's body tables too (ui/packages/app-shell/src/views/recordEditState.tsx), so listen for both (QA run #38417, at ff69bcab, watched only the data route and caught no write); re-read the full row via GET /api/v1/data/showcase_account/<id>. annual_revenue is the field because showcase_account has no rule-free TEXT field the later steps can spare: `name` is the key steps[3] and steps[8] filter on, and tax_id, billing_email and churn_reason are each judged by a validation rule (account.object.ts: tax_id_format, billing_email_format, churn_reason_consistency); annual_revenue carries none (its only constraint is the field's min 0). ⛔ Not `hq`: it is a location field (Field.location), whose input takes 'latitude, longitude', and text that is not a coordinate pair clears the stored value while the save still reports success (#32139) — a defect of its own, not this clause's subject",
+        "open the record detail; edit exactly one field, annual_revenue, to a new positive number; submit it: the record page's Edit opens the page's edit state, whose button reads 'Save' (the action named sys_record_edit_save in ui/packages/app-shell/src/views/RecordDetailView.tsx, which is not a test id, so find the button by its label; 'Update', form.update, labels a form opened in a modal or drawer, not this page). Capture the save's write: PATCH /api/v1/data/showcase_account/<id> when the edit state carries the record alone, or one POST /api/v1/batch, one transaction, when it carries the page's body tables too (ui/packages/app-shell/src/views/recordEditState.tsx), so listen for both (QA run #38417, at ff69bcab, watched only the data route and caught no write); re-read the full row via GET /api/v1/data/showcase_account/<id>. annual_revenue is the field because showcase_account has no rule-free TEXT field the later steps can spare: `name` is the key steps[3] and steps[8] filter on, and tax_id, billing_email and churn_reason are each judged by a validation rule (account.object.ts: tax_id_format, billing_email_format, churn_reason_consistency); annual_revenue carries none (its only constraint is the field's min 0). ⛔ Not `hq`: it is a location field (Field.location), whose input takes 'latitude, longitude', and text that is not a coordinate pair clears the stored value while the save still reports success (#32139) — a defect of its own, not this clause's subject",
         "read the record's field-change history on the record page's timeline stream, under its Changes chip (变更). Record page v3 draws no tab named History at any width (#27055). The stream's whole face, with its chips, is the Activity (动态) tab of the record's tab row — Details (详情), one tab per related list in its order (an empty one muted, with no number), Attachments, Approvals (while a request exists), then Activity (动态) last with its count, the tabs that do not fit folded into its 'More N' (更多 N) dropdown (ui/packages/plugin-detail/src/RecordPageColumns.tsx, the tab row; ui/packages/plugin-detail/src/RecordTabRow.tsx; #35595). showcase_account's 'primary' Invoices and Projects tables sit among its details, so its full page never pins the details in a left column (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890): the tab row, 详情 first, at every width. Open the stream from its Activity tab or by ?related=timeline (#27524); the right rail and its 最近动态 card are retired (#35890). The stream can lag the update line until a fresh read (QA run #28545): read the change lines on the Activity tab after a reload. Screenshot first, then read the change lines",
         "clone the record: POST /api/v1/data/showcase_account/<id>/clone (optionally with {overrides:{name:'os-qa-<runid>-clone'}}); capture the 201 result (new id ≠ source, sourceId, record); re-read the clone via GET /api/v1/data/showcase_account/<new id>",
         "RLS probe on clone: as a persona WITHOUT read on the source row (a permission-zoo persona, or a non-owner under owner-RLS), POST the same clone route and capture the refusal — expect 404 RECORD_NOT_FOUND, never a silent duplicate (record blocked(fixture) if no non-reading persona is bound on this boot)",
@@ -586,6 +586,12 @@
           "date": "2026-12-22",
           "change": "acceptance[7].verify: CLONE_DISABLED is read on sys_comment (packages/plugins/plugin-audit/src/objects/sys-comment.object.ts, enable.clone false), most other objects with clone off answering 405 before the clone gate. acceptance[6].verify: the readonly plant is an SQL update on a server driver. QA record #42740 read both. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 26,
+          "date": "2027-01-01",
+          "change": "steps[4]: sys_record_edit_save names an action, not a test id. The QA record of 2026-12-28 (#46613) named it. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -804,7 +810,7 @@
       "title": "List-view capability matrix: filter, search, sort, pagination, saved views, inline edit, export, visualization switcher, bulk/row actions, conditional formatting",
       "since": "v15",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -816,7 +822,7 @@
           "showcase_task with 10 seeded tasks (2 in_progress) and the saved views in examples/app-showcase/src/ui/views/task.view.ts (in_progress/urgent/done, tabular with an array sort, grid with inlineEdit, bulk_actions, legacy_row_actions)",
           "showcase_field_zoo views for conditional formatting + bulk-action gating (examples/app-showcase/src/ui/views/field-zoo.view.ts)",
           "CJK seeds for search recall (account 华宁科技, contact 张伟)",
-          "an EXPORT GRANT for the exporting principal, which no stock set carries: allowExport is opt-in (packages/plugins/plugin-security/src/permission-evaluator.ts#resolveUserExportAllowed, export = read ∧ a set saying allowExport: true), and no stock permission set grants it, the admin wildcard included (#3544). Without it the seeded admin sees no Export control and GET /api/v1/data/showcase_task/export answers 403 EXPORT_NOT_PERMITTED. Provision one before step 6: author a runtime set through the metadata door, POST /api/v1/packages/com.example.showcase/ensure-customization once, then PUT /api/v1/meta/permission/qa_task_export?package=com.example.showcase.custom with {name:'qa_task_export', label, objects:{showcase_task:{allowRead:true, allowExport:true}}} (published; a ?mode=draft save also needs its POST …/publish), then bind it with POST /api/v1/data/sys_user_permission_set {user_id: <admin id>, permission_set: 'qa_task_export'} — the grant names its set by NAME (ADR-0131 D4) — and reload so /me/permissions carries the merged map"
+          "an EXPORT GRANT for the exporting principal, which no stock set carries: allowExport is opt-in (packages/plugins/plugin-security/src/permission-evaluator.ts#resolveUserExportAllowed, export = read ∧ a set saying allowExport: true), and no stock permission set grants it, the admin wildcard included (#3544). Without it the seeded admin sees no Export control and GET /api/v1/data/showcase_task/export answers 403 EXPORT_NOT_PERMITTED. Provision one before step 6: author a runtime set through the metadata door, POST /api/v1/packages/com.example.showcase/ensure-customization once, then PUT /api/v1/meta/permission/qa_task_export?package=com.example.showcase.custom with {name:'qa_task_export', label, objects:{showcase_task:{allowRead:true, allowExport:true}}} (published; a ?mode=draft save also needs its POST …/publish), then bind it with POST /api/v1/data/sys_user_permission_set {user_id: <admin id>, permission_set: 'qa_task_export', valid_until: a future instant, reason: 'QA'} (both terms are required, 400 VALIDATION_FAILED without them, packages/plugins/plugin-security/src/grant-exception-terms.ts) — the grant names its set by NAME (ADR-0131 D4) — and reload so /me/permissions carries the merged map"
         ]
       },
       "variants": [
@@ -835,17 +841,17 @@
       ],
       "steps": [
         "open /_console/apps/com.example.showcase/showcase_task and screenshot the default All Tasks grid",
-        "switch to the in_progress saved view; capture the data request — expect `filter` carrying the stored rule as an ObjectQL AST ([[\"status\",\"equals\",\"in_progress\"]]) and a 200; the count bar must read 2. The console spells its list params WITHOUT a `$` — filter, top, skip, search, sort — the same AST under the bare name, so a literal grep for $filter finds nothing",
+        "switch to the in_progress saved view; capture the data request — expect `filter` carrying the stored rule as an ObjectQL AST ([[\"status\",\"equals\",\"in_progress\"]]) and a 200; the count bar must read 2. The console spells its list params WITHOUT a `$` — filter, top, skip, search, sort — the same AST under the bare name, so a literal grep for $filter finds nothing. The read is POST /api/v1/data/showcase_task/query with the same `filter` in its body, and the sort as nodes, whenever the grid draws fields of a related record (the task views draw project and assignee) or the query passes 6000 characters; otherwise it is a GET with them in the address (ui/packages/data-objectstack/src/find-request.ts). Read whichever went out",
         "quick-search 'huaning' on Accounts (or '张' on Contacts); capture the `search` request and the hits (pinyin + CJK recall, ADR-0061)",
-        "open the tabular saved view (sort [{field: 'estimate_hours', order: 'desc'}] — the array form: #17053 retired the bare string clause 'estimate_hours desc' platform-wide, so the objectui#2601 string-crash fixture no longer exists on stock); confirm it renders and the request carries the sort as sort=-estimate_hours",
+        "open the tabular saved view (sort [{field: 'estimate_hours', order: 'desc'}] — the array form: #17053 retired the bare string clause 'estimate_hours desc' platform-wide, so the objectui#2601 string-crash fixture no longer exists on stock); confirm it renders and the request carries the sort: sort=-estimate_hours on a GET, sort [{field: 'estimate_hours', order: 'desc'}] in a POST /query body",
         "load a list past its first window. No stock list holds more rows than the 50-row window (the largest seeded task and contact lists are under it), so stage one first: POST /api/v1/data/showcase_inquiry/createMany with a bare JSON array of 55 rows (name + email + message each — showcase_inquiry requires `message` too, and a name + email body answers 400 \"Message is required\", QA run #24616). A list view that declares no `pagination` (the stock Inquiries list) draws NO pager since #35554: it loads as it scrolls, so scroll the Inquiries list to its end and capture `top`/`skip` on every data request (top=50, then top=50&skip=50); the count beside the view name reads the server total. Then page a view that DECLARES `pagination` (stage one: PUT a view with pagination: {pageSize: 50} on showcase_inquiry) past page 1 and capture the same; confirm no unpaged full fetch on either",
         "in the grid saved view (inlineEdit: true), edit one cell in place; save; capture the PATCH; re-read the row via API",
         "on in_progress, with the export grant from fixtures.requires[3] bound, open 「导入 / 导出」 (Import / Export) at the view bar's end — it lists one entry per declared format ('Export as CSV / XLSX / JSON'); where the bar is narrow its entries fold into ⋮ — and export each declared format (csv, xlsx, json); then open the 视图设置 (View settings) popover beside the view name and read that it holds no Export (objectstack#46212; on a phone, and on the object's data page, the popover is where Export stands); capture the requests and files. Without the grant a reader who may edit permission sets sees Export disabled in 「导入 / 导出」, with the reason and a link to the permission sets, anyone else sees no Export entry, and the route answers 403 EXPORT_NOT_PERMITTED — the opt-in working as designed, not a fail of the export variant",
         "open the visualization switcher on All Tasks; enumerate the offered types; switch through each",
         "on bulk_actions, select rows that are NOT done and run showcase_mark_done (per-record) — its visible gate, has(record.done) && record.done != true, judges each selected row, so a done row in the selection drops Mark Done from the selection actions the floating selection bar shows (since #35678 one bar floats at the bottom centre of the list and the view bar does not change on selection; over three actions the rest are under 「更多」), or, over a mixed selection, the confirm reports the done rows not eligible and skipped (QA run #27438); either way the dispatch count stops matching the selection — and showcase_recalc_selection (aggregate — ONE dispatch: an api-type action, which the console sends through the action door, POST /api/v1/actions/showcase_task/showcase_recalc_selection with body {params:{_selectedIds:[…]}}; the server forwards those params flat to the action's own target /api/v1/apps/showcase/recalc in-process, buildApiActionRequest in packages/runtime/src/action-execution.ts, so the browser's network log shows the door request and no /recalc request); on legacy_row_actions right-click a row (a desktop list row draws no menu button) and confirm both named row actions resolve to live menu entries",
         "on Field Zoo, confirm the conditionalFormatting row highlight applies to Specimen — Full (f_lookup set) and not Specimen — Minimal",
-        "at 1280×800 on a zh-CN session, read the list frame on All Tasks, then on its kanban view: a 44px page bar with the object's icon and name (objectstack#36113), ended by the shell's button group where it is on; under it a 40px view bar with ONE switcher trigger reading type icon → view name → record count → caret, and 「视图设置」 on the left, and the search icon, 「导入 / 导出」 (import and each export format), 「+ 新建任务」 and ⋮ (description, favorite) last on the right; under it a 40px condition row that is always drawn — dashed 「排序」 and 「筛选」 while no condition is set, one 「按 X 排序」 chip (with +N) and the filter chips once set — so the table's header does not move when a condition is set or reset; on the grid a 36px header and 36px rows (objectstack#36048), the header labels at 12px and the cells and bar buttons at 14px (objectstack#36047's two-tier type scale); and, on a view whose columns declare a `summary`, each total under its own column with 「计数 N」 leftmost and no doubled colon. The kanban view draws the same three rows (objectstack#35548, objectstack#36113; the count beside the view name returns, after objectstack#34603 removed it)",
-        "at 1280×800 with the sidebar open, read the left edges of the list page on All Tasks (a list whose columns fit) and on a list that scrolls sideways (stage one by showing every field of showcase_task through 视图设置 → 添加列): the page bar's object icon, the view switcher's icon, the header's select-all box, each row's checkbox and the footer's record count each start 16px from the main area's left; the selection column is 40px on both lists and stays 40px, pinned at the left, after scrolling to the far right and back; no row shows a number and each row's checkbox shows without a hover; the view bar's last control, ⋮, ends its icon 16px from the right; at 375 wide no leading item sits closer than 12px to the left (objectstack#35663)"
+        "at 1280×800 on a zh-CN session, read the list frame on All Tasks, then on its kanban view: a 48px page bar with the object's icon and name (objectstack#36113), ended by the shell's button group where it is on; under it a 40px view bar with ONE switcher trigger reading type icon → view name → record count → caret, and 「视图设置」 on the left, and the search icon, 「导入 / 导出」 (import and each export format), the toolbar's actions with their one ⋯ menu, which also holds the page's own entries (description, favorite), and 「+ 新建任务」 last on the right (a list with no toolbar action draws 「+ 新建」 and then a ⋮ of its own, last; ui/packages/app-shell/src/views/objectViewPageHeader.tsx); under it a 40px condition row that is always drawn — dashed 「排序」 and 「筛选」 while no condition is set, one 「按 X 排序」 chip (with +N) and the filter chips once set — so the table's header does not move when a condition is set or reset; on the grid a 36px header and 36px rows (objectstack#36048), the header labels at 12px and the cells and bar buttons at 14px (objectstack#36047's two-tier type scale); and, on a view whose columns declare a `summary`, each total under its own column with 「计数 N」 leftmost and no doubled colon. The kanban view draws the same three rows (objectstack#35548, objectstack#36113; the count beside the view name returns, after objectstack#34603 removed it)",
+        "at 1280×800 with the sidebar open, read the left edges of the list page on All Tasks (a list whose columns fit) and on a list that scrolls sideways (stage one by showing every field of showcase_task through 视图设置 → 添加列): the page bar's object icon, the view switcher's icon, the header's select-all box, each row's checkbox and the footer's record count each start 16px from the main area's left; the selection column is 40px on both lists and stays 40px, pinned at the left, after scrolling to the far right and back; no row shows a number and each row's checkbox shows without a hover; the view bar's last control (「+ 新建任务」 on All Tasks) ends 16px from the right; at 375 wide no leading item sits closer than 12px to the left (objectstack#35663)"
       ],
       "acceptance": [
         {
@@ -855,9 +861,9 @@
           "evidence": "per-variant trace/screenshot set"
         },
         {
-          "clause": "a saved view's stored filter reaches the `filter` param as an ObjectQL AST, the server answers 200, and the filtered count is server-computed (2 of 10 for in_progress)",
+          "clause": "a saved view's stored filter reaches the request's `filter` as an ObjectQL AST, the server answers 200, and the filtered count is server-computed (2 of 10 for in_progress)",
           "oracle": "network",
-          "verify": "captured GET /api/v1/data/showcase_task?...filter=[[\"status\",\"equals\",\"in_progress\"]] → 200; count bar matches the response total",
+          "verify": "captured POST /api/v1/data/showcase_task/query with filter [[\"status\",\"equals\",\"in_progress\"]] in its body, or the GET with the same filter in its address (steps[1]) → 200; count bar matches the response total",
           "evidence": "request/response trace + screenshot"
         },
         {
@@ -873,9 +879,9 @@
           "evidence": "the request URLs + the id-union check"
         },
         {
-          "clause": "the tabular view's array sort ([{field: 'estimate_hours', order: 'desc'}]) renders without error and reaches the request as sort=-estimate_hours, and the rows come back server-ordered",
+          "clause": "the tabular view's array sort ([{field: 'estimate_hours', order: 'desc'}]) renders without error and reaches the request as a descending sort on estimate_hours, and the rows come back server-ordered",
           "oracle": "network",
-          "verify": "the tabular view request succeeds and carries sort=-estimate_hours (the adapter's `-field` spelling of a descending order, ui/packages/data-objectstack/src/index.ts); response row order is by estimate_hours descending",
+          "verify": "the tabular view request succeeds and carries it as the sort node of steps[3] in a POST /query body, or as sort=-estimate_hours on a GET (ui/packages/data-objectstack/src/find-request.ts#sortNodes); response row order is by estimate_hours descending",
           "evidence": "trace + first-page rows"
         },
         {
@@ -909,9 +915,9 @@
           "evidence": "menu screenshot + dispatch traces"
         },
         {
-          "clause": "the list frame holds its geometry: page bar 44 (the object's icon and name), view bar 40, condition row 40 and always drawn (the header's top does not move when a condition is set or reset), header 36, rows 36, 12px on the header labels and 14px on the cells and the bar buttons (objectstack#36047's two tiers: body 14, labels and section headings 12), the table header's top at 124px and the first data row's top at 160px (an app draws no top bar from 768px up, #36112), the switcher read type icon → name → count → caret, every column total on its column's own alignment (±1px: right edge on right edge, or left on left for a left-aligned column), no doubled colon in the summary row, and the kanban view under the same three rows (a notice line of its own may stand above the view bar)",
+          "clause": "the list frame holds its geometry: page bar 48 (the object's icon and name), view bar 40, condition row 40 and always drawn (the header's top does not move when a condition is set or reset), header 36, rows 36, 12px on the header labels and 14px on the cells and the bar buttons (objectstack#36047's two tiers: body 14, labels and section headings 12), the table header's top at 128px and the first data row's top at 164px (an app draws no top bar from 768px up, #36112), the switcher read type icon → name → count → caret, every column total on its column's own alignment (±1px: right edge on right edge, or left on left for a left-aligned column), no doubled colon in the summary row, and the kanban view under the same three rows (a notice line of its own may stand above the view bar)",
           "oracle": "dom",
-          "verify": "read getBoundingClientRect and the computed font size of each part at 1280×800 zh-CN (the geometry, order and font-size halves are pinned by ui/e2e/list-frame-geometry-35548.spec.ts over the real class strings compiled onto a transcribed element tree, not the live page: that tree still carries a 48px bar on top, so its 172 and 212 are this clause's 124 and 160 plus the bar, so the live reading is still driven by hand; the kanban half by ui/packages/plugin-list/src/__tests__/ListView.viewBarLeading-35548.test.tsx); the summary half needs a view whose columns declare `summary`, which task.view.ts does not, so stage one in the showcase's customization pair as negative[0] does",
+          "verify": "read getBoundingClientRect and the computed font size of each part at 1280×800 zh-CN (the geometry, order and font-size halves are pinned by ui/e2e/list-frame-geometry-35548.spec.ts over the real class strings compiled onto a transcribed element tree, not the live page: that tree still carries a 48px bar on top, so its tops are not this clause's, and the live reading is still driven by hand; the kanban half by ui/packages/plugin-list/src/__tests__/ListView.viewBarLeading-35548.test.tsx); the summary half needs a view whose columns declare `summary`, which task.view.ts does not, so stage one in the showcase's customization pair as negative[0] does",
           "evidence": "light and dark screenshots of the grid and the kanban, plus the measured heights"
         },
         {
@@ -1020,7 +1026,13 @@
         { "revision": 15, "date": "2026-11-21", "change": "steps[6], [10], [11] and the clauses acceptance[10] and acceptance[11] follow #36113: the list page draws three rows again. A 44px page bar holds the object's icon and name (ended by the shell's button group where it is on); the view bar leads with the switcher and ends with search, 「导入 / 导出」, 「+ 新建{对象}」 and ⋮. Export is offered in 「导入 / 导出」 as well as the 视图设置 footer, so steps[6] reads two doors. The frame clause reads page bar 44, the table header at 172 and the first row at or above 212 where it read 'no page bar' and 168, and header 36 / rows 36 where it read 32 / 33 (#36048, which the clause had not caught up with); the kanban view sits under the same three rows. The left-edge clause's first items are the page bar's object icon and the view switcher's icon, where it read the view bar's object icon", "ref": "#36113" },
         { "revision": 16, "date": "2026-11-24", "change": "steps[6] and the clause acceptance[10] follow #36047's two-tier type scale (closed 2026-11-21 on the maintainer's 「同意」: body 14, labels and section headings 12): the header labels read 12px and the cells and bar buttons 14px, where the clause read 13px on all three (milestone acceptance #37020 read 12 and 14 live on main 305fe60e; set by ui/packages/plugin-grid/src/ObjectGrid.tsx's header text-xs and ui/packages/plugin-list/src/listToolbarRow.ts's text-sm trigger). acceptance[10]'s verify now says the e2e pin compiles the real classes onto a transcribed element tree, not the live page. No header or row height in the item still reads 32 / 33 outside revision 15's history row", "ref": "#37035" },
         { "revision": 17, "date": "2026-12-22", "change": "acceptance[10]: from 768 px up an app draws no top bar (#36112, ui/packages/app-shell/src/layout/ConsoleLayout.tsx showHeader), so the table header's top is 124 px and the first row's 160, where the clause added the 48 px bar and read 172 and 212. The kanban half allows the notice line it may draw above the view bar. fixtures.requires[3]: the export set is a new name and needs a package. negative[1]: A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). steps[8] and acceptance[9]: a list row's menu opens by right-click. QA record #42800 read it; its a10 failure, a view name 0 px wide at 1280 px, is a product defect (#42808) and the clause keeps it. Not re-run", "ref": "#42853" },
-        { "revision": 18, "date": "2026-12-27", "change": "steps[6] and acceptance[6].verify follow #46212: on the object list page, from the sm breakpoint up, Export stands only in 「导入 / 导出」 at the view bar's end, and the 视图设置 popover repeats none of it (ui/packages/plugin-list/src/ListView.tsx hostDrawsExport). steps[6] also says what a reader without the grant sees since #44901. Not re-run", "ref": "#46212" }
+        { "revision": 18, "date": "2026-12-27", "change": "steps[6] and acceptance[6].verify follow #46212: on the object list page, from the sm breakpoint up, Export stands only in 「导入 / 导出」 at the view bar's end, and the 视图设置 popover repeats none of it (ui/packages/plugin-list/src/ListView.tsx hostDrawsExport). steps[6] also says what a reader without the grant sees since #44901. Not re-run", "ref": "#46212" },
+        {
+          "revision": 19,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[3], steps[1], [3], [10], [11], acceptance[1], [4] and [10]: a list read goes out as POST /query when the grid draws fields of a related record (ui/packages/data-objectstack/src/find-request.ts), the page bar is 48 px (PAGE_BAR_HEIGHT), so the header's top is 128 and the first row's 164, and on a list with toolbar actions the one ⋯ menu stands before New. A direct grant needs valid_until and a reason. The filter, the order and the geometry are asked for as exactly as before. The QA record of 2026-12-28 (#46613) named it. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -2117,7 +2129,7 @@
       "title": "Action params render their real widgets, and the param contract is enforced at dispatch",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2152,7 +2164,7 @@
       ],
       "acceptance": [
         {
-          "clause": "PER-VARIANT: each declared param renders its real widget (date→the date-picker widget (a text input showing the locale's date pattern, MM/DD/YYYY in an en-US session, plus its date-picker-trigger button; not input[type=date]), color→color input, richtext→RichTextField, whose editing surface is a textarea (its 'Enter text…' placeholder, fields.richText.placeholder) — a DOM reader sees a textarea, which is correct, select→picker, lookup→record picker, file/image→input[type=file], autonumber→read-only server-assigned) — recorded per variant in the table",
+          "clause": "PER-VARIANT: each declared param renders its real widget (date→the date-picker widget (a text input showing the locale's date pattern, MM/DD/YYYY in an en-US session, plus its date-picker-trigger button; not input[type=date]), color→color input, richtext→RichTextField, whose editing surface is a contenteditable editor with a toolbar (ui/packages/fields/src/widgets/rich-text-editor/RichTextEditor.tsx; a textarea shows only until that editor has loaded, or where it cannot load), select→picker, lookup→record picker, file/image→input[type=file], autonumber→read-only server-assigned) — recorded per variant in the table",
           "oracle": "dom",
           "verify": "after the screenshot confirms render, match each control against the declared param type; every variant row carries its own observed control",
           "evidence": "screenshot + the 10-row param→control table"
@@ -2230,6 +2242,12 @@
           "date": "2026-10-31",
           "change": "acceptance[0]'s clause names the date and richtext widgets as the console draws them. From QA run #27438 (W3-C2b, at c4c515ad; wave anchor #27377, wave-3 accuracy slice S1). An action param renders through the field widget registry (ActionParamDialog, getLazyFieldWidget): date → DatePickerField, a text input with the locale's date pattern and a date-picker-trigger button, not input[type=date]; richtext → RichTextField, whose editing surface is a textarea with its 'Enter text…' placeholder. The run read both as working; the old 'date input' and 'editor' wording invited a false FAIL. Read at base a0f865491d: ui/packages/fields/src/index.tsx (the lazy widget map), DatePickerField.tsx, RichTextField.tsx. No other variant changed",
           "ref": "#27438"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-01",
+          "change": "acceptance[0].clause: the rich-text param draws the formatted editor, not a textarea. The QA record of 2026-12-28 (#46613) named it. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3205,7 +3223,7 @@
       "title": "User-built FilterBuilder/SortBuilder toolbar merges with the view filter, restores across nav, and reproduces rows from the URL",
       "since": "v16",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3225,7 +3243,7 @@
       "steps": [
         "sign in as admin; open showcase_task and switch to the in_progress saved view (stored filter status=in_progress); screenshot",
         "open Filter in the condition row under the view bar (since objectstack#35878 the bar has no Filter or Sort button: the row is always there, with a dashed 「Filter」 button while no filter of the reader's own is set and a 「+」 after the filter chips once one is, both data-testid condition-add-filter; Sort is the row's first control, the dashed 「Sort」 button or, once sorted, the one sort chip 「Sorted by X +N」, data-testid condition-sort, ui/packages/plugin-list/src/conditions/ListConditionControls.tsx). Since objectstack#35549 / #35550 each opens the shared field list (the fields the view shows first, a search box, a type icon per row): Filter → a field → its values applies at once, with no Apply, and each condition shows as a chip in the condition row under the view bar; Sort → the direction on top → a field adds a level, the sort chip before the filter chips counting it as 「+N」. The full builders are one click further, behind the field list's footer: 「Advanced filter」 opens the FilterBuilder (no 「Where」 label any more) and 「All sort levels」 the SortBuilder. Add 2 conditions that leave at least TWO rows, so the sort clause has an order to read — on the stock seed priority = high AND estimate_hours > 4 leaves ONE row on in_progress, a single-datapoint for acceptance[1] (QA run #24616): check the count first and pick a pair that keeps ≥ 2; open the SortBuilder and add a sort (due_date desc); type a term into the list's quick search that keeps rows (acceptance[2] reads it back; QA run #29890 used 'pipeline'); capture the data request",
-        "assert the request's `filter` param is the MERGE of the view's stored rule AND the two toolbar conditions (buildEffectiveFilter/mergeFilterNodes), and `sort` carries the toolbar sort (e.g. sort=-due_date) — the console spells its list params without a `$`; the returned rows satisfy view-filter AND toolbar conditions",
+        "assert the request's `filter` (in the body of POST /api/v1/data/showcase_task/query, which a grid that draws fields of a related record sends, or in a GET's address; ui/packages/data-objectstack/src/find-request.ts) is the MERGE of the view's stored rule AND the two toolbar conditions (buildEffectiveFilter/mergeFilterNodes), and `sort` carries the toolbar sort (sort=-due_date on a GET, the node {field: 'due_date', order: 'desc'} in a body) — the console spells its list params without a `$`; the returned rows satisfy view-filter AND toolbar conditions",
         "navigate away via an in-app nav link to another object (the link carries no query string, so the URL state is dropped), then navigate back to showcase_task in_progress through the Tasks nav entry and the view switcher (it lands on /view/showcase_task.in_progress). ⛔ Not the sidebar's 'In-Progress Tasks' Data Slices link: it opens /showcase_task/data?filter[status]=in_progress, a different surface from the saved view; screenshot; confirm the list opens as the view declares it: no toolbar filter chip, the view's own sort, an empty search, and no 「Reset」 or save button at the condition row's end (objectstack#35955: opening another object drops the draft). Then build the two conditions, the sort and the search again, open a record from the list and come back with the browser's Back: confirm the conditions, the sort and the search are all still there, with 「Reset」 and the save button (「Update view」, or 「Save as my view」 where the reader may not change this view) at the condition row's end",
         "read where the toolbar filter and sort are kept: nowhere durable. Since objectstack#35955 they are the list's DRAFT, held in this tab's memory (ui/packages/app-shell/src/views/listDraftStore.ts): no sys_user_preference row is written — no Console writes a ui.list.<object> row any more (GET /api/v1/data/sys_user_preference shows no ui.list.showcase_task row changed) — and localStorage gains no filter, sort or search: the one list key it holds for the reader is list-layout:<userId>:showcase_task, which carries only the column widths, the row height and the tab order (ui/packages/app-shell/src/views/listLayoutStore.ts). Reload the page: the list opens as the view declares it",
         "sign out through the account menu (the avatar menu's Log out, user.logout in ui/packages/app-shell/src/layout/AppHeader.tsx; never by clearing storage). That Log out itself removes the signed-out user's list-layout:* keys (and any list-state:* or list-filters:* key an earlier Console left) from localStorage (purgeSignedOutUserClientState, ui/packages/auth/src/ActiveOrganizationStorage.ts, run by AuthProvider's sign-out), so the first account's keys are gone by the time the second signs in; the clause holds by that wipe AND because no filter is stored anywhere. Sign in as the SECOND account; open the same object+view; confirm the first account's cached toolbar filter does NOT appear",
@@ -3237,11 +3255,11 @@
         {
           "clause": "the FilterBuilder toolbar conditions MERGE with the view's stored filter — the data request's `filter` param (the console's `$`-less spelling) carries BOTH the view rule AND the user conditions (buildEffectiveFilter over baseFilter + userFilter + normalized per-field conditions), never a replacement that drops the view filter",
           "oracle": "network",
-          "verify": "captured GET /api/v1/data/showcase_task with `filter` containing the view's status=in_progress node AND the two toolbar conditions merged (objectui plugin-list/src/ListView.tsx buildEffectiveFilter → mergeFilterNodes); rows returned satisfy every clause",
+          "verify": "captured list read of showcase_task (POST /query body or GET address, steps[2]) with `filter` containing the view's status=in_progress node AND the two toolbar conditions merged (objectui plugin-list/src/ListView.tsx buildEffectiveFilter → mergeFilterNodes); rows returned satisfy every clause",
           "evidence": "the request URL + first-page rows"
         },
         {
-          "clause": "the SortBuilder sort reaches the request as `sort` (e.g. sort=-due_date; the console's spelling, not $orderby) and the rows come back server-ordered (client re-sorting is not the oracle)",
+          "clause": "the SortBuilder sort reaches the request as `sort` (sort=-due_date on a GET, a sort node in a POST /query body; never $orderby) and the rows come back server-ordered (client re-sorting is not the oracle)",
           "oracle": "network",
           "verify": "the request carries `sort` for the toolbar sort field/direction; response row order matches over at least two rows (steps[1])",
           "evidence": "the request URL + row order"
@@ -3396,6 +3414,12 @@
           "date": "2026-12-26",
           "change": "steps[8] and acceptance[5]: a shared view an installed app brought is changed in design mode for everyone, stored in that app's customization package; it was refused there before. Not re-run as a whole; the installed view's save was driven on the showcase in Chinese",
           "ref": "#45521"
+        },
+        {
+          "revision": 18,
+          "date": "2027-01-01",
+          "change": "steps[2], acceptance[0].verify and acceptance[1].clause: a changed list read on the task grid is POST /query with the filter and the sort in its body, not a GET (ui/packages/data-objectstack/src/find-request.ts). The QA record of 2026-12-28 (#46615) named it. What must be merged and ordered is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3404,7 +3428,7 @@
       "title": "A list's cells are selected as a rectangle, copied to a spreadsheet, pasted into and cleared: a block goes in by position, what cannot be written is marked and said once, a record changed by someone else is not overwritten, and one Undo takes the paste back",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3424,7 +3448,7 @@
         "press on the first row's End Date and drag to the fifth row's; read the selection. Then click one cell, Shift+click a cell two rows down and one column over, and press Shift+ArrowUp once",
         "copy one End Date cell, drag over the five End Date cells and paste; read the message, the requests and the cells; reload and read the cells again",
         "press Ctrl/Cmd+Z on a cell; GET the five records",
-        "put on the clipboard, as a spreadsheet writes it, three lines of Budget, End Date and Total Estimate (h) separated by tabs, with a word in the second line's Budget; click the first row's Budget and paste; read the message and the marked cell; press View",
+        "put on the clipboard, as a spreadsheet writes it, three lines of five columns separated by tabs, in the grid's own order: Budget, Budget Remaining, Tasks, Total Estimate (h), End Date, with a word in the second line's Budget; click the first row's Budget and paste; read the message and the marked cell; press View",
         "select three rows by three columns, copy, and paste into a spreadsheet or read the clipboard's text",
         "load the list, then PATCH the second record's Budget through the API; paste three amounts down Budget; GET the records",
         "paste one status label on three Status cells whose moves differ in being allowed; read the dialog; Cancel; paste again and confirm",
@@ -3454,7 +3478,7 @@
         {
           "clause": "a block goes in by position; a cell that cannot take its value keeps the one it has and is marked, a read-only column is named, and the rest is written",
           "oracle": "api",
-          "verify": "in steps[4] the first and third records hold the pasted Budget and End Date, the second its pasted End Date and its old Budget; the one message says how many records changed and how many cells did not, gives the reason in words with no error code, and names Total Estimate (h) as read-only; data-slot cell-range-mark is on the second Budget alone and View selects that cell, which says the reason",
+          "verify": "in steps[4] the first and third records hold the pasted Budget and End Date, the second its pasted End Date and its old Budget; the one message says how many records changed and how many cells did not, gives the reason in words with no error code, and names Budget Remaining, Tasks and Total Estimate (h) as read-only; data-slot cell-range-mark is on the second Budget alone and View selects that cell, which says the reason",
           "evidence": "the message screenshot and the three GETs"
         },
         {
@@ -3522,6 +3546,12 @@
           "date": "2026-12-25",
           "change": "initial: range select, copy, paste, clear and undo in lists (#45404), written from the running showcase at the PR's head; not run by the checklist runner",
           "ref": "#45404"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-01",
+          "change": "steps[4] and acceptance[3].verify: the columns between Budget and End Date are Budget Remaining, Tasks and Total Estimate, so a block by position needs all five, and the message names three read-only columns. The QA record of 2026-12-28 (#46613) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3530,7 +3560,7 @@
       "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Filter by this column, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
       "since": "v18.7",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -3585,7 +3615,7 @@
         {
           "clause": "a header that does not sort opens a menu with no sort entry, and Hide column takes the column off the grid without changing the sort",
           "oracle": "dom",
-          "verify": "in steps[6] the Project menu holds two role=menuitem, Filter by this column and Hide column, and no Sort ascending or Sort descending; after Hide column the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
+          "verify": "in steps[6] the Project menu holds Filter by this column and Hide column, beside the move entries and, for who may edit fields, Edit field, and holds no Sort ascending or Sort descending; after Hide column the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
           "evidence": "the menu screenshot and the header row after the hide"
         },
         {
@@ -3651,6 +3681,12 @@
           "date": "2026-12-24",
           "change": "the menu has Filter by this column between the sort entries and Hide column (#43834). title, fixtures.requires[3], acceptance[0].verify and acceptance[4] name it: a header that does not sort holds two entries, not Hide column alone. steps[9] and the new acceptance[5] drive the entry; the clauses after it move down one place. Read from source, not re-run",
           "ref": "#45093"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "acceptance[4].verify: the column menu also has Move left, Move right and Edit field (ui/packages/components/src/renderers/complex/data-table.tsx), so the count of two was behind. The QA record of 2026-12-28 (#46615) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3659,7 +3695,7 @@
       "title": "A record page's related tab opens the list page's column-header menu (Sort ascending, Sort descending, Hide column): a pick keeps every level of the tab's sort, 「Discard」 puts the tab back, and the tab has no Save",
       "since": "v19",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -3693,7 +3729,7 @@
         {
           "clause": "a click on a column header of the tab opens the column menu below it and changes no sort; a second click on the same header shuts it, as on the list page (objectstack#35892 hands the tab the list page's grid with its header menu)",
           "oracle": "network",
-          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending and Hide column, the header carries aria-expanded=true, and no showcase_contact data request carries a `sort` different from the one steps[0] noted; after the second click the menu is gone",
+          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending and Hide column (Move left and Move right stand beside them), the header carries aria-expanded=true, and no showcase_contact data request carries a `sort` different from the one steps[0] noted; after the second click the menu is gone",
           "evidence": "the menu screenshot and the network log around the click"
         },
         {
@@ -3784,6 +3820,12 @@
           "date": "2026-12-20",
           "change": "fixtures.requires[1] reads a list with no declared columns off the parent's relatedLists entry: @objectstack/spec 19.1.0 retires the lookup's relatedListColumns (#41415; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-related-list-columns-to-parent in packages/spec/src/conversions/registry.ts). The Contacts tab draws the same columns as before. No other clause changed",
           "ref": "#41415"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "acceptance[0].verify: the menu also has Move left and Move right. The QA record of 2026-12-28 (#46613) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3905,7 +3947,7 @@
       "title": "Concurrent edits collide loudly (OCC 409 + conflict dialog), never silent last-write-wins; inline two-surface edit is ONE atomic OCC-guarded save",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3914,7 +3956,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "TWO writable objects whose rows carry an updated_at OCC token, one whose edit form carries child rows (showcase_invoice: it saves through POST /api/v1/batch) and one whose form carries none (showcase_task: it saves through PATCH); drive every clause on both, because the two save paths guard the version separately and one passing says nothing of the other (QA record #42727); drive showcase_task also on the third save path, the named form page /_console/forms/showcase_task.form?recordId=ID (a task row's Quick Edit and Edit in Tabs open the same page), which sends its own PATCH (ui/apps/console/src/components/FormPage.tsx) — the form reads updated_at and sends it as If-Match (objectui plugin-form/src/occSave.tsx; framework packages/metadata-protocol/src/protocol.ts updateData If-Match handling)",
+          "TWO writable objects whose rows carry an updated_at OCC token, one whose edit form carries child rows (showcase_invoice: it saves through POST /api/v1/batch) and one whose form carries none (showcase_task: it saves through PATCH); drive every clause on both, because the two save paths guard the version separately and one passing says nothing of the other (QA record #42727); drive a third save path on each: for showcase_invoice the record page's own edit state (Edit on the page, not the modal form), which saves the record and its lines through POST /api/v1/batch with the version of the record and of each changed or removed line (ui/packages/app-shell/src/views/recordEditState.tsx); for showcase_task the named form page /_console/forms/showcase_task.form?recordId=ID (a task row's Quick Edit and Edit in Tabs open the same page), which sends its own PATCH (ui/apps/console/src/components/FormPage.tsx) — the form reads updated_at and sends it as If-Match (objectui plugin-form/src/occSave.tsx; framework packages/metadata-protocol/src/protocol.ts updateData If-Match handling)",
           "a record with both a details-body field and a header-highlight field for the two-surface inline-edit fold-in (RecordDetailView highlight fields)"
         ],
         "knownGaps": [
@@ -3925,11 +3967,12 @@
         "open the SAME record's detail in session A and session B (both hold the same updated_at)",
         "in A: edit one field, Save; capture the PATCH carrying If-Match: <updated_at> → 200; the record's updated_at advances",
         "in B (still holding the STALE updated_at): edit the same field, Save; capture the response",
-        "assert B receives 409 CONCURRENT_UPDATE and the conflict dialog appears — on the modal edit form and on the named form page it is occSave's 'Save conflict' dialog offering Keep editing / Overwrite; on an inline edit it is the ConcurrentUpdateDialog offering 'Reload latest' / 'Overwrite anyway' / Cancel (detail.concurrentUpdateReload / concurrentUpdateOverwrite, ui/packages/i18n/src/locales/en.ts) — NOT a silent overwrite, NOT a bare error",
+        "assert B receives 409 CONCURRENT_UPDATE and the conflict dialog appears — on the modal edit form, on the record page's edit state and on the named form page it is occSave's 'Save conflict' dialog offering Keep editing / Overwrite; on an inline edit it is the ConcurrentUpdateDialog offering 'Reload latest' / 'Overwrite anyway' / Cancel (detail.concurrentUpdateReload / concurrentUpdateOverwrite, ui/packages/i18n/src/locales/en.ts) — NOT a silent overwrite, NOT a bare error",
         "Reload lives on the INLINE-edit ConcurrentUpdateDialog (objectui plugin-detail), not on the modal form's dialog: drive this leg as an inline stale save — in B double-click the field on the record page, let A's write land, Save → 409 → choose 'Reload latest'; the page refetches and shows A's value, and B sends no further write",
         "in B re-edit and choose 'Overwrite anyway' on the inline dialog (Overwrite on the modal form's) → the retry re-keys ifMatch to the version the 409 reported → 200; re-read shows exactly one winner (B's value)",
         "INLINE two-surface (§E1): on the detail, enter the shared inline-edit session; edit one details-BODY field AND one header-HIGHLIGHT field; confirm ONE Save bar; Save; capture the single PATCH and its keys + headers",
-        "stale-ifMatch inline path: repeat the inline save holding a stale updated_at (a concurrent write landed between) and capture the outcome"
+        "stale-ifMatch inline path: repeat the inline save holding a stale updated_at (a concurrent write landed between) and capture the outcome",
+        "SAME MOMENT: read one record once, then send two writes that both carry that version together (one Promise.all, each with its own text in the same field), and re-read the record. Twenty rounds or more through PATCH with If-Match on showcase_task, and as many through POST /api/v1/batch with expectedVersion on showcase_invoice. On a Postgres run this is the leg that matters: an in-memory or SQLite boot takes the writes one after the other"
       ],
       "acceptance": [
         {
@@ -3939,7 +3982,7 @@
           "evidence": "B's 409 response + the intact re-read"
         },
         {
-          "clause": "the conflict surfaces a conflict DIALOG offering a structured choice — Keep editing / Overwrite on the modal edit form and on the named form page (occSave), 'Reload latest' / 'Overwrite anyway' on an inline edit (ConcurrentUpdateDialog) — not a silent overwrite and not a raw stack trace",
+          "clause": "the conflict surfaces a conflict DIALOG offering a structured choice — Keep editing / Overwrite on the modal edit form, on the record page's edit state and on the named form page (occSave), 'Reload latest' / 'Overwrite anyway' on an inline edit (ConcurrentUpdateDialog) — not a silent overwrite and not a raw stack trace",
           "oracle": "dom",
           "verify": "after screenshot, the ConcurrentUpdateDialog (plugin-detail) / occSave conflict dialog (plugin-form) renders with the racer's version and the two actions",
           "evidence": "the conflict-dialog screenshot"
@@ -3967,12 +4010,18 @@
           "oracle": "api",
           "verify": "the stale inline PATCH returns 409 CONCURRENT_UPDATE and the conflict dialog appears",
           "evidence": "the 409 + dialog"
+        },
+        {
+          "clause": "two writers at the same moment: of the writes that carry one version and arrive together, exactly one is stored and every other is refused, and the stored value is the winner's",
+          "oracle": "api",
+          "verify": "in every round of steps[8] one answer is 200 and the rest are 409 CONCURRENT_UPDATE with the current version, and the re-read holds the text of the write that answered 200 (the version is part of the statement's own condition, packages/metadata-protocol/src/protocol-record-reads.ts#versionPrecondition). Two 200s in one round, or a stored text that is not the winner's, is a lost update and a P0 FAIL. Name the database in the record",
+          "evidence": "the count of rounds per door, the answers of one round and its re-read"
         }
       ],
       "negative": [
         "silent last-write-wins — B's save overwriting A with no 409 and no dialog — is THE FAIL this item exists to catch",
         "an inline two-surface edit that issues TWO PATCHes (one per surface) or a single PATCH carrying untouched/computed/readonly keys is a FAIL — one atomic save, changed keys only",
-        "an inline, form or form-page save that omits the If-Match header (an unguarded write) is a FAIL — the OCC token must ride or a concurrent overwrite goes undetected"
+        "an inline, form or form-page save that omits the If-Match header, or a batch save that omits expectedVersion on a record or line it changes (an unguarded write), is a FAIL — the OCC token must ride or a concurrent overwrite goes undetected"
       ],
       "traps": [
         "hydration-race",
@@ -4006,7 +4055,7 @@
         {
           "revision": 3,
           "date": "2026-10-16",
-          "change": "source[2], acceptance[0].verify, steps[3] and [4] and acceptance[1] and [2] (clauses) re-pointed (the carried reading and a checklist-accuracy finding of QA run #23949, wave #23878). The source cited packages/rest/src/approvals-routes.ts#mapping for CONCURRENT_UPDATE → 409, but that map holds only the approvals codes; the row is structuredCodeAnswer in packages/types/src/data-error-classification.ts and the class is ConcurrentUpdateError in metadata-protocol's protocol.ts — and acceptance[0]'s 'rest-server.ts error mapping' was not where it lives either. 'In B choose Reload' could not be followed on the modal form, whose dialog offers Keep editing / Overwrite; Reload is on the inline-edit ConcurrentUpdateDialog, which is where #23949 drove it. Not loosened: a silent overwrite, a bare error, or a Reload that lets B's write land still FAILS",
+          "change": "source[2], acceptance[0].verify, steps[3] and [4] and acceptance[1] and [2] (clauses) re-pointed (the carried reading and a checklist-accuracy finding of QA run #23949, wave #23878). The source cited packages/rest/src/approvals-routes.ts (its error table, then named mapping) for CONCURRENT_UPDATE → 409, but that map holds only the approvals codes; the row is structuredCodeAnswer in packages/types/src/data-error-classification.ts and the class is ConcurrentUpdateError in metadata-protocol's protocol.ts — and acceptance[0]'s 'rest-server.ts error mapping' was not where it lives either. 'In B choose Reload' could not be followed on the modal form, whose dialog offers Keep editing / Overwrite; Reload is on the inline-edit ConcurrentUpdateDialog, which is where #23949 drove it. Not loosened: a silent overwrite, a bare error, or a Reload that lets B's write land still FAILS",
           "ref": "#24036"
         },
         {
@@ -4038,6 +4087,12 @@
           "date": "2026-12-28",
           "change": "fixtures.requires[0] names a third save path, the named form page (/_console/forms/NAME?recordId=ID), which sends its own PATCH, and steps[3], acceptance[1].clause and negative[2] name it beside the modal form whose dialog it shares. The QA pre-run of 19.1.0 found it writing every field with no If-Match; no clause is loosened. Not re-run",
           "ref": "#46618"
+        },
+        {
+          "revision": 9,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[0], steps[3], acceptance[1], negative[2]: the record page's edit state is a save path of its own, through the batch door with a version per record and line (recordEditState.tsx). steps[8] and acceptance[6] are new: two writers at the same moment (#46618). The clause is written from a run on PostgreSQL 16.16, one server process, main c3d6cf3d: 240 rounds over both doors and both objects, one 200 in each and no lost update. Two server processes and MySQL were not measured. The other clauses were not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -4827,10 +4882,10 @@
     },
     {
       "id": "records-forms.record-edit-undo",
-      "title": "Record edit undo: toast Undo / Ctrl+Z restores the prior value through the API and logs a revert; undo after a concurrent change must not silently clobber",
+      "title": "Record edit undo: toast Undo / Ctrl+Z restores the prior value through the API and logs a revert; undo after a concurrent change is refused and keeps the later value",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -4853,7 +4908,7 @@
         "read the record's field-change history on the record page's timeline stream, under its Changes chip (变更). Record page v3 draws no tab named History at any width (#27055). The stream's whole face, with its chips, is the 动态 (Activity) tab: open it from the Activity tab of the record's tab row — Details (详情), one tab per related list in its order (an empty one muted, with no number), Attachments, Approvals (while a request exists), then Activity (动态) last with its count, the tabs that do not fit folded into its 'More N' (更多 N) dropdown (ui/packages/plugin-detail/src/RecordPageColumns.tsx, the tab row; ui/packages/plugin-detail/src/RecordTabRow.tsx; #35595) or by ?related=timeline (#27524); the right rail and its 最近动态 card are retired (#35890). A full page wide enough pins the details in a left column with the other tabs beside them, and then the row has no 详情 tab (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails). Also read sys_audit_log for the record over the API, and confirm a revert entry was added (a forward write, not a silent rollback)",
         "press Ctrl+Shift+Z (redo); confirm the edited value is restored",
         "CONCURRENT-CLOBBER probe: in session A make the undoable edit; in session B change the SAME field and save; back in A, click Undo",
-        "observe and FLAG whether A's undo carries an OCC guard or silently overwrites B's value"
+        "capture A's undo request and its answer, the toast A sees, and the field over the API. Then, with two undoable edits of one record in a row in A, press the Undo of the FIRST edit's own toast"
       ],
       "acceptance": [
         {
@@ -4875,15 +4930,15 @@
           "evidence": "the audit read + the Changes chip screenshot"
         },
         {
-          "clause": "CONCURRENT-CLOBBER (observe + flag): the undo path issues a bare dataSource.update with NO ifMatch, so an undo after a concurrent edit landed in between will overwrite it — verify the observed behavior and record a silent clobber as a finding, not a silent pass",
+          "clause": "CONCURRENT-CLOBBER: an undo or a redo of an update carries the version the record must still be at, so after another session's change it is refused, the later value stays, and the reader is told; a toast's own Undo is refused too while a newer change of the same record is not undone",
           "oracle": "api",
-          "verify": "in the two-session probe, read whether A's undo carries an If-Match / triggers a 409, or silently overwrites B's value (useGlobalUndo executeOp: update(op.objectName, op.recordId, data) — no OCC token)",
+          "verify": "in the two-session probe A's undo carries If-Match, answers 409 CONCURRENT_UPDATE, B's value stands on re-read, and A sees the 'Save conflict' toast (ui/packages/react/src/hooks/useGlobalUndo.ts#executeOp, #runStep). The first toast's Undo in steps[5] sends no request and shows the same toast, and Ctrl+Z still undoes the two edits in their order. An undo that overwrites B's value is a FAIL",
           "evidence": "the undo request headers + B's value before/after A's undo"
         }
       ],
       "negative": [
         "an undo that only repaints the field but does NOT persist (no API write, or the re-read still shows the edited value) is a FAIL — the restore must round-trip the server",
-        "an undo silently overwriting a concurrent edit with no conflict signal is the behavior to FLAG as an expected-risk finding (the undo path is unguarded) — recording it as a clean pass would hide a lost-update hole"
+        "an undo or redo that overwrites a concurrent edit, or that is refused with no word to the reader, is a FAIL: a lost update"
       ],
       "traps": [
         "automation-input",
@@ -4897,7 +4952,7 @@
       },
       "source": [
         "objectui: packages/react/src/hooks/useGlobalUndo.ts (executeOp, undo/redo, Ctrl+Z/Ctrl+Shift+Z), packages/app-shell/src/views/RecordDetailView.tsx (success-toast Undo action), @object-ui/core globalUndoManager",
-        "PENDING-GAPS §C record-edit-undo (concurrent-clobber flag)"
+        "PENDING-GAPS §C record-edit-undo (the concurrent-clobber flag, closed by objectstack#42809)"
       ],
       "history": [
         {
@@ -4953,6 +5008,12 @@
           "date": "2026-11-22",
           "change": "steps[2] re-pointed after #35890 retired the right rail: the stream opens from the Activity tab or ?related=timeline (the 最近动态 card is gone), the first tab reads 详情 (Details), and a wide full page pins the details left of the tabs with no 详情 tab (recordPagePinsDetails). No clause changed. Read from source at base 28ba01fe",
           "ref": "#36188"
+        },
+        {
+          "revision": 10,
+          "date": "2027-01-01",
+          "change": "title, steps[5], acceptance[3] (clause, verify), negative[1] and source[1]: undo and redo send the record's version since objectstack#42809 and are refused after another session's change; since #47537 a toast's own Undo is refused while a newer change of the record stands. The clause asked only to observe and flag, and now it asks for the guard. Read in ui/packages/react/src/hooks/useGlobalUndo.ts. The item stays blocked on its fixture. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -5346,7 +5407,7 @@
       "title": "Per-type CONSTRAINT enforcement on the write path (not just widget render): length/range/option/reference/computed limits, and where the platform deliberately does NOT enforce",
       "since": "v15",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -5362,7 +5423,7 @@
           "RETIRED gap, superseded: `scale` and `precision` ARE enforced on the write path, by rejection and never by rounding — more decimals than a number / percent / rating / slider field's declared scale answers max_scale (#7501), more digits than a declared precision answers max_precision (#19992), on number / currency / percent / rating / slider (packages/objectql/src/validation/record-validator.ts; unit pins record-validator.test.ts and record-validator.precision.test.ts). `currency` takes no `scale` at all: a field declaring one is refused at save (packages/spec/src/data/field.zod.ts, ruling 5791803339), so a currency value is stored as written. No stock zoo field declares a scale, so the scale probe authors a scratch number field (steps[3]). The column is still table.float (packages/drivers/driver-sql/src/sql-driver.ts#createColumn); the refusal is the validator's, not the column's.",
           "autonumberFormat TOKEN expansion ({0000}/{YYYY}/{MM}/{DD}/{YYYYMMDD}/{field}, per-rendered-prefix scope+reset) has NO showcase fixture — no showcase object declares autonumberFormat (f_autonumber uses the default bare 4-width global counter). Token expansion is pinned instead by packages/spec/src/data/autonumber-format.test.ts + packages/drivers/driver-sql/src/sql-driver-autonumber.test.ts; only server-assignment + client-value-ignored is driveable on the zoo.",
           "the #4441 reference gate is EXISTENCE-only and deliberately unscoped (engine.ts assertReferencesResolve) — an id that exists but lies outside the field's lookupFilters/dependsOn scope is accepted; scope enforcement is client-only (drilled in records-forms.cascading-multilevel-and-clear). Show it on the dependsOn carrier (showcase_invoice.contact from another account → 201): the one lookupFilters carrier, showcase_invoice.account (status != churned), is also guarded server-side by the app's script validation no_invoice_for_churned_account, so its churned-account refusal is the rule's, not the reference gate's.",
-          "summary is a runtime-MAINTAINED cache, not a write-rejected readonly field — a caller-supplied initial total is a SUPPORTED import path and is kept, then self-heals to the child aggregate on the next child write (rule-validator.ts RUNTIME_OWNED_FIELD_TYPES note, #6014). Only `formula` is strictly read-only-on-write; do NOT assert 'summary rejects direct writes'."
+          "summary is a runtime-MAINTAINED cache: a write that names it is not refused, and the value it sends is dropped and reported as readonly, on create, update and import alike (#34672, #35089). Only a system write keeps a value. Do not assert a 4xx for it, and do not expect a caller's initial total to be kept."
         ]
       },
       "variants": [
@@ -5399,7 +5460,7 @@
         "REFERENCE: POST f_lookup = a fabricated account id → capture reference_not_found; POST f_lookup = a real seeded account id → re-read verbatim; then show the existence-only boundary: POST a showcase_invoice {name, account: A, contact: a contact of a DIFFERENT account B} — contact is the dependsOn: ['account'] carrier (invoice.object.ts) — → 201, the out-of-scope existing id accepted (cascading-multilevel-and-clear drills the client side). ⛔ Not the lookupFilters carrier: an invoice on a churned account is refused 400 rule_violation by the app's script validation no_invoice_for_churned_account, not by the reference gate, so it shows nothing about scope",
         "AUTONUMBER server-assigned: POST a row with f_autonumber = 'HACK-9999'; GET it and confirm the stored value is the engine's sequence number (client value dropped, #5503); PATCH f_autonumber on an existing row and confirm the change is dropped while the call returns success",
         "FORMULA read-only: POST a row writing f_formula = 999 directly; GET and confirm f_formula equals f_number*f_percent/100 (the write was ignored); with f_number=42, f_percent=75 the read is 31.5",
-        "SUMMARY (nuance): create a showcase_invoice + lines; GET total and confirm it equals the line sum server-side; separately confirm a caller-supplied initial total on import is retained (maintained cache, not rejected) — do not treat summary as write-rejected"
+        "SUMMARY (nuance): create a showcase_invoice + lines; GET total and confirm it equals the line sum server-side; separately send a total of your own on a create, on a PATCH and on an import row: each write succeeds, the sent total is dropped and reported as readonly (droppedFields), and the column holds the server's own sum, 0 for an invoice with no lines"
       ],
       "acceptance": [
         {
@@ -5445,10 +5506,10 @@
           "evidence": "the create re-read + the PATCH no-op re-read"
         },
         {
-          "clause": "formula is read-only/computed: a direct write to f_formula is ignored and the read equals f_number*f_percent/100 (42*75/100 = 31.5); summary is a runtime-MAINTAINED cache (invoice.total = Σ line.amount server-side) and is NOT write-rejected — a caller's initial total is a supported import path that self-heals on the next child write",
+          "clause": "formula is read-only/computed: a direct write to f_formula is ignored and the read equals f_number*f_percent/100 (42*75/100 = 31.5); summary is a runtime-MAINTAINED cache (invoice.total = Σ line.amount server-side) that no caller writes: a total sent on a create, an update or an import is dropped and reported as readonly while the rest of the row is stored, and a new row starts at 0",
           "oracle": "api",
-          "verify": "GET f_formula after a direct write shows 31.5 (write ignored); GET showcase_invoice.total equals the seeded line sum. No pin reads invoice.total: objectui e2e/live/summary-rollup.spec.ts, cited here until revision 2, asserts a server roll-up on another carrier (showcase_project's total_estimate and task_count over showcase_task, written through a direct /api/v1/batch) and never reads showcase_invoice.total. The formula/summary distinction: rule-validator.ts note (formula computed-on-read; summary maintained cache, deliberately NOT in RUNTIME_OWNED)",
-          "evidence": "the formula re-read + the invoice total re-read"
+          "verify": "GET f_formula after a direct write shows 31.5 (write ignored); GET showcase_invoice.total equals the seeded line sum; a create that sends total stores 0 and answers droppedFields naming total with reason readonly, a PATCH that sends total leaves the sum as it was with the same report, and so does an import row (pinned on fixture objects by packages/objectql/src/engine-summary-update-lock.test.ts and, through the REST doors, packages/rest/src/import-summary-update-lock-34672.test.ts). No pin reads invoice.total: objectui e2e/live/summary-rollup.spec.ts, cited here until revision 2, asserts a server roll-up on another carrier (showcase_project's total_estimate and task_count over showcase_task, written through a direct /api/v1/batch) and never reads showcase_invoice.total. The formula/summary distinction: rule-validator.ts note (formula computed-on-read; summary maintained cache)",
+          "evidence": "the formula re-read + the invoice total re-read after each of the three writes + their droppedFields"
         }
       ],
       "negative": [
@@ -5519,6 +5580,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[0] and steps[1] name the zoo's required f_master_detail (QA run #33048, comment 6846028996): it is Field.masterDetail('showcase_project', { required: true }) (examples/app-showcase/src/data/objects/field-zoo.object.ts), so a 201-char probe without it answered two field errors (max_length + required). Every zoo POST in steps[1]–[8] carries it. No clause changed. Read at base 87330e89",
           "ref": "#33329"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "steps[9], acceptance[7] (clause, verify, evidence) and fixtures.knownGaps[3]: a caller's roll-up total is no longer kept on create or import, it is dropped and reported as on update. The clause now asks for the drop, the report and the 0 on all three doors, where it asked for a value kept. Read in packages/objectql/src/engine-summary-update-lock.test.ts and packages/rest/src/import-summary-update-lock-34672.test.ts. The QA record of 2026-12-28 (#46615) scored the old text a fail on a correct product. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -5821,7 +5888,7 @@
       "title": "fieldGroups[].visibleWhen section predicate: both spellings accepted, the parse normalizes to the envelope, retired visibleOn refused with the located prescription, derivation carries it verbatim — the console gates the section on the form AND the detail page (objectui#11630 fixed)",
       "since": "v17",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -5882,7 +5949,7 @@
       "negative": [
         "a visibleOn draft accepted 2xx — or silently stripped — is a FAIL: the tombstone exists to prescribe, not to swallow",
         "a hidden section DROPPING its member values from the submit is a FAIL — visibility gates drawing only; record the display-tier/enforcement-tier boundary in the run record",
-        "a faulting or unknown-field predicate that produces a BLANK form or a crashed detail page is a FAIL. ⚠️ The failure DIRECTION is under-specified at head and must be recorded, not assumed: the spec docblock rules fail-CLOSED ('a faulting predicate — fail-closed — hides', object.zod.ts) while the renderer machinery the section-gating contract lives in documents fail-OPEN with a named diagnostic (objectui TabbedForm.tsx 'A broken predicate fails OPEN'; the #6236 divider replicates 'the same fail-open fallbacks'). Capture which the running build does and file the drift — do not tick either direction as the contract",
+        "a faulting or unknown-field predicate that produces a BLANK form or a crashed detail page is a FAIL. An unknown field is refused at the save, 422; a predicate that faults at run time hides the group, on the form and on the detail page alike, as the spec rules ('a faulting predicate — fail-closed — hides', object.zod.ts; the form adapter stamps visibleWhenFault 'hidden', ui/packages/plugin-form/src/fieldGroups.ts). A group that shows on a faulting predicate is a FAIL. The view-section twin keeps its own, open direction and is not this item",
         "scoring clause 4 from the VIEW-section twin is a FAIL: FormSection.visibleWhen (form-view sections, driven by form-view-gallery on task.view.ts) reaches the renderer through a different authoring surface and different plumbing than the OBJECT-level fieldGroups slot this item exists for"
       ],
       "traps": [
@@ -5975,15 +6042,21 @@
           "date": "2026-12-19",
           "change": "the scratch package id is com.qa.group, was com.objectstack.qa.group (2 places in the steps). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788",
           "ref": "#41775"
+        },
+        {
+          "revision": 14,
+          "date": "2027-01-01",
+          "change": "negative[2]: the two renderers now agree with the spec, a faulting group predicate hides the group, so the direction is the contract and no longer something to record. Read in ui/packages/plugin-form/src/fieldGroups.ts. The QA record of 2026-12-28 (#46613) named it. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
     {
       "id": "records-forms.field-unique-enforcement",
-      "title": "Field-level `unique` on the write path: colliding writes refused 409 UNIQUE_VIOLATION on both driver families, NULL-distinct, organization-scoped by default, whole-batch refusal, autonumber resync converges",
+      "title": "Field-level `unique` on the write path: colliding writes refused 409 UNIQUE_VIOLATION, NULL-distinct, organization-scoped by default, whole-batch refusal, autonumber resync converges",
       "since": "v17",
       "status": "active",
-      "revision": 16,
+      "revision": 17,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5992,65 +6065,65 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a dev boot on its own port and DB, on the stock SQLite store (no boot door accepts the in-memory engine any more — every one refuses it and names SQLite, 9a4182a75) + a manage_metadata session — the item authors its own scratch object",
+          "a dev boot on its own port and DB, on the stock SQLite store + a manage_metadata session — the item authors its own scratch object",
           "scratch qauniq_item object authored inline under a package that declares the namespace 'qauniq' (steps[0]): sku text unique:true, gsku text unique:'global', nick text (no unique) — NO showcase object declares field-level unique (grepped; invoice.object.ts only mentions the word in a comment)"
         ],
         "knownGaps": [
           "NO showcase object declares `unique` on any field — the write vectors run against the inline-authored qauniq_item object; landing a unique field on the field zoo would retire this gap",
-          "[INVERTED, rev 2 — this gap used to say the SQL-family live leg needed a SQL-datasource boot] the live legs now run on the SQL family (stock SQLite); it is the MEMORY-driver half that is no longer live-drivable, since no boot door accepts the in-memory engine (9a4182a75). Score the memory driver's own refusal wording (`object.field` named in backticks, the scope suffix) and its scope/converge legs from the pinned memory-unique-constraint.test.ts, and record which of the two each verdict rests on",
-          "the per-organization scope leg needs TWO organizations with a colliding value in each — runtime-creatable via the better-auth org endpoints but not stock; record blocked(fixture) live and fall back to the unit pin (memory-unique-constraint.test.ts)",
-          "the autonumber-collision converge leg is not drivable over plain HTTP (it needs a stale counter planted mid-flight) — unit-pin verdict (memory-unique-constraint.test.ts), plus the engine's 'Autonumber collided — re-seeding' warn line if one occurs naturally"
+          "the live legs run on the stock SQLite store; the scope and converge legs (acceptance[4], acceptance[5]) rest on the unit pins they name, so record which of the two each verdict rests on",
+          "the per-organization scope leg needs TWO organizations with a colliding value in each — runtime-creatable via the better-auth org endpoints but not stock; record blocked(fixture) live and fall back to the unit pin (sql-driver-8577-tenant-scoped-declared-unique.test.ts)",
+          "the autonumber-collision converge leg is not drivable over plain HTTP (it needs a stale counter planted mid-flight) — unit-pin verdict (packages/objectql/src/engine-autonumber-resync.test.ts), plus the engine's 'Autonumber collided — re-seeding' warn line if one occurs naturally"
         ]
       },
       "steps": [
-        "boot the showcase on its own port and DB, on the stock SQLite store (the default — do not try to select the in-memory engine, every boot door refuses it); author qauniq_item the way the area's qa-feeds-disabled recipe authors its object: POST /api/v1/packages {manifest: {id: 'com.qa.unique', name: 'QA unique fixture', version: '1.0.0', type: 'app', namespace: 'qauniq'}, enableOnInstall: true} (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX), then PUT /api/v1/meta/object/qauniq_item?package=com.qa.unique. Every object a package defines must carry the package's namespace prefix: an unprefixed name such as qa_unique answers 422 NAMESPACE_PREFIX (QA run #27438), a manifest with no namespace gets one derived from the id's last segment, and 'qa' belongs to attachments-storage's qa-scratch-authz (packages/spec/src/kernel/namespace-prefix.ts)",
+        "boot the showcase on its own port and DB, on the stock SQLite store (the default); author qauniq_item the way the area's qa-feeds-disabled recipe authors its object: POST /api/v1/packages {manifest: {id: 'com.qa.unique', name: 'QA unique fixture', version: '1.0.0', type: 'app', namespace: 'qauniq'}, enableOnInstall: true} (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX), then PUT /api/v1/meta/object/qauniq_item?package=com.qa.unique. Every object a package defines must carry the package's namespace prefix: an unprefixed name such as qa_unique answers 422 NAMESPACE_PREFIX (QA run #27438), a manifest with no namespace gets one derived from the id's last segment, and 'qa' belongs to attachments-storage's qa-scratch-authz (packages/spec/src/kernel/namespace-prefix.ts)",
         "POST /api/v1/data/qauniq_item {name:'r1', sku:'A-1'} → 2xx; POST {name:'r2', sku:'A-1'} → capture the refusal; count rows",
         "POST two rows with sku absent → both land (NULL-distinct)",
         "PATCH r2 to sku:'A-1' → capture the refusal and re-read r2; PATCH r1 touching only `nick` → 2xx (no self-collision)",
-        "predicate update stamping ONE value onto BOTH rows (the updateMany path — client data.updateMany / the batch door where exposed; otherwise record clause 4 blocked(fixture) naming the missing door — its unit pin is driver-level evidence beside that verdict, never its pass (RUNNER rule 6, a pin scores only the layer it drives)) → capture the refusal and prove neither row changed",
-        "run the pinned suites: memory-unique-constraint.test.ts (driver-memory), sql-driver-8577-tenant-scoped-declared-unique.test.ts + sql-driver-declared-index-organization-respelling.test.ts (SQL family)"
+        "predicate update stamping ONE value onto BOTH rows (the updateMany path — client data.updateMany / the batch door where exposed; otherwise record clause 4 blocked(fixture) naming the missing door) → capture the refusal and prove neither row changed",
+        "run the pinned suites: sql-driver-8577-tenant-scoped-declared-unique.test.ts + sql-driver-declared-index-organization-respelling.test.ts (packages/drivers/driver-sql), engine-autonumber-resync.test.ts (packages/objectql) + sql-driver-autonumber-resync.test.ts (packages/drivers/driver-sql)"
       ],
       "acceptance": [
         {
-          "clause": "a colliding create is REFUSED, not landed: status 409, code UNIQUE_VIOLATION (ADR-0112 envelope), whose developerMessage NAMES THE OBJECT by its declared label ('Duplicate record refused on 'LABEL': …'), by its API name ('qauniq_item') only where the object declares no label, and states 'No record was written.', while the user-facing `error` names the field by its label ('A record with this LABEL already exists') where a single offending column is reported and the field has a label, names the fields of a composite unique index the object DECLARES by their labels where the columns the store reported match that index and every one of its fields has a label ('A record with the same “LABEL1”, “LABEL2” already exists', in the writer's locale), and is otherwise generic ('A record with this value already exists') — never by its API key, which stays on `field`; NEITHER carries a driver prefix, a driver statement or bound values — and the row count is unchanged. On the live SQLite leg the field is named on BOTH stock indexes: the single-column 'global' index reports its one column, and the tenant-scoped index of a bare `unique: true` is the composite (organization_id, FIELD) whose organization part is the implied scope, so FIELD is named there too: `error` 'A record with this SKU already exists', developerMessage 'Duplicate record refused on 'LABEL': a unique constraint on 'SKU' already holds this value. No record was written.', and `field` the API key 'sku' (packages/types/src/unique-violation.ts#uniqueViolationField). The generic sentences ('A record with this value already exists', 'a unique constraint already holds these values') are left for a key that names no single authored column and matches no declared unique index whose fields all carry labels (packages/objectql/src/duplicate-record-error.ts buildEndUserMessage; the duplicate_record_fields sentence in packages/spec/src/system/operation-message.ts). No step here drives a composite. The `object.field` wording is the memory driver's and stays a memory-pin assertion",
+          "clause": "a colliding create is REFUSED, not landed: status 409, code UNIQUE_VIOLATION (ADR-0112 envelope), whose developerMessage NAMES THE OBJECT by its declared label ('Duplicate record refused on 'LABEL': …'), by its API name ('qauniq_item') only where the object declares no label, and states 'No record was written.', while the user-facing `error` names the field by its label ('A record with this LABEL already exists') where a single offending column is reported and the field has a label, names the fields of a composite unique index the object DECLARES by their labels where the columns the store reported match that index and every one of its fields has a label ('A record with the same “LABEL1”, “LABEL2” already exists', in the writer's locale), and is otherwise generic ('A record with this value already exists') — never by its API key, which stays on `field`; NEITHER carries a driver prefix, a driver statement or bound values — and the row count is unchanged. On the live SQLite leg the field is named on BOTH stock indexes: the single-column 'global' index reports its one column, and the tenant-scoped index of a bare `unique: true` is the composite (organization_id, FIELD) whose organization part is the implied scope, so FIELD is named there too: `error` 'A record with this SKU already exists', developerMessage 'Duplicate record refused on 'LABEL': a unique constraint on 'SKU' already holds this value. No record was written.', and `field` the API key 'sku' (packages/types/src/unique-violation.ts#uniqueViolationField). The generic sentences ('A record with this value already exists', 'a unique constraint already holds these values') are left for a key that names no single authored column and matches no declared unique index whose fields all carry labels (packages/objectql/src/duplicate-record-error.ts buildEndUserMessage; the duplicate_record_fields sentence in packages/spec/src/system/operation-message.ts). No step here drives a composite",
           "oracle": "api",
-          "verify": "the refusal body — status, code, the developerMessage naming the object (read from developerMessage, not from the user-facing `error`), and on both the sku and the gsku collision the field named by its label in `error` and developerMessage and by its API key on `field` — + a post-refusal count; the SQL-family envelope is single-sourced at packages/objectql/src/duplicate-record-error.ts (buildDuplicateMessage / envelopeUniqueViolation); the memory driver's `object.field` sentence (memory-unique-constraint.ts uniqueViolationError) is asserted by memory-unique-constraint.test.ts, not live",
+          "verify": "the refusal body — status, code, the developerMessage naming the object (read from developerMessage, not from the user-facing `error`), and on both the sku and the gsku collision the field named by its label in `error` and developerMessage and by its API key on `field` — + a post-refusal count; the SQL-family envelope is single-sourced at packages/objectql/src/duplicate-record-error.ts (buildDuplicateMessage / envelopeUniqueViolation)",
           "evidence": "refusal response + before/after counts"
         },
         {
           "clause": "NULLs are NULL-DISTINCT, exactly as under SQL UNIQUE: two rows whose unique field carries no value both land — an optional unique column does not refuse its second row",
           "oracle": "api",
-          "verify": "both no-sku POSTs return 2xx and both rows read back (module note memory-unique-constraint.ts). The memory-driver case 'NULL stays NULL-DISTINCT, exactly as under SQL UNIQUE' in memory-unique-constraint.test.ts is driver-level evidence beside that answer, never this clause's pass (RUNNER rule 6, a pin scores only the layer it drives)",
+          "verify": "both no-sku POSTs return 2xx and both rows read back",
           "evidence": "the two creates + the list read"
         },
         {
           "clause": "the update paths are constrained too: an update onto a taken value is refused and the row keeps its old value; a row never collides with ITSELF (an update leaving the unique field alone passes)",
           "oracle": "api",
-          "verify": "the PATCH refusal + the unchanged re-read; the self-update 2xx (driver-level evidence beside those answers, never this clause's pass, RUNNER rule 6, a pin scores only the layer it drives: packages/drivers/driver-memory/src/memory-unique-constraint.test.ts, the cases 'update onto a taken value is refused and the row keeps its old value' and 'a row does not collide with ITSELF — an update that leaves the unique field alone passes')",
+          "verify": "the PATCH refusal + the unchanged re-read; the self-update 2xx",
           "evidence": "both responses + the re-read"
         },
         {
           "clause": "updateMany refuses the WHOLE batch BEFORE mutating anything — a predicate update stamping one value onto two rows leaves zero rows changed, never a half-applied batch",
           "oracle": "api",
-          "verify": "post-refusal re-reads of every matched row are byte-identical to before (packages/drivers/driver-memory/src/memory-driver.ts#updateMany 'Prepare and CHECK every row before mutating any of them'). The pin's 'updateMany refuses BEFORE mutating anything — no half-applied batch' is memory-driver evidence only, never this clause's pass (RUNNER rule 6, a pin scores only the layer it drives): if no REST door reaches a predicate update on the boot under test, record the clause blocked(fixture) naming the missing door, with the pin's output beside it",
+          "verify": "post-refusal re-reads of every matched row are byte-identical to before. If no REST door reaches a predicate update on the boot under test, record the clause blocked(fixture) naming the missing door",
           "evidence": "the refusal + full before/after row reads"
         },
         {
-          "clause": "the scope matrix matches ADR-0120 D1 as ADR-0131 D1 amends it, on BOTH families: bare `unique: true` ≡ 'organization' (per-tenant where a tenant column exists, keyed on the PLAIN organization column, so a row with no organization, which only a pre-18 store can still hold since the tenant column is NOT NULL, is exempt; ADR-0120 D3's one NULL-organization bucket is retired), 'global' is platform-wide even with a tenant column and still constrains rows with no organization — and the SQL family materializes the same rule via uniqueIndexesFromFields (driver-sql/src/schema-drift.ts), its refusal satisfying isUniqueViolationError (packages/types/src/unique-violation.ts#isUniqueViolationError), the predicate the platform's 409 UNIQUE_VIOLATION envelope is built on (packages/objectql/src/duplicate-record-error.ts#envelopeUniqueViolation): measured at SqlDriver through the pins' createAsApi mapping, never over a REST door (the REST answers are acceptance[0]–[3]'s, on the stock SQLite boot)",
+          "clause": "the scope matrix matches ADR-0120 D1 as ADR-0131 D1 amends it: bare `unique: true` ≡ 'organization' (per-tenant where a tenant column exists, keyed on the PLAIN organization column, so a row with no organization, which only a pre-18 store can still hold since the tenant column is NOT NULL, is exempt; ADR-0120 D3's one NULL-organization bucket is retired), 'global' is platform-wide even with a tenant column and still constrains rows with no organization — and the SQL family materializes the rule via uniqueIndexesFromFields (driver-sql/src/schema-drift.ts), its refusal satisfying isUniqueViolationError (packages/types/src/unique-violation.ts#isUniqueViolationError), the predicate the platform's 409 UNIQUE_VIOLATION envelope is built on (packages/objectql/src/duplicate-record-error.ts#envelopeUniqueViolation): measured at SqlDriver through the pins' createAsApi mapping, never over a REST door (the REST answers are acceptance[0]–[3]'s, on the stock SQLite boot)",
           "oracle": "test",
-          "verify": "memory-unique-constraint.test.ts (scope legs) + sql-driver-8577-tenant-scoped-declared-unique.test.ts green; live two-org probe only if two organizations are provisioned (knownGaps)",
+          "verify": "sql-driver-8577-tenant-scoped-declared-unique.test.ts + sql-driver-declared-index-organization-respelling.test.ts green; live two-org probe only if two organizations are provisioned (knownGaps)",
           "evidence": "test output (+ live scope probe where run)"
         },
         {
           "clause": "an autonumber collision CONVERGES instead of landing a duplicate business number: the driver's refusal is recognisable to the engine, which drops the stale counter, re-seeds from the store and re-issues (bounded attempts), so the insert succeeds with a fresh number",
           "oracle": "test",
-          "verify": "memory-unique-constraint.test.ts ('the refusal is recognisable to the ENGINE, so the autonumber resync converges'); engine path createWithAutonumberResync, packages/objectql/src/engine.ts",
+          "verify": "packages/objectql/src/engine-autonumber-resync.test.ts ('a collision re-seeds and re-issues rather than burning numbers') at the engine, and packages/drivers/driver-sql/src/sql-driver-autonumber-resync.test.ts at the store that issues its own numbers; engine path createWithAutonumberResync, packages/objectql/src/engine.ts",
           "evidence": "test output"
         }
       ],
       "negative": [
-        "a colliding write landing 2xx with both rows readable is a FAIL — that is the exact pre-#13197 memory-driver behavior (create was a table.push) this item exists to keep closed",
-        "a refusal message carrying a driver prefix (e.g. [driver-memory]) or the driver's own statement text (SQLite's 'UNIQUE constraint failed: …' with bound values) is a FAIL — the wire identity is the platform envelope's, driver-anonymous by contract",
+        "a colliding write landing 2xx with both rows readable is a FAIL — that is the unenforced constraint (#13197) this item exists to keep closed",
+        "a refusal message carrying a driver prefix (e.g. [sql-driver]) or the driver's own statement text (SQLite's 'UNIQUE constraint failed: …' with bound values) is a FAIL — the wire identity is the platform envelope's, driver-anonymous by contract",
         "a half-applied updateMany (some rows stamped before the refusal) is a FAIL",
         "two organizations' identical values colliding under bare `unique: true` is a FAIL: bare true is the positional spelling of 'organization', NOT 'global' — getting it backwards builds the cross-tenant existence oracle ADR-0120 D1 exists to remove"
       ],
@@ -6059,11 +6132,9 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/qa/dogfood/test/field-unique-rest-refusal.dogfood.test.ts, at the REST data doors of a booted stack on the stock SQL family (bootStack's SQLite datasource), on the scratch object the fixtures prescribe (sku unique:true, gsku unique:'global', nick): acceptance[0], negative[0] and negative[1] (a colliding create is 409 UNIQUE_VIOLATION; the developerMessage names the object by its label and says 'No record was written.'; on both indexes the error names the field by its label and developerMessage says 'a unique constraint on 'LABEL' already holds this value': 'SKU' on the tenant-scoped composite (organization_id, sku) index, whose organization part is the implied scope, and 'Global SKU' on the single-column global index, the API keys 'sku' and 'gsku' only on `field`; no driver prefix, statement or bound value; the colliding row is not stored), acceptance[1] (two rows with no sku both land), acceptance[2] (a PATCH onto a taken value is 409 and the row keeps its value; a PATCH leaving sku alone, or re-sending its own value, is 200) and acceptance[3] with negative[2] at the REST door that stamps one value onto two rows, POST /data/OBJECT/updateMany with options.atomic (its per-row report refuses both, ROLLED_BACK then UNIQUE_VIOLATION, and both rows re-read unchanged; REST has no predicate-update door, so the engine's predicate updateMany stays the memory pin's). packages/drivers/driver-memory/src/memory-unique-constraint.test.ts — acceptance[4]'s memory-family legs (the \"[#13197] scoping matches driver-sql's ADR-0120 D1/D3 rule\" describe), acceptance[5] ('the refusal is recognisable to the ENGINE, so the autonumber resync converges'), negative[2]'s predicate half ('updateMany refuses BEFORE mutating anything — no half-applied batch') and negative[3]'s memory-family half, at the memory driver; + packages/drivers/driver-sql/src/sql-driver-8577-tenant-scoped-declared-unique.test.ts + packages/drivers/driver-sql/src/sql-driver-declared-index-organization-respelling.test.ts — acceptance[4]'s SQL-family legs and negative[3]'s SQL-family half, at SqlDriver over better-sqlite3, through a test-local createAsApi mapping; driver-level evidence beside acceptance[0]–[3], never their pass"
+        "ref": "packages/qa/dogfood/test/field-unique-rest-refusal.dogfood.test.ts, at the REST data doors of a booted stack on the stock SQL family (bootStack's SQLite datasource), on the scratch object the fixtures prescribe (sku unique:true, gsku unique:'global', nick): acceptance[0], negative[0] and negative[1] (a colliding create is 409 UNIQUE_VIOLATION; the developerMessage names the object by its label and says 'No record was written.'; on both indexes the error names the field by its label and developerMessage says 'a unique constraint on 'LABEL' already holds this value': 'SKU' on the tenant-scoped composite (organization_id, sku) index, whose organization part is the implied scope, and 'Global SKU' on the single-column global index, the API keys 'sku' and 'gsku' only on `field`; no driver prefix, statement or bound value; the colliding row is not stored), acceptance[1] (two rows with no sku both land), acceptance[2] (a PATCH onto a taken value is 409 and the row keeps its value; a PATCH leaving sku alone, or re-sending its own value, is 200) and acceptance[3] with negative[2] at the REST door that stamps one value onto two rows, POST /data/OBJECT/updateMany with options.atomic (its per-row report refuses both, ROLLED_BACK then UNIQUE_VIOLATION, and both rows re-read unchanged; REST has no predicate-update door, so no pin drives the predicate half of negative[2]). packages/objectql/src/engine-autonumber-resync.test.ts — acceptance[5], at the engine over a driver double; + packages/drivers/driver-sql/src/sql-driver-8577-tenant-scoped-declared-unique.test.ts + packages/drivers/driver-sql/src/sql-driver-declared-index-organization-respelling.test.ts — acceptance[4] and negative[3], at SqlDriver over better-sqlite3, through a test-local createAsApi mapping; driver-level evidence beside acceptance[0]–[3], never their pass"
       },
       "source": [
-        "packages/drivers/driver-memory/src/memory-unique-constraint.ts#scope (#13197/#13249, commit 56c093c — single judgment point; scope table read off driver-sql, arm for arm)",
-        "packages/drivers/driver-memory/src/memory-driver.ts#updateMany (updateMany check-before-mutate)",
         "packages/drivers/driver-sql/src/schema-drift.ts#uniqueIndexesFromFields (uniqueIndexesFromFields, ADR-0120 D1/D3)",
         "packages/objectql/src/engine.ts#createWithAutonumberResync (createWithAutonumberResync — the branch the enforcement makes reachable)",
         "content/docs/capabilities/data.mdx ('Uniqueness … per-field switches' — the docs claim this item makes testable)",
@@ -6165,6 +6236,12 @@
           "date": "2026-12-19",
           "change": "the scratch package id is com.qa.unique, was com.objectstack.qa.unique (2 places in the steps). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788",
           "ref": "#41775"
+        },
+        {
+          "revision": 17,
+          "date": "2027-01-01",
+          "change": "the in-memory driver left with its package (#47616), so its pins, its anchors and its refusal wording leave this item. acceptance[4] and negative[3] rest on the two SqlDriver pins they already named; acceptance[5] moves from memory-unique-constraint.test.ts to packages/objectql/src/engine-autonumber-resync.test.ts and sql-driver-autonumber-resync.test.ts; acceptance[0]-[3] keep their REST oracle and lose the driver-level evidence beside it. No pin drives a predicate updateMany any more, which negative[2] now says. The clauses that stated a rule on both driver families state it once. No clause's assertion on the SQL family changed",
+          "ref": "#47616"
         }
       ]
     },
@@ -7224,7 +7301,7 @@
       "title": "Discussion on v18: reactions are their own records (sys_comment_reaction — 201 with user_id forced, duplicate 409, unreadable comment 403, no update, no deleting another member's), the retired sys_comment.reactions column is refused, a comment edit is platform-stamped, and milestone activity is withheld whole from a reader missing a watched field",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -7236,7 +7313,7 @@
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
           "a showcase record both personas can read, with one comment by the admin",
-          "object grants for the member on sys_comment and sys_comment_reaction: no stock set gives a plain org member either (/api/v1/auth/me/permissions lists neither; the member's POST /api/v1/data/sys_comment_reaction and GET /api/v1/data/sys_comment answer 403 PERMISSION_DENIED — QA run #24558). Author a runtime permission set granting what the steps drive (read the comment; read, create, edit and delete reactions) through the metadata door, POST /api/v1/packages/com.example.showcase/ensure-customization once, then PUT /api/v1/meta/permission/NAME?package=com.example.showcase.custom {name, label, objects: {sys_comment: {allowRead: true}, sys_comment_reaction: {allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true}}} (200), and bind it with POST /api/v1/data/sys_user_permission_set {user_id, permission_set: NAME}. QA run #24558 used a set named qa_comment_set; QA run #27438 measured this sequence working at c4c515ad"
+          "object grants for the member on sys_comment and sys_comment_reaction: no stock set gives a plain org member either (/api/v1/auth/me/permissions lists neither; the member's POST /api/v1/data/sys_comment_reaction and GET /api/v1/data/sys_comment answer 403 PERMISSION_DENIED — QA run #24558). Author a runtime permission set granting what the steps drive (read the comment; read, create, edit and delete reactions) through the metadata door, POST /api/v1/packages/com.example.showcase/ensure-customization once, then PUT /api/v1/meta/permission/NAME?package=com.example.showcase.custom {name, label, objects: {sys_comment: {allowRead: true}, sys_comment_reaction: {allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true}}} (200), and bind it with POST /api/v1/data/sys_user_permission_set {user_id, permission_set: NAME, valid_until: a future instant, reason: 'QA'} (both terms are required, 400 VALIDATION_FAILED without them, packages/plugins/plugin-security/src/grant-exception-terms.ts). QA run #24558 used a set named qa_comment_set; QA run #27438 measured this sequence working at c4c515ad"
         ]
       },
       "steps": [
@@ -7326,6 +7403,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[2]: the scratch permission set is saved into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42800 met the refusal and used a package. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: a direct grant needs valid_until and a reason. The QA record of 2026-12-28 (#46615) named it. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -7334,12 +7417,12 @@
       "title": "Defaults that changed meaning on v18 (ADR-0087 D3 18.* entries): an omitted list-view page size is 50 (was 25), an omitted editInline means editable in place, an autonumber with no `unique` is unique per organization, and a field-heavy form opens as a bounded modal on desktop",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123) — the Default Organization owner and platform admin on a fresh boot",
-        "org member — created by the admin with POST /api/v1/auth/admin/create-user (stock showcase self-registration is closed: audience posture invite_only answers sign-up 403 SELF_REGISTRATION_CLOSED); joins the Default Organization as `member`, not platform admin, and lands mustChangePassword:true, i.e. a HELD session until it changes its password (POST /api/v1/auth/change-password). Neither stock demo persona is an updater on showcase_task: the updater is a member bound to the `showcase_contributor` position (allowEdit on showcase_task), whose task RLS (task_own_rows) shows only tasks assigned to it — so assign it some tasks first (admin PATCH assignee), QA runs #24558 / #24616"
+        "org member — created by the admin with POST /api/v1/auth/admin/create-user (stock showcase self-registration is closed: audience posture invite_only answers sign-up 403 SELF_REGISTRATION_CLOSED); joins the Default Organization as `member`, not platform admin, and lands mustChangePassword:true, i.e. a HELD session until it changes its password (POST /api/v1/auth/change-password). Neither stock demo persona is an updater on showcase_task: the updater is a member bound to the `showcase_contributor` position (allowEdit on showcase_task), whose task RLS (task_own_rows) shows only tasks assigned to it — so assign it some tasks first (admin PATCH assignee with the member's e-mail address, not its id: the rule reads assignee == current_user.email, examples/app-showcase/src/security/permission-sets.ts), QA runs #24558 / #24616"
       ],
       "fixtures": {
         "app": "showcase",
@@ -7453,6 +7536,12 @@
           "date": "2026-11-21",
           "change": "steps[0], steps[1] and acceptance[2].clause follow #35684: the list is editable in place with no Edit inline switch and no session mode; a click selects a cell, a double-click, Enter or typing edits it, and for a read-only member the cell says why it cannot be edited. The 50-row and form-shape clauses are unchanged. Read at base c00be39b",
           "ref": "#35794"
+        },
+        {
+          "revision": 10,
+          "date": "2027-01-01",
+          "change": "personas[1]: the task rule compares assignee with the user's e-mail address. The QA record of 2026-12-28 (#46613) named it. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -7589,7 +7678,7 @@
       "title": "Undo a business-record delete from its toast: the confirm asks without promising permanence, the toast offers Undo, and Undo restores the record through the recycle bin, while a platform-object delete keeps \"cannot be undone\"",
       "since": "v18.4",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7608,7 +7697,7 @@
         "read the toast; click its Undo before it closes",
         "reload the project's record page and its Tasks related list",
         "from the showcase_project list view, delete QA-RB2-<run> from its row menu (right-click the row), read the toast and click Undo",
-        "bulk delete on Tasks: in the showcase_task All Tasks list select the two tasks of this run (the ones under PID) and bulk-delete them; read the toast. ⛔ Not on the project list: the stock showcase's only project grid (All Projects) declares its own bulkActionDefs (examples/app-showcase/src/ui/views/project.view.ts), and a grid that declares them draws no implicit bulk Delete (ui/packages/plugin-grid/src/ObjectGrid.tsx, effectiveBulkActions), so no project surface offers a bulk delete",
+        "bulk delete on Tasks: in the showcase_task All Tasks list select the two tasks of this run (the ones under PID) and bulk-delete them (Delete is under More in the selection bar); read the toast. ⛔ Not on the project list: the stock showcase's only project grid (All Projects) declares its own bulkActionDefs (examples/app-showcase/src/ui/views/project.view.ts), and a grid that declares them draws no implicit bulk Delete (ui/packages/plugin-grid/src/ObjectGrid.tsx, effectiveBulkActions), so no project surface offers a bulk delete",
         "open Setup → Company Settings → Exchange Rates (or any sys_ object the admin may delete), choose Delete on a scratch row and read the confirm text, then cancel"
       ],
       "acceptance": [
@@ -7639,7 +7728,7 @@
       ],
       "negative": [
         "an Undo that re-creates the record (a POST /api/v1/data/showcase_project with a new id) is a FAIL: undo is a restore, never a create",
-        "an Undo offered to a caller without allowRestoreOwnDeleted on the object is a FAIL (ui/packages/app-shell/src/utils/recycleBinRestore.ts#canRestoreOwnDeletes); the admin holds it through modifyAllRecords, so do not score it from the admin's view. Show the absence as a member who may delete but holds no restore grant: node scripts/qa/qa-fixture.mjs contributor-member --position showcase_ops mints one, whose showcase_ops set (examples/app-showcase/src/security/permission-sets.ts, OpsPermissionSet) deletes showcase_project_membership rows with no allowRestoreOwnDeleted, so the toast's missing Undo and the restore door's 403 are both observable on a stock boot (QA run #33914)"
+        "an Undo offered to a caller without allowRestoreOwnDeleted on the object is a FAIL (ui/packages/app-shell/src/utils/recycleBinRestore.ts#canRestoreOwnDeletes); the admin holds it through modifyAllRecords, so do not score it from the admin's view. Show the absence as a member who may delete but holds no restore grant: node scripts/qa/qa-fixture.mjs contributor-member --position showcase_ops mints one, whose showcase_ops set (examples/app-showcase/src/security/permission-sets.ts, OpsPermissionSet) deletes showcase_project_membership rows with no allowRestoreOwnDeleted, so, on a row of a team that member owns, the toast's missing Undo and the restore door's 403 are both observable on a stock boot (QA run #33914)"
       ],
       "traps": [
         "stale-console-bundle",
@@ -7698,6 +7787,12 @@
           "date": "2027-01-01",
           "change": "steps[5] names the Setup path as the menu spells it: 'Setup → Company Settings → Exchange Rates' (the Currency & Units group was folded into Company Settings). No clause changed",
           "ref": "#47926"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "steps[4] and negative[1]: bulk Delete is under the selection bar's More, and the member can delete only a membership row under a team of their own. The QA record of 2026-12-28 (#46613) named it. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -7790,7 +7885,7 @@
       "title": "The edit form's home-amount preview says what will be stored before save: the converted amount, the home-currency line, a missing document date, a date no rate covers, and a rate the user may not read",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -7829,7 +7924,7 @@
         {
           "clause": "a date no rate covers warns before save that saving will be refused",
           "oracle": "dom",
-          "verify": "the line reads \"No EUR rate on or before 2024-06-01: saving is refused until one is added\" with data-state awaitingRate, the same refusal the save answers (ERR_EXCHANGE_RATE_MISSING, records-forms.multi-currency-invoice acceptance[4])",
+          "verify": "the line reads \"No EUR rate on or before Jun 1, 2024: saving is refused until one is added\", the date as the session's language writes it, with data-state awaitingRate, the same refusal the save answers (ERR_EXCHANGE_RATE_MISSING, records-forms.multi-currency-invoice acceptance[4])",
           "evidence": "a screenshot"
         },
         {
@@ -7876,6 +7971,12 @@
           "date": "2026-12-22",
           "change": "steps[1] and steps[2]: the preview is read unsaved, and a currency change saved on an invoice that has lines is refused with 400 (packages/objectql/src/record-currency-parent-lock.ts), so the member's PATCH of currency_code comes before the admin's line. QA record #42800 met the refusal. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-01",
+          "change": "acceptance[2].verify: the line writes the date in the reader's format, not as 2024-06-01. The QA record of 2026-12-28 (#46615) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -7925,7 +8026,7 @@
       "title": "An action's param dialog runs its declared preflight read: the panel moves from loading to ready with the declared fields, a seeded param is drawn read-only from the answer and submitted as it, and a failed read draws the error panel, leaves the seed empty and holds Confirm",
       "since": "v18.4",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7973,7 +8074,7 @@
         {
           "clause": "a failed read draws the error panel, leaves the seed empty, and Confirm does not run",
           "oracle": "dom",
-          "verify": "data-status failed with 'This check could not be completed. The values it fills stay empty. Close this dialog and try again.'; Notes is empty; Confirm marks Notes required and sends no dispatch request",
+          "verify": "data-status failed with the server's own sentence where the refusal carries one written for the reader (a record that is not there: 'This record does not exist, or you do not have access to it.'), else 'This check could not be completed. The values it fills stay empty. Close this dialog and try again.' (ui/packages/app-shell/src/views/ActionParamDialog.tsx); Notes is empty; Confirm marks Notes required and sends no dispatch request",
           "evidence": "the screenshot and the network panel after Confirm"
         },
         {
@@ -8046,6 +8147,12 @@
           "date": "2026-12-30",
           "change": "fixtures.requires[1]: the two scratch actions now set format 'text' on both preflight fields. A preflight field that omits format draws as json, as the contract says, so the title and the status stood in JSON quotes on the panel. No clause changed. Not re-run",
           "ref": "#42846"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "acceptance[3].verify: since objectstack#40210 the panel shows the server's own sentence when the refusal marks one for the reader. The QA record of 2026-12-28 (#46615) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -8245,7 +8352,7 @@
       "title": "A reader moves a related list's tab left or right and hides it from the tab's own menu, and 「更多」's 「恢复默认顺序」 brings the default back — kept per reader and object, in a drawer too; 详情, 附件, 审批 and 动态 never move",
       "since": "v18.7",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -8255,11 +8362,11 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
-          "a showcase_account record whose synthesized page has at least three side related lists (the Northwind account: Contacts, the Field Zoo lookups and the rest the showcase derives; its 'primary' Invoices and Projects are body tables in 详情 and take no tab); the zh-CN console (语言 中文) so the menu reads 左移 / 右移 / 隐藏"
+          "a showcase_account record whose synthesized page has at least three side related lists (the Northwind account: Contacts, the Field Zoo lookups and the rest the showcase derives; its Invoices and Projects are body tables in 详情 and keep a tab as well, the first two of the row: examples/app-showcase/src/data/objects/account.object.ts, fieldGroups and relatedLists); the zh-CN console (语言 中文) so the menu reads 左移 / 右移 / 隐藏"
         ]
       },
       "steps": [
-        "open the Northwind account's full record page at 1440×900 and read the tab row's order; its details hold the 'primary' body tables, so the page never pins them in a left column and 详情 (Details) is the row's first tab (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890)",
+        "open the Northwind account's full record page at 1440×900 and read the tab row's order; its details hold the body tables, so the page never pins them in a left column and 详情 (Details) is the row's first tab (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890)",
         "open the second related list's tab, click it again to open its menu, choose 左移; then open the menu again and choose 右移",
         "open another related list's tab, open its menu and choose 隐藏; open 「更多」 and read its hidden lists",
         "reload the page and read the tab row and 「更多」",
@@ -8341,6 +8448,12 @@
           "date": "2026-11-22",
           "change": "#35890 renamed the first tab 概览 to 详情 (Details) and the e2e spec record-tabs-rail-35595.spec.ts to record-tabs-35595.spec.ts; title, steps[0], steps[5], acceptance[1], [4], [5], [6].verify, negative[0] and automated.ref follow. steps[0] notes that Northwind's 'primary' body tables keep its page from pinning (recordPagePinsDetails), so 详情 is on the row; the fixture's example lists drop opportunities (no showcase object) and invoices (a body table, no tab). No clause changed. Read from source at base 28ba01fe",
           "ref": "#36188"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[1] and steps[0]: Invoices and Projects stand in the details and keep their tabs too, so they lead the tab row. The QA record of 2026-12-28 (#46615) named it. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -8349,7 +8462,7 @@
       "title": "An object's list opens a record one way — the name opens the full page, the hover icon beside it the side drawer — and the record's header is two rows: the way through the list (✕, ↑ ↓, 「第 N 条，共 M 条 · 视图名」) over the record (its name, chips and up to three actions), with the tabs right under it",
       "since": "v18.7",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -8390,9 +8503,9 @@
           "evidence": "the drawer screenshot"
         },
         {
-          "clause": "the header is two rows on the page and in the drawer: a 40 px navigation row (✕ first at its left, then the stepper and position, or the object when no list is behind it) over a 48 px record row (icon, the name at 16 px, chips, actions)",
+          "clause": "the header is two rows on the page and in the drawer: a 48 px navigation row (✕ first at its left, then the stepper and position, or the object when no list is behind it) over a 48 px record row (icon, the name at 16 px, chips, actions)",
           "oracle": "dom",
-          "verify": "[data-record-top-bar-rows='2'] holds [data-record-top-bar-nav] (40 px) above [data-record-top-bar-record] (48 px); the close button ([data-record-top-bar-close]) starts within 12 px of the row's left edge; with no list behind it there is no [data-record-top-bar-stepper] and the object crumb shows, and ✕ goes to the object's list",
+          "verify": "[data-record-top-bar-rows='2'] holds [data-record-top-bar-nav] (48 px from 768 px wide up, PAGE_BAR_HEIGHT in ui/packages/components/src/custom/page-bar-height.ts) above [data-record-top-bar-record] (48 px); the close button ([data-record-top-bar-close]) starts within 12 px of the row's left edge; with no list behind it there is no [data-record-top-bar-stepper] and the object crumb shows, and ✕ goes to the object's list",
           "evidence": "the three figure-40 screenshots"
         },
         {
@@ -8463,6 +8576,12 @@
           "date": "2026-12-10",
           "change": "re-pointed to the close button #36603 moved on purpose (commit 1948c5f73e): ✕ is the first control of the navigation row, at its left, on the page and in the drawer, and the drawer's frame holds only 「整页打开」. The title, acceptance[2] (the frame holds one button, ✕ in [data-record-top-bar-close]) and acceptance[3] (✕ starts within 12 px of the row's left edge) say so, and both live specs assert it (record-open-path-35854: the drawer's frame and close; record-topbar-35853: the page's close and the drawer's frame and close). Read from ui/packages/components/src/custom/record-top-bar.tsx and its unit pin record-top-bar-two-rows-35853.test.tsx. The phone's one-row bar, which keeps ✕ last, is unchanged",
           "ref": "#39741"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-01",
+          "change": "acceptance[3] (clause, verify): the navigation row is 48 px since #43758 (ui/packages/components/src/custom/record-top-bar.tsx). The QA record of 2026-12-28 (#46615) named it. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -8471,7 +8590,7 @@
       "title": "An administrator creates a field from 「添加列」 on a list — the column is drawn at once marked 「未保存」, 「保存」 writes the field and then the view for everyone, 「取消」 leaves nothing; an installed app's package is not written, and a reader without the right sees no entry",
       "since": "v19.0",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -8491,7 +8610,7 @@
         "read the table, the bar at the top and the network log; press 取消 and confirm; read the table again",
         "create the same field again and press 保存; read the order of the requests",
         "reload the page; open a record of the object, and its edit form",
-        "GET /api/v1/meta/object_extension/showcase_project?package=com.example.showcase.custom, and the object's layers",
+        "GET /api/v1/meta/object_extension/showcase_project?package=com.example.showcase.custom, and the installed package as it stands: GET /api/v1/packages/com.example.showcase/export",
         "open one of the admin's own views (另存为我的视图), create a second field there and save",
         "as the second member open the shared view, then 视图设置 and 添加列"
       ],
@@ -8529,7 +8648,7 @@
         {
           "clause": "the installed package is unchanged",
           "oracle": "api",
-          "verify": "the extension holds the field under a name ending in __c, and the object's code layer does not hold it",
+          "verify": "the extension holds the field under a name ending in __c, and the package export's showcase_project does not hold it. ⛔ Not the `code` layer of /layers: it is the declaration with its extensions folded on (ADR-0029 D9.6), so it does hold the field",
           "evidence": "the two responses"
         },
         {
@@ -8576,6 +8695,12 @@
           "date": "2026-12-26",
           "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
           "ref": "#45521"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-01",
+          "change": "steps[5] and acceptance[5].verify: the `code` layer folds extensions on, so it shows the new field on a correct product. The export of the installed package is the reading. The QA record of 2026-12-28 (#46613) named it. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -8584,7 +8709,7 @@
       "title": "An administrator edits a column's field from its header menu on a list — 「编辑字段」 changes the name, the description, the options and the default for everyone; an installed app's field changes its texts alone, in the customization; an option removed keeps the value, name and colour of the records that hold it and is offered to nobody",
       "since": "v19.0",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -8635,7 +8760,7 @@
         {
           "clause": "the app's own field offers its texts alone, and its package is not written",
           "oracle": "api",
-          "verify": "the form has no type, option or default to change; the description is in the extension's fieldPatches, the name in the zh-CN translation of the customization; the object's code layer is unchanged and the English header keeps its name",
+          "verify": "the form has no type, option or default to change; the description is in the extension's fieldPatches, the name in the zh-CN translation of the customization; the package export (GET /api/v1/packages/com.example.showcase/export) holds the field as it was, not the `code` layer of /layers, which folds extensions on and the English header keeps its name",
           "evidence": "the form, the two documents and the English header"
         },
         {
@@ -8675,6 +8800,12 @@
           "date": "2026-12-26",
           "change": "initial, read from source on the PR branch; its admin steps were driven once against a dev showcase while it was built, the second member's were not",
           "ref": "#45521"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-01",
+          "change": "acceptance[4].verify: reads the package export, because the `code` layer folds extensions on (ADR-0029 D9.6). The QA record of 2026-12-28 (#46615) named it. The clause is unchanged. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },

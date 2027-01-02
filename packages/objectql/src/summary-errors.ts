@@ -148,8 +148,8 @@ function unlandedWriteRefusal(e: unknown, lead: string, relead = false): unknown
  * a reader outside this file asks {@link isUnlandedWriteRefusal}.
  */
 class UnlandedWriteRefusal extends Error {
-  readonly status = 500;
-  readonly code = 'INTERNAL_ERROR';
+  readonly status: number = 500;
+  readonly code: string = 'INTERNAL_ERROR';
   declare readonly cause: Error;
   constructor(message: string, original: Error) {
     super(message);
@@ -223,8 +223,46 @@ export function hookStoppedRefusal(e: unknown, event: string, object: string | u
   );
 }
 
-/** {@link unlandedWriteRefusal} for a transaction the refusal rolled back. */
+/**
+ * An {@link UnlandedWriteRefusal} whose only reason was a lost lock: another
+ * save held the same records, and nothing is stored. The caller can send it
+ * again, which `INTERNAL_ERROR` says it cannot, so it answers as the lost lock
+ * itself does.
+ */
+class LockedOutWriteRefusal extends UnlandedWriteRefusal {
+  override readonly status = 409;
+  override readonly code = 'LOCK_CONFLICT';
+}
+
+/**
+ * Was every total that could not be recomputed lost to another save's lock? A
+ * total above it is asked about too: its refusal carries failures of its own.
+ */
+function onlyLostLocks(e: unknown): boolean {
+  const { code, failures } = (e ?? {}) as { code?: unknown; failures?: unknown };
+  if (code !== SUMMARY_RECOMPUTE_CODE) return code === 'LOCK_CONFLICT';
+  return Array.isArray(failures) && failures.length > 0
+    && (failures as SummaryRecomputeFailure[]).every((f) => onlyLostLocks(f?.error));
+}
+
+/**
+ * {@link unlandedWriteRefusal} for a transaction the refusal rolled back.
+ *
+ * The one seam that knows the whole unit is gone, so the one that answers a
+ * lost lock as `LOCK_CONFLICT` ({@link LockedOutWriteRefusal}), for an earlier
+ * conversion that escapes it too. A stopped cascade or hook does not know: with
+ * no transaction what it wrote before stays written, and sending it again would
+ * write that twice. Those stay `INTERNAL_ERROR` until a rollback reaches here.
+ */
 export function rolledBackRefusal(e: unknown): unknown {
+  const original = isUnlandedWriteRefusal(e) ? (e as UnlandedWriteRefusal).cause : e;
+  if (original instanceof Error && (original as { code?: unknown }).code === SUMMARY_RECOMPUTE_CODE && onlyLostLocks(original)) {
+    return new LockedOutWriteRefusal(
+      'Another save held the same records at the same moment. The transaction rolled back, so nothing written ' +
+      'inside it was stored. Send it again.',
+      original,
+    );
+  }
   return unlandedWriteRefusal(e, 'The transaction rolled back, so nothing written inside it was stored.');
 }
 

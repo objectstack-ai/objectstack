@@ -41,8 +41,7 @@ export const entry: SemanticMigration = {
     'os validate and os build of this release report no finding that says "an optional value needs a default" or "is an optional read"; '
     + 'neither judges every place, so a search of the whole project for the plain texts ".?", "[?" and "optional." finds no such call either. Not judged, among '
     + 'others: the criteria of an assignment rule, an expression as a default value or a seed value, '
-    + 'publicSharing.eligibility, the conditions of the built-in Edit and Delete and of a bulk action, the visibleWhen of a '
-    + 'page block, a tab, or a section or field of a form view, the visible of a navigation entry; '
+    + 'publicSharing.eligibility, the conditions of the built-in Edit and Delete and of a bulk action of a view; '
     + 'POST /api/v1/packages/PKG/publish-drafts publishes the item that carries the expression; a save of a record '
     + 'with the field empty and one with it filled both answer as the rule means. For flows saved in the interface, '
     + 'os migrate meta --stored lists no registerFlow TODO (it exits 0 also with one, so read the list). No command names '
@@ -53,6 +52,6 @@ export const entry: SemanticMigration = {
     + '[OBJECT OPTIONAL].',
   relevantWhen: {
     kind: 'stack-declares',
-    keys: ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
+    keys: ['objects', 'objectExtensions', 'actions', 'apps', 'forms', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   },
 };

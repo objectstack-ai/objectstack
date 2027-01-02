@@ -12,6 +12,7 @@
     "BUILTIN_MEMBERSHIP_ROLES (const)",
     "BUILTIN_MEMBERSHIP_ROLE_OPTIONS (const)",
     "BULK_CONFIRM_COUNT_ROOT (const)",
+    "BULK_CONFIRM_SUM_ROOT (const)",
     "BULK_DATA_EVENT_TYPES (const)",
     "BodyHeading (interface)",
     "BucketGranularity (type)",

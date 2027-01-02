@@ -15,11 +15,12 @@ import {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
 } from './validate-searchable-fields.js';
 import { indexUnprovisionedAnchors } from './system-fields.js';
 import { explainRule } from './rule-explanations.js';
 
-// [#22161] Each finding of the three ids is one verdict sentence; the reasoning
+// [#22161] Each finding of the ids is one verdict sentence; the reasoning
 // it used to carry is the id's `os explain` entry. Every call below records
 // what it fired, and the last cases in this file hold each recorded verdict to
 // one line of at most 200 characters — so the pin covers every firing variant
@@ -29,6 +30,7 @@ const SEARCH_IDS: readonly string[] = [
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
 ];
 const fired: Array<{ rule: string; message: string; hint: string }> = [];
 const validateSearchableFields: typeof validateSearchableFieldsUnrecorded = (...args) => {
@@ -189,7 +191,9 @@ describe('validateSearchableFields — what it deliberately does not flag', () =
   it('accepts registry-injected system columns absent from authored fields', () => {
     // `created_at` / `owner_id` are injected by the objectql registry, so they
     // are searchable at runtime while never appearing in `fields`. Flagging
-    // them would be the false positive that makes authors stop reading lint.
+    // them as unknown would be the false positive that makes authors stop
+    // reading lint. `owner_id` links to a user, so it gets the linked-record
+    // warning (its own block below), and nothing else.
     const findings = validateSearchableFields({
       objects: [
         {
@@ -200,7 +204,9 @@ describe('validateSearchableFields — what it deliberately does not flag', () =
       ],
     });
 
-    expect(findings).toEqual([]);
+    expect(findings.map((f) => [f.rule, f.path])).toEqual([
+      [SEARCHABLE_FIELD_BY_RECORD_ID, 'objects[0].searchableFields[2]'],
+    ]);
   });
 
   it('leaves an object with no authored field map alone', () => {
@@ -637,7 +643,7 @@ describe('validateSearchableFields — list views that narrow the set', () => {
     expect(findings).toEqual([]);
   });
 
-  it('does not type-check the object\'s own canonical set (runtime honors it)', () => {
+  it('never refuses a type on the object\'s own canonical set (runtime honors it)', () => {
     const findings = validateSearchableFields({
       objects: [
         {
@@ -648,7 +654,7 @@ describe('validateSearchableFields — list views that narrow the set', () => {
       ],
     });
 
-    expect(findings).toEqual([]);
+    expect(findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
 
   it('skips a view bound to an object this stack does not define', () => {
@@ -807,9 +813,11 @@ describe('validateSearchableFields — objectstack-ui SKILL.md parity (#6675)', 
   it('a lookup INSIDE the object\'s declared set is accepted; a text column OUTSIDE it is not', () => {
     const declaresLookup = { searchableFields: ['subject', 'account_id'] };
 
-    expect(validateSearchableFields(viewStack(['account_id'], declaresLookup))).toEqual([]);
+    const errorsOf = (stack: Parameters<typeof validateSearchableFields>[0]) =>
+      validateSearchableFields(stack).filter((f) => f.severity === 'error');
+    expect(errorsOf(viewStack(['account_id'], declaresLookup))).toEqual([]);
 
-    const refused = validateSearchableFields(viewStack(['account_name'], declaresLookup));
+    const refused = errorsOf(viewStack(['account_name'], declaresLookup));
     expect(refused).toHaveLength(1);
     expect(refused[0].rule).toBe(SEARCHABLE_FIELD_UNSEARCHABLE);
     expect(refused[0].message).toContain('"account_name"');
@@ -965,13 +973,14 @@ describe('[#6674] validateSearchableFields — a virtual formula entry', () => {
     expect(findings[0].message).toContain("is a virtual 'formula' field");
   });
 
-  it('CONTROL — a json or lookup entry on the OBJECT\'s own set stays clean', () => {
+  it('CONTROL — a json or lookup entry on the OBJECT\'s own set is never an error', () => {
     // The carve-out #4830 wrote down, deliberately preserved: the runtime's
     // declared branch admits those. A json column contributes no clause to the
     // `$search` expansion (its declared type can never hold a string); a single
     // lookup becomes an `$icontains` over the stored foreign key, narrow and
-    // rarely useful but a scan that CAN match. Either way, flagging it would
-    // reject metadata the runtime accepts (ADR-0072 D1). If this control ever
+    // rarely useful but a scan that CAN match, which the linked-record warning
+    // says. Either way, an error would reject metadata the runtime accepts
+    // (ADR-0072 D1). If this control ever
     // goes red, #6674 has quietly become "the declared branch is
     // type-filtered", which it is not.
     expect(
@@ -983,8 +992,8 @@ describe('[#6674] validateSearchableFields — a virtual formula entry', () => {
             searchableFields: ['name', 'payload', 'account_id'],
           },
         ],
-      }),
-    ).toEqual([]);
+      }).map((f) => [f.severity, f.rule]),
+    ).toEqual([['warning', SEARCHABLE_FIELD_BY_RECORD_ID]]);
   });
 
   it('CONTROL — a stale entry on the object\'s own set keeps the #4254 message', () => {
@@ -1188,7 +1197,7 @@ describe('[#8404] validateSearchableFields — a declared unprovisioned anchor',
       externalStack({ external: undefined, searchableFields: ['name', 'owner_id'] }),
     );
 
-    expect(findings).toEqual([]);
+    expect(only(findings)).toEqual([]);
   });
 
   it('is silent when the author DECLARES the column (#7859 — a remote column they vouch for)', () => {
@@ -1263,7 +1272,99 @@ describe('[#8404] validateSearchableFields — a declared unprovisioned anchor',
   });
 });
 
-describe('[#22161] one-line verdicts — the three searchable ids', () => {
+/**
+ * [#48409] A field that links to another record stores that record's id, and
+ * `search` scans the stored value: the name the author means is never searched.
+ * The runtime admits the entry, so it is a warning on every surface.
+ */
+describe('[#48409] validateSearchableFields — a field that links to another record', () => {
+  const person = { name: 'person', nameField: 'name', fields: { name: { type: 'text' } } };
+  const caseObject = (patch: Record<string, unknown> = {}) => ({
+    name: 'case',
+    nameField: 'subject',
+    searchableFields: ['subject', 'person'],
+    fields: {
+      subject: { type: 'text' },
+      person: { type: 'lookup', label: 'Caller', reference: 'person' },
+      person_name: { type: 'text' },
+    },
+    ...patch,
+  });
+  const run = (patch?: Record<string, unknown>, stack: Record<string, unknown> = {}) =>
+    validateSearchableFields({ objects: [person, caseObject(patch)], ...stack });
+
+  it('warns on the smallest case, naming the field, its type and what search matches', () => {
+    const findings = run();
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'warning',
+      rule: SEARCHABLE_FIELD_BY_RECORD_ID,
+      path: 'objects[1].searchableFields[1]',
+      userTextParams: { object: 'case', field: 'Caller' },
+    });
+    expect(findings[0].message).toContain('"person" is a `lookup` field of object "case"');
+    expect(findings[0].hint).toContain('stored text field of "case"');
+  });
+
+  it.each([
+    ['master_detail', { type: 'master_detail', reference: 'person' }],
+    ['user', { type: 'user' }],
+    ['tree', { type: 'tree' }],
+    ['lookup that holds several records', { type: 'lookup', reference: 'person', multiple: true }],
+  ])('warns on a %s field too', (_label, def) => {
+    expect(run({ fields: { subject: { type: 'text' }, person: def } }).map((f) => f.rule)).toEqual([
+      SEARCHABLE_FIELD_BY_RECORD_ID,
+    ]);
+  });
+
+  it('is silent on the remedy: the name copied onto a stored text field', () => {
+    expect(run({ searchableFields: ['subject', 'person_name'] })).toEqual([]);
+  });
+
+  it('is silent when no set is declared: the auto-default never picks the field', () => {
+    expect(run({ searchableFields: undefined })).toEqual([]);
+  });
+
+  it('warns at a list view whose entry the object admits, by its set or by the field\'s own flag', () => {
+    const listViews = { all: { type: 'grid', searchableFields: ['person'] } };
+    expect(run({ listViews }).map((f) => [f.rule, f.path])).toEqual([
+      [SEARCHABLE_FIELD_BY_RECORD_ID, 'objects[1].searchableFields[1]'],
+      [SEARCHABLE_FIELD_BY_RECORD_ID, 'objects[1].listViews.all.searchableFields[0]'],
+    ]);
+    const flagged = { subject: { type: 'text' }, person: { type: 'lookup', reference: 'person', searchable: true } };
+    expect(run({ searchableFields: undefined, fields: flagged, listViews }).map((f) => [f.rule, f.path])).toEqual([
+      [SEARCHABLE_FIELD_BY_RECORD_ID, 'objects[1].listViews.all.searchableFields[0]'],
+    ]);
+  });
+
+  it('says nothing more at a list view the runtime refuses, whose fix never leads to this warning', () => {
+    const listViews = { all: { type: 'grid', searchableFields: ['person'] } };
+    const findings = run({ searchableFields: ['subject'], listViews });
+    expect(findings.map((f) => f.rule)).toEqual([SEARCHABLE_FIELD_UNSEARCHABLE]);
+    expect(findings[0].hint).toContain('copy it onto a stored text field');
+    expect(findings[0].hint).not.toContain('Add "person"');
+  });
+
+  it('reads a field another package adds, and judges none that two packages define', () => {
+    const extension = (type: string) => ({
+      extend: 'case', fields: { agent: type === 'text' ? { type } : { type, reference: 'person' } },
+    });
+    const patch = { searchableFields: ['subject', 'agent'] };
+    expect(run(patch, { objectExtensions: [extension('lookup')] }).map((f) => f.rule)).toEqual([
+      SEARCHABLE_FIELD_BY_RECORD_ID,
+    ]);
+    expect(run(patch, { objectExtensions: [extension('text')] })).toEqual([]);
+  });
+
+  it('warns on a linked column the platform stores, and not on one the object opts out of', () => {
+    expect(run({ searchableFields: ['subject', 'owner_id'] }).map((f) => f.userTextParams)).toEqual([
+      { object: 'case', field: 'owner_id' },
+    ]);
+    expect(run({ searchableFields: ['subject', 'owner_id'], ownership: 'none' })).toEqual([]);
+  });
+});
+
+describe('[#22161] one-line verdicts — the searchable ids', () => {
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     // The coverage control first: each id fired at least once, so the shape
     // assertion below cannot pass over an empty record.
@@ -1299,9 +1400,10 @@ describe('[#22161] one-line verdicts — the three searchable ids', () => {
     [SEARCHABLE_FIELD_UNKNOWN]: ['`resolveSearchFields`', 'narrower set', 'AUTO-DEFAULT', '`$searchFields`', 'exact string'],
     [SEARCHABLE_FIELD_UNSEARCHABLE]: ['`$searchFields`', '`resolveSearchFieldResolution`', 'AUTO-DEFAULT', 'driver-sql', 'existence-only'],
     [SEARCHABLE_FIELD_UNPROVISIONED]: ['ADR-0015', '`$searchFields`', 'reads as search coverage', 'scans nothing at all', 'warning'],
+    [SEARCHABLE_FIELD_BY_RECORD_ID]: ['`user`', 'pasted id', 'empty list', '`owner_id`', 'warning'],
   };
 
-  it('covers exactly the three ids', () => {
+  it('covers exactly the ids', () => {
     expect(Object.keys(MOVED).sort()).toEqual([...SEARCH_IDS].sort());
   });
 
@@ -1324,13 +1426,13 @@ describe('[#22161] one-line verdicts — the three searchable ids', () => {
   });
 });
 
-// [#22161] Slice 14: the `fix:` line of the three ids. Each names its remedy in
+// [#22161] Slice 14: the `fix:` line of the ids. Each names its remedy in
 // one line; why a stale or inadmissible entry is a 400 on list search, that a
 // view narrows the object's set and never widens it, that a reference column
 // stores only an id, and how to vouch for or opt out of an unprovisioned anchor
 // are the explanations'. The field roster is not echoed: the verdict's "Did you
 // mean" names the near miss.
-describe('[#22161] one-line fixes — the three searchable ids', () => {
+describe('[#22161] one-line fixes — the searchable ids', () => {
   it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
     // Coverage control: every arm fired — both unknown arms, the anchor, and
     // the five unsearchable arms (virtual, credential, outside a declared set,
@@ -1344,6 +1446,7 @@ describe('[#22161] one-line fixes — the three searchable ids', () => {
     expect(hints.some((h) => h.startsWith('Add "') && h.includes('.searchableFields')), 'declared set').toBe(true);
     expect(hints.some((h) => h.includes("to search by the related record's title")), 'reference').toBe(true);
     expect(hints.some((h) => h.endsWith('or target a text-like field instead')), 'other type').toBe(true);
+    expect(hints.some((h) => h.startsWith('Copy the related name')), 'linked record').toBe(true);
     for (const f of fired) {
       expect(f.hint, f.rule).not.toContain('\n');
       expect(f.hint.length, `${f.rule}: ${f.hint}`).toBeLessThanOrEqual(200);
@@ -1359,6 +1462,7 @@ describe('[#22161] one-line fixes — the three searchable ids', () => {
       'the same answer a stale entry gets',
     ],
     [SEARCHABLE_FIELD_UNPROVISIONED]: ['`columnMap`', "`ownership: 'none'`", '`systemFields: { audit: false }`'],
+    [SEARCHABLE_FIELD_BY_RECORD_ID]: ['hook', 'backfill', '`formula`', '"$icontains"', 'permissions'],
   };
 
   it.each([...SEARCH_IDS])('`os explain %s` carries what its `fix:` line no longer says', (rule) => {

@@ -1,6 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+// Loaded here, not inside a case: the source under test imports these dynamically, and
+// the first load would otherwise be charged to one test's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import {
   defaultColumnsFromObject,
   defaultKanbanFromObject,
@@ -136,16 +140,6 @@ describe('defaultColumnsFromObject', () => {
       expect(cols).toHaveLength(6);
       expect(cols[0]).toBe('headline');
     });
-
-    it('still appends the org attribution column last', () => {
-      expect(defaultColumnsFromObject(showcaseAccount, { orgAttribution: true })).toEqual([
-        'name',
-        'status',
-        'industry',
-        'annual_revenue',
-        'organization_id',
-      ]);
-    });
   });
 
   it('caps the auto-derived business columns at six', () => {
@@ -155,28 +149,5 @@ describe('defaultColumnsFromObject', () => {
     expect(cols).toHaveLength(6);
     expect(cols).not.toContain('owner_id');
     expect(cols[0]).toBe('b_0');
-  });
-
-  // ADR-0105 group posture: organization_id is appended as a TRAILING
-  // attribution column for org-walled objects; business fields still lead.
-  describe('orgAttribution (ADR-0105 group posture)', () => {
-    it('appends organization_id last for an org-walled object', () => {
-      const cols = defaultColumnsFromObject(fieldZooLike, { orgAttribution: true });
-      expect(cols).toEqual(['name', 'f_email', 'f_number', 'organization_id']);
-    });
-
-    it('does not append for an object without organization_id', () => {
-      const cols = defaultColumnsFromObject(
-        { fields: { title: { type: 'text' } } },
-        { orgAttribution: true },
-      );
-      expect(cols).toEqual(['title']);
-    });
-
-    it('is a no-op when the flag is off (non-group postures unchanged)', () => {
-      expect(defaultColumnsFromObject(fieldZooLike, { orgAttribution: false })).toEqual(
-        defaultColumnsFromObject(fieldZooLike),
-      );
-    });
   });
 });

@@ -124,6 +124,7 @@ const fr = {
       },
       notInstallableHosted: "Non installable sur les environnements hébergés",
       notInstallableHostedReason: "Un plugin de code : les environnements hébergés n'exécutent pas de plugins de code. Installez-le sur un runtime auto-hébergé ou Enterprise.",
+      prereleaseOnly: "Cette application n'a pas encore de version finale. La plus récente, v{{version}}, est une préversion.",
       moreOptions: "Plus d'options d'installation",
       uninstallFromRuntime: "Désinstaller de ce runtime",
       addSampleData: 'Ajouter des données d\'exemple',
@@ -342,6 +343,7 @@ const fr = {
         atMost: "jusqu'à {{count}}",
         byLanguage: "dépend de la langue de l'installation",
         sampleNote: "Les enregistrements d'exemple sont chargés avec l'application. Vous pouvez les supprimer depuis cette page après l'installation.",
+        neededRecords: "Enregistrements dont l'application a besoin : {{total}}. Ils sont toujours chargés, même sans les données d'exemple : {{objects}}.",
         suggestsEveryone: "Ensuite, il suggérera d'accorder « {{set}} » à tous les utilisateurs connectés (position Everyone). Rien n'est accordé tant que vous n'acceptez pas.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La réinstallation enregistre de nouveau ce paquet, avec ce qui suit :',
@@ -377,6 +379,13 @@ const fr = {
         wayBackPending: "Pour le rétablir après la mise à jour, supprimez l’ajustement dans Avis de mise à niveau ou ajustez de nouveau l’ensemble.",
         reason: "Raison : {{reason}}",
         open: "Ouvrir Avis de mise à niveau",
+      },
+      uniqueRules: {
+        title: 'Le réglage « Unique » n’est pas encore appliqué, car des enregistrements existants répètent une valeur :',
+        together: '{{object}} (plusieurs champs ensemble)',
+        reinstall: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis choisissez « Réinstaller » sur la page Marketplace de cette application.',
+        importAgain: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis importez de nouveau le même fichier.',
+        saveCopy: 'Il est encore possible de saisir des valeurs en double. Modifiez ou supprimez les enregistrements en double, puis ouvrez l’objet dans App Studio, modifiez un élément, par exemple sa description, et enregistrez.',
       },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {

@@ -11,7 +11,7 @@
  * hands tedious. The last two cases run the datasource-level `ssl` block
  * through the spec parse and `resolveSslOption` (the factory's own resolution) first. Neither
  * module imports a driver package at load, so this file loads none
- * (`check:test-source-alias`, `check:driver-memory-census`).
+ * (`check:test-source-alias`).
  */
 
 import { describe, expect, it } from 'vitest';

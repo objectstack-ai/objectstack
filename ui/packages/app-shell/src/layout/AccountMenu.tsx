@@ -347,7 +347,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
                 </DropdownMenuLabel>
               )}
               {sections.organization.map(navRow)}
-              {showsSwitcher && <WorkspaceSwitcherMenu isGroupPosture={orgPosture.tenancyPosture === 'group'} />}
+              {showsSwitcher && <WorkspaceSwitcherMenu />}
             </DropdownMenuGroup>
           </>
         )}

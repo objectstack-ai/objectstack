@@ -195,3 +195,27 @@ describe('Packages → Import says which flow\'s short address the import ended'
     await waitFor(() => expect(screen.getByTestId('flow-addresses-ended').textContent).toBe(SENTENCE));
   });
 });
+
+/** objectstack#47640 — the unique rules the import left off, because the records here repeat a value. */
+describe('Packages → Import says which unique rules are not in force', () => {
+  const off = (path: string) => ({ rule: 'unique-rule-not-in-force', severity: 'warning', where: '', path, message: SERVER_MESSAGE, hint: 'run "os migrate apply"' });
+
+  it.each([
+    ['en', 'psa_task (several fields together)', 'then import the same file again.'],
+    ['zh', 'psa_task（多个字段组合）', '再导入一次同一个文件。'],
+  ] as const)('%s: each rule, and that the file is imported again once the records are corrected', async (locale, together, way) => {
+    await serve({ ...MANAGED, advisories: [off('objects.psa_task.fields.code'), off('objects.psa_task.indexes')] });
+    await importFile(locale);
+    const note = await screen.findByTestId('unique-rules-not-in-force');
+    expect([...note.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['psa_task › code', together]);
+    expect(note).toHaveTextContent(way);
+    expect(note).not.toHaveTextContent(SERVER_MESSAGE);
+  });
+
+  it('CONTROL: every rule in force: no note', async () => {
+    await serve({ ...MANAGED, openAddresses: null, advisories: [{ rule: 'agent-without-ai-service', severity: 'warning', message: 'English.' }] });
+    await importFile('en');
+    await screen.findByTestId('open-addresses-unread');
+    expect(screen.queryByTestId('unique-rules-not-in-force')).not.toBeInTheDocument();
+  });
+});

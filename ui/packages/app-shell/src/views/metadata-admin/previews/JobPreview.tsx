@@ -25,7 +25,8 @@
  * operators can sanity-check the schedule without waiting for the
  * runtime. A switched-off job is not scheduled, so none are listed for it.
  * The expression is read in the job's own `timezone` (`UTC` when it
- * declares none, the spec's default), as the scheduler reads it, and each
+ * declares none, the spec's default), as the scheduler reads it, or for
+ * `'organization'` in the viewer's organization's zone. Each
  * fire is shown in the display zone, as every other time in the console. The
  * cron parser handles standard 5-field cron with `*`,
  * `*\/N`, comma lists, and ranges (`a-b`). Special tokens like
@@ -33,6 +34,7 @@
  */
 
 import * as React from 'react';
+import { ORGANIZATION_TIME_ZONE } from '@objectstack/spec/system';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { getDisplayTimeZone } from '@object-ui/core';
 import {
@@ -336,10 +338,12 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
   const concurrency = (d.concurrency as number | undefined);
 
   const intervalMs = every ? parseInterval(every) : null;
+  // The display zone is the viewer's organization's, which a job's own organization is in Studio's usual case.
+  const cronZone = (timezone === ORGANIZATION_TIME_ZONE ? getDisplayTimeZone() : timezone) || 'UTC';
   const { nextFires, deltas } = React.useMemo(() => {
     const now = new Date();
     let fires: Date[] = [];
-    if (cron) fires = nextCronFires(cron, now, 5, timezone || 'UTC');
+    if (cron) fires = nextCronFires(cron, now, 5, cronZone);
     else if (intervalMs) fires = nextIntervalFires(intervalMs, now, 5);
     else if (at) {
       const t = Date.parse(at);
@@ -349,7 +353,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
       nextFires: fires,
       deltas: fires.map((f) => humanDelta(f.getTime() - now.getTime())),
     };
-  }, [cron, intervalMs, at, timezone]);
+  }, [cron, intervalMs, at, cronZone]);
 
   const scheduleInvalid = (cron && nextFires.length === 0) || (every && !intervalMs);
 

@@ -120,6 +120,7 @@ const ja = {
       },
       notInstallableHosted: "ホスト環境ではインストール不可",
       notInstallableHostedReason: "コードプラグインです。ホスト環境ではコードプラグインを実行できません。セルフホストまたは Enterprise のランタイムにインストールしてください。",
+      prereleaseOnly: "このアプリにはまだ正式リリースがありません。最新の v{{version}} はプレリリース版です。",
       moreOptions: "その他のインストールオプション",
       uninstallFromRuntime: "このランタイムからアンインストール",
       addSampleData: 'サンプルデータを追加',
@@ -328,6 +329,7 @@ const ja = {
         atMost: "最大 {{count}}",
         byLanguage: "インストール時の言語によって異なります",
         sampleNote: "サンプルレコードはアプリと一緒に読み込まれます。インストール後、このページから削除できます。",
+        neededRecords: "アプリに必要なレコード：{{total}}。サンプルデータを読み込まない場合も必ず追加されます：{{objects}}。",
         suggestsEveryone: "インストール後、サインイン済みの全ユーザー（Everyone ポジション）に「{{set}}」を付与することが提案されます。承認するまで何も付与されません。",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '再インストールすると、このパッケージが次の内容で再登録されます：',
@@ -361,6 +363,13 @@ const ja = {
         wayBackPending: "更新後に元に戻すには、「アップグレード通知」で調整を削除するか、権限セットを調整し直してください。",
         reason: "理由：{{reason}}",
         open: "「アップグレード通知」を開く",
+      },
+      uniqueRules: {
+        title: '既存のレコードに重複する値があるため、次の「一意」設定はまだ有効になっていません。',
+        together: '{{object}}（複数の項目の組み合わせ）',
+        reinstall: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、マーケットプレイスのこのアプリのページで「再インストール」を選択してください。',
+        importAgain: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、同じファイルをもう一度インポートしてください。',
+        saveCopy: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、App Studio でオブジェクトを開き、説明など任意の箇所を変更して保存してください。',
       },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {

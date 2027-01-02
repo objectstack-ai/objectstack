@@ -120,6 +120,7 @@ const ko = {
       },
       notInstallableHosted: "호스팅 환경에 설치 불가",
       notInstallableHostedReason: "코드 플러그인입니다. 호스팅 환경은 코드 플러그인을 실행하지 않습니다. 자체 호스팅 또는 Enterprise 런타임에 설치하세요.",
+      prereleaseOnly: "이 앱에는 아직 정식 버전이 없습니다. 최신 버전인 v{{version}}은(는) 사전 릴리스입니다.",
       moreOptions: "추가 설치 옵션",
       uninstallFromRuntime: "이 런타임에서 제거",
       addSampleData: '샘플 데이터 추가',
@@ -328,6 +329,7 @@ const ko = {
         atMost: "최대 {{count}}",
         byLanguage: "설치에 쓰이는 언어에 따라 다름",
         sampleNote: "샘플 레코드는 앱과 함께 로드됩니다. 설치 후 이 페이지에서 지울 수 있습니다.",
+        neededRecords: "앱에 필요한 레코드: {{total}}. 샘플 데이터를 불러오지 않아도 항상 추가됩니다: {{objects}}.",
         suggestsEveryone: "설치 후 로그인한 모든 사용자(Everyone 위치)에게 \"{{set}}\"을(를) 부여할 것을 제안합니다. 수락하기 전에는 아무것도 부여되지 않습니다.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '다시 설치하면 이 패키지가 다음 내용으로 다시 등록됩니다:',
@@ -361,6 +363,13 @@ const ko = {
         wayBackPending: "업데이트 후 되돌리려면 ‘업그레이드 알림’에서 조정을 삭제하거나 권한 세트를 다시 조정하세요.",
         reason: "이유: {{reason}}",
         open: "‘업그레이드 알림’ 열기",
+      },
+      uniqueRules: {
+        title: '기존 레코드에 중복된 값이 있어 다음 "고유" 설정이 아직 적용되지 않았습니다.',
+        together: '{{object}}(여러 필드 조합)',
+        reinstall: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 마켓플레이스의 이 앱 페이지에서 "재설치"를 선택하세요.',
+        importAgain: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 같은 파일을 다시 가져오세요.',
+        saveCopy: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 App Studio에서 오브젝트를 열고 설명 등 아무 곳이나 변경한 후 저장하세요.',
       },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {

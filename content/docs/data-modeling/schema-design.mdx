@@ -117,6 +117,12 @@ a related record, in its nested form (`{ "project_id": { "name": "Apollo" } }`).
 Refusing a dotted search target is deliberate, not a
 missing feature — cross-object search paths are rejected by design.
 
+Naming the lookup itself (`searchableFields: ['name', 'project_id']`) is accepted,
+but the column stores the project's ID, so a search for `apollo` finds nothing.
+`os validate`, `os lint` and `os build` warn of it (`searchable-field-by-record-id`),
+and saving the object returns the same advice. A `master_detail`, `user` or `tree`
+field, and a column the platform adds such as `owner_id`, work the same way.
+
 The declarative answer is a **mirror field**: copy the related record's title
 into a stored field on *this* object, and make that field the search target.
 To let users search a task list by project name:
@@ -154,6 +160,10 @@ error (`searchable-field-unsearchable`), and a request naming one is `400
 INVALID_FIELD`. It used to clear both and then match nothing, which read as
 search coverage and delivered none.
 </Callout>
+
+**Who can read the mirror.** It is a field of this object, so everybody who may
+read the task reads the project's name there, also somebody who may not read the
+project. Give the mirror field its own read permission where that matters.
 
 **Keeping the mirror fresh.** A mirror is denormalized data, only as current as
 whatever maintains it. Two write paths have to be covered:

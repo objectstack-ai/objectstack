@@ -192,7 +192,14 @@ export const TaskViews = defineView({
         { field: 'done' },
       ],
       bulkActionDefs: [
-        { name: 'showcase_recalc_selection', operation: 'custom', execution: 'aggregate' },
+        {
+          name: 'showcase_recalc_selection',
+          operation: 'custom',
+          execution: 'aggregate',
+          // `count` is how many tasks are ticked, `sum.<field>` the total of
+          // that field over them (#48142).
+          confirmText: 'Recalculate the estimates of {{ count }} task(s), {{ sum.estimate_hours }} hours in total?',
+        },
       ],
     },
 

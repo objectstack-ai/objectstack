@@ -28,9 +28,10 @@
  *     it was `lower(col) GLOB lower(?)` until the arm took `driver-sql`'s
  *     U+0000-safe constructs), and SQLite's `lower()` is ASCII-only — measured, `lower('CAFÉ')` is `cafÉ` — which is
  *     exactly the #4706 Q1 = A boundary this operator is ruled to.
- *   - **postgres → byte-identical text.** `translate()` is correct there today,
- *     so the correct diff is no diff: the emitted SQL and params are asserted
- *     verbatim against the pre-#15780 bytes, for all three compilers.
+ *   - **postgres → verbatim text.** The fold is `lower()` under the `"C"`
+ *     collation ([#48410]; `translate()` before, same 26 letters and about
+ *     forty times slower): the emitted SQL and params are asserted verbatim,
+ *     for all three compilers.
  *   - **[#16028] `unknown` (no hook wired) → the portable `REPLACE` chain,
  *     EXECUTED.** #15780 left this arm on `translate()` and called it
  *     unbroken, which held only for the dialects the arm was PICTURED as
@@ -130,10 +131,8 @@ const ctxFor = (dialect?: string): DatasetScopedStrategyContext =>
     ...(dialect ? { sqlDialect: () => dialect } : {}),
   }) as DatasetScopedStrategyContext;
 
-const TRANSLATE_FOLD =
-  "translate(name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')";
-/** The native compiler's spelling: it writes the column quoted (#33138); the echo writes it bare. */
-const TRANSLATE_FOLD_NATIVE = TRANSLATE_FOLD.replace('translate(name,', 'translate("name",');
+/** [#48410] PostgreSQL's ASCII fold, written out here rather than imported from the emitter. */
+const pgFold = (expr: string): string => `lower((${expr}) COLLATE "C")`;
 
 /**
  * [#16028] The `unknown` arm's fold, rebuilt HERE from the ruled domain rather
@@ -158,28 +157,26 @@ describe('[#15780] the compiled TEXT, per dialect — all three compilers', () =
   const echoSql = async (where: unknown, dialect?: string) =>
     new ObjectQLStrategy().generateSql(query(where), ctxFor(dialect));
 
-  it('postgres keeps the pre-#15780 bytes exactly — the arm that was always right', async () => {
-    // The non-regression half. Asserted verbatim, not by shape: `translate()`
-    // is correct on Postgres, so the correct diff there is no diff — through
-    // #15780 and through #16028 alike.
+  it('postgres folds both sides with lower() under the "C" collation, on all three compilers', async () => {
+    // Asserted verbatim, not by shape: a fold on one side only, or a bare
+    // `lower()` that follows the column's collation, both red here. The native
+    // compiler writes the column quoted (#33138); the echo writes it bare.
     const out = await nativeSql({ name: { $icontains: 'acme' } }, 'postgres');
     expect(out.sql).toContain(
-      `WHERE ${TRANSLATE_FOLD_NATIVE} LIKE translate($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE $2`,
+      `WHERE ${pgFold('"name"')} LIKE ${pgFold('$1')} ESCAPE $2`,
     );
     expect(out.params).toEqual(['%acme%', '\\']);
 
     const echo = await echoSql({ name: { $icontains: 'acme' } }, 'postgres');
     expect(echo.sql).toContain(
-      `${TRANSLATE_FOLD} LIKE translate($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE $2`,
+      `${pgFold('name')} LIKE ${pgFold('$1')} ESCAPE $2`,
     );
     expect(echo.params).toEqual(['%acme%', '\\']);
 
     expect(
       compileScopedFilterToSql({ name: { $icontains: 'acme' } } as FilterCondition, 't', { dialect: 'postgres' }),
     ).toEqual({
-      sql:
-        `translate("t"."name", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ` +
-        `translate(?, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ?`,
+      sql: `${pgFold('"t"."name"')} LIKE ${pgFold('?')} ESCAPE ?`,
       params: ['%acme%', '\\'],
     });
   });
@@ -382,7 +379,7 @@ describe('[#15780] the three compilers, EXECUTED on a real SQLite engine', () =>
     // measurement of the CHANGE, not of an engine that would have accepted
     // anything.
     const preFix =
-      `SELECT "id" FROM "rows" WHERE ${TRANSLATE_FOLD} LIKE ` +
+      `SELECT "id" FROM "rows" WHERE translate(name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ` +
       `translate(?, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ?`;
     expect(() => run(preFix, ['%acme%', '\\'])).toThrow(/no such function: translate/);
   });

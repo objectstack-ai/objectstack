@@ -8378,8 +8378,7 @@ export function describeRegisteredDriver(
   const candidates = [
     'driver.com.objectstack.driver.sql',
     'driver.com.objectstack.driver.turso',
-    'driver.com.objectstack.driver.memory',
-    'driver.sql', 'driver.turso', 'driver.memory',
+    'driver.sql', 'driver.turso',
   ];
   for (const name of candidates) {
     let driver: any;
@@ -8391,23 +8390,20 @@ export function describeRegisteredDriver(
 
     // Read the address by shape, not by which branch matches first. Every
     // driver here has a `config` property — SqlDriver's is knex-shaped,
-    // a remote TursoDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
-    // returning early on "has a config" meant the arms for the other shapes
-    // below never ran and every non-SqlDriver boot banner read `(unknown)`.
+    // a remote TursoDriver's holds a top-level `url` — so returning early
+    // on "has a config" meant the arm for the other shape below never ran and
+    // every non-SqlDriver boot banner read `(unknown)`.
     // `driver.url` still covers a driver that keeps its DSN on the instance.
     const url = describeDriverConnection(cfg)
       ?? (typeof driver.url === 'string' && driver.url ? redactConnectionUrl(driver.url) : undefined);
 
-    // A memory driver has no address to show — say so, rather than
-    // `(unknown)`, which reads as "we looked for one and failed".
-    //
     // `sqliteFile` is the same config read a second time asking a DIFFERENT
     // question: not "what do I print" but "which file on this filesystem", so
     // a caller can `stat` it. Absent for every driver that serves no on-disk
     // SQLite file, which is the majority of them.
     return {
       label,
-      url: url ?? (name.endsWith('.memory') ? '(in-memory)' : '(unknown)'),
+      url: url ?? '(unknown)',
       sqliteFile: describeDriverSqliteFile(cfg),
     };
   }
