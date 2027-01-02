@@ -197,7 +197,8 @@ const QUERY_DATASET_DESCRIPTION =
   + 'so cite it as given. Explain a number with its measure\'s description. '
   + DATASET_OWN_RECORDS_SENTENCE + ' A dataset that '
   + 'does not exist and one this caller may not query both answer NOT_FOUND. Rows are capped; `truncated` says '
-  + 'more existed.';
+  + 'more existed. On a lookup dimension `(restricted)` is one record the caller may not read, a row each: its id is in '
+  + '`drillRawRows` at the same index.';
 
 let cachedDefinitions: readonly AIToolDefinition[] | undefined;
 

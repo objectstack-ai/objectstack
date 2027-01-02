@@ -256,9 +256,9 @@ describe('#14329 over-denial controls — the guard refuses ONLY the vacating sh
     });
 
     // ...and the NARROWED RESULT SET, not merely "no throw": `acc1` is in the
-    // tenant and renders its name; `acc2` is out and keeps its raw id, which is
-    // the whole point of scoping this read.
-    expect(result.rows.map((r) => r.account)).toEqual(['Acme Corp', 'acc2']);
+    // tenant and renders its name; `acc2` is out and is told `(restricted)`,
+    // which is the whole point of scoping this read.
+    expect(result.rows.map((r) => r.account)).toEqual(['Acme Corp', '(restricted)']);
   });
 
   it('the `$in: []` zero-rows reduction still yields no labels and no refusal', async () => {
@@ -273,8 +273,8 @@ describe('#14329 over-denial controls — the guard refuses ONLY the vacating sh
     expect(readReferenced(seen)[0].where).toEqual({
       $and: [{ id: { $in: ['acc1', 'acc2'] } }, { owner: { $in: [] } }],
     });
-    // Zero rows came back, so no label overwrites a raw id — and no refusal.
-    expect(result.rows.map((r) => r.account)).toEqual(['acc1', 'acc2']);
+    // Zero rows came back, so no name renders — and no refusal.
+    expect(result.rows.map((r) => r.account)).toEqual(['(restricted)', '(restricted)']);
   });
 
   it('the live #13570 RLS composite keeps own rows flowing', async () => {
@@ -289,7 +289,7 @@ describe('#14329 over-denial controls — the guard refuses ONLY the vacating sh
     const result = await run() as unknown as { rows: Record<string, unknown>[] };
 
     expect(readReferenced(seen)).toHaveLength(1);
-    expect(result.rows.map((r) => r.account)).toEqual(['Acme Corp', 'acc2']);
+    expect(result.rows.map((r) => r.account)).toEqual(['Acme Corp', '(restricted)']);
   });
 
   it('no scope at all still reads the target, unchanged', async () => {

@@ -13,7 +13,7 @@
 //   • `lbl_deal`   — owner-scoped on `created_by`, with a `vendor` lookup.
 // A member owns a deal that points at a vendor OWNED BY THE ADMIN. The member can
 // read their deal (owner match) but NOT the vendor (owned by someone else), so a
-// deals-by-vendor dataset must show the vendor's raw id to the member and its
+// deals-by-vendor dataset must tell the member `(restricted)` and show the
 // display name only to the admin who owns it.
 
 import { defineStack } from '@objectstack/spec';
@@ -52,7 +52,7 @@ export const labelScopeStack = defineStack({
     version: '0.0.0',
     type: 'app',
     name: 'Label Scope Fixture',
-    description: 'Deal → vendor lookup exercising the dimension-label read scope: a vendor the reader cannot read is shown by raw id, never by name.',
+    description: 'Deal → vendor lookup exercising the dimension-label read scope: a vendor the reader cannot read is shown as restricted, never by name.',
   },
   objects: [Vendor, Deal],
 });

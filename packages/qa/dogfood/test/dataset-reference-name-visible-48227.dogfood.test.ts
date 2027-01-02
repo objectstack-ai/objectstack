@@ -12,8 +12,9 @@
 //   1. a declared field answers the name `$expand` answers, the `Record #<id>`
 //      floor of a name column kept from the reader included, for a record hidden
 //      by a row rule and for an object the reader may not read at all;
-//   2. an undeclared field gives no hidden name, in its rows or its totals: the
-//      stored id stays;
+//   2. an undeclared field answers `(restricted)`, a row per record also with
+//      `compareTo`, in its rows and its totals; the id is beside the row, in
+//      `drillRawRows`, over both doors, and each row drills to its own records;
 //   3. SECURITY: sorting, taking the first N and filtering by an undeclared
 //      dimension say nothing of the hidden names, which sort the other way
 //      round from the ids;
@@ -29,6 +30,7 @@ import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plug
 
 const SYS = { context: { isSystem: true } } as const;
 const MEMBER = 'rnv-member@verify.test';
+const RESTRICTED = '(restricted)';
 
 const named = (name: string, label: string, fields: Record<string, unknown> = {}) => ObjectSchema.create({
   name, label, pluralLabel: label, sharingModel: 'public_read_write',
@@ -50,6 +52,7 @@ const app = defineStack({
     named('rnv_client', 'Client', { hidden: Field.boolean({ label: 'Hidden' }) }),
     named('rnv_cost', 'Cost', {
       amount: Field.number({ label: 'Amount' }),
+      spent_on: Field.date({ label: 'Spent on' }),
       sealed: Field.lookup('rnv_worker', { label: 'sealed', referenceNameVisible: true }),
       ...pair('worker', 'rnv_worker'), ...pair('vault', 'rnv_vault'), ...pair('client', 'rnv_client'),
     }),
@@ -58,7 +61,7 @@ const app = defineStack({
   datasets: [
     {
       name: 'rnv_costs', label: 'Costs', object: 'rnv_cost', include: ['worker'],
-      dimensions: ['worker', 'worker_shown', 'vault', 'vault_shown', 'client', 'client_shown', 'sealed'].map((name) => lookup(name)),
+      dimensions: ['worker', 'worker_shown', 'vault', 'vault_shown', 'client', 'client_shown', 'sealed'].map((name) => lookup(name)).concat({ name: 'spent_on', label: 'Spent on', field: 'spent_on', type: 'date' }),
       measures: [{ name: 'total', label: 'Total', aggregate: 'sum', field: 'amount' }],
     },
     {
@@ -102,7 +105,9 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
     const rpc = await mcp.json() as { result?: { isError?: boolean; content?: Array<{ text: string }> } };
     const said = String(rpc.result?.content?.[0]?.text ?? JSON.stringify(rpc));
     expect(rpc.result?.isError, said).not.toBe(true);
-    expect((JSON.parse(said) as Answer).rows).toEqual(answer.rows);
+    const told = JSON.parse(said) as Answer;
+    expect(told.rows).toEqual(answer.rows);
+    expect(told.drillRawRows).toEqual(answer.drillRawRows);
     return answer;
   };
   const cells = (answer: Answer, dimension: string) => answer.rows.map((row) => [row[dimension], row.total]);
@@ -154,11 +159,32 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
     expect(answer.totals?.[0].rows.map((r) => [r.worker_shown, r.total]).sort()).toEqual([['Ana', 30], ['Mia', 20], ['Open', 40], ['Zoe', 15]]);
   });
 
-  it('SECURITY: a field that declares nothing gives no hidden name', async () => {
+  it('a field that declares nothing answers `(restricted)`, a row per record, and the names are nowhere', async () => {
     const answer = await split(member, { dimensions: ['worker'], order: { total: 'asc' }, totals: { groupings: [['worker']] } });
-    expect(cells(answer, 'worker')).toEqual([['w1', 15], ['w2', 20], ['w3', 30], ['Open', 40]]);
-    expect(answer.totals?.[0].rows.map((r) => r.worker).sort()).toEqual(['Open', 'w1', 'w2', 'w3']);
+    expect(cells(answer, 'worker')).toEqual([[RESTRICTED, 15], [RESTRICTED, 20], [RESTRICTED, 30], ['Open', 40]]);
+    expect(answer.totals?.[0].rows.map((r) => r.worker).sort()).toEqual([RESTRICTED, RESTRICTED, RESTRICTED, 'Open']);
     expect(JSON.stringify(answer)).not.toMatch(/Zoe|Mia|Ana/);
+  });
+
+  it('two restricted records stay two rows under `compareTo`, no amount moves between them, and each drills to its own records', async () => {
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    const dated: string[] = [];
+    for (const [worker, amount, spent_on] of [['w1', 7, '2026-02-10'], ['w2', 8, '2026-02-11'], ['w1', 1, '2026-01-10'], ['w3', 3, '2026-01-11']] as const) {
+      dated.push((await ql.insert('rnv_cost', { name: 'dated', amount, spent_on, worker }, SYS)).id);
+    }
+    const answer = await split(member, {
+      dimensions: ['worker'], order: { worker: 'asc' },
+      timeDimensions: [{ dimension: 'spent_on', dateRange: ['2026-02-01', '2026-02-28'] }],
+      compareTo: { kind: 'previousPeriod', dimension: 'spent_on' },
+    });
+    expect(answer.rows.map((r) => r.worker)).toEqual([RESTRICTED, RESTRICTED, RESTRICTED]);
+    const ids = answer.drillRawRows!.map((r) => r.worker);
+    expect(answer.rows.map((r, i) => [ids[i], r.total, r.total__compare])).toEqual([['w1', 7, 1], ['w2', 8, 0], ['w3', 0, 3]]);
+    for (const [i, id] of ids.entries()) {
+      const drilled = await (await stack.apiAs(member, 'GET', `/data/rnv_cost?worker=${id}&name=dated`)).json() as { records: Array<Record<string, any>> };
+      expect(drilled.records.map((r) => r.amount).sort()).toEqual([[1, 7], [8], [3]][i]);
+    }
+    for (const id of dated) await ql.delete('rnv_cost', { where: { id }, ...SYS });
   });
 
   it('an object the caller may not read at all is answered the same two ways', async () => {
@@ -168,13 +194,13 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
       expect(cells(await split(member, { dimensions: ['vault_shown'], order }), 'vault_shown')).toEqual([['Gold', 105]]);
     }
     for (const order of [undefined, { vault: 'asc' }]) {
-      expect(cells(await split(member, { dimensions: ['vault'], order }), 'vault')).toEqual([['v1', 105]]);
+      expect(cells(await split(member, { dimensions: ['vault'], order }), 'vault')).toEqual([[RESTRICTED, 105]]);
     }
   });
 
   it('SECURITY: a name column kept from the caller is not served by the declaration', async () => {
     expect(cells(await split(member, { dimensions: ['client_shown'] }), 'client_shown')).toEqual([['Record #c1', 105]]);
-    expect(cells(await split(member, { dimensions: ['client'] }), 'client')).toEqual([['c1', 105]]);
+    expect(cells(await split(member, { dimensions: ['client'] }), 'client')).toEqual([[RESTRICTED, 105]]);
   });
 
   it('SECURITY: a split by a field the caller may not read is refused, whatever it declares', async () => {
@@ -189,7 +215,7 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
     const shown = await split(member, { dimensions: ['worker_shown'], order: { worker_shown: 'asc' } }, 'rnv_lines');
     expect(cells(shown, 'worker_shown')).toEqual([['Ana', 30], ['Mia', 20], ['Open', 40], ['Zoe', 15]]);
     const hidden = await split(member, { dimensions: ['worker'], order: { total: 'asc' } }, 'rnv_lines');
-    expect(cells(hidden, 'worker')).toEqual([['w1', 15], ['w2', 20], ['w3', 30], ['Open', 40]]);
+    expect(cells(hidden, 'worker')).toEqual([[RESTRICTED, 15], [RESTRICTED, 20], [RESTRICTED, 30], ['Open', 40]]);
   });
 
   it('a declared field sorts, and takes the first N, by the names it shows', async () => {
@@ -202,18 +228,18 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
   it('SECURITY: an undeclared one never sorts, or takes the first N, by the names it withholds', async () => {
     const ids = async (selection: Record<string, unknown>) =>
       (await split(member, { dimensions: ['worker'], ...selection })).drillRawRows?.map((r) => r.worker);
-    // The order is that of the ids, w1 to w3, beside the name that shows; by name it is w3 to w1.
-    expect(await ids({ order: { worker: 'asc' } })).toEqual(['w4', 'w1', 'w2', 'w3']);
-    expect(await ids({ order: { worker: 'desc' } })).toEqual(['w3', 'w2', 'w1', 'w4']);
-    expect(await ids({ order: { worker: 'asc' }, limit: 2 })).toEqual(['w4', 'w1']);
-    expect(await ids({ order: { worker: 'asc' }, limit: 1, offset: 2 })).toEqual(['w2']);
-    expect(await ids({ limit: 1 })).toEqual(['w4']);
+    // Among the restricted rows the order is that of the ids, w1 to w3; by name it is w3 to w1.
+    expect(await ids({ order: { worker: 'asc' } })).toEqual(['w1', 'w2', 'w3', 'w4']);
+    expect(await ids({ order: { worker: 'desc' } })).toEqual(['w4', 'w3', 'w2', 'w1']);
+    expect(await ids({ order: { worker: 'asc' }, limit: 1 })).toEqual(['w1']);
+    expect(await ids({ order: { worker: 'asc' }, limit: 1, offset: 1 })).toEqual(['w2']);
+    expect(await ids({ limit: 1 })).toEqual(['w1']);
   });
 
   it('SECURITY: a filter by an undeclared dimension finds nothing by a withheld name', async () => {
     const totals = async (token: string, runtimeFilter: unknown) =>
       cells(await split(token, { dimensions: ['worker'], runtimeFilter }), 'worker');
-    expect(await totals(member, { worker: 'w3' })).toEqual([['w3', 30]]);
+    expect(await totals(member, { worker: 'w3' })).toEqual([[RESTRICTED, 30]]);
     expect(await totals(member, { worker: 'Ana' })).toEqual([]);
     expect(await totals(member, { worker: { name: 'Ana' } })).toEqual([]);
     expect(await totals(member, { worker: { name: { $startsWith: 'O' } } })).toEqual([['Open', 40]]);
@@ -227,12 +253,14 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
     }
   });
 
-  it('a declared field whose record is gone answers what `$expand` answers, the id', async () => {
+  it('a field whose record is gone answers what `$expand` answers, the id, where it is declared, and `(restricted)` where not', async () => {
     const ql = await stack.kernel.getServiceAsync<any>('objectql');
     await ql.execute("delete from rnv_worker where id = 'w2'", { object: 'rnv_worker' });
     const read = await (await stack.apiAs(member, 'GET', '/data/rnv_cost?expand=worker_shown&limit=50')).json() as { records: Array<Record<string, any>> };
     expect(read.records.map((r) => r.worker_shown)).toContain('w2');
     const answer = await split(member, { dimensions: ['worker_shown'], order: { total: 'asc' } });
     expect(answer.rows.map((r) => r.worker_shown)).toEqual(['Zoe', 'w2', 'Ana', 'Open']);
+    const undeclared = await split(member, { dimensions: ['worker'], order: { total: 'asc' } });
+    expect(undeclared.rows.map((r) => r.worker)).toEqual([RESTRICTED, RESTRICTED, RESTRICTED, 'Open']);
   });
 });

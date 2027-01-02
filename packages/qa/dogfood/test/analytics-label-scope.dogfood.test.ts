@@ -10,7 +10,8 @@
 // deals by vendor, the member's bucket carries the vendor id; resolving that id
 // to a NAME reads the vendor object, which the member cannot read. Before the
 // fix the member got the vendor's name (leak); after it, the vendor scope
-// excludes the admin's vendor so the raw id renders. The admin — who owns the
+// excludes the admin's vendor, and the member is told `(restricted)` (#48227; the
+// raw id rendered before). The admin — who owns the
 // vendor — still sees the name, proving the fix SCOPES rather than blanks.
 //
 // This is the only gate that exercises the plugin's real label closure; the
@@ -34,7 +35,6 @@ describe('dogfood: dimension-label lookup is RLS-scoped to the referenced object
   let stack: VerifyStack;
   let adminToken: string;
   let memberToken: string;
-  let vendorId: string;
 
   beforeAll(async () => {
     stack = await bootStack(labelScopeStack as never, { security: labelScopeSecurity() });
@@ -53,7 +53,7 @@ describe('dogfood: dimension-label lookup is RLS-scoped to the referenced object
 
     // Vendor owned by the admin — the member must NOT be able to read it.
     const vendor = await ql.insert('lbl_vendor', { name: VENDOR_NAME, created_by: adminId }, sys);
-    vendorId = vendor.id as string;
+    const vendorId = vendor.id as string;
 
     // One deal per principal, BOTH pointing at the admin's vendor. Authored as
     // system with an explicit owner so the owner policy binds deterministically
@@ -84,10 +84,9 @@ describe('dogfood: dimension-label lookup is RLS-scoped to the referenced object
     return (body.rows ?? [])[0].vendor;
   }
 
-  it('the member sees the vendor id RAW — the name it cannot read does not leak', async () => {
+  it('the member is told the vendor is restricted — neither the name it cannot read nor a bare id', async () => {
     const cell = await vendorCellFor(memberToken);
-    expect(cell).toBe(vendorId);
-    expect(cell).not.toBe(VENDOR_NAME);
+    expect(cell).toBe('(restricted)');
   });
 
   it('the admin — who owns the vendor — still sees the resolved name (scopes, not blanks)', async () => {

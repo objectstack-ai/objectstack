@@ -527,8 +527,10 @@ function compareValues(a: unknown, b: unknown): number {
  * `sortKeys` substitutes the COMPARED value per key (#3680): when it holds a map
  * for an order key, each cell compares by its mapped value — the display label a
  * label-bearing dimension will render as — falling back to the raw cell where
- * unmapped (an orphaned id or RLS-hidden record renders raw too, so sort and
- * display stay consistent). The rows themselves are never rewritten here.
+ * unmapped (an orphaned id renders raw too, so sort and display stay
+ * consistent). Two cells that render alike, two records of one name or two the
+ * caller may not read, order by their stored value, so a page of them is
+ * reproducible. The rows themselves are never rewritten here.
  */
 export function applyOrdering(
   rows: Record<string, unknown>[],
@@ -551,7 +553,7 @@ export function applyOrdering(
         if (aNull && bNull) continue;
         return aNull ? 1 : -1;
       }
-      const c = compareValues(av, bv);
+      const c = compareValues(av, bv) || (map ? compareValues(ra[key], rb[key]) : 0);
       if (c !== 0) return dir === 'desc' ? -c : c;
     }
     return 0;
