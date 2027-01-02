@@ -146,7 +146,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsDate, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -5130,6 +5130,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
       typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
+      // objectstack#48104 — on every card: a date alone does not say which one it is.
+      if (phoneCardPartIsDate(c, cardFieldDefs)) return true;
       if (!followsHighlights && !c.cellValue) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;
       if (c.type !== 'formula' && c.type !== 'summary') return false;
@@ -5366,11 +5368,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       key: col.accessorKey,
                       label,
                       // The wide column's label for a part the narrow line
-                      // leaves unlabelled (text, date, select, lookup).
+                      // leaves unlabelled (text, select, lookup).
                       columnLabel: followsHighlights && label === undefined ? cardColumnLabel(col) : undefined,
                       value: empty ? null : percent ? percent.value : cardCell(col, row),
                       numeric: phoneCardPartIsNumeric(col, cardFieldDefs) && !cardRefused(col, row),
                       boolean: booleanLabel !== undefined,
+                      date: phoneCardPartIsDate(col, cardFieldDefs) && !cardRefused(col, row),
                       zero: percent?.zero,
                       empty: empty || undefined,
                     };
