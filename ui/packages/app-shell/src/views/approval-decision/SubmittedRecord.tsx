@@ -817,6 +817,9 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
           | undefined;
         const title = relation.title
           || (childDef ? servedObjectPluralLabel(childDef, language, objectPluralLabel, relation.childLabel) : relation.childLabel);
+        // objectstack#48062 — as on the record page, the columns of the field
+        // group that places the table win over the list's own.
+        const columns = relation.tableColumns?.length ? relation.tableColumns : relation.columns;
         return (
           <section
             key={`${relation.childObject}.${relation.referenceField}`}
@@ -833,7 +836,7 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
               parentId={model.recordId as never}
               dataSource={dataSource as never}
               pageSize={CHILD_TABLE_PAGE_SIZE}
-              {...(Array.isArray(relation.columns) && relation.columns.length > 0 ? { columns: relation.columns } : {})}
+              {...(Array.isArray(columns) && columns.length > 0 ? { columns } : {})}
               {...(relation.sort && relation.sort.length > 0 ? { defaultSort: relation.sort } : {})}
               {...(relation.filter ? { filter: relation.filter as never } : {})}
               onRowClick={(row: Record<string, unknown> | null | undefined) => {
