@@ -49,7 +49,8 @@
  * So every cell below is DERIVED from a GitHub fact at generation time, and the
  * roster issue's body is overwritten whole on every `--write` — the body opens
  * with `ROSTER_MARKER`, and a hand edit lasts until the next run. Nothing reads
- * the roster back as input; it is for the maintainer's eyes.
+ * the roster back as input; it is for the maintainer's eyes. One exception: a
+ * `--write` carries over the rows of the repositories it did not read (below).
  *
  * ## Where each column comes from (per repo in `--repos`, all repo-scoped REST)
  *
@@ -137,12 +138,25 @@
  * The footer names the generation time and every read made, so a reader can
  * re-run each one.
  *
+ * ## A repository that does not answer
+ *
+ * Every read is the calling session's own GitHub access, so a run reads on past
+ * a repository it cannot read, as `--health` does, and names it under the table
+ * with the reason (`--json`: `unread`). Of such a repository nothing is used: a
+ * read that fails halfway drops what came before it. The printed table exits
+ * 4, INCOMPLETE. When no repository answered there is no table: exit 3.
+ *
  * ## `--write <n>` — one stroke, one body, no comment
  *
  * Reads issue n on `--board` (default objectstack-ai/objectstack) first and
  * REFUSES (exit 4) unless it is an open issue labelled `tracking` whose body is
  * empty or already opens with `ROSTER_MARKER`, so a mistyped number can never
- * overwrite a card. Then ONE relay stroke, `issue_patch` of the body, through
+ * overwrite a card. The rows of a repository this run did not read are then taken
+ * from the old body and kept as they are, at the end of the table, each marked
+ * with the time of the run that read it (`keptRows`): the repository did not
+ * answer, or `--repos` does not name it. Such a row goes when a later run reads
+ * its repository; the row of a retired repository is removed from the body by
+ * hand. Then ONE relay stroke, `issue_patch` of the body, through
  * `fleet-write/dispatch.mjs` as `objectstack-fleet[bot]`. The roster issue is
  * created once by a seat through the relay and pinned by the maintainer; this
  * script never creates, pins or comments. It has no schedule: any
@@ -150,10 +164,12 @@
  *
  * ## Exit codes
  *
- *   0   printed (or written).
+ *   0   printed, every repository read — or written, a gap named in the body.
  *   2   usage, or the validator refused the stroke. Nothing was sent.
- *   3   prerequisite: a read failed, or the fixture could not be read.
- *   4   refused on the board's state: `--write` names no roster issue.
+ *   3   prerequisite: no repository answered, the roster issue could not be read,
+ *       or the fixture could not be read. Nothing was written.
+ *   4   without `--write`, INCOMPLETE: printed, and a repository was not read.
+ *       Under `--write`, refused on the board's state: it names no roster issue.
  *   5+  the relay's own exit (`fleet-write/dispatch.mjs` ladder), passed through.
  */
 
@@ -195,20 +211,22 @@ export const EXIT_OK = 0;
 export const EXIT_USAGE = 2;
 export const EXIT_PREREQUISITE = 3;
 export const EXIT_REFUSED = 4;
-/** `--health` only: a gap, an unread leg or an unreadable repo. Shares 4 with `EXIT_REFUSED`, which only `--write` answers. */
+/** `--health`: a gap, an unread leg or an unreadable repo; the printed table: an unreadable repo. Shares 4 with `EXIT_REFUSED`, which only `--write` answers. */
 export const EXIT_INCOMPLETE = 4;
 
 /**
- * The repositories a run reads when `--repos` names none. A seat's post lives in the repository the seat runs, or in
- * objectstack (`seat-post-protocol.md`, which names `repo:cloud` there), so a post can also live in a governed
- * repository that is not listed here (`GOVERNED_REPOS`, `check-governed-merges.mjs`). Those stay out because every read
- * is the calling session's own GitHub access, and the table stops at the first repository it cannot read (exit 3,
- * nothing written): a longer default is a table fewer seats can print. `--health` reads on and names that repository as
- * a gap (INCOMPLETE). A seat of such a repository passes `--repos` with the repositories it reads; one body holds one
- * run's repositories, so a `--write` drops the rows of every repository that run did not name.
- * objectui is not here: its code is `ui/` in objectstack and no seat runs that repository.
+ * The repositories a run reads when `--repos` names none: every one where a seat post lives. A post lives in the
+ * repository its seat runs, or in objectstack (`seat-post-protocol.md`), so the list is the governed roster
+ * (`GOVERNED_REPOS`, `check-governed-merges.mjs`) without `REPOS_WITHOUT_POSTS`; the self-test holds the two equal, so
+ * a repository that joins the roster is added here too. Few sessions can read all of them: a run reads on past one it
+ * cannot read and names it. The list is spelled out, not imported: the relay loads this file for `ROSTER_MARKER`.
  */
-export const DEFAULT_REPOS = Object.freeze(['objectstack-ai/objectstack', 'objectstack-ai/hotcrm', 'objectstack-ai/mobile']);
+export const DEFAULT_REPOS = Object.freeze(['objectstack', 'objectos', 'hotcrm', 'mobile', 'hoterp', 'helpdesk', 'hotpsa', 'hothr'].map((name) => `objectstack-ai/${name}`));
+/** The governed repositories that hold no seat post, each with the reason. */
+export const REPOS_WITHOUT_POSTS = Object.freeze({
+  'objectstack-ai/cloud': 'its seats post in objectstack, by custom (`seat-post-protocol.md`)',
+  'objectstack-ai/objectui': 'its code is `ui/` in objectstack and no seat runs that repository',
+});
 export const DEFAULT_BOARD = 'objectstack-ai/objectstack';
 export const ROSTER_LABEL = 'tracking';
 export const ROSTER_MARKER = '<!-- fleet-roster: generated by scripts/pm/fleet-roster.mjs — every --write replaces this body; never edit by hand -->';
@@ -470,7 +488,7 @@ export function readMailboxes(snapshot) {
 export function unassignedMailboxes(snapshot, rows) {
   return readMailboxes(snapshot)
     .filter((m) => !rows.some((row) => rowReadsMailbox(row, m)))
-    .map((m) => ({ ...m, why: m.slug === null ? 'legacy per-login, names no seat' : 'no seat post or epic parent carries this seat' }));
+    .map((m) => ({ ...m, why: m.slug === null ? 'legacy per-login, names no seat' : `no seat post or epic parent carries this seat${Object.keys(snapshot?.unread ?? {}).length ? ' in the repositories read' : ''}` }));
 }
 
 // Which lane a card is on. A `repo:x` seat owns its repo's cards (and the post's own repo's cards labelled
@@ -567,6 +585,8 @@ export function buildRows(snapshot, { now }) {
       lastActivity,
       suspectedWall: row.status === 'seated' && !isEpicLane(row.lane) && row.wallNote === null && ageHours !== null && ageHours > STALE_HOURS,
       mailbox,
+      // A `repo:x` seat's cards live in its own repository; where that was not read, an empty cell is not a zero.
+      cardsUnread: row.lane.startsWith('repo:') && !repos.includes(row.repo),
     };
   });
 
@@ -584,6 +604,9 @@ export function buildRows(snapshot, { now }) {
 const shortRef = (r) => `${r.repo.split('/')[1]}#${r.number}`;
 const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const refs = (list) => (list.length ? list.map(shortRef).join(' ') : '—');
+const NOT_READ = 'not read';
+/** A card cell: its refs; where the seat's own repository was not read, never a bare `—`. */
+const cardRefs = (r, list) => (r.cardsUnread ? [...list.map(shortRef), NOT_READ].join(' ') : refs(list));
 
 /** An age in hours as the roster prints it: `<1h`, `Nh` under two days, else `Nd`. Pure. */
 const relAge = (h) => (h < 1 ? '<1h' : h < 48 ? `${Math.floor(h)}h` : `${Math.floor(h / 24)}d`);
@@ -622,8 +645,44 @@ export function readsFor(repos) {
   ]);
 }
 
-/** The roster body, markdown; `unassigned` is `unassignedMailboxes`' list. Pure. */
-export function renderBody(rows, { now, repos, session = null, unassigned = [], inboxes = null }) {
+/** The mark of a row carried over from an earlier body, in its first cell: the row is that run's reading, not this one's. */
+export const KEPT_ROW_MARK = '⚠️ not read since';
+/** One table row: its first cell, and the post its seat cell links — whose board says which repository the row was read from. */
+const ROW_SHAPE = /^\| ([^|]*?) \| (?:[^|\\]|\\.)* \| \[[^\]|]*\]\(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/\d+\) \|/u;
+
+/**
+ * The rows of `oldBody` that a run which read `readRepos` keeps: those whose post lives in none of them. Each is
+ * `{ repo, line }`, the line as it stood but for `KEPT_ROW_MARK` and the time of the run that read it, in the old
+ * order; a row already marked keeps its older time. Pure.
+ */
+export function keptRows(oldBody, readRepos) {
+  const text = String(oldBody ?? '');
+  const at = /^Generated (\S+) by /mu.exec(text)?.[1] ?? 'an earlier run';
+  return text.split(/\r?\n/).flatMap((line) => {
+    const m = ROW_SHAPE.exec(line);
+    if (!m || readRepos.includes(m[2])) return [];
+    return [{ repo: m[2], line: m[1].includes(KEPT_ROW_MARK) ? line : `| ${m[1]} ${KEPT_ROW_MARK} ${at}${line.slice(2 + m[1].length)}` }];
+  });
+}
+
+/**
+ * The repositories a table does not hold a fresh reading of, each with its reason and the number of rows kept:
+ * every repository that did not answer, and every one a kept row comes from. Pure.
+ */
+export function gapsOf(snapshot, kept = []) {
+  const unread = snapshot?.unread ?? {};
+  return [...new Set([...Object.keys(unread), ...kept.map((k) => k.repo)])].map((repo) => ({ repo, why: unread[repo] ?? 'not asked for by `--repos`', kept: kept.filter((k) => k.repo === repo).length }));
+}
+
+/** One line on the repositories not read. Under `--write` (`kept` given) it says what stands of each. Pure. */
+const gapText = (gaps, { writing }) =>
+  gaps.map((g) => `${g.repo} (${cell(g.why)}${writing ? `; ${g.kept ? `${g.kept} earlier row(s) kept as they were` : 'no earlier row to keep'}` : ''})`).join(' · ');
+
+/**
+ * The roster body, markdown; `unassigned` is `unassignedMailboxes`' list. `gaps` is `gapsOf`'s list; `kept` is
+ * `keptRows`' list under `--write`, or null for a table that is only printed. Pure.
+ */
+export function renderBody(rows, { now, repos, session = null, unassigned = [], inboxes = null, gaps = [], kept = null }) {
   const lines = [
     ROSTER_MARKER,
     '# 车队总表 — fleet roster',
@@ -639,24 +698,31 @@ export function renderBody(rows, { now, repos, session = null, unassigned = [], 
     const wall = r.wallNote ?? (r.suspectedWall ? `⚠️ ${SUSPECTED_WALL}` : '—');
     // A seat named by an account prints its mark in a code span: a loose `@login` in an issue body is a mention.
     const mark = (seat) => (typeof seat === 'string' ? `\`${seat}\`` : seat);
-    const inFlight = r.sharesWith !== null ? `= seat ${mark(r.sharesWith)}` : refs(r.inFlight);
+    const inFlight = r.sharesWith !== null ? `= seat ${mark(r.sharesWith)}` : cardRefs(r, r.inFlight);
     lines.push(
-      `| ${r.repo.split('/')[1]} | ${cell(r.lane)} | [${mark(r.seat)}](https://github.com/${r.board}/issues/${r.post}) | ${cell(account)} | ${inFlight} | ${refs(r.awaitingRuling)} | ${refs(r.awaitingMerge)} | ${refs(r.awaitingLanding)} | ${cell(wall)} | ${age(r.lastActivity, now)} | ${refs(r.mailbox)} |`,
+      `| ${r.repo.split('/')[1]} | ${cell(r.lane)} | [${mark(r.seat)}](https://github.com/${r.board}/issues/${r.post}) | ${cell(account)} | ${inFlight} | ${cardRefs(r, r.awaitingRuling)} | ${cardRefs(r, r.awaitingMerge)} | ${cardRefs(r, r.awaitingLanding)} | ${cell(wall)} | ${age(r.lastActivity, now)} | ${refs(r.mailbox)} |`,
     );
   }
   const seated = rows.filter((r) => r.status === 'seated');
   lines.push(
+    ...(kept ?? []).map((k) => k.line),
     '',
+    ...(gaps.length
+      ? [
+          `⚠️ Not read by this run: ${gapText(gaps, { writing: kept !== null })}. ${kept?.length ? `A row marked \`${KEPT_ROW_MARK}\` is the reading of the run at that time, its ages too. ` : ''}Every count below is over the repositories that were read.`,
+          '',
+        ]
+      : []),
     `${rows.length} seat rows (${rows.filter((r) => isEpicLane(r.lane)).length} epic) · ${seated.length} seated · ${rows.filter((r) => r.suspectedWall).length} ${SUSPECTED_WALL} (seated, no \`Wall:\` line, last activity older than ${STALE_HOURS} h).`,
     ...(inboxes
-      ? ['', `决策卡 ${inboxes.decisionCards} · 待您审合 PR ${inboxes.awaitingMergePulls} — the maintainer's inbox in its two halves, every repo in: open \`needs-user-decision\` issues (a letter owed) and open \`pm:awaiting-merge\` pulls (a review and a click owed), never summed.`]
+      ? ['', `决策卡 ${inboxes.decisionCards} · 待您审合 PR ${inboxes.awaitingMergePulls} — the maintainer's inbox in its two halves, every repo ${gaps.length ? 'read' : 'in'}: open \`needs-user-decision\` issues (a letter owed) and open \`pm:awaiting-merge\` pulls (a review and a click owed), never summed.`]
       : []),
     ...(unassigned.length
       ? ['', `⚠️ ${unassigned.length} mailbox PR(s) on no seat row — never attributed to an account's seats; close a legacy one and open one per seat: ${unassigned.map((m) => `${shortRef(m.ref)} (${[m.seat ?? m.slug, m.login].filter(Boolean).join(' · ') || 'no owner'}: ${m.why})`).join(' · ')}.`]
       : []),
     '',
     `Generated ${now} by \`node scripts/pm/fleet-roster.mjs --repos ${repos.join(',')}\` from:`,
-    ...readsFor(repos).map((q) => `- \`${q}\``),
+    ...readsFor(repos.filter((r) => !gaps.some((g) => g.repo === r))).map((q) => `- \`${q}\``),
   );
   return lines.join('\n') + bodyFooter(session);
 }
@@ -972,38 +1038,52 @@ export async function readHealth(repos, { get, nowMs, sweepFn = null }) {
 // The live edges — `gh api` reads (paged by `gh-pages.mjs`), the relay
 // ---------------------------------------------------------------------------
 
-function ghJson(path, { paginate = false } = {}) {
-  return paginate ? readAllPages(path) : ghApi(path);
-}
+/** Why a read failed, short enough for a public issue body: its HTTP status, else the first line, cut. Pure. */
+const shortReason = (error) => /\bHTTP \d{3}\b/.exec(String(error))?.[0] ?? String(error).split('\n')[0].slice(0, 120);
 
-/** Read every repo into the snapshot shape `buildRows` takes; throws on the first failed read. */
-function readLive(repos, { since }) {
-  const need = (path, paginate = true) => {
-    const r = ghJson(path, { paginate });
-    if (!r.ok) throw new Error(`GET ${path} — ${r.error}`);
+/**
+ * Read every repo into the snapshot shape `buildRows` takes. A repository with a failed read is left out of
+ * `snapshot.repos` whole, whatever it answered before, and `snapshot.unread` holds why: a part of its rows would read
+ * as all of them. `get` is injected by the self-test only.
+ */
+export function readLive(repos, { since, get = ghApi }) {
+  const need = (path) => {
+    const r = readAllPages(path, { get });
+    if (!r.ok) throw new Error(shortReason(r.error));
     return r.value;
   };
-  const snapshot = { repos: {} };
+  const snapshot = { repos: {}, unread: {} };
+  const orUnread = (repo, read) => {
+    try {
+      read();
+    } catch (e) {
+      delete snapshot.repos[repo];
+      snapshot.unread[repo] = e.message;
+    }
+  };
   for (const repo of repos) {
-    const s = {
-      seats: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:seat')}&per_page=100`),
-      epics: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:epic')}&per_page=100`),
-      dispatched: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:dispatched')}&per_page=100`),
-      rulings: need(`/repos/${repo}/issues?state=open&labels=needs-user-decision&per_page=100`),
-      pulls: need(`/repos/${repo}/pulls?state=open&per_page=100`),
-      comments: {},
-      recentComments: need(`/repos/${repo}/issues/comments?since=${encodeURIComponent(since)}&per_page=100`),
-    };
-    snapshot.repos[repo] = s;
+    orUnread(repo, () => {
+      snapshot.repos[repo] = {
+        seats: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:seat')}&per_page=100`),
+        epics: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:epic')}&per_page=100`),
+        dispatched: need(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent('pm:dispatched')}&per_page=100`),
+        rulings: need(`/repos/${repo}/issues?state=open&labels=needs-user-decision&per_page=100`),
+        pulls: need(`/repos/${repo}/pulls?state=open&per_page=100`),
+        comments: {},
+        recentComments: need(`/repos/${repo}/issues/comments?since=${encodeURIComponent(since)}&per_page=100`),
+      };
+    });
   }
   // Comments only for the pulls that could fill "awaiting landing": a claude/ head, not a mailbox, closing a dispatched card.
   const dispatched = new Set(Object.entries(snapshot.repos).flatMap(([repo, s]) => s.dispatched.map((i) => `${repo}#${i.number}`)));
   for (const [repo, s] of Object.entries(snapshot.repos)) {
-    for (const p of s.pulls) {
-      if (mailboxOwner(p) !== null || !String(p.head?.ref ?? '').startsWith(CARD_BRANCH_PREFIX)) continue;
-      if (!closingRefs(p.body, repo).some((k) => dispatched.has(k))) continue;
-      s.comments[String(p.number)] = need(`/repos/${repo}/issues/${p.number}/comments?per_page=100`);
-    }
+    orUnread(repo, () => {
+      for (const p of s.pulls) {
+        if (mailboxOwner(p) !== null || !String(p.head?.ref ?? '').startsWith(CARD_BRANCH_PREFIX)) continue;
+        if (!closingRefs(p.body, repo).some((k) => dispatched.has(k))) continue;
+        s.comments[String(p.number)] = need(`/repos/${repo}/issues/${p.number}/comments?per_page=100`);
+      }
+    });
   }
   return snapshot;
 }
@@ -1027,7 +1107,7 @@ const USAGE = [
   '  node scripts/pm/fleet-roster.mjs --fixture <snapshot.json> [--json] [--now <iso>]',
   '  node scripts/pm/fleet-roster.mjs --health [--repos …] [--json] [--fixture <snapshot.json>] [--now <iso>]',
   '  node scripts/pm/fleet-roster.mjs --self-test',
-  `  Exits: ${EXIT_OK} done · ${EXIT_USAGE} usage or refused stroke · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_REFUSED} refused on board state · 5+ the relay's own exit`,
+  `  Exits: ${EXIT_OK} done · ${EXIT_USAGE} usage or refused stroke · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_INCOMPLETE} without --write: a repository was not read (named) · ${EXIT_REFUSED} under --write: refused on board state · 5+ the relay's own exit`,
   `  --health exits: ${EXIT_OK} complete · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} no repository answered · ${EXIT_INCOMPLETE} INCOMPLETE (a gap named)`,
 ].join('\n');
 
@@ -1057,7 +1137,8 @@ async function runHealth(opts) {
   return healthExit(h);
 }
 
-export async function main(argv, { env = process.env } = {}) {
+/** `get` and `send` are injected by the self-test only. */
+export async function main(argv, { env = process.env, get = ghApi, send = sendStroke } = {}) {
   const opts = parseArgs(argv);
   if (opts.help) {
     console.log(USAGE);
@@ -1075,32 +1156,33 @@ export async function main(argv, { env = process.env } = {}) {
   try {
     if (opts.fixture !== null) {
       snapshot = JSON.parse(readFileSync(opts.fixture, 'utf8'));
-      repos = Object.keys(snapshot.repos ?? {}).sort();
-    } else snapshot = readLive(repos, { since: activitySince(opts.now ?? new Date().toISOString()) });
+      repos = [...Object.keys(snapshot.repos ?? {}), ...Object.keys(snapshot.unread ?? {})].sort();
+    } else snapshot = readLive(repos, { since: activitySince(opts.now ?? new Date().toISOString()), get });
   } catch (e) {
     console.error(`✗ fleet-roster: ${opts.fixture !== null ? `could not read the fixture ${opts.fixture}` : 'a read failed'} — ${e.message}. Nothing was written.`);
+    return EXIT_PREREQUISITE;
+  }
+  const unread = gapsOf(snapshot);
+  if (unread.length && !Object.keys(snapshot.repos ?? {}).length) {
+    console.error(`✗ fleet-roster: no repository answered — ${gapText(unread, { writing: false })}. Nothing was written.`);
     return EXIT_PREREQUISITE;
   }
   const now = new Date(opts.now ?? snapshot.now ?? Date.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const rows = buildRows(snapshot, { now });
   const unassigned = unassignedMailboxes(snapshot, rows);
+  const inboxes = inboxTotals(snapshot);
+  const printedExit = unread.length ? EXIT_INCOMPLETE : EXIT_OK;
   if (opts.json) {
-    console.log(JSON.stringify({ now, repos, rows, unassignedMailboxes: unassigned, inboxes: inboxTotals(snapshot) }, null, 2));
-    return EXIT_OK;
+    console.log(JSON.stringify({ now, repos, unread: unread.map(({ repo, why }) => ({ repo, why })), rows, unassignedMailboxes: unassigned, inboxes }, null, 2));
+    return printedExit;
   }
   const session = env.OS_FLEET_SESSION || env.CLAUDE_CODE_REMOTE_SESSION_ID || null;
-  const body = renderBody(rows, { now, repos, session, unassigned, inboxes: inboxTotals(snapshot) });
   if (opts.write === null) {
-    console.log(body);
-    return EXIT_OK;
+    console.log(renderBody(rows, { now, repos, session, unassigned, inboxes, gaps: unread }));
+    if (unread.length) console.error(`fleet-roster INCOMPLETE — not read: ${gapText(unread, { writing: false })}. Their seats are not in this table.`);
+    return printedExit;
   }
-  const plan = planWrite({ board: opts.board, issue: opts.write, body });
-  if (plan.errors.length) {
-    for (const e of plan.errors) console.error(`✗ fleet-roster: REFUSED by the relay validator — ${e}`);
-    console.error('  Nothing was sent.');
-    return EXIT_USAGE;
-  }
-  const read = ghJson(`/repos/${opts.board}/issues/${opts.write}`);
+  const read = get(`/repos/${opts.board}/issues/${opts.write}`);
   if (!read.ok) {
     console.error(`✗ fleet-roster: could not read #${opts.write} on ${opts.board} — ${read.error}. Nothing was sent.`);
     return EXIT_PREREQUISITE;
@@ -1110,12 +1192,21 @@ export async function main(argv, { env = process.env } = {}) {
     console.error(`✗ fleet-roster: ${refusal}. Nothing was sent.`);
     return EXIT_REFUSED;
   }
+  const kept = keptRows(read.value.body, Object.keys(snapshot.repos));
+  const gaps = gapsOf(snapshot, kept);
+  const plan = planWrite({ board: opts.board, issue: opts.write, body: renderBody(rows, { now, repos, session, unassigned, inboxes, gaps, kept }) });
+  if (plan.errors.length) {
+    for (const e of plan.errors) console.error(`✗ fleet-roster: REFUSED by the relay validator — ${e}`);
+    console.error('  Nothing was sent.');
+    return EXIT_USAGE;
+  }
+  const notRead = gaps.length ? ` Not read: ${gapText(gaps, { writing: true })}.` : '';
   if (opts.dryRun) {
-    console.log(`fleet-roster: DRY RUN — #${opts.write} on ${opts.board} is a roster issue; this stroke would be sent:\n${JSON.stringify(plan.actions, null, 2)}`);
+    console.log(`fleet-roster: DRY RUN — #${opts.write} on ${opts.board} is a roster issue; this stroke would be sent.${notRead}\n${JSON.stringify(plan.actions, null, 2)}`);
     return EXIT_OK;
   }
-  const code = sendStroke(plan, opts);
-  if (code === EXIT_OK) console.log(`✓ fleet-roster: #${opts.write} on ${opts.board} regenerated (${rows.length} seat rows).`);
+  const code = send(plan, opts);
+  if (code === EXIT_OK) console.log(`✓ fleet-roster: #${opts.write} on ${opts.board} regenerated (${rows.length} seat rows).${notRead}`);
   return code;
 }
 
@@ -1139,13 +1230,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a seat named by its account: `LANE@ACCOUNT` is a row of its own, read by lane AND account beside `LANE#N` (ruling record 7249169754)': 13,
   'the rendered body: marker, columns, footer, determinism': 11,
   'refusing to overwrite what is not the roster': 6,
+  'a repository that does not answer: read on, name it, keep its rows': 14,
   'the CLI: fixture runs offline, usage errors are exit 2': 6,
   'paging: a three-page read through the loop equals the slurped array': 4,
   'the health rule text: every phrase --health is built from is in the file that writes it': 4,
   // 25 → 28: 发版阻塞 reads the two release boards whatever `--repos` holds; a board that does not answer is a gap.
   '--health: five indicators off one walk, every count checked, every gap named': 28,
 });
-const SELF_TEST_BATTERY_FLOOR = 13;
+const SELF_TEST_BATTERY_FLOOR = 14;
 
 /**
  * The self-test runs under an EMPTY retired-number table, never the checked-in one: a row added to
@@ -1411,6 +1503,92 @@ async function selfTestBody() {
     const p = planWrite({ board: DEFAULT_BOARD, issue: 7, body });
     return [p.actions.length, p.actions[0].op, Object.keys(p.actions[0]).sort(), p.errors];
   })(), [1, 'issue_patch', ['body', 'issue', 'op'], []]);
+
+  battery('a repository that does not answer: read on, name it, keep its rows');
+  {
+    const A = 'objectstack-ai/objectstack';
+    const B = 'objectstack-ai/hoterp';
+    const C = 'objectstack-ai/mobile';
+    const NOW = '2027-01-02T08:00:00Z';
+    const OLD = '2027-01-01T08:00:00Z';
+    const post = (number, title, at = NOW) => ({ number, title, state: 'open', body: '', labels: [{ name: 'pm:seat' }], assignees: [], updated_at: at });
+    const world = () => ({
+      [A]: { 'pm:seat': [post(1, '[PM seat] repo:objectstack@os-a — 🟢 os-a'), post(2, '[PM seat] repo:hoterp@os-c — 🟢 os-c')] },
+      [B]: { 'pm:seat': [post(3, '[PM seat] repo:hoterp@os-b — 🟢 os-b')] },
+      [C]: { 'pm:seat': [post(4, '[PM seat] repo:mobile@os-d — 🟢 os-d')] },
+    });
+    // `fail` answers an error for a path, or nothing; `roster` is the body of issue 9 on A.
+    const reader = ({ boards = world(), fail = () => null, roster = '' } = {}) => {
+      const asked = [];
+      const get = (path) => {
+        asked.push(path);
+        const error = fail(path);
+        if (error) return { ok: false, error };
+        if (path === `/repos/${A}/issues/9`) return { ok: true, value: { number: 9, state: 'open', labels: [{ name: ROSTER_LABEL }], body: roster } };
+        const [, repo, rest] = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(path);
+        const query = new URLSearchParams(rest.split('?')[1]);
+        return { ok: true, value: boards[repo]?.[query.get('labels') ?? rest.split('?')[0]] ?? [] };
+      };
+      return { get, asked };
+    };
+    const down = (repo, why = 'gh: this session has no access, and a long advice on what to do about it. (HTTP 404)') => (path) => (path.startsWith(`/repos/${repo}/`) ? why : null);
+    const exec = async (args, r) => {
+      const out = [];
+      const err = [];
+      const sent = [];
+      const { log, error } = console;
+      console.log = (x) => out.push(x);
+      console.error = (x) => err.push(x);
+      try {
+        const code = await main([...args, '--now', NOW], { env: {}, get: r.get, send: (plan) => (sent.push(plan), EXIT_OK) });
+        return { code, out: out.join('\n'), err: err.join('\n'), sent, body: sent[0]?.actions[0].body ?? null };
+      } finally {
+        Object.assign(console, { log, error });
+      }
+    };
+    const all = ['--repos', [A, B, C].join(',')];
+    const rowsOf = (text) => String(text).split('\n').filter((l) => ROW_SHAPE.test(l));
+    const boardsOf = (text) => rowsOf(text).map((l) => ROW_SHAPE.exec(l)[2]);
+
+    const { GOVERNED_REPOS } = await import('./check-governed-merges.mjs');
+    t('⭐ the default is every governed repository but those named as holding no seat post', [...DEFAULT_REPOS, ...Object.keys(REPOS_WITHOUT_POSTS)].sort(), GOVERNED_REPOS.map((r) => r.slug).sort());
+
+    const whole = await exec(all, reader());
+    t('CONTROL: every repository answers — exit 0, every row, no word on a gap', [whole.code, boardsOf(whole.out), whole.out.includes('Not read'), whole.err], [EXIT_OK, [B, A, C, A], false, '']);
+
+    const gap = reader({ fail: down(B) });
+    const printed = await exec(all, gap);
+    t('⭐ a repository that does not answer does not end the run: the one after it is read and printed', [boardsOf(printed.out).includes(A), boardsOf(printed.out).includes(C), boardsOf(printed.out).includes(B)], [true, true, false]);
+    t('⭐ the gap is named with its reason, in the table and beside it, and the exit is INCOMPLETE', [printed.code, printed.out.includes(`Not read by this run: ${B} (HTTP 404)`), printed.err.includes(B), printed.out.includes(`GET /repos/${B}/`)], [EXIT_INCOMPLETE, true, true, false]);
+    t('a repository that did not answer is asked once, not for every list', gap.asked.filter((p) => p.startsWith(`/repos/${B}/`)).length, 1);
+    const jsonGap = await exec([...all, '--json'], reader({ fail: down(B) }));
+    t('--json carries the gap and the same exit', [jsonGap.code, JSON.parse(jsonGap.out).unread], [EXIT_INCOMPLETE, [{ repo: B, why: 'HTTP 404' }]]);
+    t('⛔ a seat whose own repository was not read never shows an empty card cell as none', [rowsOf(printed.out).find((l) => l.includes('/issues/2)')).split(' | ').slice(4, 8), rowsOf(whole.out).find((l) => l.includes('/issues/2)')).split(' | ').slice(4, 8)], [Array(4).fill('not read'), Array(4).fill('—')]);
+
+    const half = reader({ fail: (path) => (path.startsWith(`/repos/${B}/issues/comments`) ? 'HTTP 502' : null) });
+    const late = reader({
+      boards: { ...world(), [B]: { ...world()[B], 'pm:dispatched': [{ number: 30, labels: [], assignees: [] }], pulls: [{ number: 31, state: 'open', body: 'Fixes #30', head: { ref: 'claude/x' }, labels: [] }] } },
+      fail: (path) => (path.startsWith(`/repos/${B}/issues/31/comments`) ? 'HTTP 502' : null),
+    });
+    t('⛔ a repository that fails halfway, or at a pull\'s comments, is left out whole', [half, late].map((r) => { const s = readLive([A, B], { since: OLD, get: r.get }); return [Object.keys(s.repos), s.unread]; }), Array(2).fill([[A], { [B]: 'HTTP 502' }]));
+    const none = await exec([...all, '--write', '9'], reader({ fail: (path) => (path.endsWith('/issues/9') ? null : 'HTTP 401') }));
+    t('⛔ no repository answered: exit 3, no table, nothing sent', [none.code, none.out, none.sent.length, none.err.includes('no repository answered')], [EXIT_PREREQUISITE, '', 0, true]);
+
+    const before = whole.out.replace(`Generated ${NOW} by`, `Generated ${OLD} by`);
+    const oldB = rowsOf(before).find((l) => ROW_SHAPE.exec(l)[2] === B);
+    const wrote = await exec([...all, '--write', '9'], reader({ fail: down(B), roster: before }));
+    const keptB = rowsOf(wrote.body).filter((l) => ROW_SHAPE.exec(l)[2] === B);
+    t('⭐ --write keeps the row of a repository it could not read: one row, as it stood, marked with the time of the run that read it', [wrote.code, keptB], [EXIT_OK, [oldB.replace('| hoterp |', `| hoterp ${KEPT_ROW_MARK} ${OLD} |`)]]);
+    t('⭐ …and names the repository, its reason and the rows kept, in the body and in the answer', [wrote.body, wrote.out].map((x) => x.includes(`${B} (HTTP 404; 1 earlier row(s) kept as they were)`)), [true, true]);
+    const again = await exec([...all, '--write', '9'], reader({ fail: down(B), roster: wrote.body }));
+    const narrow = await exec(['--repos', A, '--write', '9'], reader({ roster: before }));
+    t('a second run keeps the row with its first time; a repository `--repos` does not name keeps its rows too', [rowsOf(again.body).filter((l) => ROW_SHAPE.exec(l)[2] === B), boardsOf(narrow.body).filter((r) => r !== A).sort(), narrow.body.includes(`${C} (not asked for by \`--repos\`; 1 earlier row(s) kept as they were)`)], [keptB, [B, C], true]);
+    const healed = await exec([...all, '--write', '9'], reader({ roster: wrote.body }));
+    const gone = await exec([...all, '--write', '9'], reader({ boards: { ...world(), [B]: {} }, roster: wrote.body }));
+    t('once the repository answers, its kept row goes: the fresh one stands alone, or none where the post is closed', [rowsOf(healed.body).filter((l) => ROW_SHAPE.exec(l)[2] === B), healed.body.includes('Not read'), boardsOf(gone.body).includes(B)], [[oldB], false, false]);
+    const first = await exec([...all, '--write', '9'], reader({ fail: down(B) }));
+    t('a repository with no earlier row is named as such, never left out without a word', first.body.includes(`${B} (HTTP 404; no earlier row to keep)`), true);
+  }
 
   battery('paging: a three-page read through the loop equals the slurped array');
   {

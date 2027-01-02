@@ -264,15 +264,16 @@
  *   - ONCE: the run's `run_attempt` is 1. A second failure is real, and a
  *     re-send after a landing meets attempt 2 here and is refused;
  *   - FAILED: the run is `completed` with `conclusion` `failure`, or
- *     `cancelled` where EVERY cancelled job was ended by its own time limit and
- *     no later run of the workflow stands on the same head.
+ *     `cancelled` where EVERY cancelled job was ended by its own time limit, and
+ *     in either case no later run of the workflow stands on the same head.
  *     GitHub gives a run the word `cancelled` for both, so the proof is what it
  *     wrote on that job's check run (`rerunCancelCauses`): never a duration,
  *     never a step that still reads `in_progress`. A job that a person or a
  *     newer run stopped is a refusal by name, beside a job at its limit too.
  *     A cancel can also leave NO mark on any job: run 53212721342 was replaced
  *     while only its aggregate job ran, and that job ended `success`. So the
- *     later run is looked for itself (`rerunLaterRuns`), since a re-run would
+ *     later run is looked for itself (`rerunLaterRuns`), for a run that reads
+ *     `failure` too, since a re-run would
  *     cancel it through the concurrency group: `ready_for_review` and
  *     `reopened` start one on the same head, where the head fence holds.
  *     ⚠️ A PERSON's cancel in that same window cannot be proven from the jobs:
@@ -1496,6 +1497,8 @@ export const RERUN_FAILED_ATTEMPT = 1;
 export const RERUN_FAILED_STATUS = 'completed';
 export const RERUN_FAILED_CONCLUSION = 'failure';
 export const RERUN_CANCELLED_CONCLUSION = 'cancelled';
+/** The two conclusions for which the failed fence needs `rerunCancelReading`; any other fails it unread. */
+export const RERUN_JUDGED_CONCLUSIONS = Object.freeze([RERUN_FAILED_CONCLUSION, RERUN_CANCELLED_CONCLUSION]);
 /** What ended a cancelled job, and how a refusal says it. `limit` alone is re-run. */
 export const RERUN_CANCEL_KINDS = Object.freeze({
   limit: 'ended by its own time limit',
@@ -1575,11 +1578,12 @@ export async function rerunLaterRuns(repo, run, read) {
 
 /**
  * What the failed fence needs beside the run, read AFTER a run that reads `completed`, so that no job can still change:
- * `{ causes, later }`, `later` null on a run that does not read `cancelled` (nothing asks it there), or `{ fail }`.
+ * `{ causes, later }`, or `{ fail }`. The later runs are asked for whatever the run reads: a re-run of one that reads
+ * `failure` takes the concurrency group from them just the same.
  */
 export async function rerunCancelReading(repo, run, jobs, read) {
   const why = await rerunCancelCauses(repo, jobs, read);
-  if (why.fail || run?.conclusion !== RERUN_CANCELLED_CONCLUSION) return why.fail ? why : { causes: why.causes, later: null };
+  if (why.fail) return why;
   const on = await rerunLaterRuns(repo, run, read);
   return on.fail ? on : { causes: why.causes, later: on.later };
 }
@@ -1606,7 +1610,7 @@ const shortHead = (sha) => (typeof sha === 'string' ? sha.slice(0, 10) : null);
  * or `null` when the run names none, and `repo` the repository both were read
  * from (the stroke's), which only the workflow fence reads, and `cancel` what
  * `rerunCancelReading` answered, which only the failed fence reads:
- * `null` when it was not read, and a cancelled run then fails it. ⛔ The `head` fence never reads the copy
+ * `null` when it was not read, and every run then fails it. ⛔ The `head` fence never reads the copy
  * of the pull the run embeds. The other two fences — alone in its stroke, the
  * stroke-scoped grant — are the validator's. The executor judges these on the
  * two reads taken immediately before the POST; the seat's wrapper judges them
@@ -1633,13 +1637,15 @@ export const RERUN_FAILED_FENCES = Object.freeze([
   }),
   Object.freeze({
     fence: 'failed',
-    wants: `status ${RERUN_FAILED_STATUS} with conclusion ${RERUN_FAILED_CONCLUSION}, or ${RERUN_CANCELLED_CONCLUSION} where every cancelled job was ${RERUN_CANCEL_KINDS.limit} and no later run of the workflow stands on its head`,
+    wants: `status ${RERUN_FAILED_STATUS} with conclusion ${RERUN_FAILED_CONCLUSION}, or ${RERUN_CANCELLED_CONCLUSION} where every cancelled job was ${RERUN_CANCEL_KINDS.limit}, and in either case no later run of the workflow on its head`,
     reads: (run, pull, repo, cancel) =>
       `status ${run?.status ?? null}, conclusion ${run?.conclusion ?? null}` +
-      (run?.conclusion === RERUN_CANCELLED_CONCLUSION ? `: ${rerunCancelText(cancel?.causes)}${cancel?.later?.length ? `, and a later run on its head (${cancel.later.join(', ')})` : ''}` : ''),
+      (run?.conclusion === RERUN_CANCELLED_CONCLUSION ? `: ${rerunCancelText(cancel?.causes)}` : '') +
+      (cancel?.later?.length ? `, and a later run on its head (${cancel.later.join(', ')})` : RERUN_JUDGED_CONCLUSIONS.includes(run?.conclusion) && !cancel?.later ? ', and whether a later run stands on its head was not read' : ''),
     holds: (run, pull, repo, cancel) =>
       run?.status === RERUN_FAILED_STATUS &&
-      (run?.conclusion === RERUN_FAILED_CONCLUSION || (run?.conclusion === RERUN_CANCELLED_CONCLUSION && cancel?.causes?.length > 0 && cancel.causes.every((c) => c.kind === 'limit') && cancel.later?.length === 0)),
+      (run?.conclusion === RERUN_FAILED_CONCLUSION || (run?.conclusion === RERUN_CANCELLED_CONCLUSION && cancel?.causes?.length > 0 && cancel.causes.every((c) => c.kind === 'limit'))) &&
+      cancel?.later?.length === 0,
   }),
   Object.freeze({
     fence: 'head',
