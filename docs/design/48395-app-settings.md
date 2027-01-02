@@ -1,6 +1,6 @@
 # Settings that an app package declares: design
 
-**Status**: proposed for objectstack#48395. Part 9 holds three open points for the maintainer; nothing is built before they are settled.
+**Status**: proposed for objectstack#48395. Part 9 holds four open points for the maintainer; nothing is built before they are settled.
 
 Read and run on `main` at 8890a8aac, 2027-01-02. "Ran" means a real server on SQLite with a scratch file that registered the page; "read" means read in the code only.
 
@@ -116,12 +116,12 @@ What an update finds, with what the platform does today and what the design does
 
 The saved row is never rewritten by an update. The judgement is made in the one resolver, for app namespaces, so page and body read the same value. Its answer names this state beside "saved" and "default", and carries the saved value too. The page says beside the field what is saved and why it does not count, until somebody saves a new value. In the run, another key of the page could be saved meanwhile.
 
-**Editable copies: refused in the first version (read).** A copy (`installModes: unmanaged`, or a duplicate) is written item by item and never goes through `registerApp`, so it would get no page while its copied hooks still ask for the values. Therefore:
+**Editable copies: refused in the first version (read; open point 4).** A copy (`installModes: unmanaged`, or a duplicate) is written item by item and never goes through `registerApp`, so it would get no page while its copied hooks still ask for the values. Therefore:
 
-- `settings` gets the class `uncopyable` in `UNMANAGED_INSTALL_KEY_DISPOSITIONS`. `os validate` then refuses an app that has settings and allows `unmanaged`, and the install refuses it with the same sentence.
+- `settings` gets the class `uncopyable` in `UNMANAGED_INSTALL_KEY_DISPOSITIONS`. `os validate` then refuses an app that has settings and allows `unmanaged`, and the install refuses it too. The sentence is the key's own: today's sentence of that class speaks of items another package owns.
 - The duplicate refuses a source that carries `settings`, before it writes anything.
 
-An app is `managed` unless it says otherwise, and HotService is. Giving copies a page of their own can follow as its own card; it only widens.
+An app is `managed` unless it says otherwise, and HotSRM, HotCRM and HotERP say nothing else. A package offered as a template must allow copies, so a template cannot have settings. Giving copies a page of their own can follow later; it only widens.
 
 ## 5. Who sees and changes them
 
@@ -172,6 +172,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 1. **Where does an administrator find an app's settings?** Proposal: one entry for each app in the *Setup* group "Apps & AI", because the administrator looks for the app by its name. The other way, one entry "App settings" with a list behind it, keeps the menu short with many apps but costs one more click.
 2. **What becomes of saved settings when an app is uninstalled?** Proposal: they stay and count again after a new install, because an uninstall by mistake then loses nothing. Deleting them leaves a clean database, but a company starts from the defaults again.
 3. **A new version allows only 1 to 30 days and a company had saved 60: what does the app get?** Proposal: 30, the nearest allowed value, with a note on the page, because it is closest to what the company chose. Going back to the default 7 is the simpler rule, but it closes tickets much earlier than the company wanted.
+4. **May a customer take an app with settings as an editable copy?** Proposal: no, in the first version; the author allows copies or declares settings. Our three apps allow no copies today, so none loses anything; a template could not have settings. Allowing it costs about 400 lines more (estimated from reading), as a pull request of its own between numbers 2 and 3: the copy has to keep the declaration, get its page at the install and at each start, take the translations over, and its hooks have to be known as its own.
 
 ## 10. The cut into pull requests
 
