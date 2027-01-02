@@ -145,6 +145,12 @@ image) applies the `server` block compiled into that artifact, and no command
 option overrides it. The networks it names can state any client address, so
 read the block of an app somebody else built before you run it.
 
+The same start also builds the mail, SMS, push and analytics services from the
+artifact's `appName`, `email`, `sms`, `push` and `analyticsCubes`. `OS_APP_NAME`,
+`OS_EMAIL_*` and `OS_SMS_*` still override the first three key by key. So give an
+app that names its own SMTP host your password (`OS_EMAIL_SMTP_PASSWORD`) only
+when you trust that host, or name yours in `OS_EMAIL_SMTP_HOST`.
+
 A server you build with `@objectstack/hono`'s `createHonoApp` takes the same
 budget on that app: `createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`,
 `budget` and `trustProxy` in the shapes above. A budget handed only to the
