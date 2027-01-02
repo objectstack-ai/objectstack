@@ -1369,7 +1369,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     vm.setProp(ctxObj, 'crypto', cryptoObj);
     cryptoObj.dispose();
 
-    // ── The platform doors: `ctx.email.send`, `ctx.activity.append` and `ctx.workCalendar.workingDays` ──
+    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.workCalendar.workingDays` and `ctx.notification.send` ──
     //
     // Each behind its own token, checked before anything else. The host seam
     // (`body-doors.ts`) is built with the caller the HOST resolved, so a body
@@ -1387,9 +1387,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // is refused there too: its read would ask for a connection beside the one
     // the transaction holds.
     const installDoor = (
-      member: 'email' | 'activity' | 'workCalendar',
+      member: 'email' | 'activity' | 'workCalendar' | 'notification',
       fnName: 'send' | 'append' | 'workingDays',
-      token: 'email.send' | 'activity.append' | 'calendar.read',
+      token: 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send',
     ): void => {
       const reads = token === 'calendar.read';
       const doorObj = vm.newObject();
@@ -1449,6 +1449,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     installDoor('email', 'send', 'email.send');
     installDoor('activity', 'append', 'activity.append');
     installDoor('workCalendar', 'workingDays', 'calendar.read');
+    installDoor('notification', 'send', 'notification.send');
 
     // ── [#11293] `ctx.title(field?)` — "what is this record called?" ────────
     //
@@ -1956,8 +1957,9 @@ interface TxState {
   askedInside: boolean;
   /**
    * The body asked for a write that no rollback of this runner takes back: one
-   * outside a transaction it opened, one whose commit went out, or a mail or a
-   * timeline entry (`ctx.email.send`, `ctx.activity.append`), which act outside
+   * outside a transaction it opened, one whose commit went out, or a mail, a
+   * timeline entry or a notification (`ctx.email.send`, `ctx.activity.append`,
+   * `ctx.notification.send`), which act outside
    * any transaction. Set as the call is sent, before its answer, for a run
    * stopped at its time limit does not wait for the answer. `false` is what lets a timeout say that nothing was
    * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.

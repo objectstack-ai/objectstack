@@ -47,6 +47,7 @@ import {
   controlledByParentMasterOf,
   controlledByParentMasterRefusal,
   controlledByParentOwnerMayEdit,
+  controlledByParentWithinRecordCompany,
   controlledByParentWriteRequiresMasterRead,
 } from '@objectstack/spec/data';
 import { masterGovernsRowWrites, OWD_DELEGATING_ROW_WRITES } from './platform-ownership-policies.js';
@@ -231,6 +232,8 @@ export function resolveCbpRelation(
       // read through the spec's one reader from the same schema — see
       // {@link CbpRelation.writeRequiresMasterRead}.
       writeRequiresMasterRead: controlledByParentWriteRequiresMasterRead(schema),
+      // [#48183] See {@link CbpRelation.withinRecordCompany}.
+      withinRecordCompany: controlledByParentWithinRecordCompany(schema),
       // [ADR-0055 §1 and §2 as amended · #30905 ruling A] See
       // {@link CbpRelation.optional} and {@link CbpRelation.ownerColumn}.
       optional: candidates.length === 0,

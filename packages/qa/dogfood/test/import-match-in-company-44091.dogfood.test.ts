@@ -36,6 +36,9 @@ const HIDDEN = 'imc_hidden';
 const ORDER = 'imc_order';
 const LINE = 'imc_order_line';
 const CUSTOMER = 'imc_customer';
+/** Follows a contract everybody reads, and is kept to its own company (#48183); a line of it follows it. */
+const QUOTE = 'imc_quote';
+const QUOTE_LINE = 'imc_quote_line';
 
 const invoice = (name: string, sharingModel: string, more: Row = {}) => ObjectSchema.create({
   name, label: name, sharingModel, ...more, owningCompany: { inheritFrom: ['contract'] },
@@ -60,6 +63,16 @@ const objects = [
     fields: { order: Field.masterDetail(ORDER, { label: 'Order', required: true }), product: Field.text({ label: 'Product', required: true }) },
   }),
   ObjectSchema.create({
+    name: QUOTE, label: 'Quote', sharingModel: 'controlled_by_parent', sharing: { controlledByParent: { withinRecordCompany: true } },
+    // Of the company that sells, and not of the one the contract is of.
+    owningCompany: { inheritFrom: ['offer'] },
+    fields: { offer: Field.lookup(CONTRACT, { label: 'Offer' }), no: Field.text({ label: 'No', required: true, unique: 'company' }), title: Field.text({ label: 'Title' }), contract: Field.masterDetail(CONTRACT, { label: 'Contract', required: true }) },
+  } as never),
+  ObjectSchema.create({
+    name: QUOTE_LINE, label: 'Quote line', sharingModel: 'controlled_by_parent',
+    fields: { quote: Field.masterDetail(QUOTE, { label: 'Quote', required: true }), product: Field.text({ label: 'Product', required: true }) },
+  }),
+  ObjectSchema.create({
     name: CUSTOMER, label: 'Customer', sharingModel: 'public_read_write', nameField: 'name',
     fields: { name: Field.text({ label: 'Name', required: true, unique: true }), city: Field.text({ label: 'City' }) },
   }),
@@ -74,6 +87,10 @@ const mappings = [
     name: 'imc_orders', label: 'Orders', targetObject: ORDER, mode: 'upsert', upsertKey: ['no'],
     fieldMapping: [{ source: 'No', target: 'no' }, { source: 'Title', target: 'title' }, { source: 'Company', target: CO, transform: 'lookup' }, { source: 'Parent', target: 'parent', transform: 'lookup' }],
     children: [{ targetObject: LINE, fieldMapping: [{ source: 'Product', target: 'product' }], absentLines: 'delete' }],
+  }),
+  defineMapping({
+    name: 'imc_quotes', label: 'Quotes', targetObject: QUOTE, mode: 'upsert', upsertKey: ['no'], fieldMapping: columns,
+    children: [{ targetObject: QUOTE_LINE, fieldMapping: [{ source: 'Product', target: 'product' }], absentLines: 'delete' }],
   }),
 ];
 
@@ -268,6 +285,22 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       };
       expect([await lines('imc_south', 'O-1'), await lines('imc_east', 'O-1'), await lines('imc_south', 'O-2')])
         .toEqual([['Bolt', 'Nut'], ['Screw', 'Washer'], ['Pin']]);
+    });
+
+    it('documents with lines kept to their own company: another company\'s is neither changed nor given lines', async () => {
+      const deal = contract['East deal'];
+      const south = await ok('chen', 'POST', `/data/${QUOTE}`, { no: 'Q-1', title: 'old', contract: deal });
+      await ok('chen', 'POST', `/data/${QUOTE_LINE}`, { quote: south.id, product: 'Bolt' });
+      const quotes = (company: string) => post('zhang', QUOTE, { ...orders(['No,Title,Contract,Company,Product', `Q-1,new,East deal,${company},Nut`, ',,,,Pin']), mappingName: 'imc_quotes' });
+      const named = await quotes('South');
+      expect(named.documents, JSON.stringify(named.results)).toMatchObject({ total: 1, created: 0, updated: 0, failed: 1 });
+      const own = await quotes('');
+      expect(own.documents, JSON.stringify(own.results)).toMatchObject({ total: 1, created: 1, updated: 0, failed: 0 });
+      expect(await held(QUOTE)).toEqual(['east/Q-1: new', 'south/Q-1: old']);
+      const lines = async (where: Row) => (await ql.find(QUOTE_LINE, { where, ...SYS })).map((l: Row) => l.product).sort();
+      expect(await lines({ quote: south.id })).toEqual(['Bolt']);
+      expect(await lines({ quote: { $ne: south.id } })).toEqual(['Nut', 'Pin']);
+      await clear(QUOTE_LINE, QUOTE);
     });
 
     it.each([['late', 'plain'], ['plain', 'late']])('a company known only in a row\'s own turn: the first of two rows with one number writes, the other does not (%s, %s)', async (...order) => {

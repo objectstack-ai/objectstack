@@ -33,7 +33,7 @@ export const LeaveRequest = ObjectSchema.create({
 | `public_read` | All users can read; writes stay owner-scoped |
 | `public_read_company_write` | All users can read; the people of the record's company edit |
 | `public_read_write` | All users can read and edit |
-| `controlled_by_parent` | Access follows the master record (master-detail children): a write asks edit access on it, or only read access with `sharing.controlledByParent.writeRequiresMasterRead: true`; a row whose optional master is empty is its owner's, plus View All / Modify All on the object |
+| `controlled_by_parent` | Access follows the master record (master-detail children): a write asks edit access on it, or only read access with `sharing.controlledByParent.writeRequiresMasterRead: true`; a row whose optional master is empty is its owner's, plus View All / Modify All on the object. In a group of companies, `sharing.controlledByParent.withinRecordCompany: true` [keeps the rows to their own company](/docs/permissions/group-of-companies#a-detail-kept-to-its-own-company) |
 
 > **The default is `private`, fail-closed.** A custom object
 > that declares **no `sharingModel`** — or that stores an unknown value — is
@@ -86,7 +86,9 @@ edits its own.
   that have a user owner (`ownership: 'user'`, the default) in tables it stores.
   On any other object these values are refused, where the object is declared and
   where it is saved. A `controlled_by_parent` detail takes none: it follows its
-  master.
+  master, and has
+  [a key of its own](/docs/permissions/group-of-companies#a-detail-kept-to-its-own-company)
+  for this.
 
 It adds access and takes none away: shares, sharing rules and the record scopes of
 permission sets work as beside `private`, and reach across companies.
