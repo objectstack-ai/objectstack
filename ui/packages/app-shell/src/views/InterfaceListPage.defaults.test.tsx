@@ -1,6 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+// Loaded here, not inside a case: the source under test imports these dynamically, and
+// the first load would otherwise be charged to one test's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import {
   defaultColumnsFromObject,
   defaultKanbanFromObject,

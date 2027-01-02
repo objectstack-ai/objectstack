@@ -7,6 +7,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Loaded here, not inside a case: the source under test imports these dynamically, and
+// the first load would otherwise be charged to one test's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { defaultListColumnsFromObject } from './ObjectView';
 
 describe('defaultListColumnsFromObject', () => {
