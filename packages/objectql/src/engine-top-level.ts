@@ -108,7 +108,7 @@ export interface AdmittedValueShapeViolationTally {
  * push a handler's own `ctx.api` writes outside the transaction the write ran
  * in, and an in-engine audit hook depends on landing inside it.
  *
- * Five ordinary paths open such a unit around the dispatch:
+ * Six ordinary paths open such a unit around the dispatch:
  *   - the write's own engine body, when the object has a metadata-bound
  *     `after*` hook that can abort — blocking with `onError` `abort`, or
  *     carrying a `condition` — so that abort rolls the row back as
@@ -119,6 +119,9 @@ export interface AdmittedValueShapeViolationTally {
  *   - the same engine body, when a hook on the verb asks for it with
  *     `requireTransaction` (#44854, `hook-write-unit.ts`). Each hook body then
  *     runs in a savepoint of the unit;
+ *   - the same engine body, for the insert of one record that names a parent
+ *     with a roll-up (#48118, `insert-totals-unit.ts`), so the totals are
+ *     stored with it. Each hook body runs in a savepoint here too;
  *   - a by-id {@link ObjectQL.delete} whose cascade is `'atomic'` — each
  *     dependent's own `afterDelete` fires inside the wrap the parent opened,
  *     and the parent's row removal can still refuse afterwards (#7413). The

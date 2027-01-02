@@ -86,6 +86,7 @@ import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
 import { dispatchInsertHooks, runsInStretches } from './batch-hooks.js';
 import { NEWLY_INSERTED } from './summary-unmoved-parent.js';
+import { insertTotalsUnit } from './insert-totals-unit.js';
 import { tellBatchRefusal } from './insert-rows-together.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
@@ -374,8 +375,10 @@ export class InsertFacet {
     // while they run, and a middleware's work after `next()` runs after the
     // commit on every object. Nothing between here and the executor writes.
     const ownUnit = this.opensAfterAbortUnit('afterInsert', object, options?.context);
+    // [#48118] Or its totals do: they are stored in the transaction of the record.
+    const totalsUnit = ownUnit ? undefined : insertTotalsUnit(this.facade, this, object, data, options?.context);
     const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-      ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
+      totalsUnit ? () => totalsUnit.around(body) : ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
     this.logger.debug('Insert operation starting', { object, isBatch: Array.isArray(data) });
     this.assertWriteAllowed(object, 'insert');
     // [ADR-0153 D4] A `_sync_` provenance column is written by the sync-in pull
@@ -1815,7 +1818,8 @@ export class InsertFacet {
 
         // [#44337] Without a unit of its own to roll back, an error from here on leaves
         // these rows where the caller finds them: say so to a caller that asked.
-        if (!ownUnit) tellStoredRows(options, rowErrors);
+        if (totalsUnit) totalsUnit.stored(rowHookContexts, () => tellStoredRows(options, rowErrors));
+        else if (!ownUnit) tellStoredRows(options, rowErrors);
 
         // [#21613] A write's returned row is a served row, so it carries the
         // read verbs' default projection: the DECLARED field set
@@ -1939,12 +1943,15 @@ export class InsertFacet {
           : resultRows;
 
         // Roll-up: recompute parent summary fields that aggregate this object.
-        const summaryFailures = await this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], NEWLY_INSERTED, opCtx.context);
+        const recompute = () => this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], NEWLY_INSERTED, opCtx.context);
+        const summaryFailures = totalsUnit ? [] : await recompute();
+        await totalsUnit?.store(recompute);
 
         // Publish one data.record.created DataEvent per written record (#4626).
         // A batch insert is N record events, not one event about N records —
         // `DataEvent.recordId` is per record.
-        if (this.realtimeService) {
+        const publish = async () => {
+          if (!this.realtimeService) return;
           for (const record of storedRows) {
             await this.publishDataEvent('created', object, {
               recordId: record?.id,
@@ -1954,7 +1961,9 @@ export class InsertFacet {
               context: opCtx.context,
             });
           }
-        }
+        };
+        if (totalsUnit) totalsUnit.afterCommit(publish);
+        else await publish();
 
         // Return the (possibly hook-mutated) after-view: the array of per-row
         // results for batch, the single record otherwise. In partial mode the

@@ -101,6 +101,12 @@ export function putDownStoredWriteRefusal(err: unknown, event: string, context: 
   return true;
 }
 
+/** The write in flight was rolled back after all: a refusal it had put down says "stored", so it is not thrown. */
+export function withdrawStoredWriteRefusal(): void {
+  const write = inFlight.getStore();
+  if (write) write.refusal = undefined;
+}
+
 /** The engine members {@link refuseUnanswerableWrite} reads: the engine itself, and what an end user's sentence is worded from. */
 type AnsweringHost = Parameters<typeof objectLabelOf>[0] & Parameters<typeof messagesFor>[0] & { readonly facade: unknown };
 

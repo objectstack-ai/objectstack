@@ -14,7 +14,8 @@
  * (`opensAfterAbortUnit`), joins the one a caller holds, and dispatches `after*`
  * hooks inside it, so an open one is what `openTransactionKind` finds here. None
  * open means the row is already committed. One open means that whoever opened it
- * decides, so nothing is said.
+ * decides, so nothing is said. The one exception is the unit of a new record
+ * and its totals ({@link keepsItsRecord}): no hook of the insert rolls it back.
  *
  * Nothing is said either of an update by id whose own answer, before any hook,
  * is `null`: the row went away between the engine's read and its statement, or
@@ -43,6 +44,14 @@ const WRITES: Readonly<Record<string, { stored: string; messageKey: string }>> =
   afterDelete: { stored: 'delete of OBJECT is done', messageKey: 'record_deleted_unanswered' },
 };
 
+/** The hook contexts of writes that stay stored although their transaction is still open. */
+const keptRecords = new WeakSet<object>();
+
+/** The transaction `context`'s write runs in was opened for its totals, and no hook of the write rolls it back (`insert-totals-unit.ts`). */
+export function keepsItsRecord(context: object): void {
+  keptRecords.add(context);
+}
+
 /** What the sentence for the end user is written with. `label` never is the object's API name, which no user knows. */
 export interface StoredWriteWords extends RenderOperationMessageOptions {
   label?: string;
@@ -61,7 +70,7 @@ export function sayStoredWrite(
 ): boolean {
   const event = String(context.event);
   const write = Object.prototype.hasOwnProperty.call(WRITES, event) ? WRITES[event] : undefined;
-  if (!write || openTransactionKind(engine, context.transaction) !== 'none') return false;
+  if (!write || (!keptRecords.has(context) && openTransactionKind(engine, context.transaction) !== 'none')) return false;
   if (event === 'afterUpdate' && storedHookRow(context as HookContext).result === null) return false;
   // Double quotes: a quoted 'object' beside a "not" reads as an unknown object
   // to the data door's message heuristic, which answers it 404.
