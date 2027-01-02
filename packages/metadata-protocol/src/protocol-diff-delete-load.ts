@@ -85,7 +85,7 @@ import { countedRowHolders, shippedByCountedPackage } from './protocol-enabled-h
 import { hiddenHolderOf, holderPhrase, withoutHiddenRows, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { disabledPackageRowRemovalRefusal } from './protocol-disabled-package-row-removal.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
-import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
+import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, olderCustomizationShownAgain, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
 import { packagesStoringRowBeside, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
@@ -1389,6 +1389,10 @@ export class ProtocolDiffDeleteLoadFacet {
                 // never failed by its fill.
                 const advisories = [...await fillStoredExpressionChange(storedExpressions), ...(storageLeft ? [storageLeft] : [])];
                 const deletedPackage = packageId !== null ? ` (package=${packageId})` : '';
+                // [#44202] The package-less row left beside it may be what shows now.
+                const shownAgain = targetState === 'active' && unboundRemains
+                    ? await olderCustomizationShownAgain(host, { type: singularTypeForRepo, name: request.name, ...memberOption(member) }, shippedUnderAddress)
+                    : '';
                 return {
                     success: true,
                     reset: true,
@@ -1435,10 +1439,10 @@ export class ProtocolDiffDeleteLoadFacet {
                         ? `Draft discarded${deletedPackage} — ${request.type}/${request.name}. [seq=${result.seq}]`
                         : shippedUnderAddress
                             ? (countedRemains
-                                ? `Customization overlay deleted${deletedPackage} — ${request.type}/${request.name} still carries another overlay: ${remainingRowsPhrase(remainingCounted, unboundRemains, 'row')}. [seq=${result.seq}]`
+                                ? `Customization overlay deleted${deletedPackage} — ${request.type}/${request.name} still carries another overlay: ${remainingRowsPhrase(remainingCounted, unboundRemains, 'row')}.${shownAgain} [seq=${result.seq}]`
                                 : `Customization overlay deleted${deletedPackage} — ${request.type}/${request.name} reset to artifact default. [seq=${result.seq}]`)
                             : (countedRemains
-                                ? `Deleted ${singularTypeForRepo} '${request.name}'${deletedPackage}, and it still exists: ${remainingRowsPhrase(remainingCounted, unboundRemains, 'row')}. [seq=${result.seq}]`
+                                ? `Deleted ${singularTypeForRepo} '${request.name}'${deletedPackage}, and it still exists: ${remainingRowsPhrase(remainingCounted, unboundRemains, 'row')}.${shownAgain} [seq=${result.seq}]`
                                 : `Deleted ${singularTypeForRepo} '${request.name}'${deletedPackage} — it no longer exists. [seq=${result.seq}]`),
                 };
             } catch (err: any) {

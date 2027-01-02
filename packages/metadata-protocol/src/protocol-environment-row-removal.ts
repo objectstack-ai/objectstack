@@ -265,6 +265,44 @@ export async function closedEnvironmentRowRemedy(
 }
 
 /**
+ * [#44202, ADR-0146 D11] What the receipt of a delete that removed a package's
+ * row says where the environment's older package-less row is stored beside it
+ * and the read naming no package serves that row from now on: that an older
+ * customization shows again, and how to remove it. Asked AFTER the removal, of
+ * the read itself, so a row that read does not serve is never said to
+ * show. Nor is a row that read declines and a hydrated registry
+ * copy still shows (`datasource`, `position`). `shipped`: whether an artifact
+ * of the item remains beneath; without one, that row is no customization.
+ *
+ * How it is removed is what the delete naming no package answers now. Closed
+ * ({@link packagelessDeleteClose}): that refusal's own sentence, which names
+ * the package's customization pair and the command that moves the row there.
+ * Open: the same delete, sent naming no package.
+ *
+ * FROM (`main` fc1962f7): the receipt ended at "its package-less row remains",
+ * and the item the administrator had reset showed an older customization.
+ *
+ * ⛔ The removal is done when this is asked, so a read that fails never fails
+ * the delete: the receipt then says that what shows now was not read.
+ */
+export async function olderCustomizationShownAgain(
+    host: Pick<ProtocolHost, 'packagelessOverlayWriteRefusal' | 'readMetaItemFace'>,
+    address: CustomizationAddress,
+    shipped: boolean,
+): Promise<string> {
+    const older = shipped ? 'an older customization' : 'an older version of the item';
+    try {
+        if (!await readServesPackageLessRow(host, { ...address, state: 'active' }, undefined)) return '';
+        const closed = await packagelessDeleteClose(host, address);
+        return ` That row is ${older}, and it is in effect again. To remove it too: ${closed !== null
+            ? closed.message
+            : 'send this delete once more, naming no package.'}`;
+    } catch {
+        return ` That row is ${older}; whether it is in effect again could not be read, so open the item to see.`;
+    }
+}
+
+/**
  * Remove the environment's row a delete naming the shipping package reached
  * ({@link environmentRowServedAt}), and say so: the receipt is the delete of
  * that row's own, with a message naming the environment's customization and

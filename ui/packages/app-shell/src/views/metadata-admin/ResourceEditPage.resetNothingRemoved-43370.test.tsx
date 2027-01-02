@@ -27,6 +27,11 @@ const CUSTOMIZED = { ...SHIPPED, label: 'Team home, customized' };
 
 const ROW_REMAINS =
   `No row of page/${NAME} is bound to package '${PKG}', so nothing was deleted: its package-less row remains.`;
+/** objectstack#44202: the customization in use went, and an older one stored under no package shows again. */
+const OLDER = { ...SHIPPED, label: 'Team home, older' };
+const OLDER_SHOWS =
+  `Customization overlay deleted (package=${PKG}) — page/${NAME} still carries another overlay: its package-less row remains. `
+  + 'That row is an older customization, and it is in effect again. To remove it too: send this delete once more, naming no package. [seq=7]';
 const ALREADY_GONE = `No page '${NAME}' found — nothing to delete.`;
 
 /** The published row's version at load: what a Save of the loaded body is pinned to. */
@@ -35,9 +40,11 @@ const LOADED_VERSION = 'hmac-sha256:loaded';
 type Answer = { success: true; reset: boolean; message: string };
 
 /** The item's stored layers, and what the delete door answers. */
-const server: { code: unknown; overlay: unknown; answer: Answer } = {
+const server: { code: unknown; overlay: unknown; beneath: unknown; answer: Answer } = {
   code: null,
   overlay: null,
+  /** The older customization a delete of `overlay` leaves stored. */
+  beneath: null,
   answer: { success: true, reset: true, message: 'removed' },
 };
 
@@ -59,7 +66,7 @@ const mockClient = {
   save: vi.fn(async (..._args: unknown[]) => ({})),
   publish: vi.fn(async (..._args: unknown[]) => ({})),
   reset: vi.fn(async () => {
-    if (server.answer.reset) server.overlay = null;
+    if (server.answer.reset) server.overlay = server.beneath;
     return server.answer;
   }),
   references: vi.fn(async () => []),
@@ -145,6 +152,17 @@ describe('ResourceEditPage — a reset of an item with a shipped version (object
   beforeEach(() => {
     server.code = SHIPPED;
     server.overlay = CUSTOMIZED;
+    server.beneath = null;
+  });
+
+  it('row removed and an older customization shows again: the page shows it, and says so with the way to remove it (objectstack#44202)', async () => {
+    server.beneath = OLDER;
+    server.answer = { success: true, reset: true, message: OLDER_SHOWS };
+    await openAndConfirm('reset-icon');
+
+    await expectSaid(OLDER_SHOWS);
+    expect(screen.queryByTestId('list-view')).toBeNull();
+    expect(screen.getByTestId('page-canvas')).toHaveTextContent(OLDER.label);
   });
 
   it('nothing removed: the page says what the server said, and the customization is still shown', async () => {
@@ -170,6 +188,7 @@ describe('ResourceEditPage — a delete of an item with no shipped version (obje
   beforeEach(() => {
     server.code = null;
     server.overlay = CUSTOMIZED;
+    server.beneath = null;
   });
 
   it('nothing removed: the page says what the server said and does not leave for the list', async () => {

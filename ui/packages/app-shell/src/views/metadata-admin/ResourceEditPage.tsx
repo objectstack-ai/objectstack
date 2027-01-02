@@ -3083,6 +3083,9 @@ function MetadataResourceEditPageImpl({
       // somebody else removed first), and `message` says why. The page shows
       // it, and stays: no way back to the list, no navigation write.
       const nothingRemoved = answer?.reset === false;
+      // objectstack#44202 — …and when a customization still shows after a reset
+      // that removed one, `message` says which row that is and how to remove it.
+      let stillCustomized = false;
       // objectui#11773 — the buffer below is re-read from the layers, with no
       // draft read behind it, so nothing pins its next save. A delete that
       // removed nothing re-reads nothing: the buffer is still the loaded one,
@@ -3098,6 +3101,7 @@ function MetadataResourceEditPageImpl({
       if (resetSemantic) {
         const lay = await client.layered<any>(type, name, layeredScope);
         setLayered(lay);
+        stillCustomized = lay?.overlay != null;
         // objectstack#36902 — the next Save's publish is pinned to the row read.
         recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay), publishedItem(client, type, name, layeredScope, lay));
         // objectstack#29793 — the published item as its author wrote it.
@@ -3114,7 +3118,7 @@ function MetadataResourceEditPageImpl({
         // No artifact baseline → return to the list view (in its scope).
         navigate(`../${scopeSuffix}`, { relative: 'path' });
       }
-      if (nothingRemoved && answer?.message) setError(answer.message);
+      if ((nothingRemoved || stillCustomized) && answer?.message) setError(answer.message);
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
