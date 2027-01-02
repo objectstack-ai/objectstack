@@ -1442,3 +1442,97 @@ describe('[#22161] one-line fixes — rls-predicate-unparseable, -unknown-user-v
     }
   });
 });
+
+// ── [#47569] A yes/no field that stands alone ────────────────────────────
+
+describe('[#47569] a yes/no field alone is judged by the type the stack declares', () => {
+  const LEAD = {
+    name: 'lead', label: 'Lead',
+    fields: {
+      active: { type: 'boolean', label: 'Active' },
+      starred: { type: 'toggle', label: 'Starred' },
+      title: { type: 'text', label: 'Title' },
+      account: { type: 'lookup', label: 'Account', reference: 'account' },
+    },
+  };
+  const ACCOUNT = { name: 'account', label: 'Account', fields: { active: { type: 'boolean', label: 'Active' } } };
+  const judged = (clause: 'using' | 'check', source: string, objects: unknown[] = [LEAD, ACCOUNT]) =>
+    validateRlsPredicateEnforceability({ objects, ...policyWith(clause, source) });
+  const policy = (source: string, object?: unknown) => ({
+    permissions: [{ name: 'p', rowLevelSecurity: [{ name: 'r', ...(object === undefined ? {} : { object }), using: source }] }],
+  });
+
+  it.each([
+    'active', 'record.active', '!record.active', '!!active', '!starred', 'active && title == "x"',
+    '!(active || title == current_user.id)', 'active && title in current_user.org_user_ids',
+  ])('%s is accepted in both clauses', (source) => {
+    expect(judged('using', source)).toEqual([]);
+    expect(judged('check', source)).toEqual([]);
+  });
+
+  it.each([
+    ['title', '"title" is a "text" field, not a yes/no field'],
+    ['!account', '"account" is a "lookup" field, not a yes/no field'],
+    ['ghost', 'ghost'],
+    ['record.account.active', 'account.active'],
+    ['active && account.active', 'account.active'],
+  ])('%s is refused, as the run refuses it', (source, why) => {
+    const findings = judged('using', source);
+    expect(findings.map((f) => [f.severity, f.rule])).toEqual([['error', RLS_PREDICATE_UNENFORCEABLE]]);
+    expect(findings[0].message).toContain(why);
+  });
+
+  it('beside a yes/no field the other faults are still found', () => {
+    expect(judged('using', 'active && ghost == "x"').map((f) => f.rule)).toEqual([RLS_PREDICATE_UNKNOWN_FIELD]);
+    expect(judged('using', 'active && title == current_user.nope').map((f) => f.rule)).toEqual([RLS_PREDICATE_UNKNOWN_USER_VARIABLE]);
+    expect(judged('using', 'active && title == current_user.org_user_ids').map((f) => f.rule)).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+  });
+
+  it.each([
+    ['an object the stack does not declare', policy('active', 'elsewhere')],
+    ['every object', { objects: [LEAD], ...policy('active', '*') }],
+    ['an empty object name', { objects: [LEAD], ...policy('active', '') }],
+  ])('on %s the type is not known, so it stays refused', (_, stack) => {
+    expect(ids(stack)).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+  });
+
+  it('a policy that names no object yet, as an editor judges one clause, is not refused for it, and only for it', () => {
+    for (const source of ['active', '!record.active', 'active && title == current_user.id']) expect(ids(policy(source)), source).toEqual([]);
+    for (const source of ['record.account.active', 'size(tags) > 0', 'active && size(tags) > 0']) {
+      expect(ids(policy(source)), source).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+    }
+    expect(ids(policy('active && title == current_user.nope'))).toEqual([RLS_PREDICATE_UNKNOWN_USER_VARIABLE]);
+  });
+
+  it('a field another package adds to the object, and a default row scope, are judged the same way', () => {
+    const added = { target: 'lead', fields: { vip: { type: 'boolean', label: 'VIP' }, note: { type: 'text', label: 'Note' } } };
+    const extended = (source: string) => ids({ objects: [LEAD], objectExtensions: [{ extend: 'lead', ...added }], ...policyWith('using', source) });
+    expect(extended('!vip')).toEqual([]);
+    expect(extended('note')).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+    const scoped = (using: string) => ids({ objects: [{ ...LEAD, defaultRowScope: { name: 's', operation: 'select', using } }] });
+    expect(scoped('active')).toEqual([]);
+    expect(scoped('title')).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+  });
+
+  it('the row condition of a field permission is judged on the object its key names', () => {
+    const when = (key: string, source: string) => ids({
+      objects: [LEAD], permissions: [{ name: 'p', fields: { [key]: { readable: true, editable: true, when: source } } }],
+    });
+    expect(when('lead.title', '!active')).toEqual([]);
+    expect(when('lead.title', 'title')).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+    expect(when('title', 'active')).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+  });
+
+  it('a membership key\'s filter is, and a caller value beside the field is still found', () => {
+    const filter = (source: string) => ids({
+      objects: [{
+        name: 'roster', label: 'Roster',
+        fields: { user: { type: 'text' }, team: { type: 'text' }, active: { type: 'boolean' } },
+        membershipKeys: { my_teams: { userField: 'user', valueField: 'team', filter: source } },
+      }],
+    });
+    expect(filter('active')).toEqual([]);
+    expect(filter('team')).toEqual([RLS_PREDICATE_UNENFORCEABLE]);
+    expect(filter('active && user == current_user.id')).toEqual([RLS_PREDICATE_UNKNOWN_USER_VARIABLE]);
+  });
+});

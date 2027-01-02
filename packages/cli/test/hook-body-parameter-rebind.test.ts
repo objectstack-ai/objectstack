@@ -286,6 +286,11 @@ describe('capability inference follows the rebound names', () => {
       async (ctx: any) => { await ctx.email.send({ to: 'a@b.test', subject: 's', text: 't' }); await ctx.activity.append({ object: 'o', recordId: 'r', type: 't', summary: 's' }); },
     ],
     [
+      'calendar.read through a destructured member',
+      async ({ workCalendar }: any) => { await workCalendar.workingDays({ from: '2027-01-01', through: '2027-01-31' }); },
+      async (ctx: any) => { await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-01-31' }); },
+    ],
+    [
       'log through an object rest element',
       ({ input, ...rest }: any) => { rest.log.info(String(input.name)); },
       (ctx: any) => { ctx.log.info(String(ctx.input.name)); },

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useState } from 'react';
 import { Input, EmptyValue, cn } from '@object-ui/components';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -7,9 +7,10 @@ import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { useLocalization, useDisplayLocale, readHomeAmountSource, formatDisplayNumber, type HomeAmountSource } from '@object-ui/i18n';
 import { formatDate, nullLabelOf } from '@object-ui/core';
 import { resolveFieldCurrency, currencySymbol } from '../currency.js';
+import { currencyPlacesOf, currencyPlacesRefusal } from '../currencyPlaces.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
-import { formatCurrency, currencyDisplayWidth } from './number-format.js';
+import { formatCurrency } from './number-format.js';
 import { HomeAmountPreview } from './homeAmountPreview.js';
 import { useFollowedParentRecord } from './followedParentRow.js';
 import { useAdornmentInset } from './adornmentInset.js';
@@ -31,7 +32,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // item 2), executed here by objectui#10276. The width is the CLDR
   // fraction-digit count of the resolved currency: 2 for USD / CNY, 0 for JPY,
   // 3 for KWD. With no currency resolved there is no minor unit to ask about,
-  // so the historical 2 stays. `currencyDisplayWidth` is that derivation, and
+  // so the historical 2 stays. `currencyPlacesOf` reads `currencyDisplayWidth`, and
   // `formatCurrency` (the grid cell's formatter, and this widget's read-only
   // face below) reads the same function, so the width an amount is shown at
   // and the width it is edited at cannot part (objectui#11444).
@@ -51,20 +52,43 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // has never read.
   //
   // This is the widget's ONE width, so the derivation also reaches the edit
-  // affordances below. Deliberate: leaving `step`/blur-rounding at 2 would give
-  // a JPY field that displays whole yen while offering a 0.01 spinner step and
-  // rounding typed input to 1234.56 yen.
-  const fractionDigits = currencyDisplayWidth(currency);
-  // A `record`-mode amount whose record names no code yet (or a dialog that
-  // holds no record at all) is in a currency this widget does not know, so it
-  // has no width to round by: KWD keeps a third place, and 1.234 is stored.
-  const currencyUnknown = currency === undefined && currencyField?.currencyConfig?.currencyMode === 'record';
-  const step = currencyUnknown ? 'any' : Math.pow(10, -fractionDigits).toFixed(fractionDigits);
+  // affordances below. Deliberate: leaving `step` and the places a typed amount
+  // may have at 2 would give a JPY field that displays whole yen while offering
+  // a 0.01 spinner step and taking 1234.56 yen.
+  //
+  // `undefined` for a `record`-mode amount whose record names no code yet (or a
+  // dialog that holds no record at all): a currency this widget does not know
+  // has no width to judge by. KWD keeps a third place, and 1.234 is stored.
+  const places = currencyPlacesOf(currencyField, tenantCurrency, record);
+  const step = places === undefined ? 'any' : Math.pow(10, -places).toFixed(places);
 
   // Before the readonly return: hooks are unconditional (objectui#6780).
   const { refusal, notice, readBadInput } = useBadInputRefusal('1234.56', value, onInvalidInputChange);
-  // Whether the person typed since the box last lost focus.
-  const typed = useRef(false);
+  // What the person typed, and the value the box held before they did. A typed
+  // amount with more places than the currency has is SAID, never rounded to
+  // another amount (objectstack#47742); the value it held, which an import may
+  // have stored with more places, is not theirs to answer for, and a box they
+  // only passed through says nothing (objectstack#46632).
+  const { t } = useFieldTranslation();
+  const [edit, setEdit] = useState<{ typed: unknown; held: unknown } | null>(null);
+  const placesRefusal = edit && Object.is(edit.typed, value) && !Object.is(edit.typed, edit.held)
+    ? currencyPlacesRefusal(value, places, currencyField?.label || currencyField?.name || '', t)
+    : null;
+  // Drawn here only where nobody else says it: a form judges the box on save by
+  // its `data-decimal-places` (`native-refusal.ts`), a cell's host judges what it
+  // commits, and `error` is the host's own sentence under this box.
+  const placesNotice = inCell || onInvalidInputChange || error ? null : placesRefusal;
+  const handleType = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Bare `parseFloat`, deliberately — see the measured note on `handleBlur`
+    // below (objectui#6765). The empty string is the browser's ONLY refusal
+    // channel on a number input, and it is also how it reports text it is still
+    // displaying but cannot read — which is why objectui#6780 asks the browser
+    // directly instead, and why the emission is unchanged by that reading.
+    readBadInput(e.target);
+    const val = e.target.value === '' ? null : parseFloat(e.target.value);
+    setEdit((prev) => ({ typed: val, held: prev && Object.is(prev.typed, value) ? prev.held : value }));
+    onChange(val as any);
+  };
 
   // ONE channel for the symbol (objectui#4414). This used to be a hand-written
   // `currency === 'USD' ? '$' : currency` ternary, with a dead one-entry
@@ -129,8 +153,8 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
    * ⚠️ What `e.target.value` can actually hold here — MEASURED in a real
    * browser, not inferred from the spec (objectui#6765).
    *
-   * Both edit paths below read the box with a bare `parseFloat` and no
-   * whole-string guard of their own. That is deliberate, and it is NOT the
+   * `handleType` reads the box with a bare `parseFloat` and no whole-string
+   * guard of its own. That is deliberate, and it is NOT the
    * objectui#6715 defect wearing a different hat. This is a `type="number"`
    * input, and a real browser never exposes non-numeric residue through
    * `.value`: keystrokes and pastes are filtered before the change event, and
@@ -175,7 +199,6 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
    */
   const domProps = toDomProps(props);
 
-  // Parse and format on blur to ensure valid currency format
   const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
     // objectui#6780: the blur arm. React delivers no `onChange` when `.value`
     // never leaves `''` — the measured shape of PASTING `1e` into an empty box
@@ -201,18 +224,6 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     // reproduction through the real renderer is
     // `__tests__/hostOnBlurDelivery-e2e.test.tsx`.
     readBadInput(e.target);
-    // The rounding is of what the person typed. A box they only passed through
-    // keeps its value and says nothing: a host that saves what it is told
-    // (inline edit) would send a field nobody changed (objectstack#46632).
-    const val = parseFloat(e.target.value);
-    if (typed.current && !isNaN(val)) {
-      const rounded = currencyUnknown ? val : parseFloat(val.toFixed(fractionDigits));
-      if (rounded !== value) onChange(rounded);
-    }
-    typed.current = false;
-    // Last: the widget's own rounding emission lands before the host is told
-    // the field was touched, so a blur-mode validator reads the parsed value
-    // rather than the raw one.
     domProps.onBlur?.(e);
   };
 
@@ -228,19 +239,15 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
         leading={currency}
         value={value ?? ''}
         onInput={(e) => readBadInput(e.currentTarget)}
-        onChange={(e) => {
-          typed.current = true;
-          readBadInput(e.target);
-          const val = e.target.value === '' ? null : parseFloat(e.target.value);
-          onChange(val as any);
-        }}
+        onChange={handleType}
         onBlur={handleBlur}
         placeholder={currencyField?.placeholder}
         disabled={props.disabled}
         min={typeof currencyField?.min === 'number' ? currencyField.min : undefined}
         max={typeof currencyField?.max === 'number' ? currencyField.max : undefined}
         step={step}
-        aria-invalid={!!error || !!refusal}
+        data-decimal-places={places}
+        aria-invalid={!!error || !!refusal || !!placesRefusal}
         below={notice ? <div className="px-2.5 pb-1"><BadInputMessage refusal={notice} /></div> : null}
       />
     );
@@ -261,37 +268,27 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
           type="number"
           value={value ?? ''}
           onInput={(e) => readBadInput(e.currentTarget)}
-          onChange={(e) => {
-            typed.current = true;
-            // Bare `parseFloat`, deliberately — see the measured note on
-            // `handleBlur` above (objectui#6765). The empty string is the
-            // browser's ONLY refusal channel on a number input, and it is also
-            // how it reports text it is still displaying but cannot read — which
-            // is why objectui#6780 asks the browser directly instead, and why the
-            // emission below is unchanged by that reading.
-            readBadInput(e.target);
-            const val = e.target.value === '' ? null : parseFloat(e.target.value);
-            onChange(val as any);
-          }}
+          onChange={handleType}
           onBlur={handleBlur}
           // The field's own placeholder, or none: an empty box must read as
           // empty. A numeric stand-in such as `0.00` reads as a filled-in zero
           // (and carries the wrong width for a JPY or KWD field).
           placeholder={currencyField?.placeholder}
           disabled={readonly || props.disabled}
-          className={cn(PHONE_TOUCH_HEIGHT, symbolInset.insetClass, notice ? BAD_INPUT_BORDER : '', className)}
+          className={cn(PHONE_TOUCH_HEIGHT, symbolInset.insetClass, notice || placesNotice ? BAD_INPUT_BORDER : '', className)}
           // Surface the field's declared range (e.g. `min: 0` on a budget) so the
           // browser's spinner/keyboard affordances respect it (objectui#2572);
           // server-side validation still owns enforcement.
           min={typeof currencyField?.min === 'number' ? currencyField.min : undefined}
           max={typeof currencyField?.max === 'number' ? currencyField.max : undefined}
           step={step}
+          data-decimal-places={places}
           // `refusal` is this widget's OWN reading and no host can produce it;
           // `error` keeps its single author (objectui#3222 / objectui#6716).
-          aria-invalid={!!error || !!refusal}
+          aria-invalid={!!error || !!refusal || !!placesRefusal}
         />
       </div>
-      <BadInputMessage refusal={notice} />
+      <BadInputMessage refusal={notice ?? placesNotice} />
       {/* A record-mode amount declaring `homeAmount` (ADR-0144 D5): what the save will store. */}
       <HomeAmountPreview field={currencyField} amount={value} record={record} dataSource={dataSource} />
     </div>

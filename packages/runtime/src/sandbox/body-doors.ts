@@ -1,10 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The two platform doors a sandboxed script body reaches: `ctx.email.send`
+ * The two platform doors through which a sandboxed script body writes: `ctx.email.send`
  * (capability `email.send`) hands a message to the mail service, and
  * `ctx.activity.append` (capability `activity.append`) adds one entry to a
- * record's activity timeline. A body asks for each by its token; the sandbox
+ * record's activity timeline. (The third, `ctx.workCalendar.workingDays`, only
+ * reads: `body-work-calendar.ts`.) A body asks for each by its token; the sandbox
  * (`quickjs-runner.ts`) refuses a call whose token the body did not declare,
  * and calls the host seam built here for one that it did.
  *
@@ -144,12 +145,13 @@ const STATUS: Record<DoorCode, number> = {
   NOT_IMPLEMENTED: 501,
 };
 
-function doorError(code: DoorCode, message: string): Error {
+/** A door's own refusal. */
+export function doorError(code: DoorCode, message: string): Error {
   return Object.assign(new Error(message), { code, status: STATUS[code], statusCode: STATUS[code] });
 }
 
 /** Parse a body's input, or throw the door's `VALIDATION_ERROR` naming each problem. */
-function parseInput<T>(
+export function parseInput<T>(
   schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } } },
   input: unknown,
   door: string,
@@ -263,7 +265,8 @@ async function requireReadable(ql: any, ref: { object: string; id: string }, cal
   );
 }
 
-function service<T>(getService: BodyDoorOptions['getService'], name: string): T | undefined {
+/** A kernel service by name, or `undefined` when the host has none. */
+export function kernelService<T>(getService: BodyDoorOptions['getService'], name: string): T | undefined {
   if (!getService) return undefined;
   try {
     return (getService(name) as T) ?? undefined;
@@ -350,7 +353,7 @@ async function refuseOverHourlyLimit(ql: any, caller: BodyDoorCaller): Promise<v
   }
 }
 
-/** Build the two door seams for one body invocation. */
+/** Build the two writing door seams for one body invocation. */
 export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
   const { ql, getService, caller } = opts;
   const origin = `${opts.packageId}/${opts.origin.kind}:${opts.origin.name}`;
@@ -378,7 +381,7 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
         }
         const message = parseInput<BodyMailSendInput>(BodyMailSendInputSchema as any, input, 'ctx.email.send');
         refuseOverRecordedLimits(message);
-        const email = service<IEmailService>(getService, 'email');
+        const email = kernelService<IEmailService>(getService, 'email');
         if (!email || typeof email.send !== 'function') {
           throw doorError('NOT_IMPLEMENTED', 'ctx.email.send: this deployment has no mail service.');
         }
@@ -415,7 +418,7 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
             );
           }
         }
-        const audit = service<{
+        const audit = kernelService<{
           appendAppActivity?: (e: unknown, s: unknown, o?: { transaction?: unknown }) => Promise<{ id: string }>;
         }>(getService, 'audit');
         if (!audit || typeof audit.appendAppActivity !== 'function') {

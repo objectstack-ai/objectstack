@@ -20,6 +20,7 @@ import type { Expression } from '@objectstack/spec';
 import { printCel } from './cel-printer';
 import { certainDecimalFault, holdsWholeThenDecimal, registerNumberEqualities } from './certain-decimal-fault';
 import { wholeValueSpan } from './computed-date-span';
+import { optionalArgumentFault } from './optional-argument';
 import {
   DATE_TEXT_REACHES, holdsLengthOfTime, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
   WHOLE_VALUE_IS_LENGTH_OF_TIME,
@@ -3570,6 +3571,18 @@ function publishReach(source: string): Reach {
 const publishReaches = new Map<string, Reach>();
 const PUBLISH_REACHES_MAX = 500;
 
+/**
+ * The verdict on a source the type check accepted. An untyped parameter lets an
+ * optional value through that check, and the call then faults on every row, so it
+ * is refused here (#48015). `ownText`: the checker read the author's own text.
+ */
+function acceptedUnlessOptional(ast: unknown, ownText: boolean): CelCompileOutcome {
+  const fault = optionalArgumentFault(ast);
+  if (!fault) return { result: { ok: true, value: ast } };
+  const { message, pos } = fault;
+  return { result: { ok: false, error: { kind: 'type', message, ...(ownText && pos ? { pos } : {}) } } };
+}
+
 /** The verdict on `parsed`, the text `source` was rewritten to. */
 function compileText(source: string, parsed: string): CelCompileOutcome {
   const origin = originOf(parsed, source);
@@ -3597,7 +3610,7 @@ function compileText(source: string, parsed: string): CelCompileOutcome {
     if (certain || checkResult?.valid === false) {
       // #46986 — either typing may accept; refused by both, the words are this one's.
       const second = certain ? null : leftOperandReading(origin).env.parse(parsed);
-      if (second?.check?.()?.valid) return { result: { ok: true, value: second.ast } };
+      if (second?.check?.()?.valid) return acceptedUnlessOptional(second.ast, parsed === source);
       const fault = certain ?? checkResult?.error;
       const message = fault?.message ?? 'expression failed type checking';
       // #27904 — the range only when the checker read the author's own text.
@@ -3608,7 +3621,7 @@ function compileText(source: string, parsed: string): CelCompileOutcome {
         ...(celCode ? { celCode } : {}),
       };
     }
-    return { result: { ok: true, value: compiled.ast } };
+    return acceptedUnlessOptional(compiled.ast, parsed === source);
   } catch (err) {
     const celCode = celFaultCode(err);
     return {

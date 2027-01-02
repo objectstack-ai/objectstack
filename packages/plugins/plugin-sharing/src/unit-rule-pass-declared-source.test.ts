@@ -5,7 +5,8 @@
  * package is switched off, removed, switched on or upgraded on a running server
  * (`declared-source-follow.ts`), over one real database, everything bound by the plugin's
  * own start. The package doors announce `metadata:reloaded` after their change and wait for
- * it before they answer, so what holds when it returns holds at the answer.
+ * it before they answer, so what holds when it returns holds at the answer. A save of one
+ * object announces nothing of the kind and waits for nobody: what it ends, ends soon after.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -168,6 +169,76 @@ for (const database of DATABASES) {
         await plugin.trigger('metadata:reloaded');
         expect(await t.rowsOf(RULE)).toEqual(rows);
         expect(await t.rowsOf('srule_1')).toEqual(mine);
+      });
+    });
+
+    describe('an object is saved on its own, which announces no reload', () => {
+      const WRITTEN = 'written_out';
+      /** The object as served, its `active` field of this type. */
+      const serve = (type: string) => {
+        const served = t.one.ql.registry.getObject(DEAL) as unknown as { fields: Record<string, unknown> };
+        // The platform adds the queue itself, and refuses an object that declares it.
+        const { queue: _, ...fields } = served.fields;
+        t.one.ql.registerObject({ ...served, fields: { ...fields, active: { type, label: 'Active' } } } as never);
+      };
+      /** A server that shares `d1` and `d2` by a yes/no field alone, and by the same comparison written out. */
+      const running = async () => {
+        serve('boolean');
+        await t.one.ql.syncObjectSchema(DEAL);
+        for (const id of ['d1', 'd2']) await t.one.ql.update(DEAL, { id, active: true }, { context: SYSTEM } as never);
+        declare('sharing_rule', rule(KINDS[0].sharedWith, { condition: 'record.active' }));
+        declare('sharing_rule', rule(KINDS[0].sharedWith, { name: WRITTEN, condition: 'record.active == true' }));
+        let heard: ((event: Record<string, unknown>) => void) | undefined;
+        const plugin = await start(t.one, { services: { protocol: { onMetadataMutation: (listener: typeof heard) => { heard = listener; return () => {}; } } } });
+        const given = [await t.rowsOf(RULE), await t.rowsOf(WRITTEN)];
+        expect(given.map((rows) => rows.length)).toEqual([2, 2]);
+        /** What every save tells, and ⛔ never waits for. */
+        const saved = (event: Record<string, unknown> = {}) => heard!({ type: 'object', name: DEAL, state: 'active', ...event });
+        return { plugin, saved, bare: given[0], written: given[1] };
+      };
+      const soon = (rows: number) => vi.waitFor(async () => expect(await t.rowsOf(RULE)).toHaveLength(rows), { timeout: 20_000, interval: 20 });
+
+      it('a rule on a field that is no yes/no field any more gives nothing soon after, and gives again once it is one', async () => {
+        const { plugin, saved, written } = await running();
+        serve('text');
+        saved();
+        await soon(0);
+        serve('boolean');
+        saved();
+        await soon(2);
+        expect(await t.rowsOf(WRITTEN)).toEqual(written);
+        expect(plugin.said('error')).toEqual([]);
+      });
+
+      it('a save that changes no rule, and a draft, withdraw nothing and record nothing', async () => {
+        const { plugin, saved, bare, written } = await running();
+        const versions = await recorded();
+        saved();
+        saved({ type: 'view', name: 'any' });
+        serve('text');
+        saved({ state: 'draft' });
+        serve('boolean');
+        await plugin.trigger('metadata:reloaded');
+        expect([await t.rowsOf(RULE), await t.rowsOf(WRITTEN)]).toEqual([bare, written]);
+        expect(await recorded()).toEqual(versions);
+      });
+
+      it('a save inside a transaction withdraws after its commit, and nothing when it rolls back', async () => {
+        const { saved, bare } = await running();
+        const save = (fails: boolean) => t.one.ql.transaction(async () => {
+          serve('text');
+          saved();
+          await new Promise((resolve) => { setTimeout(resolve, 50); });
+          if (fails) throw new Error('refused');
+        }, SYSTEM);
+        await expect(save(true)).rejects.toThrow('refused');
+        serve('boolean');
+        saved();
+        await new Promise((resolve) => { setTimeout(resolve, 200); });
+        expect(await t.rowsOf(RULE)).toEqual(bare);
+
+        await save(false);
+        await soon(0);
       });
     });
 

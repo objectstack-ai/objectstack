@@ -18,12 +18,14 @@ export {
 export {
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     MAX_REQUEST_BODY_BYTES_ENV,
+    READ_BODY_WITHIN,
     RequestBodyTooLarge,
     installRequestBodyLimit,
     requestBodyGuardOf,
     requestBodyTooLargeAnswer,
     requestBodyTooLargeEnvelope,
     resolveMaxRequestBodyBytes,
+    type ReadBodyWithin,
     type RequestBodyGuard,
 } from './body-limit';
 export * from './door-table-member';

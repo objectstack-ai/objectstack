@@ -92,7 +92,7 @@
 
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
 import { actionRendersAt, readActionLayoutArm } from '@object-ui/types';
-import { evalRowPredicate, type ActionParamDef } from '@object-ui/core';
+import { evalRowPredicate, judgeActionParamConditions, type ActionParamDef } from '@object-ui/core';
 // The ONE action-param resolver, shared with app-shell's single-record dialog
 // (objectui#12105). ⛔ Never re-implement any of its field lookup here.
 import {
@@ -151,6 +151,14 @@ export function unresolvedFieldOf(param: BulkActionParam): string | undefined {
 const PROMOTED_VISIBLE_KEY = 'promotedVisible';
 
 /**
+ * The hand-off keys for a promoted param's own `visibleWhen` / `requiredWhen`
+ * (objectstack#47671), undeclared for the same reason: the spec refuses both on
+ * an authored bulk param.
+ */
+const PROMOTED_VISIBLE_WHEN_KEY = 'promotedVisibleWhen';
+const PROMOTED_REQUIRED_WHEN_KEY = 'promotedRequiredWhen';
+
+/**
  * The params of `def` its dialog asks for: every one whose `visible` is not
  * false (objectstack#48007). Judged as the single-record dialog judges it
  * (app-shell's `filterVisibleParams`): over the host scope and no row, and a
@@ -179,6 +187,44 @@ export function visibleBulkParams(
       label: `param "${param.name}" of action "${def?.label ?? def?.name}"`,
     });
   });
+}
+
+const conditionOf = (param: BulkActionParam, key: string): string | undefined => {
+  const value = param[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
+ * Of the params the dialog offers ({@link visibleBulkParams}), those it asks
+ * for with what is entered now, each with the `required` that holds now
+ * (objectstack#47671). The judge is the one the single-record dialog and the
+ * server use. A param without a condition is returned as it is.
+ */
+export function askedBulkParams(
+  def: BulkActionDef | null | undefined,
+  offered: BulkActionParam[],
+  entered: Record<string, unknown>,
+  currentUser: unknown,
+  timezone?: string,
+): BulkActionParam[] {
+  const conditional = (p: BulkActionParam) =>
+    conditionOf(p, PROMOTED_VISIBLE_WHEN_KEY) !== undefined || conditionOf(p, PROMOTED_REQUIRED_WHEN_KEY) !== undefined;
+  if (!offered.some(conditional)) return offered;
+  const names = new Set(offered.map((p) => p.name));
+  const { hidden, required } = judgeActionParamConditions(
+    (def?.params ?? []).map((p) => ({
+      name: p.name,
+      required: p.required,
+      visibleWhen: conditionOf(p, PROMOTED_VISIBLE_WHEN_KEY),
+      requiredWhen: conditionOf(p, PROMOTED_REQUIRED_WHEN_KEY),
+    })),
+    Object.fromEntries(Object.entries(entered).filter(([name]) => names.has(name))),
+    currentUser,
+    { label: def?.label ?? def?.name, timezone },
+  );
+  return offered
+    .filter((p) => !hidden.has(p.name))
+    .map((p) => (conditional(p) ? { ...p, required: required.has(p.name) } : p));
 }
 
 /**
@@ -237,6 +283,8 @@ function toBulkParam(resolved: ActionParamDef): BulkActionParam | null {
     ...(resolved.maxSize !== undefined && { maxSize: resolved.maxSize }),
     ...borrowedFieldSettings(resolved),
     ...(resolved.visible !== undefined && { [PROMOTED_VISIBLE_KEY]: resolved.visible }),
+    ...(resolved.visibleWhen !== undefined && { [PROMOTED_VISIBLE_WHEN_KEY]: resolved.visibleWhen }),
+    ...(resolved.requiredWhen !== undefined && { [PROMOTED_REQUIRED_WHEN_KEY]: resolved.requiredWhen }),
     ...(resolved.unresolvedField !== undefined && { [UNRESOLVED_FIELD_KEY]: resolved.unresolvedField }),
   };
 }

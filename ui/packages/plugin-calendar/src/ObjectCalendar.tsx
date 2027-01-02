@@ -90,7 +90,9 @@ import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
   convertSortToQueryParams,
-  getRecordDisplayName,
+  declaredNameField,
+  recordTitleResolver,
+  titleReferenceObject,
   createFieldColorResolver,
   resolveRecordSourceConfig,
   resolveRecordSourceObjectName,
@@ -852,6 +854,23 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     hasInlineData ? undefined : dataSource,
   );
 
+  // The fields an event may be titled by, where they point at another record,
+  // and the objects those records are named by.
+  const titleField = calendarConfig?.titleField;
+  const { ready: titleTargetReady, def: titleTargetDef } = useSettledSchema<any>(titleReferenceObject(objectSchema, titleField), dataSource);
+  const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectSchema, declaredNameField(objectSchema)), dataSource);
+  // Events a host hands over can arrive before these definitions. Until then a
+  // stored id cannot be told from a name, so no event is drawn. The grid is:
+  // the view a phone opens in depends on when `CalendarView` mounts.
+  const titlesReady = hasInlineData || typeof dataSource?.getObjectSchema !== 'function'
+    || (objectSchemaReady && titleTargetReady && nameTargetReady);
+
+  /** What an event is called, in the grid and at the head of the opened record. */
+  const resolveTitle = useMemo(
+    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef }),
+    [objectSchema, titleField, titleTargetDef, nameTargetDef],
+  );
+
   // Permissions context, read here rather than inside the fetch effect below:
   // an effect's DEPENDENCY ARRAY is evaluated during render, so `perms` has to
   // be a binding that already exists by the time this component's render
@@ -1193,11 +1212,11 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // loop below). ONE pass, so the two lists are always answers about the same
   // dataset and the count under the calendar can never disagree with the grid.
   const { events, unscheduledRecords } = useMemo(() => {
-    if (!calendarConfig || !data.length) {
+    if (!calendarConfig || !data.length || !titlesReady) {
       return { events: [] as CalendarViewEvent[], unscheduledRecords: [] as UnscheduledRecord[] };
     }
 
-    const { startDateField, endDateField, titleField, colorField, allDayField } = calendarConfig;
+    const { startDateField, endDateField, colorField, allDayField } = calendarConfig;
     // `colorField` NAMES A FIELD to derive a colour from (objectui#7243). The
     // shared ladder answers the two rungs that depend only on the field's own
     // metadata — the option `color` the author declared for this value, then
@@ -1206,22 +1225,6 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     const resolveColorFieldValue = createFieldColorResolver(
       (objectSchema?.fields as Record<string, any> | undefined)?.[colorField ?? ''],
     );
-    // The author-chosen `titleField` goes to the unified resolver as its
-    // explicit rung rather than being stringified here: a lookup arrives
-    // expanded to an object (`{ id, name, … }`) and `String(object)` is the
-    // literal `[object Object]`. The resolver reduces an expanded reference to
-    // its display name, treats a whitespace-only value as empty, and leaves a
-    // raw id string as it is.
-    //
-    // Precedence: explicit titleField (when it yields a value) →
-    //   objectSchema.nameField / displayNameField → objectSchema.titleFormat →
-    //   type-aware field derivation → `Record #<id>` floor (ADR-0079). That
-    //   replaces the old per-view chain (template render → NAME_FIELD_KEY →
-    //   hard-coded name list → "Untitled") so an event object whose name lives
-    //   in e.g. `activity_name` shows the real name.
-    const resolveTitle = (record: Record<string, any>): string =>
-      getRecordDisplayName(objectSchema, record, { titleField });
-
     const scheduled: CalendarViewEvent[] = [];
     const unscheduled: UnscheduledRecord[] = [];
 
@@ -1315,7 +1318,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     });
 
     return { events: scheduled, unscheduledRecords: unscheduled };
-  }, [data, calendarConfig, objectSchema]);
+  }, [data, calendarConfig, objectSchema, resolveTitle, titlesReady]);
 
   // Get days in current month view - REMOVED (Handled by CalendarView)
   
@@ -1823,12 +1826,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     const rec = navigation.selectedRecord as Record<string, any>;
     const recordId = rec.id ?? rec._id;
     if (!objectName || recordId == null) return null;
-    // ONE reading of the key for BOTH arms — the two spellings of this
-    // fallback used to be able to drift apart independently.
-    const eventDetailsTitle = tt('calendar.eventDetails', 'Event Details');
-    const titleText = calendarConfig?.titleField
-      ? String(rec[calendarConfig.titleField] ?? eventDetailsTitle)
-      : eventDetailsTitle;
+    const titleText = titleField ? resolveTitle(rec) : tt('calendar.eventDetails', 'Event Details');
     return (
       <NavigationOverlay
         {...navigation}

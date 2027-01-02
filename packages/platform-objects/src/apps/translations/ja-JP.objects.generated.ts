@@ -46,18 +46,31 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "利用停止の要因",
-        help: "プラットフォームがこのユーザーを無効にした理由（プラットフォームが無効にした場合に記録）。AI サービスアカウントの一時停止：アカウントが一時停止され、停止時に入力された説明（あれば）は利用停止理由に記録されます。責任者が組織を離脱、責任者がディレクトリにより無効化、責任者が管理者により利用停止：責任者が原因でアカウントが一時停止されました。ディレクトリにより無効化：組織のディレクトリ（SCIM）がユーザーを無効化または削除しました。管理者による利用停止では空欄で、理由は利用停止理由に記録されます。",
+        help: "プラットフォームがこのユーザーを無効にした理由（プラットフォームが無効にした場合に記録）。AI サービスアカウントの一時停止：アカウントが一時停止され、停止時に入力された説明（あれば）は利用停止理由に記録されます。責任者が組織を離脱、責任者がディレクトリにより無効化、責任者が管理者により利用停止：責任者が原因でアカウントが一時停止されました。ディレクトリにより無効化：組織のディレクトリ（SCIM）がユーザーを無効化または削除しました。ディレクトリ同期により無効化：接続された組織ディレクトリの同期で、その人が離れたか、そこで無効になっていることが確認されたか、1 日のあいだ見つかりませんでした。管理者による利用停止では空欄で、理由は利用停止理由に記録されます。",
         options: {
           service_account_suspended: "AI サービスアカウントの一時停止",
           owner_left: "責任者が組織を離脱",
           owner_deactivated: "責任者がディレクトリにより無効化",
           owner_banned: "責任者が管理者により利用停止",
-          scim_deactivated: "ディレクトリにより無効化"
+          scim_deactivated: "ディレクトリにより無効化",
+          directory_sync_disabled: "ディレクトリ同期により無効化"
         }
       },
       ban_expires: {
         label: "利用停止期限",
         help: "設定されている場合、この日時に利用停止が自動解除されます。"
+      },
+      ban_ended_at: {
+        label: "前回の利用停止の終了日時",
+        help: "このユーザーの前回の利用停止が終了した日時、または現在の利用停止の期限。ディレクトリ同期による利用停止は含みません。"
+      },
+      ban_lifted_at: {
+        label: "利用停止の手動解除日時",
+        help: "前回の利用停止が手動で解除された日時。期限切れで終了した場合は空で、ディレクトリ同期以外による次の利用停止で消去されます。"
+      },
+      directory_disable_lifted_at: {
+        label: "同期による無効化の解除日時",
+        help: "ディレクトリ同期による利用停止が手動で解除された日時。同期以外の次の利用停止で消去されます。"
       },
       failed_login_count: {
         label: "連続ログイン失敗回数",
@@ -378,6 +391,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "マネージャーを設定",
         description: "このユーザーのマネージャーを設定します。レポートラインによって、このユーザーの申請を誰が承認するかが決まり、マネージャーは部下のレコードを閲覧できるようになります。",
         successMessage: "マネージャーを更新しました",
+        outcomeMessages: {
+          manager_banned: "マネージャーを更新しましたが、新しいマネージャーは利用停止中です。停止中は、このユーザーの申請の承認を依頼されません。"
+        },
         params: {
           managerId: {
             label: "マネージャー",
@@ -713,6 +729,22 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "過去のパスワードハッシュ",
         help: "過去のパスワードのハッシュ（JSON）。同じパスワードの再利用を防ぐためだけに使います。残す数は設定「パスワード履歴(再利用禁止)」で決まります。システムが管理します。"
+      },
+      held_at: {
+        label: "サインイン保留の開始日時",
+        help: "組織のディレクトリにその人がいない可能性があるため、このサインイン方法を使えなくした日時。空の場合は保留されていません。"
+      },
+      held_by: {
+        label: "サインインを保留した人",
+        help: "このサインイン方法を保留したプラットフォーム管理者の ID。ディレクトリ同期が自ら保留した場合は空です。"
+      },
+      hold_notice_at: {
+        label: "保留の通知日時",
+        help: "この保留についてディレクトリ同期がプラットフォーム管理者に最後に通知した日時。"
+      },
+      hold_return_from: {
+        label: "復帰期限の起算日時",
+        help: "この保留中にディレクトリ同期がアカウントを無効化した後、自動復帰の 30 日間を数え始める日。"
       }
     },
     _views: {
@@ -1438,7 +1470,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "ビジネスユニット内の職能",
-        help: "`lead` は日常の責任者、`deputy` は承認ルーティングでリードの代理を務める場合があります。",
+        help: "このビジネスユニットでの役割です。「リード」は日常の責任者、「代理担当」はそれに次ぐ責任者、それ以外の人は「メンバー」です。",
         options: {
           member: "メンバー",
           lead: "リード",
@@ -3651,7 +3683,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3659,7 +3691,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3737,7 +3769,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3745,7 +3777,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -4513,7 +4545,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "ユーザー",
-        help: "scope=user の場合のオーナーユーザー。それ以外は null。"
+        help: "「スコープ」が「ユーザー」の場合に、この設定が属するユーザー。それ以外は空です。"
       },
       value: {
         label: "値",
@@ -4977,7 +5009,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "ステータス",
-        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        help: "「有効」のキーはプラグインの署名を検証します。「失効済み」のキーは名指しで拒否され、再び有効になることはありません。",
         options: {
           active: "有効",
           revoked: "失効済み"
@@ -5098,7 +5130,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "投入日時",
-        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+        help: "初期データの読み込みが、この組織でこのキーのレコードを最後に作成した日時、または既にあったレコードを最初に見つけた日時。"
       }
     }
   },

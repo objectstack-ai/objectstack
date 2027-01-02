@@ -224,7 +224,7 @@ describe('getMetaItems — stored reference_to serves as reference (#13700, ui#6
         const { engine, registered } = makeStubEngine([legacyReferenceToRow]);
         const protocol = new ObjectStackProtocolImplementation(engine);
         const res = await protocol.loadMetaFromDb();
-        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false, notRead: [], unservedObjects: [] });
         const obj = registered.find((r) => r.kind === 'object')!;
         expect(obj.body.fields.company_id.reference).toBe('crm_company');
         expect('reference_to' in obj.body.fields.company_id).toBe(false);
@@ -286,7 +286,7 @@ describe('loadMetaFromDb — boot hydration converts, diagnoses, never drops (#3
         // `storeUnavailable: false` (#5897) — a read that happened. The whole
         // return is asserted rather than the three counts, so a future field
         // cannot appear here unexamined.
-        expect(res).toEqual({ loaded: 2, errors: 0, invalid: 0, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 2, errors: 0, invalid: 0, storeUnavailable: false, notRead: [], unservedObjects: [] });
 
         const obj = registered.find((r) => r.kind === 'object')!;
         expect(obj.body.fields.account_id.reference).toBe('crm_account');
@@ -344,7 +344,7 @@ describe('a stored select with no option source — read and named, never droppe
         const { engine, registered } = makeStubEngine([optionlessChoiceRow]);
         const protocol = new ObjectStackProtocolImplementation(engine);
         const res = await protocol.loadMetaFromDb();
-        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 1, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 1, storeUnavailable: false, notRead: [], unservedObjects: [] });
         expect(registered.some((r) => r.kind === 'object' && r.body?.name === 'crm_ticket')).toBe(true);
     });
 });
@@ -382,7 +382,7 @@ describe('a stored action whose newTabUrl is an absolute URL — read and named,
         const { engine, registered } = makeStubEngine([absoluteNewTabUrlRow]);
         const protocol = new ObjectStackProtocolImplementation(engine);
         const res = await protocol.loadMetaFromDb();
-        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 1, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 1, storeUnavailable: false, notRead: [], unservedObjects: [] });
         const action = registered.find((r) => r.kind === 'item' && r.type === 'action')!;
         expect(action.body.newTabUrl).toBe('https://example.com/export/{recordId}');
     });
@@ -395,7 +395,7 @@ describe('a stored action whose newTabUrl is an absolute URL — read and named,
         const { engine } = makeStubEngine([pathRow]);
         const protocol = new ObjectStackProtocolImplementation(engine);
         const res = await protocol.loadMetaFromDb();
-        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false, notRead: [], unservedObjects: [] });
     });
 });
 
@@ -460,7 +460,7 @@ describe('[#20101] a stored page row without `type` is served with PageSchema\'s
         const { engine, registered } = makeStubEngine([typelessPageRow]);
         const protocol = new ObjectStackProtocolImplementation(engine);
         const res = await protocol.loadMetaFromDb();
-        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false });
+        expect(res).toEqual({ loaded: 1, errors: 0, invalid: 0, storeUnavailable: false, notRead: [], unservedObjects: [] });
         const page = registered.find((r) => r.kind === 'item' && r.type === 'page')!;
         expect(page.body.type).toBe(DECLARED_PAGE_TYPE);
     });

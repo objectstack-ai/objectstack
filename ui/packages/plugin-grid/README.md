@@ -1011,7 +1011,8 @@ order: the first money column is the amount at the card's lower right, the
 object's status field, when a column shows it, is the chip, and the next three
 other columns are the line under the title. To change a card, order the
 columns. A hidden, masked or unreadable column is never on it, and the column
-that titles the card is not repeated.
+that titles the card is not repeated. A date, or a date and time, carries its
+field's label on every card, since alone it does not say which date it is.
 
 A grid that declares no columns takes its card from the object's
 `highlightFields`, read the same way. An object that declares none of those

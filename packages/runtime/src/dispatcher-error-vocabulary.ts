@@ -450,6 +450,19 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
             'like FLOW_FAILED and a documented catch one layer up makes it unreachable.',
     },
     {
+        code: 'FAILED_TO_UNLINK_LAST_ACCOUNT',
+        file: 'packages/plugins/plugin-auth/src/auth-manager-database-hooks.ts',
+        shape: 'objlit',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            "better-auth's own BASE_ERROR_CODES member, the one its `/unlink-account` answers when the " +
+            'binding is the last. Thrown as `new APIError(\'BAD_REQUEST\', { code, message })` from the ' +
+            "account-delete hook of that same endpoint, where a binding that is held does not count as a " +
+            "way in, so the caller reads one answer for one refusal. It leaves as the vendor's " +
+            '`Response`, returned untouched, and never reaches an ADR-0112 `error.code`.',
+    },
+    {
         code: 'YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER',
         // [#25224] The stamp moved with `assertRemoveMemberPermitted`'s body.
         file: 'packages/plugins/plugin-auth/src/auth-manager-actor-guards.ts',

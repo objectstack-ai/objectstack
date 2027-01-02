@@ -30,7 +30,7 @@ import { zhCNObjects } from '../apps/translations/zh-CN.objects.generated.js';
 import { zhHantObjects } from '../apps/translations/zh-Hant.objects.generated.js';
 
 /** plugin-auth's `USER_BAN_CAUSES`, in its order. */
-const CAUSES = ['service_account_suspended', 'owner_left', 'owner_deactivated', 'owner_banned', 'scim_deactivated'];
+const CAUSES = ['service_account_suspended', 'owner_left', 'owner_deactivated', 'owner_banned', 'scim_deactivated', 'directory_sync_disabled'];
 
 type FieldBundle = { label?: string; help?: string; options?: Record<string, string> };
 const banCauseOf = (bundle: unknown): FieldBundle =>
@@ -53,6 +53,7 @@ describe('#42235 sys_user.ban_cause', () => {
       owner_deactivated: '负责人已被目录停用',
       owner_banned: '负责人已被管理员封禁',
       scim_deactivated: '已被目录停用',
+      directory_sync_disabled: '已被通讯录同步停用',
     });
   });
 

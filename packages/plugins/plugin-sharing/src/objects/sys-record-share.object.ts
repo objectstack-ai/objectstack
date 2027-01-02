@@ -311,7 +311,7 @@ export const SysRecordShare = ObjectSchema.create({
       label: 'Granted Via',
       required: false,
       maxLength: 200,
-      description: 'Rule name / team id when source != manual',
+      description: 'The sharing rule or team this access comes from. Empty when someone shared the record by hand.',
       group: 'Provenance',
       // [#39706] Drawn as the rule it names on a rule grant: the console's
       // `sharing-rule-ref` face reads a DECLARED rule by name (it has no row)

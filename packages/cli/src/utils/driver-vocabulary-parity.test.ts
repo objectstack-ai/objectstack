@@ -53,7 +53,8 @@ import {
   resolveDatabaseDriverId,
   resolveDriverId,
 } from '@objectstack/spec/data';
-import { resolveStandaloneDatabase } from '@objectstack/runtime';
+import { resolveStandaloneDatabase, retiredMongodbDriverMessage } from '@objectstack/runtime';
+import { databaseDriverFlag } from './database-driver-flag.js';
 import { resolveDriverType, resolveStorageDefinition, UnsupportedDriverError } from './storage-driver.js';
 
 /** A URL whose scheme matches each canonical kind, so only the SPELLING varies. */
@@ -62,7 +63,6 @@ const URL_FOR: Readonly<Record<string, string>> = {
   'sqlite-wasm': 'file:/tmp/os6345-parity.db',
   postgres: 'postgres://u:p@localhost:5432/db',
   mysql: 'mysql://u:p@localhost:3306/db',
-  mongodb: 'mongodb://localhost:27017/db',
   turso: 'libsql://my-db.turso.io',
 };
 
@@ -76,6 +76,8 @@ const CONTRACT_ONLY_SPELLINGS = ['sqlite3', 'better-sqlite3', 'mariadb', 'inmemo
  * table so a fourth withdrawn spelling cannot escape the refuse rows.
  */
 const WITHDRAWN_MEMORY_SPELLINGS = ['memory', 'mingo', 'in-memory'] as const;
+/** MongoDB's two spellings, which neither host selects any more. */
+const WITHDRAWN_MONGODB_SPELLINGS = ['mongodb', 'mongo'] as const;
 /** The spellings of the federation-only rows, each to its id: a contract, never a selection. */
 const FEDERATION_ONLY_SPELLING_IDS = {
   oracle: 'oracle',
@@ -212,18 +214,18 @@ describe('driver vocabulary parity: `os start` and `os migrate` answer alike (#6
   });
 
   // ── The in-memory engine's retirement ──────────────────────────────────────
-  // Withdrawn at the DECLARATION: the spec table keeps `memory` on its contract
-  // face and offers no selection spelling for it. The accept rows above iterate
-  // the selection face, so the three spellings simply LEAVE them — these rows
+  // Withdrawn at the DECLARATION: the spec table keeps `memory` and `mongodb` on the contract
+  // face and offers no selection spelling for them. The accept rows above iterate
+  // the selection face, so the spellings simply LEAVE them — these rows
   // are what keeps that from being a silent drop in coverage.
   it('the spec table withdrew exactly these spellings: contract face yes, selection face no', () => {
     const withdrawn = Object.keys(DRIVER_ID_ALIASES)
       .filter((alias) => !(DATABASE_DRIVER_SELECTION_IDS as readonly string[]).includes(DRIVER_ID_ALIASES[alias]!))
       .sort();
-    expect(withdrawn).toEqual([...WITHDRAWN_MEMORY_SPELLINGS, 'inmemory', ...FEDERATION_ONLY_SPELLINGS].sort());
+    expect(withdrawn).toEqual([...WITHDRAWN_MEMORY_SPELLINGS, 'inmemory', ...WITHDRAWN_MONGODB_SPELLINGS, ...FEDERATION_ONLY_SPELLINGS].sort());
     for (const spelling of withdrawn) {
       expect(resolveDriverId(spelling), spelling).toBe(
-        (FEDERATION_ONLY_SPELLING_IDS as Record<string, string>)[spelling] ?? 'memory',
+        (FEDERATION_ONLY_SPELLING_IDS as Record<string, string>)[spelling] ?? (/mongo/.test(spelling) ? 'mongodb' : 'memory'),
       );
       expect(resolveDatabaseDriverId(spelling), spelling).toBeUndefined();
     }
@@ -328,33 +330,62 @@ describe('driver vocabulary parity: `os start` and `os migrate` answer alike (#6
     expect(resolveStandaloneDatabase({ artifactPath: '/nonexistent/objectstack.json' }).driver).toBe('sqlite');
   });
 
-  // `mongo` was retired as a value at 18 (#23543 F1): it left the selection
-  // face, so both hosts refuse it alike, each enumerating `mongodb` among the
-  // spellings that work. It stays on the CONTRACT face only, so a stored legacy
-  // `datasource.driver: 'mongo'` row keeps its contract and its redaction.
-  it('`mongodb` selects the canonical id on both hosts; the retired `mongo` is refused by both, naming `mongodb`', () => {
-    const url = URL_FOR.mongodb!;
-    expect(cliVerdict('mongodb', url)).toEqual({ accepted: true, driverId: 'mongodb' });
-    expect(standaloneVerdict('mongodb', url)).toEqual({ accepted: true, driverId: 'mongodb' });
+  // The three ways an operator picks MongoDB get ONE refusal on both hosts: what
+  // replaces it and where the move of the data is described. Only the words that
+  // name the door differ. Each is refused whatever else is set, so no other
+  // database is opened in its place, and the URL, where the credentials ride, is
+  // never repeated. Placeholder credentials only.
+  describe('MongoDB, by driver name or by URL', () => {
+    const CREDENTIALED = 'PLACEHOLDER-USER:PLACEHOLDER-SECRET@db.internal:27017/app?authToken=PLACEHOLDER-TOKEN';
+    /** The refusal after the words that name the door, which is the same everywhere. */
+    const SAME = retiredMongodbDriverMessage('').trim();
 
-    expect(cliVerdict('mongo', url)).toEqual({ accepted: false });
-    expect(standaloneVerdict('mongo', url)).toEqual({ accepted: false });
-    const cli = refusalMessage(() => resolveStorageDefinition(resolveDriverType('mongo', url), { databaseUrl: url, isDev: false }));
-    process.env.OS_DATABASE_DRIVER = 'mongo';
-    process.env.OS_DATABASE_URL = url;
-    const standalone = refusalMessage(() => resolveStandaloneDatabase({ artifactPath: '/nonexistent/objectstack.json' }));
-    for (const [host, message] of [['os start', cli], ['os migrate', standalone]] as const) {
-      expect(message, host).toContain('"mongo"');
-      expect(message, host).toMatch(/Supported drivers: [^.]*\bmongodb\b/);
-      expect(message, host).not.toMatch(/Supported drivers: [^.]*\bmongo\b(?!db)/);
-    }
+    const expectRefusal = (host: string, message: string | null, names: string) => {
+      expect(message, `${host} accepted MongoDB`).not.toBeNull();
+      expect(message, host).toContain(names);
+      expect(message!.endsWith(SAME), `${host}: ${message}`).toBe(true);
+      expect(message, host).not.toMatch(/PLACEHOLDER|db\.internal/);
+    };
+    const migrate = () => refusalMessage(() => resolveStandaloneDatabase({ artifactPath: '/nonexistent/objectstack.json' }));
 
-    expect(resolveDatabaseDriverId('mongo')).toBeUndefined();
-    expect(resolveDriverId('mongo')).toBe('mongodb');
+    it('the sentence names PostgreSQL, MySQL and the page on moving the data', () => {
+      expect(SAME).toContain('PostgreSQL or MySQL');
+      expect(SAME).toContain('https://objectstack.ai/docs/deployment/move-from-mongodb');
+    });
+
+    it.each(['mongodb://', 'mongodb+srv://', 'MONGODB://'])('OS_DATABASE_URL=%s…', (scheme) => {
+      const url = `${scheme}${CREDENTIALED}`;
+      expectRefusal('os start', refusalMessage(() => resolveDriverType(undefined, url)), `"${scheme}"`);
+      process.env.OS_DATABASE_URL = url;
+      expectRefusal('os migrate', migrate(), `"${scheme}"`);
+    });
+
+    it.each(['mongodb', 'mongo', 'MongoDB'])('OS_DATABASE_DRIVER=%s, with no URL, its own URL or another database\'s', (spelling) => {
+      for (const databaseUrl of [undefined, `mongodb://${CREDENTIALED}`, 'postgres://h/db', ':memory:']) {
+        for (const isDev of [false, true]) {
+          expectRefusal(
+            `os start (isDev=${isDev}, ${databaseUrl})`,
+            refusalMessage(() => resolveStorageDefinition(resolveDriverType(spelling, databaseUrl), { databaseUrl, isDev })),
+            `"${spelling.toLowerCase()}"`,
+          );
+        }
+        process.env.OS_DATABASE_DRIVER = spelling;
+        if (databaseUrl) process.env.OS_DATABASE_URL = databaseUrl;
+        else delete process.env.OS_DATABASE_URL;
+        const message = migrate();
+        expectRefusal(`os migrate (${databaseUrl})`, message, '');
+      }
+    });
+
+    it.each(['mongodb', 'mongo'])('--database-driver %s', async (spelling) => {
+      const refusal = await Promise.resolve(databaseDriverFlag('Driver').parse(spelling, {} as never, {} as never))
+        .then(() => null, (e: Error) => e.message);
+      expectRefusal('--database-driver', refusal, `"${spelling}"`);
+    });
   });
 });
 
-describe('fork 2: no local default + no URL is refused on BOTH sides — all 8 cells (#6345)', () => {
+describe('fork 2: no local default + no URL is refused on BOTH sides — all 6 cells (#6345)', () => {
   const saved: Record<string, string | undefined> = {};
   const ENV_KEYS = [
     'OS_DATABASE_DRIVER', 'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_HOME',
@@ -373,15 +404,18 @@ describe('fork 2: no local default + no URL is refused on BOTH sides — all 8 c
     }
   });
 
-  const NO_LOCAL_DEFAULT = ['postgres', 'mysql', 'mongodb', 'turso'] as const;
+  const NO_LOCAL_DEFAULT = ['postgres', 'mysql', 'turso'] as const;
 
-  // The four kinds are derived, not listed twice: if the spec table ever marks a
-  // fifth driver `hasLocalDefault: false`, this assertion fails until the matrix
-  // below covers it, so the "8 cells" stay 8 only while 8 is the truth.
+  // The three kinds are derived, not listed twice: if the spec table ever marks a
+  // fourth driver `hasLocalDefault: false`, this assertion fails until the matrix
+  // below covers it, so the "6 cells" stay 6 only while 6 is the truth.
   it('the no-local-default set is exactly what the shared table says', () => {
-    // A federation-only id has no local default either, but it is never a
-    // platform store, so it is refused by name above rather than in these cells.
-    const fromTable = BUILTIN_DRIVER_IDS.filter((id) => !driverHasLocalDefault(id) && !isFederationOnlyDriver(id));
+    // A federation-only id and the retired `mongodb` have no local default
+    // either, but neither is a platform store, so each is refused by name above
+    // rather than in these cells.
+    const fromTable = BUILTIN_DRIVER_IDS.filter(
+      (id) => !driverHasLocalDefault(id) && !isFederationOnlyDriver(id) && resolveDatabaseDriverId(id) !== undefined,
+    );
     expect([...fromTable].sort()).toEqual([...NO_LOCAL_DEFAULT].sort());
   });
 
@@ -507,8 +541,6 @@ describe('the OS_DATABASE_URL door: both hosts, one verdict per URL, dev and pro
     ['PG://u:p@localhost:5432/db', 'postgres'],
     ['mysql://u:p@localhost:3306/db', 'mysql'],
     ['mysql2://u:p@localhost:3306/db', 'mysql'],
-    ['mongodb://localhost:27017/db', 'mongodb'],
-    ['mongodb+srv://cluster.example.net/db', 'mongodb'],
     ['libsql://my-db.turso.io', 'turso'],
     ['https://my-db.turso.io', 'turso'],
     ['wasm-sqlite://data.db', 'sqlite-wasm'],

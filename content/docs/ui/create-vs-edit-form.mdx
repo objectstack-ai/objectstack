@@ -75,7 +75,7 @@ The create fields are a **subset of the edit fields in the same order and groups
 
 ## What about a form view?
 
-A **public form** (`sharing.enabled: true`) keeps loading at its own link by its own definition, and a **named form** an action of type `form` opens keeps loading by its name. Those are the places a hand-written form view still belongs. The object's own create and edit forms are not: their sections come from the object's `fieldGroups`, and their fields, rules and defaults from the fields themselves.
+A **public form** (`sharing.enabled: true`) keeps loading at its own link by its own definition, and a **named form** an action of type `form` opens keeps loading by its name. Those are the places a hand-written form view still belongs. A section of a named form can name one of the object's field groups (`{ group: 'contact' }`) in place of its fields. A public form is the exception: it lists its `fields` one by one, and `os validate`, `os build` and the publish refuse a section that names a group. The object's own create and edit forms are not: their sections come from the object's `fieldGroups`, and their fields, rules and defaults from the fields themselves.
 
 ## Runnable example
 

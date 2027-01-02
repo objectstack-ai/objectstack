@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
-import { ActionSchema, ActionParamSchema, Action, type Action as ActionType, ACTION_LOCATIONS, ActionLocationSchema, type ActionLocation } from './action.zod';
+import { ActionSchema, ActionParamSchema, InlineActionSchema, Action, type Action as ActionType, ACTION_LOCATIONS, ActionLocationSchema, type ActionLocation } from './action.zod';
 import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectSchema } from '../data/object.zod';
 
@@ -145,11 +145,25 @@ describe('ActionParamSchema', () => {
       }
     });
 
-    it('points `visibleWhen` at `visible` so a capability gate cannot go inert', () => {
-      // ADR-0089 made `visibleWhen` canonical on view/page schemas; borrowing it
-      // here used to strip the gate and render the param unconditionally.
-      expect(unknownKeyIssue({ name: 'p', type: 'text', visibleWhen: 'features.x == true' })!.message)
-        .toContain('`visibleWhen` → `visible`');
+    it('declares `visibleWhen` and `requiredWhen` beside `visible`, each a key of its own (#47671)', () => {
+      const param = ActionParamSchema.parse({
+        name: 'duplicate_of', type: 'text', visible: "'agent' in current_user.positions",
+        visibleWhen: "record.reason == 'duplicate'", requiredWhen: "record.reason == 'duplicate'",
+      });
+      expect(param.visible).toEqual({ dialect: 'cel', source: "'agent' in current_user.positions" });
+      expect(param.visibleWhen).toEqual({ dialect: 'cel', source: "record.reason == 'duplicate'" });
+      expect(param.requiredWhen).toEqual({ dialect: 'cel', source: "record.reason == 'duplicate'" });
+      // The rival spellings of the capability gate still name it.
+      expect(unknownKeyIssue({ name: 'p', type: 'text', visibility: 'features.x == true' })!.message)
+        .toContain('`visibility` → `visible`');
+    });
+
+    it('lowers `requiresFeature` into `visible` and leaves `visibleWhen` as written (#47671)', () => {
+      const param = ActionParamSchema.parse({
+        name: 'phone', type: 'text', requiresFeature: 'phoneNumber', visibleWhen: "record.channel == 'sms'",
+      });
+      expect(param.visible).toMatchObject({ dialect: 'cel', source: expect.stringContaining('features.phoneNumber') });
+      expect(param.visibleWhen).toEqual({ dialect: 'cel', source: "record.channel == 'sms'" });
     });
 
     it('still reports an unrecognisable key without a bogus suggestion', () => {
@@ -1841,15 +1855,48 @@ describe('action param option vocabulary — declared only where a renderer deli
     }
   });
 
-  it('leaves the PARAM-level canonical spelling alone — `visibleWhen` there still means `visible`', () => {
-    // The two surfaces have opposite canonical spellings on purpose (a param
-    // gates itself with `visible`; an option gates itself with `visibleWhen`),
-    // so opening the option key must not blur the one level up.
-    const r = getMetadataTypeSchema('action')!.safeParse({
-      ...gatedAction,
-      params: [{ name: 'severity', type: 'text' as const, visibleWhen: 'features.x == true' }],
+});
+
+// ============================================================================
+// #47671 — what a param's `visibleWhen` / `requiredWhen` cannot stand beside
+// ============================================================================
+
+describe('a param with a condition on what is entered (#47671)', () => {
+  const action = (params: unknown[], more: Record<string, unknown> = {}) => ({
+    name: 'close_ticket', label: 'Close', objectName: 'ticket', type: 'script',
+    body: { language: 'js', source: 'return 1;' }, params, ...more,
+  });
+  const messages = (result: { success: boolean; error?: { issues: ReadonlyArray<{ message: string }> } }) =>
+    (result.success ? [] : result.error!.issues.map((i) => i.message));
+  const reason = { name: 'reason', type: 'select', options: [{ label: 'Duplicate', value: 'duplicate' }] };
+  const duplicateOf = { name: 'duplicate_of', type: 'text', visibleWhen: "record.reason == 'duplicate'", required: true };
+
+  it('takes the two keys on an object action and on an inline one', () => {
+    expect(messages(ActionSchema.safeParse(action([reason, duplicateOf])))).toEqual([]);
+    expect(messages(InlineActionSchema.safeParse({ type: 'api', target: '/x', params: [reason, duplicateOf] }))).toEqual([]);
+  });
+
+  it('refuses `visibleWhen` beside `carryOver`, whose value is always sent', () => {
+    const r = ActionParamSchema.safeParse({
+      field: 'amount', defaultFromRow: true, carryOver: true, visibleWhen: "record.reason == 'x'",
     });
-    expect(r.success).toBe(false);
-    expect(JSON.stringify(r.error?.issues)).toContain('`visibleWhen` → `visible`');
+    expect(messages(r)).toEqual([expect.stringContaining('"visibleWhen" cannot stand beside "carryOver"')]);
+  });
+
+  it('refuses a name declared twice when one declaration has a condition, and only then', () => {
+    const twice = [reason, duplicateOf, { name: 'duplicate_of', type: 'text' }];
+    expect(messages(ActionSchema.safeParse(action(twice)))).toEqual([expect.stringContaining('`duplicate_of` is declared 2 times')]);
+    expect(messages(InlineActionSchema.safeParse({ type: 'api', target: '/x', params: twice })))
+      .toEqual([expect.stringContaining('`duplicate_of` is declared 2 times')]);
+    expect(messages(ActionSchema.safeParse(action([{ name: 'a', type: 'text' }, { name: 'a', type: 'text' }])))).toEqual([]);
+  });
+
+  it('refuses `visibleWhen` on a param the preflight read waits for, and takes `requiredWhen` there', () => {
+    const preflight = { read: { url: '/api/v1/quote?code=${param.code}' } };
+    const withCode = (code: Record<string, unknown>) =>
+      messages(ActionSchema.safeParse(action([reason, { name: 'code', type: 'text', ...code }], { preflight })));
+    expect(withCode({})).toEqual([]);
+    expect(withCode({ visibleWhen: "record.reason == 'duplicate'" })).toEqual([expect.stringContaining('Drop its `visibleWhen`')]);
+    expect(withCode({ requiredWhen: "record.reason == 'duplicate'" })).toEqual([]);
   });
 });

@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef, useSyncExtern
 import type { DataSource, TimelineSchema, ListViewTimelineConfig, ViewNavigationConfig } from '@object-ui/types';
 import { useDataScope, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, classifyLoadError } from '@object-ui/react';
 import { NavigationOverlay, DataEmptyState, LazyIcon, WithheldFieldsNotice } from '@object-ui/components';
-import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, subscribeDisplayTimeZone, toDisplayDate, toDisplayDay, toDisplayWallClock, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
+import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, declaredNameField, recordTitleResolver, titleReferenceObject, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, subscribeDisplayTimeZone, toDisplayDate, toDisplayDay, toDisplayWallClock, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { firstDayOfWeek, useDisplayLocale } from '@object-ui/i18n';
 import { usePullToRefresh } from '@object-ui/mobile';
@@ -577,6 +577,18 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   // outside the items-derivation block so we can also use them for
   // grouping / color resolution).
   const titleField = timelineConfig?.titleField ?? schema.mapping?.title ?? schema.titleField ?? 'name';
+  // A title field may point at another record, which is named by its own
+  // object's definition. Until these definitions settle, a stored
+  // id cannot be told from a name, so no entry is drawn.
+  const titleObject = titleReferenceObject(objectDef, titleField);
+  const { ready: titleTargetReady, def: titleTargetDef } = useSettledSchema<any>(titleObject, dataSource);
+  const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectDef, declaredNameField(objectDef)), dataSource);
+  const titlesReady = !!schema.items || typeof dataSource?.getObjectSchema !== 'function'
+    || (objectDefReady && titleTargetReady && nameTargetReady);
+  const titleOf = useMemo(
+    () => recordTitleResolver(objectDef, { titleField, titleTargetDef, nameTargetDef }),
+    [objectDef, titleField, titleTargetDef, nameTargetDef],
+  );
   // The nested block is read by its spec key only. `timeline.dateField`, the
   // pre-#2231 alias for `startDateField`, had a rung here (objectui#3129) until
   // objectui#6152 round 14 retired it: `ListViewTimelineConfig` and the spec's
@@ -728,7 +740,9 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
       // `recordDisplayValueAt` is the resolver `ObjectMap` uses for the same
       // two slots (objectui#10456), so one rule answers both: an expanded
       // lookup reads as its display name, a bare id as itself, a number or a
-      // boolean as its string, and an empty value as no line at all.
+      // boolean as its string, and an empty value as no line at all. A title
+      // that points at another record is that record's name, else this one's
+      // own, and never an id (objectstack#48134).
       //
       // `startDate`, `endDate`, `color`, `group`, `meta` and `_data` below are
       // RENDERER-INTERNAL (objectui#6356, ruling Q1 = A): this composer is
@@ -736,7 +750,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
       // are typed by the handoff in `./renderHandoff` and are NOT keys of the
       // authored `TimelineFeedItem` — the strict authoring face refuses them.
       return {
-        title: recordDisplayValueAt(item, titleField),
+        title: titleObject ? titleOf(item) : recordDisplayValueAt(item, titleField),
         time: startRaw,
         startDate: startRaw,
         endDate: endRaw,
@@ -879,7 +893,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     }
 
     return mapped.map((m) => ({ ...m, group: dateBucket(m.startDate) }));
-  }, [schema.items, rawData, objectDef, schema.objectName, titleField, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale, displayTimeZone]);
+  }, [schema.items, rawData, objectDef, schema.objectName, titleField, titleObject, titleOf, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale, displayTimeZone]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshKey(k => k + 1);
@@ -1067,7 +1081,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
       );
   }
 
-  if (loading && (!effectiveItems || effectiveItems.length === 0)) {
+  if (!titlesReady || (loading && (!effectiveItems || effectiveItems.length === 0))) {
       return (
         <div
           className="flex flex-col h-full min-h-[200px] p-4 gap-3"

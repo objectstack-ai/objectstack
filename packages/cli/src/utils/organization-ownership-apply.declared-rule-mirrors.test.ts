@@ -58,10 +58,12 @@ import {
 } from './organization-ownership-apply.js';
 import { mergeHostFateSupplement, type InventoryEntry } from './organization-ownership-inventory.js';
 // Loaded at module top: the plugin's first load is paid here, not inside a clocked test.
+import { declaredPortsOf } from './organization-ownership-declared-ports.js';
 import { translateDeclaredSharingRule } from '@objectstack/plugin-sharing';
 
 // Pay the first load of what the source under test reaches through dynamic
 // `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
@@ -70,6 +72,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /**
  * The seeding-release case answers as a release whose boot still seeds them
@@ -463,5 +466,20 @@ describe('judgeDeclaredSharingRules — which declared names plugin-sharing serv
     expect(judged[1]!.refused).toMatch(/^its condition does not translate \(/);
     expect(judged[2]!.refused).toMatch(/^its recipient \(sharedWith type "field"\)/);
     expect(judged[3]!.refused).toMatch(/match-all-criteria/);
+  });
+
+  it('[#47569] a rule on a yes/no field alone is served by the type its object declares now, and refused for any other field', async () => {
+    const base = { object: 'crm_deal', sharedWith: { type: 'user', value: 'alice' }, accessLevel: 'read' };
+    const items = [{ ...base, name: 'active', condition: '!record.active' }, { ...base, name: 'title', condition: 'record.title' }];
+    const objects: Record<string, unknown> = { crm_deal: { fields: { active: { type: 'boolean' }, title: { type: 'text' } } } };
+    const registry = {
+      listItems: (type: string) => (type === 'sharing_rule' ? items : []),
+      getObject: (name: string) => objects[name],
+    };
+    const { declaredSharingRules } = declaredPortsOf({ getService: (name: string) => (name === 'objectql' ? { registry } : undefined) } as never);
+    const refused = async () => (await declaredSharingRules.rules()).map((rule) => rule.refused);
+    expect(await refused()).toEqual([null, expect.stringContaining('"title" is a "text" field, not a yes/no field')]);
+    objects.crm_deal = undefined;
+    expect(await refused()).toEqual([expect.stringContaining('does not translate'), expect.stringContaining('does not translate')]);
   });
 });
