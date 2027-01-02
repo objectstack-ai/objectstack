@@ -53,7 +53,8 @@ import {
   findChartSeriesRow,
   formatMeasure,
   measureCellCurrency,
-  formatDimensionValue,
+  datasetDimensionText,
+  datasetDrillEmptyDates,
   // The face a month bucket key (`2026-11`) shows on the chart axis
   // (`Nov 2026`); the drill title reads the same face (`handleChartDrill`).
   formatMonthBucketLabel,
@@ -189,6 +190,9 @@ export { pivotRowId, pivotCellKey };
  *
  * `positionFor` puts both axes in the order their fields declare their options
  * in (`pivotAxisOrder`). Without it the headers keep the order the rows arrived in.
+ *
+ * `fieldFor` answers a dimension's result column, whose `nullLabel` names the
+ * header of its empty bucket (objectstack#48594).
  */
 export function buildPivot(
   rows: Array<Record<string, unknown>>,
@@ -197,6 +201,7 @@ export function buildPivot(
   locale?: string,
   positionFor?: (dim: string) => AxisPosition,
   bucketRows: Array<Record<string, unknown>> = rows,
+  fieldFor?: (dim: string) => DatasetResultField | undefined,
 ): {
   rowHeaders: Array<{ id: string; labels: string[] }>;
   colHeaders: Array<{ id: string; label: string }>;
@@ -213,7 +218,7 @@ export function buildPivot(
   const cellIndex = new Map<string, number>();
   rows.forEach((row, index) => {
     // Both ids are opaque lookup keys, never displayed — the visible text comes
-    // from `labels`/`label` via formatDimensionValue. BOTH go through the shared
+    // from `labels`/`label` via datasetDimensionText. BOTH go through the shared
     // encoder, over values normalized by `pivotDimensionValue`. The column id
     // used to be the bare value on the reasoning that a single value needs no
     // boundary; that is true of the boundary and false of everything else the
@@ -223,8 +228,8 @@ export function buildPivot(
     const bucket = bucketRows[index];
     const rid = pivotBucketId(rowDims.map((d) => pivotDimensionValue(bucket[d])));
     const cid = pivotBucketId([pivotDimensionValue(bucket[colDim])]);
-    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowBuckets.push(rowDims.map((d) => bucket[d])); rowValues.push(rowDims.map((d) => row[d])); rowHeaders.push({ id: rid, labels: rowDims.map((d) => formatDimensionValue(row[d], locale)) }); }
-    if (!colSeen.has(cid)) { colSeen.add(cid); colBuckets.push([bucket[colDim]]); colValues.push([row[colDim]]); colHeaders.push({ id: cid, label: formatDimensionValue(row[colDim], locale) }); }
+    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowBuckets.push(rowDims.map((d) => bucket[d])); rowValues.push(rowDims.map((d) => row[d])); rowHeaders.push({ id: rid, labels: rowDims.map((d) => datasetDimensionText(row[d], fieldFor?.(d), locale)) }); }
+    if (!colSeen.has(cid)) { colSeen.add(cid); colBuckets.push([bucket[colDim]]); colValues.push([row[colDim]]); colHeaders.push({ id: cid, label: datasetDimensionText(row[colDim], fieldFor?.(colDim), locale) }); }
     cellIndex.set(pivotCellKey(rid, cid), index);
   });
   if (!positionFor) return { rowHeaders, colHeaders, cellIndex };
@@ -1643,13 +1648,21 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const { ranges, runtimeFilter: periodFilter } = balanceDrillPeriod(
       balance, rowRanges, widgetFilter.status === 'resolved' ? widgetFilter.filter : undefined,
     );
+    // objectstack#48593 — the dates of this row no range states: an empty one
+    // lists the records without it. With one that cannot be passed on, the list
+    // would hold more than the row counted, so it opens on the notice instead.
+    const emptyDates = datasetDrillEmptyDates(
+      dimensions, state.rows[index], dimensionFields, ranges, compared ? compareDrillRanges : drillRanges,
+    );
+    const matchedDims = [...drillDims, ...Object.keys(emptyDates ?? {})];
+    const matchedFields = { ...dimensionFields, ...emptyDates };
     const columns = Array.from(new Set([
-      ...drillDims.map((d) => dimensionFields?.[d]).filter((f): f is string => !!f).map((f) => f.split('.')[0]),
+      ...matchedDims.map((d) => matchedFields[d]).filter((f): f is string => !!f).map((f) => f.split('.')[0]),
       ...Object.values(ranges ?? {}).map((range) => range.field.split('.')[0]),
       ...measuredFieldsOf(scope),
     ]));
     const request = ++drillRequest.current;
-    if (widgetFilter.status === 'unavailable') {
+    if (widgetFilter.status === 'unavailable' || !emptyDates) {
       setDrill({ title: drillTitle, notice: 'unavailable' });
       return;
     }
@@ -1662,13 +1675,13 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // a single-valued relationship, so the drawer opens at once on a notice and
     // lists once the filter is built; a path it cannot drill keeps a notice.
     // `too-many` is no longer produced and stays mapped for compatibility.
-    if (datasetDrillHasRelationshipPath(drillDims, dimensionFields)) {
+    if (datasetDrillHasRelationshipPath(matchedDims, matchedFields)) {
       setDrill({ title: drillTitle, notice: 'resolving' });
       resolveDatasetDrillFilter({
         object: drillObject,
         rawRow: drillRawRows?.[index],
-        drillDims,
-        dimensionFields: dimensionFields ?? {},
+        drillDims: matchedDims,
+        dimensionFields: matchedFields,
         runtimeFilter: scopedFilter,
         rawRanges: ranges,
         dataSource,
@@ -1697,7 +1710,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     let merged: Record<string, unknown>;
     try {
       // The clicked bucket AND the widget filter AND the measure's scope.
-      merged = buildDrillFilter(drillRawRows?.[index], drillDims, dimensionFields ?? {}, scopedFilter, ranges);
+      merged = buildDrillFilter(drillRawRows?.[index], matchedDims, matchedFields, scopedFilter, ranges);
     } catch (error) {
       if (!(error instanceof FilterOperatorError)) throw error;
       console.warn(`[DatasetWidget] drill-down refused — the drilled list cannot be scoped: ${error.message}`);
@@ -1915,7 +1928,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
         totals: displayTotals,
         drillRawTotals: state.drillRawTotals,
       });
-      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale, pivotPositionFor, buckets.rows);
+      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale, pivotPositionFor, buckets.rows, measureField);
       // Single measure → one column per across-bucket; multiple → bucket × measure.
       const cellCols = pivot.colHeaders.flatMap((col) =>
         values.map((m) => ({ col, measure: m, header: values.length === 1 ? col.label : `${col.label} · ${headerLabel(m)}` })),
@@ -2292,7 +2305,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
           </thead>
           <tbody>
             {orderedEntries.map(({ row, index }) => {
-              const rowTitle = drillDims.map((d) => formatDimensionValue(row[d], displayLocale)).filter(Boolean).join(' / ');
+              const rowTitle = drillDims.map((d) => datasetDimensionText(row[d], measureField(d), displayLocale)).filter(Boolean).join(' / ');
               return (
               <tr
                 key={index}
@@ -2328,7 +2341,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     >
                       {measure
                         ? formatMeasure(row[c], measureField(measure)?.format, measureCellCurrency(measureField(measure), state.rows[index]), measureField(measure)?.percentScale, displayLocale)
-                        : formatDimensionValue(row[c], displayLocale)}
+                        : datasetDimensionText(row[c], measureField(c), displayLocale)}
                     </td>
                   );
                 })}

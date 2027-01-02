@@ -45,7 +45,7 @@
  * the last supported day, where the query compiles no upper bound.
  */
 
-import { temporalStorageForm } from '@objectstack/core';
+import { bucketKeyToCalendarRange, temporalStorageForm } from '@objectstack/core';
 import { dateRangeWindowBounds, lowerDatasetCompareDateRange } from './dataset-executor.js';
 import type { BalanceRead } from './balance-measure.js';
 import { normalizeDateRangeWindow, type NormalizedFilterNode } from './strategies/filter-normalizer.js';
@@ -102,6 +102,24 @@ export function drillWindowBounds(
   const gteSpelled = spell(gte);
   const ltSpelled = spell(lt);
   return gteSpelled !== undefined && ltSpelled !== undefined ? { gte: gteSpelled, lt: ltSpelled } : undefined;
+}
+
+/**
+ * [#48593] The `[gte, lt)` that holds exactly one stored VALUE of a date a grid
+ * groups by with no granularity: that day on a `date` column, that millisecond
+ * (the precision the platform stores an instant at) on a `datetime` one.
+ * `undefined` for an empty value, and for one that is no date in `form`.
+ */
+export function drillValueBounds(value: unknown, form: DrillBoundForm): DrillWindowBounds | undefined {
+  if (value == null || value === '') return undefined;
+  const gte = temporalStorageForm(value, form);
+  if (typeof gte !== 'string') return undefined;
+  if (form === 'date') {
+    const day = bucketKeyToCalendarRange(gte, 'day');
+    return day ? { gte: day.start, lt: day.end } : undefined;
+  }
+  const at = Date.parse(gte);
+  return Number.isNaN(at) ? undefined : { gte, lt: new Date(at + 1).toISOString() };
 }
 
 /** Bare days that hold the other end while one bound alone is spelled. */

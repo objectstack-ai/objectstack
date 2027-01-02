@@ -118,7 +118,7 @@ import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type Re
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
 import { assertDateRangesInOrder } from './date-range-order.js';
-import { balanceDrillBounds, drillWindowBounds } from './drill-window.js';
+import { balanceDrillBounds, drillValueBounds, drillWindowBounds, type DrillBoundForm } from './drill-window.js';
 import {
   DatasetExecutor,
   declaredDefaultGranularity,
@@ -4501,13 +4501,21 @@ export class AnalyticsService implements IAnalyticsService {
       return undefined; // unknown field type under a non-UTC reference tz → omit (superset).
     };
     const rangeDims: Array<{ d: (typeof selectedDims)[number]; granularity: DateGranularityValue; instant: boolean }> = [];
+    // [#48593] A date grouped with no granularity: each row holds one stored
+    // value, so its range is that value's own (`drillValueBounds`). Only on a
+    // column known to be a `date` or a `datetime`: the two spell a value apart.
+    const valueDims: Array<{ d: (typeof selectedDims)[number]; form: DrillBoundForm }> = [];
     // A date that only a `timeDimensions` entry groups by splits the rows too.
     const splitBy = projectedDimensions({ measures: [], dimensions: selection.dimensions, timeDimensions: selection.timeDimensions });
     for (const name of splitBy) {
       const d = dataset.dimensions?.find((dim) => dim.name === name);
       if (!d?.field || d.type !== 'date') continue;
       const granularity = resolveDimensionGranularity(selection, d.name, d.dateGranularity);
-      if (!granularity) continue;
+      if (!granularity) {
+        const ftype = this.sourceFieldMeta?.(dataset.object, d.field)?.type;
+        if (ftype === 'date' || ftype === 'datetime') valueDims.push({ d, form: ftype });
+        continue;
+      }
       const instant = instantOf(d.field as string);
       if (instant !== undefined) rangeDims.push({ d, granularity, instant });
     }
@@ -4534,11 +4542,19 @@ export class AnalyticsService implements IAnalyticsService {
       const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
       for (const { d, granularity, instant } of rangeDims) {
         // A row in the empty bucket carries `null` here (#3839) and yields no
-        // range, so that row simply gets no drill bound — the superset.
+        // range: the host lists it as the records with no value (#48593).
         const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
         if (cal) {
           ranges[d.name] = { field: d.field as string, gte: dayBound(cal.start, instant), lt: dayBound(cal.end, instant) };
         }
+      }
+      // One value lies inside any bucket of the same field, and a drill filter
+      // keys by FIELD, so the value takes that bucket's place in its entry too.
+      for (const { d, form } of valueDims) {
+        const bounds = drillValueBounds(row[d.name], form);
+        if (!bounds) continue;
+        for (const r of Object.values(ranges)) if (r.field === d.field) Object.assign(r, bounds);
+        ranges[d.name] = { field: d.field as string, ...bounds };
       }
       // A window on a field a bucket above already bounds narrows that
       // entry: an edge bucket can be wider than the window, and a drill
@@ -4555,7 +4571,7 @@ export class AnalyticsService implements IAnalyticsService {
       }
       return ranges;
     };
-    if ((rangeDims.length || windowDims.length) && result.rows.length) {
+    if ((rangeDims.length || valueDims.length || windowDims.length) && result.rows.length) {
       result.drillRanges = result.rows.map((row) => rangesOf(row, windowDims));
     }
     // [#45463] The same bounds for the row's `__compare` numbers: the shifted

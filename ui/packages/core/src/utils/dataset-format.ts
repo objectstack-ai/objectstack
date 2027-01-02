@@ -963,6 +963,54 @@ export function datasetDrillPathsResolvable(
   });
 }
 
+/**
+ * The dates of one answer row that its drill lists as "has no value", dimension
+ * name to field; `undefined` when some dimension the row is grouped by cannot be
+ * passed on, and a list without it would hold more records than the row counted
+ * (objectstack#48593).
+ *
+ * A dimension is passed on by `dimensionFields` (equality) or by a range: its
+ * own, or another on the same field. Otherwise it is a date. An empty one is
+ * matched by its field, which another row's range names; a date with a value and
+ * no range has no exact condition.
+ *
+ * @param rowRanges - The ranges the click on this row lists by.
+ * @param ranges - The answer's ranges for all rows, which name the fields.
+ */
+export function datasetDrillEmptyDates(
+  dimensions: readonly string[],
+  row: Record<string, unknown> | undefined,
+  dimensionFields: Record<string, string> | undefined,
+  rowRanges: Record<string, { field: string }> | undefined,
+  ranges: ReadonlyArray<Record<string, { field: string }> | undefined> | undefined,
+): Record<string, string> | undefined {
+  const empty: Record<string, string> = {};
+  for (const d of dimensions) {
+    if (dimensionFields && d in dimensionFields) continue;
+    if (rowRanges?.[d]) continue;
+    const field = ranges?.find((r) => r?.[d])?.[d].field;
+    if (field === undefined) return undefined;
+    if (Object.values(rowRanges ?? {}).some((r) => r.field === field)) continue;
+    const value = row?.[d];
+    if (value !== null && value !== undefined && value !== '') return undefined;
+    empty[d] = field;
+  }
+  return empty;
+}
+
+/**
+ * The text a grid draws for one dimension value: a null under the name its
+ * dataset dimension declares (`nullLabel`, on the answer's column descriptor,
+ * already in the reader's language), else {@link formatDimensionValue}.
+ */
+export function datasetDimensionText(
+  value: unknown,
+  field: Pick<DatasetResultField, 'nullLabel'> | undefined,
+  locale?: string,
+): string {
+  return value == null && typeof field?.nullLabel === 'string' ? field.nullLabel : formatDimensionValue(value, locale);
+}
+
 /** Why a relationship-path drill cannot be resolved into a list read. */
 export type DatasetDrillUnavailableReason =
   /** The path traverses more than {@link DATASET_DRILL_MAX_HOPS} relationships, or has an empty segment. */
