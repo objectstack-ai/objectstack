@@ -129,6 +129,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Unjudged Since",
         help: "When this request was decided, while what follows the decision has not been judged yet."
       },
+      info_requested_at: {
+        label: "Information Requested At",
+        help: "When an approver asked the submitter for more information that has not been answered yet."
+      },
       resubmitting_since: {
         label: "Resubmitting Since",
         help: "When the submitter sent this returned request back into review, while the next round has not opened yet."

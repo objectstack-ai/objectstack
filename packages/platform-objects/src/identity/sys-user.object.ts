@@ -7,6 +7,7 @@ import {
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOME_SEVERITY } from './invite-outcome-messages.js';
 import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outcome-messages.js';
+import { SET_MANAGER_OUTCOME_MESSAGES, SET_MANAGER_OUTCOME_SEVERITY } from './set-manager-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 import { resumeServiceAccountAction } from './service-account-resume-action.js';
@@ -940,6 +941,9 @@ export const SysUser = ObjectSchema.create({
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
       recordIdParam: 'userId',
       successMessage: 'Manager updated',
+      // [#47939] A banned manager is set, and the answer says so.
+      outcomeMessages: { ...SET_MANAGER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...SET_MANAGER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // Offered on every person's row, `idp_provisioned` ones included, and the
       // endpoint refuses the one case it must. Its refusal 5 answers 403 /
@@ -1607,9 +1611,10 @@ export const SysUser = ObjectSchema.create({
         { label: 'Accountable owner deactivated by the directory', value: 'owner_deactivated' },
         { label: 'Accountable owner banned by an administrator', value: 'owner_banned' },
         { label: 'Deactivated by the directory', value: 'scim_deactivated' },
+        { label: 'Disabled by the directory sync', value: 'directory_sync_disabled' },
       ],
       description:
-        'Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the user. Empty for a ban an administrator placed, whose reason is the ban reason.',
+        'Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the user. Disabled by the directory sync: the sync of a connected organization directory found that the person has left or is disabled there, or did not find them for a day. Empty for a ban an administrator placed, whose reason is the ban reason.',
     }),
 
     ban_expires: Field.datetime({
@@ -1618,6 +1623,38 @@ export const SysUser = ObjectSchema.create({
       readonly: true, // ADR-0092 — written by the Ban User action
       group: 'Admin',
       description: 'When set, the ban auto-clears at this time.',
+    }),
+
+    // ADR-0166 D8 rule 10 — what the directory sync has to know of a person's
+    // earlier bans, which the ban columns above lose: a sign-in clears a ban
+    // that ran out and leaves the row as an unban does. Written by plugin-auth
+    // in the ban write itself (`directory-ban-history.ts`), so a ban or an
+    // unban and its record land together or not at all.
+    ban_ended_at: Field.datetime({
+      label: 'Last Ban Ended',
+      required: false,
+      readonly: true,
+      hidden: true,
+      group: 'Admin',
+      description: 'When the last ban on this user ended, or when the current one runs out. Bans placed by the directory sync are not counted.',
+    }),
+
+    ban_lifted_at: Field.datetime({
+      label: 'Ban Lifted By Hand',
+      required: false,
+      readonly: true,
+      hidden: true,
+      group: 'Admin',
+      description: 'When someone lifted the last ban by hand. Empty when that ban ran out by itself, and cleared by the next ban that the directory sync did not place.',
+    }),
+
+    directory_disable_lifted_at: Field.datetime({
+      label: 'Directory Disable Lifted',
+      required: false,
+      readonly: true,
+      hidden: true,
+      group: 'Admin',
+      description: 'When someone lifted by hand a ban the directory sync had placed. Cleared by the next ban that is not the sync\'s.',
     }),
 
     // ── Anti-brute-force (ADR-0069 D2) — owned by objectql, better-auth is

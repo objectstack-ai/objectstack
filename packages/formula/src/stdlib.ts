@@ -22,6 +22,7 @@
 import type { Environment } from '@marcbachmann/cel-js';
 
 import type { EvalContext, EvalOptionLabels, EvalPermissions, EvalSystemPermissions, EvalWorkCalendars } from './types';
+import { refusingOptionals } from './optional-argument';
 import { rmbUpper } from './rmb-upper';
 import { registerWorkingDayFunctions } from './working-day';
 import type { EvalUser } from '@objectstack/spec';
@@ -664,10 +665,11 @@ export interface StdLibBinding {
  * Package-internal (NOT re-exported from `index.ts`).
  */
 export function registerBoundStdLib(env: Environment, read: () => StdLibBinding): Environment {
-  bindPermissionPredicate(env, () => read().permissionBinding);
-  bindCapabilityPredicate(env, () => read().permissionBinding);
+  const library = refusingOptionals(env);
+  bindPermissionPredicate(library, () => read().permissionBinding);
+  bindCapabilityPredicate(library, () => read().permissionBinding);
   bindOptionLabel(env, () => read().optionLabels);
-  registerWorkingDayFunctions(env, () => read().workCalendars);
+  registerWorkingDayFunctions(library, () => read().workCalendars);
   const now = (): Date => read().now();
   const today = (): Date => {
     const binding = read();
@@ -677,7 +679,7 @@ export function registerBoundStdLib(env: Environment, read: () => StdLibBinding)
   // resolve to the reference-tz calendar day expressed as a UTC-midnight Date
   // (ADR-0053 Phase 2 D1), never an instant carrying wall-clock time. For a
   // genuine sub-day offset use `now() + duration("Nh")`.
-  return env
+  library
     .registerFunction('now(): google.protobuf.Timestamp', () => now())
     .registerFunction(
       'today(): google.protobuf.Timestamp',
@@ -833,6 +835,7 @@ export function registerBoundStdLib(env: Environment, read: () => StdLibBinding)
       'isEmpty(dyn): bool',
       (v: unknown) => v === null || v === undefined || lengthOf(v) === 0,
     );
+  return env;
 }
 
 /** Length of a string / list / map (0 for scalars and null). */

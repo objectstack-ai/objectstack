@@ -50,6 +50,7 @@ import {
   useState,
   type Dispatch,
   type ReactNode,
+  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -336,6 +337,34 @@ function useRecordTabParam() {
 }
 
 /**
+ * {@link leaveRecordPage} for the record a pane shows (objectstack#48028): the
+ * pane closes, or shows another record, over a page that stays. So the address
+ * the question judges is the one already shown: edits the host keeps on it
+ * (a staged design) are not asked about.
+ *
+ * `pageHolds`: the record page under the pane holds unsaved edits of its own.
+ * A way out that keeps that page (✕, a step, a level) drops none of them, and
+ * nothing tells them from the pane's, so no question is asked then; the press
+ * still ends first. A way out that leaves the page too (`leavesPage`: the full
+ * page, the assistant's entry) drops both, so it asks whatever the page holds.
+ */
+export function useLeaveShownRecord(
+  pageHolds?: RefObject<boolean>,
+): (go: () => void, options?: { leavesPage?: boolean }) => void {
+  const { pathname, search } = useLocation();
+  const href = documentHref(useHref('/'), `${pathname}${search}`);
+  const hrefRef = useRef(href);
+  hrefRef.current = href;
+  return useCallback(
+    (go, options) => {
+      if (pageHolds?.current && !options?.leavesPage) setTimeout(go, 0);
+      else leaveRecordPage(go, hrefRef.current);
+    },
+    [pageHolds],
+  );
+}
+
+/**
  * The stack over a host-controlled root (level 0). The levels reset whenever
  * the root changes — another row, a step at the root, a close — except to the
  * path a ⤢ return restores for that same root.
@@ -344,10 +373,13 @@ export function useRecordDrawerStack({
   root,
   restoredPath,
   onRootStep,
+  pageHolds,
 }: {
   root: RecordDrawerLevel | null;
   restoredPath?: RecordDrawerLevel[];
   onRootStep?: (recordId: string) => void;
+  /** The page under the pane holds unsaved edits of its own (see {@link useLeaveShownRecord}). */
+  pageHolds?: RefObject<boolean>;
 }) {
   const rootKey = levelKey(root);
   const restores = (candidate: RecordDrawerLevel[] | undefined) =>
@@ -377,42 +409,47 @@ export function useRecordDrawerStack({
   const depth = path.length - 1;
   const current = root ? path[depth] : null;
   const tabParam = useRecordTabParam();
+  const leave = useLeaveShownRecord(pageHolds);
 
   const push = useCallback<RecordDrawerApi['open']>(
     (objectName, recordId, options) => {
       if (!root) return;
-      const leftTab = tabParam.read();
-      setState((prev) => {
-        const base = prev.path.length > 0 ? prev.path : [root];
-        const top = base[base.length - 1];
-        if (top.objectName === objectName && top.recordId === String(recordId)) return prev;
-        const annotated = [...base];
-        annotated[annotated.length - 1] = {
-          ...top,
-          tab: leftTab,
-          ...(options?.fromTitle ? { title: options.fromTitle } : {}),
-        };
-        annotated.push({
-          objectName,
-          recordId: String(recordId),
-          ...(options?.siblings ? { siblings: options.siblings.map(String) } : {}),
+      leave(() => {
+        const leftTab = tabParam.read();
+        setState((prev) => {
+          const base = prev.path.length > 0 ? prev.path : [root];
+          const top = base[base.length - 1];
+          if (top.objectName === objectName && top.recordId === String(recordId)) return prev;
+          const annotated = [...base];
+          annotated[annotated.length - 1] = {
+            ...top,
+            tab: leftTab,
+            ...(options?.fromTitle ? { title: options.fromTitle } : {}),
+          };
+          annotated.push({
+            objectName,
+            recordId: String(recordId),
+            ...(options?.siblings ? { siblings: options.siblings.map(String) } : {}),
+          });
+          return { ...prev, path: annotated };
         });
-        return { ...prev, path: annotated };
+        // The new level opens on its own page's default tab.
+        tabParam.write(null);
       });
-      // The new level opens on its own page's default tab.
-      tabParam.write(null);
     },
-    [root, tabParam],
+    [root, tabParam, leave],
   );
 
   /** Return to level `target` (0 = the root), restoring the tab it showed. */
   const popTo = useCallback(
     (target: number) => {
       if (target < 0 || target >= depth) return;
-      tabParam.write(path[target].tab ?? null);
-      setState((prev) => ({ ...prev, path: prev.path.slice(0, target + 1) }));
+      leave(() => {
+        tabParam.write(path[target].tab ?? null);
+        setState((prev) => ({ ...prev, path: prev.path.slice(0, target + 1) }));
+      });
     },
-    [depth, path, tabParam],
+    [depth, path, tabParam, leave],
   );
 
   // The direction of the last ↑ / ↓ step: the record after the current one
@@ -425,7 +462,7 @@ export function useRecordDrawerStack({
     if (depth === 0 && !onRootStep) return undefined;
     const index = current.siblings.indexOf(current.recordId);
     if (index < 0) return undefined;
-    const go = (recordId: string, direction: 1 | -1) => () => {
+    const go = (recordId: string, direction: 1 | -1) => () => leave(() => {
       setStepDirection(direction);
       if (depth === 0) {
         onRootStep?.(recordId);
@@ -437,7 +474,7 @@ export function useRecordDrawerStack({
         next[next.length - 1] = { objectName: top.objectName, recordId, siblings: top.siblings, scope: top.scope };
         return { ...prev, path: next };
       });
-    };
+    });
     return {
       onPrevious: index > 0 ? go(current.siblings[index - 1], -1) : undefined,
       onNext: index < current.siblings.length - 1 ? go(current.siblings[index + 1], 1) : undefined,
@@ -445,7 +482,7 @@ export function useRecordDrawerStack({
         ? {}
         : { position: { index, total: Math.max(current.total ?? 0, current.siblings.length) } }),
     };
-  }, [current, depth, onRootStep]);
+  }, [current, depth, onRootStep, leave]);
 
   // The records a step shows: onward in the last step's direction first, then
   // back the other way.
@@ -466,7 +503,7 @@ export function useRecordDrawerStack({
     [upcomingKey, upcomingObject],
   );
 
-  return { path, depth, current, push, popTo, stepper, upcoming, tabParam };
+  return { path, depth, current, push, popTo, stepper, upcoming, tabParam, leave };
 }
 
 export type RecordDrawerStack = ReturnType<typeof useRecordDrawerStack>;
@@ -523,12 +560,13 @@ export function RecordStackDrawer({
 }) {
   const { objectLabel, objectPluralLabel } = useObjectLabel();
   const { t, language } = useObjectTranslation();
-  const { path, depth, current, push, popTo, stepper, upcoming } = stack;
+  const { path, depth, current, push, popTo, stepper, upcoming, leave } = stack;
+  const close = useCallback(() => leave(onClose), [leave, onClose]);
   useReportDrawerOpening(!!current && !open);
   const api = useMemo<RecordDrawerApi>(() => ({ open: push }), [push]);
   const pane = useMemo<RecordPaneApi | null>(
-    () => (onOpenAsPage ? { openAsPage: () => onOpenAsPage(path) } : null),
-    [onOpenAsPage, path],
+    () => (onOpenAsPage ? { openAsPage: () => leave(() => onOpenAsPage(path), { leavesPage: true }) } : null),
+    [onOpenAsPage, path, leave],
   );
   // objectstack#36998 — the drawer card sits over the right end of the
   // console's top bar, where the assistant's one standing entry (「Ask AI」)
@@ -541,10 +579,13 @@ export function RecordStackDrawer({
     <RecordTopBarButton
       label={t('home.askAI', { defaultValue: 'Ask AI' })}
       onClick={() => {
-        pane.openAsPage();
-        // ui ADR-0057 Amendment A5 — the entry's opening, as the top bar's.
-        if (dock.openEntry) dock.openEntry();
-        else dock.open();
+        // On Cancel the record stays, and so does the closed dock.
+        leave(() => {
+          onOpenAsPage?.(path);
+          // ui ADR-0057 Amendment A5 — the entry's opening, as the top bar's.
+          if (dock.openEntry) dock.openEntry();
+          else dock.open();
+        }, { leavesPage: true });
       }}
       data-testid="record-pane-open-assistant"
     >
@@ -629,7 +670,7 @@ export function RecordStackDrawer({
   const rootScope = current?.scope ?? stepScope;
   const scopedStepper = stepper && depth === 0 && rootScope
     // The view's name returns to the list, which is under the drawer: closing is the way back.
-    ? { ...stepper, scope: rootScope, onScope: onClose }
+    ? { ...stepper, scope: rootScope, onScope: close }
     : stepper;
   // objectstack#35853 — the navigation row's left end: one level down the
   // ancestors, each returning to its level, then the shown record's object;
@@ -664,9 +705,9 @@ export function RecordStackDrawer({
       mode={mode}
       width={width}
       selectedRecord={current ? { id: current.recordId } : null}
-      close={onClose}
+      close={close}
       setIsOpen={(next: boolean) => {
-        if (!next) onClose();
+        if (!next) close();
       }}
       mainContent={mainContent}
       activeListRecordId={path[0] && (listObjectName === undefined || path[0].objectName === listObjectName) ? path[0].recordId : null}
@@ -976,7 +1017,9 @@ export function RecordPageDrawerHost({
     (recordId: string) => setRoot((prev) => (prev ? { ...prev, recordId } : prev)),
     [],
   );
-  const stack = useRecordDrawerStack({ root, restoredPath: restored, onRootStep });
+  // objectstack#48028 — whether the page held unsaved edits when the pane opened.
+  const pageHolds = useRef(false);
+  const stack = useRecordDrawerStack({ root, restoredPath: restored, onRootStep, pageHolds });
   const { push, tabParam } = stack;
   useReportToken(useContext(RecordPageDrawerOpenContext), !!root);
 
@@ -986,6 +1029,10 @@ export function RecordPageDrawerHost({
         push(objectName, recordId, options);
         return;
       }
+      // Once this press has ended: it may save the page's own open field.
+      setTimeout(() => {
+        pageHolds.current = hasUnsavedEdits();
+      }, 0);
       pageTab.current = tabParam.read();
       tabParam.write(null);
       setRoot({

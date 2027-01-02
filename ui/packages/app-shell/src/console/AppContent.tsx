@@ -92,7 +92,7 @@ import {
   setupMetadataStudioPath,
 } from '../views/studio-design/setupMetadataRedirect.js';
 import { usePermissions } from '@object-ui/permissions';
-import { resolveAffordance } from '@object-ui/core';
+import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { AgentRunLinkHost } from '../views/agentRunLinkHost.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
@@ -1201,14 +1201,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     routeObject,
     perms,
   });
-  const genericCreateClosed =
-    recordFormParam === 'new' &&
-    !!formObjectDef &&
-    !resolveAffordance('createFormFields', {
-      objectSchema: formObjectDef,
-      objectName: formObjectDef.name,
-      perms,
-    }).allowed;
+  const createClosed = (def: (SchemaLike & { name: string }) | undefined) =>
+    !!def &&
+    !resolveAffordance('createFormFields', { objectSchema: def, objectName: def.name, perms }).allowed;
+  const genericCreateClosed = recordFormParam === 'new' && createClosed(formObjectDef);
   // Strip the param only on a settled answer: before `/me/permissions` lands
   // the grant reads fail-closed, and an open object's link must survive that.
   useEffect(() => {
@@ -1948,6 +1944,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 <Route path=":objectName" element={
                   <ObjectView dataSource={dataSource} objects={allObjects} onEdit={handleEdit} externalRefreshKey={refreshKey} />
                 } />
+                {/* objectstack#48083 — where New is closed the address opens
+                    the list, as `?form=new` opens no form: on a settled answer
+                    only, and declared first, so it wins over the form's route. */}
+                {perms.isLoaded && createClosed(currentObjectDef) && (
+                  <Route path=":objectName/new" element={
+                    <Navigate to={`/apps/${appSegment}/${currentObjectDef.name}`} replace />
+                  } />
+                )}
                 <Route path=":objectName/new" element={
                   <RecordFormPage mode="create" objects={allObjects} />
                 } />

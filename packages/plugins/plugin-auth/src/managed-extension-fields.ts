@@ -107,7 +107,17 @@ export const MANAGED_EXTENSION_FIELDS: Readonly<Record<string, ReadonlySet<strin
     // decides who may lift an AI service account's stop
     // (`service-account-stop-guard.ts`) and which ban the directory lifts.
     'ban_cause',
+    // ADR-0166 D8 rule 10 — what a ban and its end leave for the directory
+    // sync, written in the ban write itself (`directory-ban-history.ts`).
+    // Never generically editable: they decide whether the sync may disable.
+    'ban_ended_at',
+    'ban_lifted_at',
+    'directory_disable_lifted_at',
   ]),
+  // ADR-0166 D8 rule 10 — the directory hold, kept on the binding it holds and
+  // written only by the directory door (`directory-door.ts`). Never
+  // generically editable: a held binding signs nobody in.
+  sys_account: new Set(['held_at', 'held_by', 'hold_notice_at', 'hold_return_from']),
   sys_organization: new Set([
     // ADR-0069 D3 — the toggle-era per-org MFA column. Retired: an
     // organization's multi-factor level is its `access_policy.mfa_required`
