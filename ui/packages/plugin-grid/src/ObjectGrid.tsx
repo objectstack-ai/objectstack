@@ -3485,6 +3485,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
     reportSuccess: (report: AggregateSuccessReport) => void,
+    reportVerdict: (verdict: BulkRecordVerdict) => void,
   ): Promise<unknown> => {
     const source = def.actionDef as Record<string, any> | undefined;
     if (!source) return undefined;
@@ -3500,7 +3501,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       ...rest,
       params: { ...params, _selectedIds: ids },
       toast: { ...source.toast, showOnError: false },
-    } as any, { reportsSuccess: true });
+    } as any, { reportsSuccess: true, reportsRefusal: true });
     if (!res?.success) {
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
@@ -3512,6 +3513,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         ...(res?.recordNotFound ? { recordNotFound: true as const } : {}),
       });
     }
+    // The one run was refused, or paused at a screen: that is its outcome for
+    // the whole selection, read as `runBulkActionRecord` reads one record's
+    // (objectstack#48192). Neither is a success, so no success is reported.
+    if (res.refusal) return reportVerdict({ refusal: { message: res.refusal.message } });
+    if (res.paused) return reportVerdict({ paused: true });
     if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
