@@ -647,7 +647,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
     const CODE = { name: 'crm_wh', label: 'Code warehouse', driver: 'postgres', origin: 'code', config: { host: 'code-host', database: 'wh' } };
 
     /** One host: `sys_metadata` + a driver registry, a recording factory, the protocol's projector slot. */
-    const host = async (opts: { codeNames?: Set<string> } = {}) => {
+    const host = async (opts: { codeNames?: Set<string>; objectql?: unknown } = {}) => {
       const data = Object.assign(fakeSysMetadataEngine(), { drivers: [] as any[], evicted: [] as string[] });
       (data as any).registerDriver = (d: any) => data.drivers.push(d);
       (data as any).getDriverByName = (n: string) => data.drivers.find((d) => d.name === n);
@@ -668,9 +668,11 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       // [ADR-0070 D1] The kernel save, whose projector slot the plugin fills.
       const protocol = kernelSaveFixture(data as never);
       const projectors = protocol.projectors as Map<string, (evt: unknown) => Promise<void>>;
+      const uninstallGuards = new Map<string, (args: { packageId: string; leaving?: string[] }) => Promise<unknown>>();
+      Object.assign(protocol, { registerUninstallGuard: uninstallGuards.set.bind(uninstallGuards) });
       const b = await boot({
         driverFactory: factory,
-        services: { data, protocol, ...(opts.codeNames ? { [CODE_NAMES]: opts.codeNames } : {}) },
+        services: { data, protocol, ...(opts.objectql ? { objectql: opts.objectql } : {}), ...(opts.codeNames ? { [CODE_NAMES]: opts.codeNames } : {}) },
       });
       await b.metadata.register('datasource', CODE.name, CODE);
       await startAndConnect(b.plugin, b.ctx);
@@ -679,7 +681,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
         projectors.get('datasource')!({ type: 'datasource', name, state, organizationId: null });
       const listed = async (name: string) => (await b.service.listDatasources()).find((d) => d.name === name);
       const builtFor = (name: string) => built.filter((s) => s.name === name);
-      return { ...b, data, built, builtFor, projectors, metaDoorWrote, listed, protocol };
+      return { ...b, data, built, builtFor, projectors, uninstallGuards, metaDoorWrote, listed, protocol };
     };
 
     it('serves code only for a name in the code-datasource set, and runtime for every other, whatever the record says', async () => {
@@ -718,6 +720,82 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
     it('registers the datasource projector on the protocol at start()', async () => {
       const b = await host();
       expect([...b.projectors.keys()]).toEqual(['datasource']);
+    });
+
+    it('[#48030] an uninstall is refused for a datasource it would delete while an object it leaves is on it', async () => {
+      const owners: Record<string, string> = { own: 'pkg.a', other: 'pkg.b' };
+      const b = await host({
+        codeNames: new Set(['crm_wh']),
+        objectql: { registry: { getObjectOwner: (name: string) => (owners[name] ? { packageId: owners[name] } : undefined) } },
+      });
+      const store = async (name: string, packageId: string) => {
+        b.data.rows.push({ ...metaRow(name, { label: name, ...pg(name) }), id: `${packageId}:${name}`, package_id: packageId });
+        await b.metadata.register('datasource', name, { name, label: name, ...pg(name) });
+      };
+      const bind = (object: string, datasource: string) => b.metadata.register('object', object, { name: object, datasource });
+      const ask = (packageId: string) => b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId });
+
+      await store('wh', 'pkg.a');
+      await bind('own', 'wh');
+      expect(await ask('pkg.a')).toBeUndefined();
+
+      // An object of no package is left behind as well.
+      await bind('loose', 'wh');
+      expect(await ask('pkg.a')).toEqual({
+        code: 'DATASOURCE_ADMIN_ERROR', status: 400,
+        message: expect.stringMatching(/^Package 'pkg\.a' cannot be uninstalled, because its datasource 'wh' goes with it\. .*1 object\(s\).* The objects: 'loose'\.$/),
+      });
+      await bind('other', 'wh');
+      expect(await ask('pkg.a')).toMatchObject({ message: expect.stringContaining("The objects: 'loose', 'other' of package 'pkg.b'.") });
+      // The package the object belongs to takes no datasource away.
+      expect(await ask('pkg.b')).toBeUndefined();
+
+      // What cannot be read is not taken for empty.
+      Object.assign(b.metadata, { listDiagnosed: async () => ({ items: [], degraded: true, errors: [] }) });
+      expect(await ask('pkg.a')).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+      Object.assign(b.metadata, { listDiagnosed: undefined });
+
+      // Another package stores the name too, so it stays defined.
+      b.data.rows.push({ ...metaRow('wh', { label: 'wh', ...pg('wh') }), id: 'pkg.c:wh', package_id: 'pkg.c' });
+      expect(await ask('pkg.a')).toBeUndefined();
+
+      // A stored row under a name that code defines takes nothing away.
+      await bind('other', 'crm_wh');
+      b.data.rows.push({ ...metaRow('crm_wh', { label: 'x', ...pg('x') }), package_id: 'pkg.d' });
+      expect(await ask('pkg.d')).toBeUndefined();
+
+      // [#48048] A datasource the leaving package declares in code goes with it.
+      const askAll = (...leaving: string[]) => b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId: 'pkg.code', leaving });
+      await b.metadata.register('datasource', 'crm_wh', { ...CODE, _packageId: 'pkg.code' });
+      b.data.rows.splice(b.data.rows.findIndex((row) => row.name === 'crm_wh'), 1);
+      expect(await ask('pkg.code')).toMatchObject({ status: 400, message: expect.stringContaining("The objects: 'other' of package 'pkg.b'.") });
+      // One uninstall that removes the package of the object too leaves nothing behind.
+      expect(await askAll('pkg.code', 'pkg.b')).toBeUndefined();
+    });
+
+    it.each(['stored rows', 'datasource listing', 'object listing'])('[#48030] an uninstall is answered 503 SERVICE_UNAVAILABLE when the %s cannot be read', async (read) => {
+      const b = await host();
+      b.data.rows.push({ ...metaRow('wh', { label: 'wh', ...pg('wh') }), package_id: 'pkg.a' });
+      await b.metadata.register('datasource', 'wh', { name: 'wh', label: 'wh', ...pg('wh') });
+      const fault = Object.assign(new Error('select * from sys_metadata: connection lost'), { code: 'DATABASE_ERROR', status: 500 });
+      const list = b.metadata.list.bind(b.metadata);
+      const failList = (type: string) => Object.assign(b.metadata, { listObjects: undefined, list: async (t: string) => { if (t === type) throw fault; return list(t); } });
+      if (read === 'stored rows') Object.assign(b.data, { find: async () => { throw fault; } });
+      else failList(read === 'object listing' ? 'object' : 'datasource');
+
+      const ask = (packageId: string) => b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId }).then(() => undefined, (e: any) => e);
+      const refused = await ask('pkg.a');
+      expect(refused).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503, cause: fault });
+      expect(refused.message).not.toContain('sys_metadata');
+      // The first two reads come before the guard knows whether the package has a datasource.
+      if (read !== 'object listing') expect(await ask('pkg.none')).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    });
+
+    it('[#48030] a read that an app hook refused in its own words keeps them', async () => {
+      const b = await host();
+      const marked = Object.assign(new Error('refused'), { userMessage: 'Closed for maintenance', code: 'PERMISSION_DENIED', status: 403 });
+      Object.assign(b.data, { find: async () => { throw marked; } });
+      await expect(b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId: 'pkg.a' })).rejects.toBe(marked);
     });
 
     it('a /meta save is listed and editable here in the same boot, with a live pool, whatever origin its body asserts', async () => {

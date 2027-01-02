@@ -56,6 +56,7 @@ import { authorNotMeasured, changeSize, hiddenValues, installableManifest, probe
 import { referenceCycles, requiredLookups, seedPlan, type SeedPlan } from '../../src/runner/seed.js';
 import { buildPrompt, dataContract, iteratePrompt, SEED_POSTURE, personaHandles, personaRecords, questionPrompt, rowOwner, templateIteratePrompt, unheldHandles, userHandleFields, verifyArgs, verifyFlags } from '../../src/runner/prompts.js';
 import { parseStreamJson, refusalCodeOf, toolNameOf, type ParsedTurn } from '../../src/runner/transcript.js';
+import { endedByLimit, ENDED_BY_LIMIT_TEST_TIMEOUT_MS } from './stand-in-limit.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CARD_FILE = resolve(HERE, '../../../../../docs/qa/scenarios/crm_account_with_contacts.json');
@@ -1221,6 +1222,7 @@ process.stdin.on('data', (d) => (input += d));
 process.stdin.on('end', () => {
   if (input.startsWith('HANG')) {
     setInterval(() => {}, 1000);
+    require('node:fs').writeFileSync(process.env.STAND_IN_UP, '');
     return;
   }
   if (input.startsWith('CRASH')) { process.stderr.write('stand-in: could not start a session\\n'); process.exit(1); }
@@ -1272,8 +1274,11 @@ describe('the live driver against a stand-in `claude`: the prompt on stdin, and 
     expect(authorNotMeasured(turn)).toBeUndefined();
   });
 
-  it('a turn the runner’s timeout kills is recorded with its exit, elapsed time and stderr tail, and is not measured', async () => {
-    const { turn } = await new ClaudeCodeDriver({ bin, authorTimeoutMs: 1200 }).author(task('HANG'));
+  it('a turn the runner’s timeout kills is recorded with its exit, elapsed time and stderr tail, and is not measured', { timeout: ENDED_BY_LIMIT_TEST_TIMEOUT_MS }, async () => {
+    const up = join(mkdtempSync(join(dir, 'up-')), 'up');
+    vi.stubEnv('STAND_IN_UP', up);
+    const driver = new ClaudeCodeDriver({ bin, authorTimeoutMs: 1200 });
+    const { turn } = await endedByLimit(1200, up, () => driver.author(task('HANG')));
     expect(turn.meta.resultSubtype).toBe('no-result(exit 143)');
     expect(turn.meta.process).toMatchObject({ exit: 143, timedOut: true, timeoutMs: 1200, stderrTail: 'stand-in: terminated' });
     expect(turn.meta.process!.elapsedMs).toBeGreaterThanOrEqual(1200);

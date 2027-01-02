@@ -181,7 +181,7 @@ const DAY_MS = 86_400_000;
  * What every mid-read refusal says about the rows: windows read to their end
  * before it stay written and committed; the rest is read again from there.
  */
-const STOPPED = 'The pull stopped there; the next run reads again from the last position it committed.';
+const STOPPED = 'The pull stopped there; the next run reads again from the last position stored, or from the start where none is held.';
 
 /** A value read as the kind's canon: a step count, or why it cannot be one. */
 type CanonReading = { ok: true; canon: number } | { ok: false; inexact: boolean };

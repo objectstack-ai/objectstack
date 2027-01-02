@@ -589,6 +589,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/app-shell/src/console/connect/connectedAccess.ts': { writes: 1, why: "the API key list's fixed fields" },
   'packages/app-shell/src/console/workbench/peopleDirectory.ts': { writes: 2, why: "a person's fixed fields, in the list and on the card" },
   'packages/app-shell/src/views/RecordDetailView.tsx': { writes: 3, why: 'reader' },
+  'packages/app-shell/src/views/RecordFormPage.tsx': { writes: 1, why: "the reference that names the record, or those a titleFormat may draw, from the object's own field list" },
   'packages/app-shell/src/views/metadata-admin/previews/PagePreview.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/objectViewNewField.tsx': { writes: 1, why: "the projection the list built, less the fields created and not saved yet" },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },

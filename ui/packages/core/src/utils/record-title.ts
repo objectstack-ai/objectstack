@@ -45,8 +45,10 @@
  */
 
 import { isSystemManagedField } from '@object-ui/types';
+import type { FieldOptionLabelResolver } from './chart-series.js';
 import { buildExpandFields, isExpandableFieldType } from './expand-fields.js';
 import { parentRelationshipFieldDef } from './parent-scope.js';
+import { singleChoiceOptions } from './sort-values.js';
 
 // Sentinel marking an empty-placeholder position inside a titleFormat render,
 // so adjacent separators can be stripped in a second pass.
@@ -664,6 +666,11 @@ export interface RecordTitleResolverOptions extends RecordDisplayNameOptions {
   titleTargetDef?: any;
   /** The definition of `titleReferenceObject(objectDef, declaredNameField(objectDef))`, once read. */
   nameTargetDef?: any;
+  /**
+   * Translates an option's label: `useSafeFieldLabel().fieldOptionLabel`. Left
+   * out, a choice is named by the label its field declares.
+   */
+  fieldOptionLabel?: FieldOptionLabelResolver;
 }
 
 /**
@@ -672,17 +679,22 @@ export interface RecordTitleResolverOptions extends RecordDisplayNameOptions {
  * holds is first replaced by the name of what it points at, or by nothing. A
  * related record the reader was not given thus leaves the record its own name,
  * and no stored id of one is ever a title. The calendar subscription of a view
- * answers the same.
+ * answers the same. A single choice is replaced by its option's label, in the
+ * reader's language; a value that is none of the options stays as stored.
  *
  * Without `objectDef` a stored id cannot be told from a name, so a view that
  * was given its records draws none of them before its definitions have settled.
  */
 export function recordTitleResolver(
   objectDef: any,
-  { titleTargetDef, nameTargetDef, ...options }: RecordTitleResolverOptions = {},
+  { titleTargetDef, nameTargetDef, fieldOptionLabel, ...options }: RecordTitleResolverOptions = {},
 ): (record: any) => string {
   const references = buildExpandFields(objectDef?.fields);
   const nameField = declaredNameField(objectDef);
+  const choices = fieldEntries(objectDef?.fields).flatMap(([field, def]) => {
+    const declared = singleChoiceOptions(def);
+    return declared ? [{ field, labels: optionLabels(objectDef?.name, field, declared, fieldOptionLabel) }] : [];
+  });
   return (record) => {
     const shown = { ...record };
     for (const field of references) {
@@ -690,8 +702,29 @@ export function recordTitleResolver(
       else if (field === nameField) shown[field] = referencedRecordName(record?.[field], nameTargetDef);
       else if (typeof shown[field] !== 'object' || isUnnamedRefusal(shown[field])) delete shown[field];
     }
+    for (const { field, labels } of choices) {
+      const label = labels.get(String(shown[field]));
+      if (label !== undefined) shown[field] = label;
+    }
     return getRecordDisplayName(objectDef, shown, options);
   };
+}
+
+/** The label of each option of a choice field, by the value a record stores. */
+function optionLabels(
+  objectName: unknown,
+  field: string,
+  options: readonly unknown[],
+  translate: FieldOptionLabelResolver | undefined,
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const option of options as Array<{ value?: unknown; label?: unknown } | null | undefined>) {
+    if (option?.value === undefined || option.value === null) continue;
+    const value = String(option.value);
+    const declared = typeof option.label === 'string' && option.label.trim() ? option.label : value;
+    labels.set(value, translate && typeof objectName === 'string' ? translate(objectName, field, value, declared) : declared);
+  }
+  return labels;
 }
 
 /**

@@ -64,7 +64,7 @@ export default defineStack({
 ```
 
 With no redeploy, the same groups plus a required `locale` are a **`translation` metadata
-item**: author with `defineTranslation`. It loads at boot and on every publish,
+item** (`defineTranslation`), loaded at boot and on every publish,
 over the file bundles.
 
 ## Key map
@@ -91,7 +91,7 @@ globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
 picklists.{picklist}: label, description, options.{value} (options required, {} if none)
 reports, positions, datasets, permissions (as the stack's permissions[]),
-queues (the stack's queues[], not a sys_queue row), knowledgeSources,
+queues and sharingRules (the stack's own, not Setup-made rows), knowledgeSources,
 capabilities (the app's own):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
