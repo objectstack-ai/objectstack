@@ -359,7 +359,7 @@ describe('#24978 — end to end: a real messaging service renders each approver\
 
     await svc.decide(request.id, { decision: 'approve', actorId: 'u_en', comment: 'Looks good — ship it.' }, asUser('u_en'));
     expect(await inboxOf('u_sub')).toEqual([
-      { topic: 'approval.approved', title: '请求已批准', body: '您的商机 Big deal 已获批准。\n\nLooks good — ship it.' },
+      { topic: 'approval.approved', title: '请求已批准', body: '商机 Big deal 已获批准。\n\nLooks good — ship it.' },
     ]);
   });
 });
