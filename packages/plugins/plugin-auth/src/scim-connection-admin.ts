@@ -113,6 +113,12 @@ export interface ScimCredentialAdminDeps {
    */
   isScimEnabled: () => boolean;
   /**
+   * Is a directory sync on (`DirectoryDoor.isAnySyncOn`)? The mint refuses
+   * while one is: each would create an account for the same person (ADR-0166 D8
+   * rule 12). Absent, the composition has no directory door.
+   */
+  isDirectorySyncOn?: () => Promise<boolean>;
+  /**
    * Mint through `mintScimConnectionCredential` with the deployment's auth
    * secret, the key the mounted SCIM plugin's verifier digests with. The
    * secret stays inside the auth manager; `engine` is the one to write through
@@ -285,6 +291,14 @@ export async function runMintScimCredential(
       'SERVICE_UNAVAILABLE',
       'SCIM provisioning is not enabled on this deployment, so a credential minted now would authenticate nothing. '
         + 'Enable it (OS_SCIM_ENABLED=true, or plugins.scim) and mint again.',
+    );
+  }
+  if (await deps.isDirectorySyncOn?.()) {
+    return fail(
+      409,
+      'RESOURCE_CONFLICT',
+      'A directory sync creates the accounts of this deployment, and SCIM beside it would create a second one for the '
+        + 'same person. Turn the directory sync off, then mint again.',
     );
   }
   const engine = deps.getDataEngine();

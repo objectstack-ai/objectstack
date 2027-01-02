@@ -306,7 +306,7 @@ describe('an audit-shaped write inside a cross-origin transaction LANDS, outside
 // ---------------------------------------------------------------------------
 
 describe('a BUSINESS write across drivers inside a transaction is refused (#5696 point 2)', () => {
-  it('throws CrossDatasourceTransactionWriteError naming both datasources and the fix', async () => {
+  it('throws CrossDatasourceTransactionWriteError with a 400, the fix, and both datasources on its fields', async () => {
     const { engine } = await splitEngine();
 
     const err = await rejection<CrossDatasourceTransactionWriteError>(
@@ -322,9 +322,13 @@ describe('a BUSINESS write across drivers inside a transaction is refused (#5696
       transactionDatasource: 'primary',
     });
     // A refusal owes the caller the remedy — both routes out, concretely.
+    expect(err.status).toBe(400);
+    expect(err.message).toContain('without `options.atomic`');
     expect(err.message).toContain('datasourceMapping');
-    expect(err.message).toContain('split the work into per-datasource units');
-    expect(err.message).toContain('Nothing was written.');
+    // [#47852] It reaches a batch caller before any permission check: the
+    // datasource names stay on the fields above.
+    expect(err.message).not.toContain('ledger_db');
+    expect(err.message).not.toContain('primary');
   });
 
   it('writes nothing, on either datasource, and rolls the transaction back', async () => {

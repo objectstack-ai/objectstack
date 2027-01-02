@@ -56,6 +56,7 @@ import { usePermissions } from '@object-ui/permissions';
 import type { ViewNavigationConfig } from '@object-ui/types';
 import { RECORD_DRAWER_PARAM, RECORD_DRAWER_OBJECT_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
 import { RECORD_FORM_CREATE_VALUES_STATE } from '../utils/recordFormNavigation.js';
+import { confirmUnsavedLeaveTo, hasUnsavedEdits } from '../chrome/unsavedEdits.js';
 import { viewTabLabel } from './viewTabLabel.js';
 import { listRecordDetailUrl, listRecordActionsValue } from './objectViewRecordLinks.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
@@ -68,6 +69,7 @@ import {
     expandedRecordPath,
     useTakenRestore,
     type RecordDrawerLevel,
+    useLeaveShownRecord,
 } from './recordDrawerStack.js';
 import type { useServedViewItems } from '../hooks/useServedViewItems.js';
 import type { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
@@ -494,16 +496,35 @@ export function useObjectViewRecordNavigation({
      * opens it, so it is shareable, refresh-safe and walks with back/forward;
      * an icon clicked while the drawer is open swaps its root record.
      */
-    const panelInputs = useRef({ searchParams, setSearchParams, recordServed, mode: navOverlay.mode });
-    panelInputs.current = { searchParams, setSearchParams, recordServed, mode: navOverlay.mode };
+    const panelInputs = useRef({ searchParams, setSearchParams, recordServed, mode: navOverlay.mode, listRecordActions });
+    panelInputs.current = { searchParams, setSearchParams, recordServed, mode: navOverlay.mode, listRecordActions };
+    const leaveShownRecord = useLeaveShownRecord();
+    // objectstack#48028 — another record in the panel: what the shown one holds
+    // is saved or asked about first. `chipHref`: the address of the link that
+    // names the record. A click on it was asked about as any link is, so that
+    // answer counts here; the keyboard's way to it was not.
+    const showInPanel = useCallback((recordId: string, foreignObject: string | null, chipHref?: string | null) => {
+        const open = () => {
+            const { searchParams: params, setSearchParams: setParams } = panelInputs.current;
+            const next = new URLSearchParams(params);
+            next.set(RECORD_DRAWER_PARAM, recordId);
+            if (foreignObject) next.set(RECORD_DRAWER_OBJECT_PARAM, foreignObject);
+            else next.delete(RECORD_DRAWER_OBJECT_PARAM);
+            setParams(next);
+        };
+        const shown = panelInputs.current.searchParams;
+        const shownId = shown.get(RECORD_DRAWER_PARAM);
+        // No record is shown, or this one is and stays: nothing to lose.
+        const leavesNone = !shownId || (shownId === recordId && shown.get(RECORD_DRAWER_OBJECT_PARAM) === foreignObject);
+        if (leavesNone || !hasUnsavedEdits()) open();
+        else if (chipHref) setTimeout(() => confirmUnsavedLeaveTo(chipHref, open), 0);
+        else leaveShownRecord(open);
+    }, [leaveShownRecord]);
     const handleOpenRowInPanel = useCallback((recordId: string | number) => {
-        const { searchParams: params, setSearchParams: setParams, recordServed: served, mode } = panelInputs.current;
+        const { recordServed: served, mode } = panelInputs.current;
         if (!served || mode !== 'drawer') return;
-        const next = new URLSearchParams(params);
-        next.set(RECORD_DRAWER_PARAM, String(recordId));
-        next.delete(RECORD_DRAWER_OBJECT_PARAM);
-        setParams(next);
-    }, []);
+        showInPanel(String(recordId), null);
+    }, [showInPanel]);
     /**
      * A lookup chip in the list's grid (objectstack#36015): the record it names
      * in the side drawer over the list, which stays — the same drawer and the
@@ -513,20 +534,13 @@ export function useObjectViewRecordNavigation({
      * pushed again, so one Back still closes it after a double-click.
      */
     const handleOpenReferencedRecord = useCallback((targetObjectName: string, recordId: string) => {
-        const { searchParams: params, setSearchParams: setParams, mode } = panelInputs.current;
+        const { searchParams: params, mode, recordServed: served, listRecordActions: links } = panelInputs.current;
         const own = targetObjectName === objectDef.name;
         const shownObject = params.get(RECORD_DRAWER_OBJECT_PARAM);
         if (params.get(RECORD_DRAWER_PARAM) === recordId && (own ? !shownObject || shownObject === objectDef.name : shownObject === targetObjectName)) return;
-        if (own) {
-            handleOpenRowInPanel(recordId);
-            return;
-        }
-        if (mode !== 'drawer') return;
-        const next = new URLSearchParams(params);
-        next.set(RECORD_DRAWER_PARAM, recordId);
-        next.set(RECORD_DRAWER_OBJECT_PARAM, targetObjectName);
-        setParams(next);
-    }, [objectDef.name, handleOpenRowInPanel]);
+        if (mode !== 'drawer' || (own && !served)) return;
+        showInPanel(recordId, own ? null : targetObjectName, links.recordHref?.(targetObjectName, recordId));
+    }, [objectDef.name, showInPanel]);
     /**
      * The drawer's one `⤢` 「Open as full page」 at any level of the pane's
      * stack (objectstack#35854): closes the pane (which clears `?recordId=…`)

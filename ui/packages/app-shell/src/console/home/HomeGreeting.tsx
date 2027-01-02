@@ -57,6 +57,8 @@ export function homeWorkSummary(
   status: HomeInboxStatus,
   pendingApprovalsCount: number,
   tasks?: HomeWorkSummaryTasks,
+  /** Whether an approver waits for this person's answer (objectstack#47919); `null` while that is unread. */
+  answerAwaited: boolean | null = false,
 ): string | undefined {
   if (status !== 'ready') return undefined;
   if (tasks && tasks.status !== 'ready') return undefined;
@@ -89,6 +91,11 @@ export function homeWorkSummary(
           defaultValue: 'You have {{count}} open task(s), {{overdue}} overdue',
         })
       : t('home.summary.tasks', { count: taskCount, defaultValue: 'You have {{count}} open task(s)' });
+  }
+  // Only the line that says nothing waits needs the answer: the others name what does.
+  if (answerAwaited === null) return undefined;
+  if (answerAwaited) {
+    return t('home.summary.answerAwaited', { defaultValue: 'An approver is waiting for your answer' });
   }
   return t('home.summary.none', { defaultValue: 'Nothing is waiting for you today' });
 }
