@@ -58,6 +58,9 @@ describe('the release notes of a version', () => {
 
   it('drops a first heading that repeats the part\'s title, and no other heading', () => {
     expect(words(md('<!-- notes:developers en -->', '### For developers', 'A'))).toBe(`${DEVELOPERS}A`);
+    for (const title of ['### For developers ###', '##\tFor  Developers', '###\u00a0For developers']) {
+      expect(words(md('<!-- notes:developers en -->', title, 'A'))).toBe(`${DEVELOPERS}A`);
+    }
     expect(words(md('<!-- notes:developers en -->', '### Before you start', 'A'))).toBe(`${DEVELOPERS}Before you startA`);
   });
 
@@ -73,6 +76,7 @@ describe('the release notes of a version', () => {
     expect(words(md('<!-- notes:developers en -->', 'B', '<!-- notes:partners zh-Hans', '伙伴', '-->', '<!-- notes:developers zh-Latn', 'X', '-->')))
       .toBe(`${DEVELOPERS}B`);
     expect(html(md('<!-- notes:partners en', 'A', '-->'))).toBeEmptyDOMElement();
+    expect(words(md('Fixed two bugs.', '<!-- notes:internal do not publish yet -->'))).toBe('Fixed two bugs.');
   });
 
   it('draws nothing without a text', () => {
@@ -81,12 +85,12 @@ describe('the release notes of a version', () => {
 
   it.each([
     ['unknown part', md('<!-- notes:admins en -->', 'A'), 'A'],
-    ['unknown language', md('<!-- notes:developers english -->', 'A'), 'english A'],
+    ['unknown language', md('<!-- notes:developers english -->', 'A'), 'A'],
     ['never closed', md('<!-- notes:administrators en', 'A'), `${ADMINS}A`],
     ['an end mark inside the hidden text', md('<!-- notes:administrators en', 'draft --> approved', '', 'B', '-->'), `${ADMINS}draft --> approvedB`],
     ['empty', md('<!-- notes:administrators en -->', '<!-- notes:developers en -->', 'B'), `${DEVELOPERS}B`],
     ['twice', md('<!-- notes:developers en -->', 'A', '<!-- notes:developers en -->', 'B'), `${DEVELOPERS}AB`],
-  ])('a text that breaks the rules loses no word: %s', (_name, text, shown) => {
+  ])('a text that breaks the rules loses no open word: %s', (_name, text, shown) => {
     expect(words(text)).toBe(shown);
   });
 });

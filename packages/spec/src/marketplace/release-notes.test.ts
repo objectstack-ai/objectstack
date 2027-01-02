@@ -84,9 +84,15 @@ describe('readReleaseNotes', () => {
         { common: 'After', blocks: [], unplaced: 'zh-Latn\nA' }, ['error unknown-language:1']],
       ['a hidden comment that only looks like a marker', md('Text', '<!-- notes:todo ask Ann', '-->'),
         { common: 'Text', blocks: [], unplaced: 'Ann' }, ['error unknown-part:2']],
+      ['open text below a comment that only looks like a marker', md('Text', '<!-- notes:todo check', 'this later -->', 'Open one', '<!-- c -->', 'Open two'),
+        { common: 'Text\n\nOpen one\n<!-- c -->\nOpen two', blocks: [], unplaced: 'this later' }, ['error unknown-part:2', 'error early-end:3']],
+      ['open text right after the end of such a comment', md('<!-- notes:todo check', 'this --> more', 'Open'),
+        { common: 'more\nOpen', blocks: [], unplaced: 'this' }, ['error unclosed-block:1', 'error unknown-part:1', 'error early-end:2']],
+      ['a comment of one line that only looks like a marker', md('Fixed two bugs.', '<!-- notes:internal do not publish yet -->', 'Open'),
+        { common: 'Fixed two bugs.\n\nOpen', blocks: [], unplaced: 'not publish yet' }, ['error unknown-part:2']],
       ['an end mark alone on a line in a hidden text', md('<!-- notes:developers en', 'A', '-->', 'B', '-->'),
         { common: 'B\n-->', blocks: [{ part: 'developers', language: 'en', text: 'A' }] }, ['error early-end:3']],
-      ['unknown language', md('<!-- notes:developers english -->', 'A'), { common: 'english\nA', blocks: [] }, ['error unknown-language:1']],
+      ['unknown language', md('<!-- notes:developers english -->', 'A'), { common: 'A', blocks: [], unplaced: 'english' }, ['error unknown-language:1']],
       ['no language', md('<!-- notes:developers -->', 'A'), { common: 'A', blocks: [] }, ['error malformed-marker:1']],
       ['text on the marker line', md('<!-- notes:developers en --> A', 'B'),
         { common: '', blocks: [{ part: 'developers', language: 'en', text: 'A\nB' }] }, ['error malformed-marker:1']],
@@ -121,6 +127,11 @@ describe('readReleaseNotes', () => {
   it('takes an arrow and a closed comment after a hidden block for open text', () => {
     const after = md('After', 'a --> b', '<!-- one line -->', '<!-- two', 'lines -->');
     expect(readReleaseNotes(md('<!-- notes:administrators en', 'A', '-->', after))).toMatchObject({ common: after, problems: [] });
+  });
+
+  it('names both lines when an arrow ends a line below a hidden block', () => {
+    const { problems } = readReleaseNotes(md('<!-- notes:administrators en', 'A', '-->', '', 'Open', 'draft -->', 'approved'));
+    expect(problems).toMatchObject([{ code: 'early-end', line: 3, message: expect.stringContaining('Line 6 ends in "-->" too.') }]);
   });
 
   it('warns of a command in the administrators part only', () => {

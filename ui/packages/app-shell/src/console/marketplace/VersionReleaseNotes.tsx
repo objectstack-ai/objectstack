@@ -19,14 +19,18 @@ import { matchingLocales } from './usePackageL10n.js';
 /** The titles an author writes for readers that draw none: the page's own say the same. */
 const AUTHOR_TITLES = { administrators: 'for administrators', developers: 'for developers' } as const;
 
+const HEADING_MARKS = ['#', '##', '###', '####', '#####', '######'];
+
 /** `text` without a first heading that only repeats the part's title. Any other heading is the author's text. */
 function withoutTitle(text: string, titles: readonly string[]): string {
   const end = text.indexOf('\n');
   const first = (end === -1 ? text : text.slice(0, end)).trim();
-  const words = first.indexOf(' ');
-  if (!['#', '##', '###', '####', '#####', '######'].includes(first.slice(0, words))) return text;
-  const heading = first.slice(words).trim().toLowerCase();
-  return titles.some((title) => title.toLowerCase() === heading) ? text.slice(first.length).trim() : text;
+  const [marks, ...words] = first.split(/\s+/);
+  if (!HEADING_MARKS.includes(marks)) return text;
+  // `### Title ###`: Markdown draws no closing marks.
+  if (/^#+$/.test(words[words.length - 1] ?? '')) words.pop();
+  const heading = words.join(' ').toLowerCase();
+  return titles.some((title) => title.split(/\s+/).join(' ').toLowerCase() === heading) ? text.slice(first.length).trim() : text;
 }
 
 function PartOfNotes({ blocks }: { blocks: ReleaseNotesBlock[] }) {

@@ -29,8 +29,8 @@
  * The reader never throws and never drops a word: a text that breaks the rules
  * still reaches a console from a publisher who sent it another way. Open text
  * it cannot place goes to `common`, hidden text to `unplaced`, and every broken
- * rule is in `problems` for a publisher's own checks. The one reader for the CLI, the
- * Console and a package's release script: ⛔ no second parser beside it.
+ * rule is in `problems` for a publisher's own checks. The one reader for the
+ * CLI, the Console and a package's release script: ⛔ no second parser beside it.
  */
 
 import { PackageLocaleSchema } from './package.zod';
@@ -72,10 +72,10 @@ export interface ReleaseNotes {
   /** The parts as written, in the order written. */
   blocks: ReleaseNotesBlock[];
   /**
-   * The text of hidden blocks whose part or language this release does not
-   * know. ⛔ A page never draws it: the author hid it from every reader that
-   * cannot place it, and a part or a language that a later release adds is
-   * such a text here.
+   * The words inside a marker's comment that this release cannot place: the
+   * part or the language is unknown or missing. ⛔ A page never draws them: the
+   * author hid them, and a part or a language that a later release adds is such
+   * a text here.
    */
   unplaced: string;
   problems: ReleaseNotesProblem[];
@@ -115,10 +115,10 @@ function fencedRegions(lines: readonly string[]): Map<number, number> {
   return regions;
 }
 
-/** Whether a line ends in an end mark while no comment is open. An arrow inside an open text is the author's. */
-function hasStrayEnd(lines: readonly string[]): boolean {
+/** The first line that ends in an end mark while no comment is open, or -1. An arrow inside an open text is the author's. */
+function strayEnd(lines: readonly string[]): number {
   let open = false;
-  return lines.some((raw) => {
+  return lines.findIndex((raw) => {
     const line = raw.trimEnd();
     for (let at = 0; ;) {
       const next = line.indexOf(open ? END_MARK : '<!--', at);
@@ -146,14 +146,21 @@ function closeHidden(body: string[], first: number, report: Report): { inside: s
   const after = close === -1 ? [] : body.slice(close + 1);
   // An end mark below the close that no comment opened is the author's own: the text was closed too early.
   const early = inside.findIndex((line) => line.includes(END_MARK));
-  const ends = early !== -1 ? early : hasStrayEnd(after) ? close : -1;
-  if (ends !== -1) {
-    report({ code: 'early-end', line: first + ends, message: `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it. For an arrow, write "→". For code that holds "${END_MARK}", leave this part open: close the comment on its marker line.` });
+  const stray = early !== -1 ? -1 : strayEnd(after);
+  if (early !== -1 || stray !== -1) {
+    const second = stray === -1 ? '' : ` Line ${first + close + stray + 2} ends in "${END_MARK}" too.`;
+    report({ code: 'early-end', line: first + (early !== -1 ? early : close), message: `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it.${second} For an arrow, write "→". For code that holds "${END_MARK}", leave this part open: close the comment on its marker line.` });
   }
   if (close === -1) {
     report({ code: 'unclosed-block', line: first - 1, message: `This hidden text is never closed. Write "${END_MARK}" on a line of its own after it.` });
   }
   return { inside, after };
+}
+
+/** What stands before and after the first end mark. */
+function splitAtEnd(text: string): [string, string] {
+  const end = text.indexOf(END_MARK);
+  return end === -1 ? [text, ''] : [text.slice(0, end), text.slice(end + END_MARK.length)];
 }
 
 /** Steps with a command belong to the developers. A warning: the text is the author's. */
@@ -236,16 +243,22 @@ export function readReleaseNotes(text: string): ReleaseNotes {
       } else {
         blocks.set(key, { part: word, language, text: content });
       }
-    } else {
-      (hidden ? unplaced : common).push(content);
     }
-    common.push(after.join('\n'));
+    if (knownPart && knownLanguage) {
+      common.push(after.join('\n'));
+    } else {
+      // It is no part, so its comment ends where every Markdown reader ends it: at the first end mark.
+      const words = [knownPart ? language : '', ...more].filter(Boolean).join(' ');
+      const [comment, open] = hidden ? splitAtEnd(block.join('\n')) : ['', [rest.slice(closed + END_MARK.length), ...block].join('\n')];
+      unplaced.push([words, comment].join('\n').trim());
+      common.push(open);
+    }
   });
   problems.sort((a, b) => a.line - b.line);
   return {
     common: common.map((piece) => piece.trim()).filter(Boolean).join('\n\n'),
     blocks: [...blocks.values()],
-    unplaced: unplaced.join('\n\n'),
+    unplaced: unplaced.filter(Boolean).join('\n\n'),
     problems,
   };
 }
