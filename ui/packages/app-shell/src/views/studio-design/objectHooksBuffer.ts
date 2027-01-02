@@ -400,8 +400,9 @@ export function useObjectHooksBuffer({
   }, [client, packageId, objectName, key, nonce, refresh, recordHookRead, recordHookPublished, live]);
 
   // Load the selected hook into the buffer: on a selection change and when the
-  // list changes, except over an unsent edit of that same hook.
-  React.useEffect(() => {
+  // list changes, except over an unsent edit of that same hook. In the commit
+  // that brings the list: a key pressed after it is typed into what it installs.
+  React.useLayoutEffect(() => {
     if (selected !== null && bufferRef.current.hook === selected && bufferRef.current.dirty) return;
     // objectstack#29148 — no buffer over a draft the server refused to read.
     const hook = selected !== null && refusedHooks.has(selected) ? null : (hooks.find((h) => h.name === selected) ?? null);
