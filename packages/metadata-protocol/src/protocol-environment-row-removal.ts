@@ -238,7 +238,9 @@ export async function closedEnvironmentRowRemedy(
  * and the read naming no package serves that row from now on: that an older
  * customization shows again, and how to remove it. Asked AFTER the removal, of
  * the read itself, so a row no read serves (two packages ship the name) is
- * never said to show.
+ * never said to show. Nor is a row that read declines and a hydrated registry
+ * copy still shows (`datasource`, `position`). `shipped`: whether an artifact
+ * of the item remains beneath; without one, that row is no customization.
  *
  * How it is removed is what the delete naming no package answers now. Closed
  * ({@link packagelessDeleteClose}): that refusal's own sentence, which names
@@ -254,15 +256,17 @@ export async function closedEnvironmentRowRemedy(
 export async function olderCustomizationShownAgain(
     host: Pick<ProtocolHost, 'packagelessOverlayWriteRefusal' | 'readMetaItemFace'>,
     address: CustomizationAddress,
+    shipped: boolean,
 ): Promise<string> {
+    const older = shipped ? 'an older customization' : 'an older version of the item';
     try {
         if (!await readServesPackageLessRow(host, { ...address, state: 'active' }, undefined)) return '';
         const closed = await packagelessDeleteClose(host, address);
-        return ` That row is an older customization, and it is in effect again. To remove it too: ${closed !== null
+        return ` That row is ${older}, and it is in effect again. To remove it too: ${closed !== null
             ? closed.message
             : 'send this delete once more, naming no package.'}`;
     } catch {
-        return ' Whether that older customization is in effect again could not be read; open the item to see.';
+        return ` That row is ${older}; whether it is in effect again could not be read, so open the item to see.`;
     }
 }
 

@@ -418,16 +418,23 @@ describe('[#44202] an older customization shows again after the delete: the rece
     const p = await cell({ types, environmentId: 'env_qa', crm: 'writable' });
     for (const type of types) await p.lay(type, CRM, 'in use');
     await p.protocol.loadMetaFromDb();
+    const said: string[] = [];
+    const silent: string[] = [];
     for (const type of types) {
       const answer = await p.del(type);
-      const said = answer.message.includes('older customization');
-      if (answer.reset === true && (await p.rows(type)).includes(null)) {
-        expect(said, `${type}: ${answer.message}`).toBe(await p.read(type) === ENV_LABEL);
-      } else expect(said, `${type}: ${answer.message}`).toBe(false);
-      if (!said) continue;
+      if (answer.reset !== true) { expect(answer.message, type).not.toContain('in effect again'); continue; }
+      expect(await p.rows(type), type).toEqual([null]);
+      const shows = await p.read(type) === ENV_LABEL;
+      if (!answer.message.includes('in effect again')) { if (shows) silent.push(type); continue; }
+      expect(shows, type).toBe(true);
+      said.push(type);
+      expect(answer.message, type).toContain(type === 'object' ? 'That row is an older version of the item, and' : 'That row is an older customization, and');
       expect(await p.del(type), type).toMatchObject({ success: true, reset: true });
       expect(await p.rows(type), type).toEqual([]);
     }
+    expect(said.sort()).toEqual(['object', 'permission']);
+    // The read declines these two types' row, and a hydrated copy still shows: the receipt names the row, and says no more.
+    expect(silent.sort()).toEqual(['datasource', 'position']);
   }, 60_000);
 
   it('a read that fails after the removal: the delete still succeeds, and the receipt says that what shows was not read', async () => {
@@ -439,7 +446,7 @@ describe('[#44202] an older customization shows again after the delete: the rece
     };
     const answer = await p.del('dashboard');
     expect(answer).toMatchObject({ success: true, reset: true });
-    expect(answer.message).toContain('could not be read; open the item to see.');
+    expect(answer.message).toContain('whether it is in effect again could not be read, so open the item to see.');
     expect(answer.message).not.toContain('disk I/O');
   }, 60_000);
 });

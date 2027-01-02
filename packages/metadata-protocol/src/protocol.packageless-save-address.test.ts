@@ -1456,7 +1456,9 @@ describe('[#23291] the read naming no package serves the row the save naming non
         //    read and of the next package-less save alike.
         const receipt = await protocol.deleteMetaItem({ type: 'app', name });
         expect(receipt.message).toBe(
-            `Deleted app '${name}' (package=${WRITABLE}), and it still exists: its package-less row remains. [seq=${receipt.seq}]`,
+            `Deleted app '${name}' (package=${WRITABLE}), and it still exists: its package-less row remains. `
+            // [#44202] …and what shows now, with the delete that removes it, sent below.
+            + `That row is an older version of the item, and it is in effect again. To remove it too: send this delete once more, naming no package. [seq=${receipt.seq}]`,
         );
         expect(rows('app', name).map((r) => r.package_id ?? null)).toEqual([null]);
         expect((await protocol.getMetaItem({ type: 'app', name })).item.label).toBe('unbound');

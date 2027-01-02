@@ -1383,7 +1383,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 const deletedPackage = packageId !== null ? ` (package=${packageId})` : '';
                 // [#44202] The package-less row left beside it may be what shows now.
                 const shownAgain = targetState === 'active' && unboundRemains
-                    ? await olderCustomizationShownAgain(host, { type: singularTypeForRepo, name: request.name, ...memberOption(member) })
+                    ? await olderCustomizationShownAgain(host, { type: singularTypeForRepo, name: request.name, ...memberOption(member) }, shippedUnderAddress)
                     : '';
                 return {
                     success: true,
