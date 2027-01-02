@@ -92,11 +92,21 @@
  *    searchable column is a fix: that would publish the very value the
  *    withhold protects.
  *
+ * 5. LINKED RECORDS, on EVERY surface (`searchable-field-by-record-id`,
+ *    WARNING): a `lookup`, `master_detail`, `user` or `tree` entry the runtime
+ *    admits is scanned, over the one thing the column stores: the related
+ *    record's id. An author who lists it means the related record's NAME, types
+ *    that name, and gets an empty list that reads as "no such record". Nothing
+ *    is refused and the scan can match an id, so it is a warning and never
+ *    gates. It is the search twin of `sort-field-by-record-id`, and like it
+ *    judges the columns the platform injects (`owner_id`) too. An entry another
+ *    check already reports is not reported twice.
+ *
  * The OBJECT's own `searchableFields` stays existence-only OTHERWISE, and the
  * dividing line is STORAGE, not search quality: the runtime's declared branch
  * filters by existence and scannability, never by type taste, so a lookup or
  * json column declared THERE is admitted to the resolved set: neither a 400
- * nor a finding. What it then contributes is the `$search` expansion's call
+ * nor an error. What it then contributes is the `$search` expansion's call
  * (`expandSearchToFilter`, `@objectstack/objectql`). A single-valued lookup
  * becomes an `$icontains` over the stored foreign key (a `multiple: true` one,
  * a `$contains` membership match) — narrow, rarely useful, but a scan that
@@ -104,7 +114,7 @@
  * text-operator door's `door-refusal` verdict (`textOperatorDoorVerdict`,
  * `@objectstack/spec/data`), json among them — is admitted but contributes NO
  * clause, and a set made only of such columns answers no rows, never an
- * error. Flagging either would reject metadata the runtime accepts — the
+ * error. REFUSING either would reject metadata the runtime accepts — the
  * false finding that makes authors stop trusting the linter (ADR-0072 D1).
  * A virtual entry is the
  * opposite case: no column exists on any driver, so admitting it is the
@@ -158,23 +168,26 @@ import {
   SEARCH_FLAG_EXCLUDED_TYPES,
   type SearchFieldMeta,
 } from '@objectstack/spec/data';
-import { objectsAsServed, recordsOf, suggestName } from './object-graph.js';
+import { objectsAsServed, recordsOf, RELATIONSHIP_FIELD_TYPES, suggestName } from './object-graph.js';
 import type { UserTextParams } from './finding-user-text.js';
 import {
   SYSTEM_FIELDS,
   indexUnprovisionedAnchors,
+  injectedColumnDefsFor,
   unprovisionedAnchorFix,
   unprovisionedAnchorVerdict,
+  unprovisionedInjectedColumnsFor,
 } from './system-fields.js';
 
 export const SEARCHABLE_FIELD_UNKNOWN = 'searchable-field-unknown';
 export const SEARCHABLE_FIELD_UNSEARCHABLE = 'searchable-field-unsearchable';
 export const SEARCHABLE_FIELD_UNPROVISIONED = 'searchable-field-unprovisioned';
+export const SEARCHABLE_FIELD_BY_RECORD_ID = 'searchable-field-by-record-id';
 
 export type SearchableFieldSeverity = 'error' | 'warning';
 
 export interface SearchableFieldFinding {
-  /** Always `error` — a stale entry narrows, widens or refuses the search (see module note). */
+  /** `error` where the entry narrows, widens or refuses the search; `warning` where it is scanned and misleads (see module note). */
   severity: SearchableFieldSeverity;
   /** Diagnostic rule id. */
   rule: string;
@@ -189,7 +202,8 @@ export interface SearchableFieldFinding {
   /**
    * The names this finding's user sentence interpolates
    * (`validate-searchable-fields.user-text.ts`): set on
-   * `searchable-field-unprovisioned`, the advisory the publish door returns.
+   * `searchable-field-unprovisioned` and `searchable-field-by-record-id`, the
+   * advisories the publish door returns.
    * The errors carry none.
    */
   userTextParams?: UserTextParams;
@@ -257,6 +271,14 @@ export interface ObjectSearchTarget {
   /** `nameField` / `displayNameField` — ordering only, passed for parity. */
   displayField?: string;
   /**
+   * The fields that store the id of ANOTHER record (`RELATIONSHIP_FIELD_TYPES`),
+   * each with its type and the name a user sentence shows for it: the authored
+   * ones, and the stored columns the registry injects on this object
+   * (`owner_id`), which carry no label and show their API name. Optional: a caller that built
+   * its own target without it is asked nothing about linked records.
+   */
+  linkedFields?: ReadonlyMap<string, { type: string; shownName: string }>;
+  /**
    * The name a USER sentence shows for the object
    * (`validate-searchable-fields.user-text.ts`): its stored `label` when that
    * is a non-blank string, else its API name ({@link userTextName}). Only
@@ -287,6 +309,7 @@ function declaredFieldTarget(obj: AnyRec, name: string): ObjectSearchTarget | nu
   if (!fields || typeof fields !== 'object') return null;
   const names = new Set<string>();
   const metas: Record<string, SearchFieldMeta> = {};
+  const linkedFields = new Map<string, { type: string; shownName: string }>();
   for (const f of recordsOf(fields)) {
     const n = strName(f.name);
     if (!n) continue;
@@ -299,8 +322,20 @@ function declaredFieldTarget(obj: AnyRec, name: string): ObjectSearchTarget | nu
       // record 6573569376), so a narrowing naming it is accepted there.
       searchable: f.searchable === true,
     };
+    if (typeof f.type === 'string' && RELATIONSHIP_FIELD_TYPES.has(f.type)) {
+      linkedFields.set(n, { type: f.type, shownName: userTextName(f, n) });
+    }
   }
   if (names.size === 0) return null;
+  // An injected column with no storage behind it stores no id either: that is
+  // `searchable-field-unprovisioned`'s fact, not a linked record.
+  const unstored = unprovisionedInjectedColumnsFor(obj);
+  for (const [n, def] of injectedColumnDefsFor(obj)) {
+    const type = def.type;
+    if (!names.has(n) && !unstored.has(n) && typeof type === 'string' && RELATIONSHIP_FIELD_TYPES.has(type)) {
+      linkedFields.set(n, { type, shownName: n });
+    }
+  }
   const searchableFields = Array.isArray(obj.searchableFields)
     ? obj.searchableFields.filter((e): e is string => typeof e === 'string')
     : undefined;
@@ -309,6 +344,7 @@ function declaredFieldTarget(obj: AnyRec, name: string): ObjectSearchTarget | nu
     fields: metas,
     searchableFields,
     displayField: strName(obj.nameField) ?? strName(obj.displayNameField),
+    linkedFields,
     shownName: userTextName(obj, name),
   };
 }
@@ -390,7 +426,7 @@ export function indexObjectSearchTargets(
  *
  * - The type, `hidden` and `searchable` meta are the field's definition, so a
  *   field two packages tie on keeps its name (read off the served objects,
- *   ties kept) and gets a stub meta (`{}`),
+ *   ties kept), is no linked field, and gets a stub meta (`{}`),
  *   the way `resolveAllowedSet` stubs a system column: existence holds, the
  *   virtual and credential checks have no type to read, and the auto-default
  *   admissibility pass reads an unreadable type as unresolvable, not wrong.
@@ -413,6 +449,7 @@ export function indexServedSearchTargets(
     const target = out.get(name);
     if (!target) continue;
     for (const key of tiedKeys) target.fields[key] = {};
+    target.linkedFields = new Map([...(target.linkedFields ?? [])].filter(([key]) => !tiedKeys.has(key)));
   }
   for (const [name, target] of indexObjectSearchTargets(stack)) {
     if (target === null) out.set(name, null);
@@ -579,7 +616,29 @@ export function checkSearchableFieldList(
     }
 
     // ── Runtime admissibility (#4830) — view-level narrowings only ──
-    if (!resolution || resolution.allowed.has(name)) continue;
+    if (!resolution || resolution.allowed.has(name)) {
+      // ── Linked records — EVERY surface: an entry the runtime scans, over the
+      // related record's stored id (module note, check 5).
+      const linked = target.linkedFields?.get(name);
+      if (linked) {
+        findings.push({
+          severity: 'warning',
+          rule: SEARCHABLE_FIELD_BY_RECORD_ID,
+          where,
+          path: `${path}[${i}]`,
+          userTextParams: { object: target.shownName, field: linked.shownName },
+          message:
+            `${subject} entry "${name}" is a \`${linked.type}\` field of object "${objectName}", so 'search' ` +
+            `matches only the record id it stores, never the related record's name`,
+          // How to keep the copy current, and the filter that reaches the name
+          // today, are the id's `os explain` entry.
+          hint:
+            `Copy the related name onto a stored text field of "${objectName}" and list that field ` +
+            `instead of "${name}"`,
+        });
+      }
+      continue;
+    }
     // ③ System column outside the allowed set: its runtime metadata is
     // registry-owned and invisible here — skip rather than risk the false
     // positive (module note).
@@ -596,8 +655,13 @@ export function checkSearchableFieldList(
           `${subject} entry "${name}" is outside the declared searchableFields ` +
           `(${declaredRoster(resolution.declaredList)}), so list search answers 400 INVALID_FIELD`,
         // [#22161] One remedy line; that a view narrows the object's set and
-        // never widens it (ADR-0061) is the id's `os explain` entry.
-        hint: `Add "${name}" to ${objectName}.searchableFields, or drop it from this view`,
+        // never widens it (ADR-0061) is the id's `os explain` entry. Adding a
+        // linked record's field to the object's set is no remedy: search would
+        // match its stored id, which `searchable-field-by-record-id` warns of.
+        hint: target.linkedFields?.has(name)
+          ? `Drop "${name}" from this view; to search by the related record's name, copy it onto a stored ` +
+            `text field and add that to ${objectName}.searchableFields`
+          : `Add "${name}" to ${objectName}.searchableFields, or drop it from this view`,
       });
       continue;
     }
