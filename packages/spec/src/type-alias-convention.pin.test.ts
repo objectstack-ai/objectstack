@@ -3180,8 +3180,10 @@ describe('ADR-0122 type-alias convention', () => {
     // (Iso_data_relatedListRecordLink__RelatedListRecordLinkSchema). +1 added.
     // 939 -> 940 is #46294: what the field of a sharing rule's recipient names,
     // `SharingRuleExpandAs`, an enum of two words. +1 added.
-    // 940 -> 942 is #47724: the reasons a reassign step moved nothing
+    // 940 -> 941 is #47724: the reasons a reassign step moved nothing
     // (Iso_automation_approvalReassign__ApprovalReassignSkipReason). +1 added.
+    // 941 -> 942 is #48488: `SignUpOfferApplicationSchema`, the application a
+    // sign-up offer may name; two optional strings and a heading, no default.
     expect(pins).toHaveLength(942);
 
     // The count is stated in PROSE twice as well — this case's title and the
