@@ -248,6 +248,34 @@ const actionCopy = (key: 'confirmText' | 'successMessage' | 'description' | 'out
 const actionParamHelpText = () => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals('helpText', { localeMap: true })), 'helpText', { localeMap: true });
 
 /**
+ * Per-option visibility predicate (CEL) — the option is offered only when
+ * this evaluates TRUE. Omit = always available (#5016).
+ *
+ * Same key, same engine and same binding environment as
+ * `SelectOptionSchema.visibleWhen` one layer down, so one vocabulary covers
+ * both surfaces: it expresses dependent options (`record.country == 'cn'`)
+ * AND role/context gating (`'admin' in current_user.positions`). In a
+ * dialog `record` is what is entered in the dialog and nothing else, as it
+ * is for the param's own `visibleWhen` in `ActionParamSchema`, so a param can gate its
+ * options on a SIBLING param the user has already filled. The record the
+ * action runs on is not bound: to read one of its fields, declare a param
+ * that takes it over (`defaultFromRow`).
+ *
+ * ⚠️ Client-side hiding is UX, not authorization. `enforceActionParams`
+ * validates the submitted value against this param's option VALUES
+ * (ADR-0104 D2) — it does not evaluate per-option `visibleWhen` — so an
+ * option gated for access-control reasons must also be refused by the
+ * action's own body or a permission check. Hiding it in the dropdown is
+ * bypassable.
+ *
+ * A declaration of its own, so the expression ledger can tell this slot from the
+ * param's `visibleWhen`: it keys a slot by its top-level declaration and name.
+ */
+const actionParamOptionCondition = () => ({
+  visibleWhen: EvaluatedExpressionInputSchema.optional().describe("Per-option visibility predicate (CEL) — option is offered only when TRUE (else omitted). Same env as the field-level per-option visibleWhen (record + current_user). e.g. P`record.tier == 'gold'`"),
+});
+
+/**
  * Action Parameter Schema
  *
  * Defines inputs required before executing an action.
@@ -461,28 +489,7 @@ export const ActionParamSchema = lazySchema(() => strictObject(
   }, {
     label: I18nLabelSchema,
     value: z.string(),
-    /**
-     * Per-option visibility predicate (CEL) — the option is offered only when
-     * this evaluates TRUE. Omit = always available (#5016).
-     *
-     * Same key, same engine and same binding environment as
-     * `SelectOptionSchema.visibleWhen` one layer down, so one vocabulary covers
-     * both surfaces: it expresses dependent options (`record.country == 'cn'`)
-     * AND role/context gating (`'admin' in current_user.positions`). In a
-     * dialog `record` is what is entered in the dialog and nothing else, as it
-     * is for the param's own `visibleWhen` below, so a param can gate its
-     * options on a SIBLING param the user has already filled. The record the
-     * action runs on is not bound: to read one of its fields, declare a param
-     * that takes it over (`defaultFromRow`).
-     *
-     * ⚠️ Client-side hiding is UX, not authorization. `enforceActionParams`
-     * validates the submitted value against this param's option VALUES
-     * (ADR-0104 D2) — it does not evaluate per-option `visibleWhen` — so an
-     * option gated for access-control reasons must also be refused by the
-     * action's own body or a permission check. Hiding it in the dropdown is
-     * bypassable.
-     */
-    visibleWhen: EvaluatedExpressionInputSchema.optional().describe("Per-option visibility predicate (CEL) — option is offered only when TRUE (else omitted). Same env as the field-level per-option visibleWhen (record + current_user). e.g. P`record.tier == 'gold'`"),
+    ...actionParamOptionCondition(),
   })).optional().meta({ title: 'Options' }),
   /** Placeholder override. */
   placeholder: z.string().optional().meta({ title: 'Placeholder' }),

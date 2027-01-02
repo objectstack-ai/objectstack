@@ -261,9 +261,7 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
   ['security/sharing.zod.ts:CriteriaSharingRuleSchema.condition', () => slot(CriteriaSharingRuleSchema, 'condition')],
   ['kernel/plugin-security-advanced.zod.ts:PluginPermissionSchema.condition', () => slot(PluginPermissionSchema, 'filter', 'condition')],
   ['kernel/plugin-versioning.zod.ts:MultiVersionSupportSchema.condition', () => slot(element(MultiVersionSupportSchema, 'routing'), 'condition')],
-  // The ledger keys a slot by its schema and its name, so the option's and the
-  // param's own `visibleWhen` share one ledger key and are two positions here.
-  ['ui/action.zod.ts:ActionParamSchema.options.visibleWhen', () => slot(element(ActionParamSchema, 'options'), 'visibleWhen')],
+  ['ui/action.zod.ts:actionParamOptionCondition.visibleWhen', () => slot(element(ActionParamSchema, 'options'), 'visibleWhen')],
   ['ui/action.zod.ts:ActionParamSchema.visibleWhen', () => slot(ActionParamSchema, 'visibleWhen')],
   ['ui/action.zod.ts:ActionParamSchema.requiredWhen', () => slot(ActionParamSchema, 'requiredWhen')],
   ['ui/action.zod.ts:ActionParamSchema.visible', () => slot(ActionParamSchema, 'visible')],

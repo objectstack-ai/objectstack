@@ -154,8 +154,8 @@ describe('ActionParamSchema', () => {
       expect(param.visibleWhen).toEqual({ dialect: 'cel', source: "record.reason == 'duplicate'" });
       expect(param.requiredWhen).toEqual({ dialect: 'cel', source: "record.reason == 'duplicate'" });
       // The rival spellings of the capability gate still name it.
-      expect(unknownKeyIssue({ name: 'p', type: 'text', visibleOn: 'features.x == true' })!.message)
-        .toContain('`visibleOn` → `visible`');
+      expect(unknownKeyIssue({ name: 'p', type: 'text', visibility: 'features.x == true' })!.message)
+        .toContain('`visibility` → `visible`');
     });
 
     it('lowers `requiresFeature` into `visible` and leaves `visibleWhen` as written (#47671)', () => {
