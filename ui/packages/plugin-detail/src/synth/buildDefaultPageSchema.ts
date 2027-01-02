@@ -1245,9 +1245,27 @@ function synthTabs(
       tablesOfSlot.set(slot, lists);
     }
   }
+  // objectstack#48062 — a table a group places is that group's whole content,
+  // so the group's `visibleWhen` gates the table: the node carries it, and the
+  // renderer hides the node when the predicate is FALSE or faults. Only the
+  // placed table is gated; the list's own tab (`keepsTab`) is not the group.
+  const tableGroups = (def?.fieldGroups ?? []) as Array<{ key?: string; relatedList?: unknown; visibleWhen?: unknown }>;
+  const placedTable = (rel: (typeof related)[number], group: (typeof tableGroups)[number] | undefined) => {
+    const node = relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE);
+    return group?.visibleWhen == null ? node : { ...node, visibleWhen: group.visibleWhen };
+  };
   const bodies = related
     .filter((rel) => isBody(rel) && !inFieldTab.has(rel))
-    .map((rel) => relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE));
+    .map((rel) =>
+      placedTable(
+        rel,
+        tableGroups.find(
+          (group) =>
+            typeof group?.relatedList === 'string' &&
+            relatedListEntryNames(group.relatedList, { childObject: rel.objectName, referenceField: rel.relationshipField }),
+        ),
+      ),
+    );
   // objectstack#35889 (item 4) — a body table a field group of this object
   // MAKES one (`keepsTab`, set by the host for a list a group names) keeps
   // its tab too, with its count: the group adds it to the overview, it does
@@ -1294,7 +1312,8 @@ function synthTabs(
         continue;
       }
       closeRun();
-      for (const rel of tablesOfSlot.get(slot) ?? []) children.push(relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE));
+      const placing = tableGroups.find((group) => group?.key === slot.group);
+      for (const rel of tablesOfSlot.get(slot) ?? []) children.push(placedTable(rel, placing));
     }
     closeRun();
     if (children.length === 0) continue;

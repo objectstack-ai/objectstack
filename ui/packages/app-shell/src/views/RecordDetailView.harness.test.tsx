@@ -3666,6 +3666,30 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
+  it("a group's `visibleWhen` hides the child table it places, in view and in the edit state; the record still saves (objectstack#48062)", async () => {
+    const ruled = objectsWith().map((o) =>
+      o.name === PARENT
+        ? { ...o, fieldGroups: (o as { fieldGroups: Array<{ key: string }> }).fieldGroups.map((g) => (g.key === 'lines' ? { ...g, visibleWhen: "record.status == 'sent'" } : g)) }
+        : o,
+    ) as unknown as ReturnType<typeof objectsWith>;
+    const details = (c: HTMLElement) => c.querySelector('[data-record-column="details"]')?.textContent ?? '';
+
+    const view = renderPage(ruled);
+    await waitFor(() => expect(details(view.container)).toContain('Call'), { timeout: 5000 });
+    expect(details(view.container)).not.toContain('Anvil');
+    fireEvent.click(headerButton('Edit')!);
+    await waitFor(() => expect(editor(view.container, 'showcase_task.quote')).not.toBeNull(), { timeout: 5000 });
+    expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+    cleanup();
+
+    // CONTROL: the same page where the rule holds draws the table.
+    const shown = renderPage(ruled, { record: { status: 'sent' } });
+    await waitFor(() => expect(details(shown.container)).toContain('Anvil'), { timeout: 5000 });
+  });
+
   it('item 5: a child without bulk keeps its table read-only in the edit state, with the notice', async () => {
     const view = renderPage(objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }));
     await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
