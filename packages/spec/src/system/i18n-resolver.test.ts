@@ -6265,6 +6265,46 @@ describe('translateDataset', () => {
     });
   });
 
+  it('leaves out a member description over the limit, so the dataset still parses in that language', () => {
+    const described = DatasetSchema.parse({
+      name: 'duty_pulse',
+      label: 'Duty pulse',
+      object: 'duly_duty',
+      dimensions: [{ name: 'owner', field: 'owner_id', label: 'Owner', description: 'Who holds the duty' }],
+      measures: [{ name: 'untouched_14d', aggregate: 'count', label: 'Untouched', description: 'Open duties' }],
+    }) as any;
+    const withTexts = (owner: string, untouched: string): TranslationBundle => ({
+      'es-ES': {
+        datasets: {
+          duty_pulse: {
+            dimensions: { owner: { label: 'Responsable', description: owner } },
+            measures: { untouched_14d: { description: untouched } },
+          },
+        },
+      },
+    });
+    const served = (bundleOf: TranslationBundle, opts: object = {}) =>
+      translateMetadataDocument('dataset', described, bundleOf, { locale: 'es-ES', ...opts }) as any;
+
+    const long = served(withTexts('x'.repeat(501), 'y'.repeat(501)));
+    expect(long.dimensions[0]).toMatchObject({ label: 'Responsable', description: 'Who holds the duty' });
+    expect(long.measures[0]).toBe(described.measures[0]);
+    expect(DatasetSchema.safeParse(long).success).toBe(true);
+
+    // At the limit the translation is served, and the schema takes it.
+    const atLimit = served(withTexts('x'.repeat(500), 'Tareas abiertas'));
+    expect(atLimit.dimensions[0].description).toBe('x'.repeat(500));
+    expect(atLimit.measures[0].description).toBe('Tareas abiertas');
+    expect(DatasetSchema.safeParse(atLimit).success).toBe(true);
+
+    // The next locale of the chain answers, as where the entry is missing.
+    const chained = served({
+      ...withTexts('x'.repeat(501), 'Tareas abiertas'),
+      'pt-BR': { datasets: { duty_pulse: { dimensions: { owner: { description: 'Quem tem a tarefa' } } } } },
+    }, { fallbackChain: ['pt-BR'] });
+    expect(chained.dimensions[0].description).toBe('Quem tem a tarefa');
+  });
+
   it('returns the document unchanged with no bundle and with no name', () => {
     const doc = dataset();
     expect(translateMetadataDocument('dataset', doc, undefined, { locale: 'zh-CN' })).toBe(doc);
