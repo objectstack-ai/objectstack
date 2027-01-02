@@ -400,7 +400,7 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',
     enforcement: 'console (objectui) ActionParamDialog → paramToField → SelectField / MultiSelectField / RadioField / CheckboxesField → useCascadingOptions → resolveCascadingOptions (core/evaluator/optionRules.ts) → evalFieldPredicate → @objectstack/formula celEngine (interpret), evaluated per OPTION against the live param bag + current_user; a value no longer offered is dropped from the param. UI gating only — `enforceActionParams` (ADR-0104 D2) validates the submitted value against the declared option VALUES and does not evaluate this predicate, so access-control gating must also be enforced by the action body / permissions',
     covers: ['ui/action.zod.ts:ActionParamSchema.visibleWhen'],
-    note: 'A slot is keyed by its schema and its name, so this cover also stands for the param\'s OWN `visibleWhen` (#47671), a second position with another evaluator and a server half: the next row states it.',
+    note: 'A slot is keyed by its schema and its name, so this cover also stands for the param\'s OWN `visibleWhen`, a second position with another evaluator and a server half: the next row states it.',
   },
   {
     id: 'cel-action-param-condition',

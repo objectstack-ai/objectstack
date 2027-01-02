@@ -3302,8 +3302,17 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الترحيل",
         helpText: "يرسل قيمة السجل كما هي: تُعرض للقراءة فقط ولا تُحرَّر وتُرسل دائمًا. يتطلب «القيمة الافتراضية من الصف»."
       },
+      "params.visibleWhen": {
+        label: "مرئي عندما",
+        helpText: "يُطلب هذا الإدخال فقط ما دام الشرط متحققًا على ما أُدخل في مربع الحوار، مثل record.reason == 'duplicate'. عند إخفائه لا يكون مطلوبًا ولا تُرسل قيمته."
+      },
+      "params.requiredWhen": {
+        label: "مطلوب عندما",
+        helpText: "تُطلب قيمة ما دام الشرط متحققًا على ما أُدخل في مربع الحوار، مثل record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "مرئي عندما"
+        label: "من يراه",
+        helpText: "يُعرض هذا الإدخال فقط عندما يتحقق الشرط للشخص أو للصفحة، مثل 'admin' in current_user.positions. لا يمكنه قراءة الإدخالات الأخرى."
       },
       "params.requiresFeature": {
         label: "يتطلب الميزة",

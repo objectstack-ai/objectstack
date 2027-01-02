@@ -3302,8 +3302,17 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "沿用行值",
         helpText: "原样发送记录中的值：只读显示、不可编辑、始终发送。需要同时开启“默认取自当前行”。"
       },
+      "params.visibleWhen": {
+        label: "可见条件",
+        helpText: "仅当弹窗中已填的内容满足条件时才询问此输入项，例如 record.reason == 'duplicate'。隐藏时不必填，其值也不会发送。"
+      },
+      "params.requiredWhen": {
+        label: "必填条件",
+        helpText: "当弹窗中已填的内容满足条件时，此输入项必须有值，例如 record.reason == 'duplicate'。"
+      },
       "params.visible": {
-        label: "可见条件"
+        label: "谁能看到",
+        helpText: "仅当条件对当前用户或页面成立时才提供此输入项，例如 'admin' in current_user.positions。它读不到其他输入项。"
       },
       "params.requiresFeature": {
         label: "所需功能",

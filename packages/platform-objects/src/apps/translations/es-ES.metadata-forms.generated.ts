@@ -3302,8 +3302,17 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Heredar de la fila",
         helpText: "Envía el valor del registro tal cual: se muestra de solo lectura, no se edita y siempre se envía. Requiere Predeterminado desde la fila."
       },
+      "params.visibleWhen": {
+        label: "Condición de visibilidad",
+        helpText: "Pedir esta entrada solo mientras la condición se cumpla con lo introducido en el diálogo, p. ej. record.reason == 'duplicate'. Mientras está oculta no es obligatoria y su valor no se envía."
+      },
+      "params.requiredWhen": {
+        label: "Condición de obligatoriedad",
+        helpText: "Exigir un valor mientras la condición se cumpla con lo introducido en el diálogo, p. ej. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Condición de visibilidad"
+        label: "Quién la ve",
+        helpText: "Ofrecer esta entrada solo cuando la condición se cumpla para la persona o la página, p. ej. 'admin' in current_user.positions. No puede leer las demás entradas."
       },
       "params.requiresFeature": {
         label: "Requiere función",

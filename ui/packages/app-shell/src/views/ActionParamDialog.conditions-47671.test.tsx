@@ -69,7 +69,7 @@ describe('ActionParamDialog: a param asked for by what is entered in another (ob
     await type(/Reason/, 'done');
     await waitFor(() => expect(screen.queryByLabelText(/Duplicate of/)).toBeNull());
     await type(/Reason/, 'duplicate');
-    expect(await screen.findByLabelText(/Duplicate of/)).toHaveValue('T-1');
+    await waitFor(() => expect(screen.getByLabelText(/Duplicate of/)).toHaveValue('T-1'));
     await type(/Reason/, 'done');
 
     fireEvent.click(confirm());

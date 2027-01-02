@@ -3302,8 +3302,17 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "値の引き継ぎ",
         helpText: "レコードの値をそのまま送ります。読み取り専用で表示され、編集できず、常に送信されます。「行から既定値を取得」が必要です。"
       },
+      "params.visibleWhen": {
+        label: "表示条件",
+        helpText: "ダイアログに入力された内容が条件を満たす間だけ、この入力を求めます（例: record.reason == 'duplicate'）。非表示の間は必須ではなく、値も送信されません。"
+      },
+      "params.requiredWhen": {
+        label: "必須条件",
+        helpText: "ダイアログに入力された内容が条件を満たす間、値を必須にします（例: record.reason == 'duplicate'）。"
+      },
       "params.visible": {
-        label: "表示条件"
+        label: "表示対象",
+        helpText: "条件がユーザーまたはページについて成り立つときだけ、この入力を表示します（例: 'admin' in current_user.positions）。他の入力は読み取れません。"
       },
       "params.requiresFeature": {
         label: "必要な機能",
