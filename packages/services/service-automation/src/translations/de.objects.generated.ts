@@ -347,15 +347,20 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Ergebnis",
-        help: "Was aus dem Start geworden ist. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
+        help: "Was aus dem Start geworden ist. „Wartet“: Der Lauf ist angehalten, und bis er endet, wird kein zweiter gestartet. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, sofort oder nach einer Pause, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
         options: {
+          waiting: "Wartet",
           succeeded: "Erfolgreich",
           failed: "Fehlgeschlagen"
         }
       },
       settled_at: {
         label: "Ergebnis erfasst am",
-        help: "Wann das Ergebnis eingetragen wurde, direkt nachdem der gestartete Flow zurückgekehrt ist. Leer, solange „Ergebnis“ leer ist."
+        help: "Wann das Ergebnis eingetragen wurde: sobald der hier gestartete Lauf angehalten hat oder beendet war. Leer, solange „Ergebnis“ leer ist."
+      },
+      paused_run_id: {
+        label: "Angehaltener Lauf",
+        help: "Der Lauf, der wartet. Schlägt er später fehl, bleibt er hier stehen, bis der nächste Joblauf des Flows den Fehler gemeldet hat. Sonst leer."
       },
       created_at: {
         label: "Erstellt am"

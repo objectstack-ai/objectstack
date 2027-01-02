@@ -20,7 +20,10 @@
  *  6. (#41687) the groups are drawn in the order the objects arrive, a later
  *     run of a name never merged into an earlier one;
  *  7. (#42846) a row rule beside View All is said, never 「全部」 alone, and a
- *     narrowing the answer cannot place is said as a possibility.
+ *     narrowing the answer cannot place is said as a possibility;
+ *  8. (#47959) a record is picked by its title, whatever field holds it, or
+ *     its id is pasted; no answer stands beside an id not asked about yet, and
+ *     another object drops the record.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -29,7 +32,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { CustomSharingModel } from '@objectstack/spec/data';
 import { ExplainDecisionSchema, type ExplainDecision } from '@objectstack/spec/security';
 import { accessOverviewCopy, accessOverviewFormatter, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
@@ -46,8 +49,9 @@ const SEED = JSON.parse(readFileSync(join(HERE, 'explainSeedCases.fixture.json')
 const held = vi.hoisted(() => {
   const explain = vi.fn();
   const find = vi.fn();
-  const adapter = { find, getClient: () => ({ security: { explain } }) };
-  return { explain, find, adapter, locale: 'zh-CN' };
+  const getObjectSchema = vi.fn();
+  const adapter = { find, getObjectSchema, getClient: () => ({ security: { explain } }) };
+  return { explain, find, getObjectSchema, adapter, locale: 'zh-CN' };
 });
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
@@ -372,6 +376,105 @@ describe('[#41583] the dialog', () => {
     fireEvent.keyDown(record, { key: 'Enter' });
     expect(await screen.findByText('能编辑这条记录。')).toBeInTheDocument();
     expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang', recordId: 'r9' });
+  });
+
+  describe('(#47959) the record box', () => {
+    const LAST = () => held.explain.mock.calls.at(-1)?.[0];
+
+    /** 王芳 × 商机, answered; the object is titled by `subject` and has no `name`. */
+    async function asked(schema: () => Promise<unknown> = async () => ({ name: 'crm_opportunity', fields: { subject: { type: 'text', label: '主题' } } })) {
+      const people = await held.find();
+      held.find.mockImplementation(async (object: string) =>
+        object === 'crm_opportunity'
+          ? { data: [{ id: 'o1', subject: '年度续约' }, { id: 'o2', subject: '新客户试点' }, { id: 'o3' }], total: 3 }
+          : people,
+      );
+      held.getObjectSchema.mockImplementation(schema);
+      held.explain.mockImplementation(async (q: { recordId?: string }) =>
+        q.recordId ? { ...SEED.position, record: { recordId: q.recordId, visible: true, decidedBy: 'sharing' } } : SEED.position,
+      );
+      renderDialog();
+      await screen.findByRole('option', { name: '王芳' });
+      expect(screen.getByTestId('explain-access-pick-record')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('explain-access-person'), { target: { value: 'u_wang' } });
+      fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+      await screen.findByText('能编辑商机。');
+    }
+
+    async function pick(id: string) {
+      fireEvent.click(screen.getByTestId('explain-access-pick-record'));
+      fireEvent.click(await screen.findByTestId(`record-row-${id}`));
+      await waitFor(() => expect(screen.queryByTestId('record-picker-dialog')).toBeNull());
+    }
+
+    it('lists an object titled by another field than `name` by its titles; the pick asks by id and the box shows the title', async () => {
+      await asked();
+      fireEvent.click(screen.getByTestId('explain-access-pick-record'));
+      const row = await screen.findByTestId('record-row-o2');
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['主题']);
+      expect(within(row).getByRole('cell')).toHaveTextContent('新客户试点');
+      fireEvent.click(row);
+
+      expect(await screen.findByText('能编辑这条记录。')).toBeInTheDocument();
+      expect(LAST()).toEqual({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang', recordId: 'o2' });
+      expect(screen.getByTestId('explain-access-record-picked')).toHaveTextContent('新客户试点');
+
+      // Cleared, the question is about the object again.
+      fireEvent.click(screen.getByRole('button', { name: '清除记录' }));
+      expect(screen.getByTestId('explain-access-record')).toHaveFocus();
+      expect(await screen.findByText('能编辑商机。')).toBeInTheDocument();
+      expect(LAST()).not.toHaveProperty('recordId');
+      expect(screen.getByTestId('explain-access-record')).toHaveValue('');
+    });
+
+    it('a picked record that nothing names is shown by its id', async () => {
+      await asked();
+      await pick('o3');
+      expect(screen.getByTestId('explain-access-record-picked')).toHaveTextContent('o3');
+    });
+
+    it('where the definition cannot be read, the id column is headed in the page\'s words', async () => {
+      await asked(() => Promise.reject(new Error('404')));
+      fireEvent.click(screen.getByTestId('explain-access-pick-record'));
+      await screen.findByTestId('record-row-o1');
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('记录 ID');
+    });
+
+    it('the box says it takes an id, and no answer stands beside an id not asked about yet', async () => {
+      await asked();
+      const box = screen.getByLabelText('记录 ID（可选）');
+      const before = held.explain.mock.calls.length;
+      fireEvent.change(box, { target: { value: 'o1' } });
+      expect(screen.queryByTestId('explain-access-answer')).toBeNull();
+      expect(screen.getByTestId('explain-access-enter-record')).toHaveTextContent('按回车键查这条记录。');
+      expect(held.explain).toHaveBeenCalledTimes(before);
+
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(await screen.findByText('能编辑这条记录。')).toBeInTheDocument();
+      expect(LAST()).toHaveProperty('recordId', 'o1');
+
+      fireEvent.change(box, { target: { value: '' } });
+      expect(await screen.findByText('能编辑商机。')).toBeInTheDocument();
+      expect(LAST()).not.toHaveProperty('recordId');
+    });
+
+    it('another object drops the record, picked or typed', async () => {
+      await asked();
+      await pick('o1');
+      await waitFor(() => expect(LAST()).toHaveProperty('recordId', 'o1'));
+      fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_account' } });
+      await waitFor(() => expect(LAST()).toEqual({ object: 'crm_account', operation: 'update', userId: 'u_wang' }));
+      expect(screen.queryByTestId('explain-access-record-picked')).toBeNull();
+
+      const box = screen.getByTestId('explain-access-record');
+      fireEvent.change(box, { target: { value: 'a1' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await waitFor(() => expect(LAST()).toHaveProperty('recordId', 'a1'));
+      fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+      await waitFor(() => expect(LAST()).toEqual({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang' }));
+      expect(held.explain.mock.calls.map(([q]) => q)).not.toContainEqual(expect.objectContaining({ object: 'crm_opportunity', recordId: 'a1' }));
+      expect(screen.getByTestId('explain-access-record')).toHaveValue('');
+    });
   });
 
   it('(#41642) offers 导出 last, and asks the server about export', async () => {

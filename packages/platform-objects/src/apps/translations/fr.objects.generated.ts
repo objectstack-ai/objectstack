@@ -3464,6 +3464,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Sujet",
         help: "Sujet de la notification, par ex. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titre",
+        help: "Le titre avec lequel la notification a été envoyée, ou son sujet si elle a été envoyée sans titre."
+      },
       payload: {
         label: "Charge utile",
         help: "Entrées de modèle transmises aux canaux (title/body/url/actor/source/…)"
@@ -3995,6 +3999,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tâches en échec"
+      },
       run_again: {
         label: "Relancer",
         confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
@@ -5219,6 +5226,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Décimales des unités standard"
+      }
+    },
     _validations: {
       unit_code_organization_namespace: {
         message: "Un code d’unité se compose de lettres majuscules, de chiffres et de traits de soulignement, et comporte au moins 4 caractères ou un trait de soulignement (par exemple BOX_12 ou JIN1). Les codes plus courts sont réservés aux unités standard."
@@ -5410,7 +5422,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+        help: "Le nom de la source : c’est lui qu’il faut saisir là où une source de connaissances est demandée, par exemple dans un terme de recherche."
       },
       source_label: {
         label: "Nom de la source",
@@ -5564,7 +5576,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Source de connaissances",
-        help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."
+        help: "L’unique source de connaissances à laquelle le terme s’applique, sous le nom affiché dans le champ « Source » de État de synchronisation des connaissances. Vide : toutes les sources de connaissances du déploiement."
       },
       enabled: {
         label: "Activé",
@@ -5594,7 +5606,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Source de connaissances",
-            helpText: "NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon. Indiquée, ses propres termes de recherche s'appliquent et les passages de chaque terme y sont comptés."
+            helpText: "Le nom affiché dans le champ « Source » de État de synchronisation des connaissances. S’il est indiqué, les termes de recherche propres à cette source s’appliquent et les passages de chaque terme y sont comptés."
           }
         },
         resultDialog: {

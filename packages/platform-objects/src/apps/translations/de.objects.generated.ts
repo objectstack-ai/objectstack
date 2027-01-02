@@ -3464,6 +3464,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Thema",
         help: "Benachrichtigungsthema, z. B. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titel",
+        help: "Der Titel, mit dem die Benachrichtigung gesendet wurde, oder ihr Thema, wenn sie ohne Titel gesendet wurde."
+      },
       payload: {
         label: "Nutzdaten",
         help: "Vorlageneingaben, die an die Kanäle übergeben werden (title/body/url/actor/source/…)"
@@ -3995,6 +3999,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Fehlschlagende Jobs"
+      },
       run_again: {
         label: "Erneut ausführen",
         confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
@@ -5219,6 +5226,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Dezimalstellen der Standardeinheiten"
+      }
+    },
     _validations: {
       unit_code_organization_namespace: {
         message: "Ein Einheitencode besteht aus Großbuchstaben, Ziffern und Unterstrichen und ist mindestens 4 Zeichen lang oder enthält einen Unterstrich (zum Beispiel BOX_12 oder JIN1). Kürzere Codes sind für die Standardeinheiten reserviert."
@@ -5410,7 +5422,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+        help: "Der Name der Quelle. Geben Sie ihn dort ein, wo nach einer Wissensquelle gefragt wird, etwa bei einem Suchbegriff."
       },
       source_label: {
         label: "Quellenname",
@@ -5564,7 +5576,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Wissensquelle",
-        help: "Die eine Wissensquelle, für die der Begriff gilt, so benannt wie von ihren Aufrufern: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Leer: alle Wissensquellen der Bereitstellung."
+        help: "Die eine Wissensquelle, für die der Begriff gilt, mit dem Namen, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Leer: alle Wissensquellen der Bereitstellung."
       },
       enabled: {
         label: "Aktiviert",
@@ -5594,7 +5606,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Wissensquelle",
-            helpText: "NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Angegeben, gelten ihre eigenen Suchbegriffe, und die Passagen jedes Begriffs werden dort gezählt."
+            helpText: "Der Name, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Angegeben, gelten die eigenen Suchbegriffe dieser Quelle, und die Passagen jedes Begriffs werden dort gezählt."
           }
         },
         resultDialog: {

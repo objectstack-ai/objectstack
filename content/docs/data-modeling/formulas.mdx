@@ -788,6 +788,49 @@ is stored at that moment, so `difference` agrees with both fields.
   refused and nothing is written, as it is whenever one update would compute
   different values: update those records one by one, by `id`.
 
+### Filter and group by the country or city of an address
+
+A list and a report filter and group by a field, not by one part of an
+`address`. Give each part you want to filter by a field of its own, with an
+`expression` that reads it:
+
+```ts
+billing_address: Field.address({ label: 'Billing Address' }),
+billing_country: Field.text({
+  label: 'Billing Country',
+  valueDomain: 'iso_3166_alpha2',
+  expression: F`record.billing_address.?countryCode.orValue(null)`,
+}),
+billing_city: Field.text({
+  label: 'Billing City',
+  expression: F`isBlank(trim(record.billing_address.?city.orValue(""))) ? null : trim(record.billing_address.city)`,
+}),
+```
+
+Every save of the address fills both fields in, from a form, an import, a flow or
+the API. Nobody types them, and a value sent for one is replaced.
+
+- The parts are `street`, `city`, `state`, `postalCode`, `country`, `countryCode`
+  and `formatted`. Group by `countryCode`, which is one value per country.
+  `country` is a name, and may be spelled in several ways.
+- A `.?` read needs an `.orValue(...)` after it. Without one every save
+  of a record is refused, also when the part is filled in.
+- `trim` keeps `Paris` and ` Paris` in one group. A city that was cleared is an
+  empty text, and `isBlank` keeps it in one group with the addresses that have no
+  city. People type the city, so two spellings of one city stay two groups.
+- **Records saved before you added the field** are empty in it until they are
+  computed: run `os migrate stored-expressions` to list them, and again with
+  `--apply` to fill them.
+- **An address without a country code** leaves the country field empty. Older and
+  imported addresses may hold only the name. Open the record, pick the country
+  again and save. The code is not guessed from the name.
+- Lists and filters show the code, such as `FR`, and not the name of the country.
+- `valueDomain` says that the field holds a country code. On a record whose address
+  holds anything else there, such as `fr` in lower case, it refuses every save, also
+  one that changes another field. Leave it out if addresses come from a system that
+  writes such codes.
+- A person who may not read the address is not served these fields either.
+
 ### A stored field that reads a linked record
 
 A stored computed field can read a field of the record a reference points at:

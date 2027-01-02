@@ -187,18 +187,18 @@ export async function renderReadFile(file: McpReadFile): Promise<FileContentBloc
       );
     }
     return [
-      { type: 'text', text: JSON.stringify(facts, null, 2) },
+      { type: 'text', text: JSON.stringify(facts) },
       { type: 'text', text: extracted.text },
     ];
   }
   if (extracted.kind === 'image') {
     facts.content = 'image';
     return [
-      { type: 'text', text: JSON.stringify(facts, null, 2) },
+      { type: 'text', text: JSON.stringify(facts) },
       { type: 'image', data: extracted.data, mimeType: extracted.mimeType },
     ];
   }
   facts.content = 'none';
   facts.note = noteFor(file, extracted.reason);
-  return [{ type: 'text', text: JSON.stringify(facts, null, 2) }];
+  return [{ type: 'text', text: JSON.stringify(facts) }];
 }

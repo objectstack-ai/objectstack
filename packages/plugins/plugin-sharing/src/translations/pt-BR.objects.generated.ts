@@ -337,6 +337,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "Todos os membros"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "O nome da API deve começar com uma letra minúscula e usar apenas letras minúsculas, dígitos e sublinhados, como after_sales. Registros, regras de atribuição, aprovações e regras de compartilhamento se referem à fila por ele."

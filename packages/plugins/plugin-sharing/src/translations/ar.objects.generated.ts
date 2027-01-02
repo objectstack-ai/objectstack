@@ -337,6 +337,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "جميع الأعضاء"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "يجب أن يبدأ اسم API بحرف لاتيني صغير وألا يحتوي إلا على أحرف لاتينية صغيرة وأرقام وشرطات سفلية، مثل after_sales. تشير السجلات وقواعد الإسناد والموافقات وقواعد المشاركة إلى قائمة الانتظار بهذا الاسم."

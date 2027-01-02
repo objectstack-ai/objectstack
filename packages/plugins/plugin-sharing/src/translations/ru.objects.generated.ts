@@ -337,6 +337,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "Все участники"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "API-имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и подчёркивания, например after_sales. Записи, правила назначения, согласования и правила общего доступа ссылаются на очередь по нему."

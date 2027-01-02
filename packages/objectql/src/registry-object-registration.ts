@@ -65,7 +65,7 @@ import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
-import { inForceOwnAction, withShippedActionGates } from './registry-own-action-override.js';
+import { inForceOwnAction, inShippedPlaces, withShippedActionGates } from './registry-own-action-override.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
 import { recordUnitSummaryRefusal } from './record-unit-aggregate-door.js';
 import type { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -1292,7 +1292,8 @@ export class ObjectRegistrationFacet {
    * The object's own `actions` keep their order exactly — re-sorting them by
    * `order` here would reorder an object no package bound anything to the
    * moment one did. The attached actions follow, stable-sorted among
-   * themselves by `order`.
+   * themselves by `order`; a customized one among equals stands where its
+   * package ships it ({@link inShippedPlaces}).
    *
    * Returns `body` by reference when nothing attaches.
    */
@@ -1327,7 +1328,7 @@ export class ObjectRegistrationFacet {
     if (fresh.length === 0 && kept.length === base.length && kept.every((action, i) => action === base[i])) return body;
     // The object's own actions keep their served order, untouched; the
     // attached ones follow, ordered among themselves by `order`.
-    return { ...body, actions: [...kept, ...sortActionsByOrder(fresh)] };
+    return { ...body, actions: [...kept, ...sortActionsByOrder(served ? inShippedPlaces(fresh, () => this.boundCodeActions()) : fresh)] };
   }
 
   /**

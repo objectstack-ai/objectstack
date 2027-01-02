@@ -90,6 +90,7 @@ import { lowerIdentifierQuotes, quoteSqlIdentifier } from '../sql-identifier-quo
  */
 const echoIdentifier = (name: string): string => quoteSqlIdentifier(name, 'unknown');
 import { answerWholeGrid, groupCountRequestOf } from '../dataset-group-count.js';
+import { answerRelatedReach } from '../dataset-row-restriction.js';
 
 /**
  * [#10861 / commit 399ecad58] Where a member in the cross-object envelope's inventory
@@ -2154,6 +2155,12 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       });
       return { outputName: cd.outputName, fkField: keyOf(relation), fkToAttr, notReached: this.notReachedBucket(cd.refObject, ctx) };
     });
+    // [#47765] A row nothing joined is not told apart here: its key may be
+    // empty, or its record hidden.
+    answerRelatedReach((ctx as DatasetScopedStrategyContext).relatedReach, (dimension) => {
+      const column = columnOf.get(dimension);
+      return column && rows.every((row) => row[keyOf(column.relation)] !== null);
+    });
     return rebucketCrossObject(rows, baseDimFields, resolvedDims, measures);
   }
 
@@ -2196,6 +2203,19 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       const fkToAttr = await this.resolveFkAttr(cd.refObject, cd.attr, fkValues, ctx);
       resolvedDims.push({ outputName: cd.outputName, fkField: cd.fkField, fkToAttr, notReached: this.notReachedBucket(cd.refObject, ctx) });
     }
+
+    // [#47765] Every key was looked up as the caller, past the read scope and the
+    // related object's own middlewares alike, so a key with no record is a record
+    // the caller was not given. An empty key hides nothing, but under a read
+    // scope it stands in the restricted group, which never says which of the two
+    // its rows are, so neither does this.
+    answerRelatedReach((ctx as DatasetScopedStrategyContext).relatedReach, (dimension) => {
+      const dim = resolvedDims.find((cd) => cd.outputName === dimension);
+      return dim && baseRows.every((row) => {
+        const key = row[dim.fkField];
+        return key == null ? dim.notReached === null : dim.fkToAttr.has(key);
+      });
+    });
 
     return rebucketCrossObject(baseRows, baseDimFields, resolvedDims, measures);
   }

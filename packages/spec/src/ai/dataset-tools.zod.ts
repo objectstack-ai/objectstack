@@ -508,10 +508,12 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     + '`dateRange`, in selection order. Absent when none does, never an empty list',
   ),
   scope: ObjectQuerySourceSchema.shape.scope.optional().describe(
-    'The row scope the figures cover, in the words an object query\'s `source` states it. `visible_to_you`: a '
-    + 'row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the '
-    + 'figures cover only the records the caller may see. `all_records`: stated only when the service answered that '
-    + 'none applied. It says that a restriction applied or may have, never which one nor how many records it left '
+    'The row scope the figures cover, in the words an object query\'s `source` states it. `visible_to_you`: '
+    + 'row-level rules for this caller kept something back, or may have: records left out of the '
+    + 'figures, or the related record that gives a group its value, so that a group is hidden. `all_records`: stated '
+    + 'only when nothing was kept back. Either no such rule applied to an object the query read, or one applied only to '
+    + 'a related object that supplies nothing but the values the figures are grouped by, and the query met no related '
+    + 'record that was kept from the caller. It never says which rule applied nor how many records it left '
     + 'out. Absent when the producer does not judge it, so absence claims neither',
   ),
 }));

@@ -337,6 +337,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "全部成員"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "API 名稱須以小寫字母開頭，且只能包含小寫字母、數字和底線，如 after_sales。記錄、指派規則、核准與共用規則都透過它參照此佇列。"

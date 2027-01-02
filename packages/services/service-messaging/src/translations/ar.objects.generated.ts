@@ -155,6 +155,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "مفتاح الملخّص",
         help: "مفتاح التجميع recipient|channel|window لعمليات التسليم المجمّعة (الملخّص)؛ null للإرسال العادي."
       },
+      title: {
+        label: "عنوان الإشعار",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "لقطة من محتوى الإشعار المعروض لأجل الإرسال."

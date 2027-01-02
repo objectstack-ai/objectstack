@@ -84,8 +84,7 @@ export const ar: TranslationData = {
 
         nav_sharing_rules: { label: 'قواعد المشاركة' },
         nav_record_shares: { label: 'تفاصيل المشاركة', keywords: ['مشاركات السجلات'] },
-        nav_queues: { label: 'قوائم انتظار العمل', keywords: ['قوائم الانتظار'] },
-        nav_queue_members: { label: 'أعضاء قائمة الانتظار' },
+        nav_queues: { label: 'قوائم انتظار العمل', keywords: ['قوائم الانتظار', 'أعضاء قائمة الانتظار'] },
         nav_assignment_rules: { label: 'قواعد الإسناد' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -117,8 +116,7 @@ export const ar: TranslationData = {
         // as sys_http_delivery's ar object label does.
         nav_settings_localization: { label: 'اللغة والمنطقة', keywords: ['الترجمة والإعدادات المحلية'] },
         nav_exchange_rates: { label: 'أسعار الصرف' },
-        nav_units_of_measure: { label: 'وحدات القياس' },
-        nav_standard_unit_settings: { label: 'المنازل العشرية للوحدات القياسية', keywords: ['إعدادات الوحدات القياسية'] },
+        nav_units_of_measure: { label: 'وحدات القياس', keywords: ['المنازل العشرية للوحدات القياسية', 'إعدادات الوحدات القياسية'] },
         nav_work_calendars: { label: 'تقويمات العمل' },
         nav_work_calendar_exceptions: { label: 'العطلات وأيام العمل البديلة', keywords: ['استثناءات التقويم'] },
         nav_settings_company: { label: 'معلومات الشركة', keywords: ['الشركة'] },
@@ -135,8 +133,7 @@ export const ar: TranslationData = {
         nav_search_terms: { label: 'مصطلحات البحث' },
         nav_settings_lifecycle: { label: 'الاحتفاظ بالبيانات', keywords: ['دورة حياة البيانات'] },
         nav_recycle_bin: { label: 'سلة المحذوفات' },
-        nav_job_runs: { label: 'عمليات تشغيل المهام' },
-        nav_settings_failing_jobs: { label: 'المهام المتعثرة' },
+        nav_job_runs: { label: 'عمليات تشغيل المهام', keywords: ['المهام المتعثرة'] },
         nav_public_forms: { label: 'النماذج العامة' },
         nav_notification_preferences: { label: 'تفضيلات الإشعارات' },
         nav_notification_templates: { label: 'قوالب الإشعارات' },
@@ -313,5 +310,12 @@ export const ar: TranslationData = {
     sys_user_detail: { label: 'المستخدم' },
     sys_organization_detail: { label: 'المؤسسة' },
     workbench_home: { label: 'الرئيسية' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'المسؤول عن المهمة',
+      description: 'تشارك كل مهمة مع المسؤول عنها، ويمكنه قراءتها وتعديلها.',
+    },
   },
 };

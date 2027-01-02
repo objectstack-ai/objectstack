@@ -222,7 +222,7 @@ import {
 
 // The built-in tasks and notes (`work/`): business objects every environment
 // carries, registered on their own manifest by `PlatformObjectsPlugin`.
-import { SysTask, SysNote } from '../src/work/index.js';
+import { SysTask, SysNote, WORK_OBJECT_SHARING_RULES } from '../src/work/index.js';
 
 // ── Existing Setup app + dashboards + translations ────────────────────────
 import { SETUP_APP } from '../src/apps/setup.app.js';
@@ -405,6 +405,7 @@ const config: ObjectStackDefinition = defineStack({
 
   apps: [SETUP_APP, STUDIO_APP, ACCOUNT_APP, WORKBENCH_APP] as any,
   dashboards: [SystemOverviewDashboard] as any,
+  sharingRules: WORK_OBJECT_SHARING_RULES,
 
   translations: [
     // `...en` supplies the hand-authored apps/dashboards/pages; `objects` and

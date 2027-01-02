@@ -364,8 +364,10 @@ on the same record for this caller:
   [another showing of it](/docs/automation/flows#an-answer-names-the-screen-it-is-for),
   is refused `409`, so values sent twice are not taken by the next screen. The
   tool asks for both on every call; a call without them goes to whichever screen
-  the run is on. When the person approves the call in the app, the approval is
-  held to the `screenNodeId` alone.
+  the run is on. An approval in the app is held to the showing that the run was
+  on when the call was handed to the person, whether the call named it or not: a
+  second or late approval is refused `409` too. That takes an app that
+  [passes both ids back](/docs/ui/actions#resume-a-handed-off-run-as-the-person-who-approved-it).
 
 A submission that does not satisfy the screen (a required field missing, a
 field the screen does not declare, any value for a screen with no fields) is

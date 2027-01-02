@@ -5,7 +5,7 @@ import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } 
 import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, readOrganizationTextLocale, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
+import { OWNERSHIP_QUEUE_SERVICE, type IDataEngine, type IHttpServer } from '@objectstack/spec/contracts';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
@@ -14,6 +14,7 @@ import { resolveMessagingCaller, webHeadersOf, type MessagingCallerSources } fro
 import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
 import type { NotifyStep, PreferenceOptionsEngine } from './preference-options.js';
 import type { NotificationTopicI18n } from './notification-topic-registry.js';
+import type { QueueMemberSource } from './recipient-resolver.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
 import { createInboxChannel } from './inbox-channel.js';
@@ -431,6 +432,16 @@ export class MessagingServicePlugin implements Plugin {
         const service = new MessagingService({
             logger: ctx.logger,
             getData,
+            // [ADR-0142] Resolved on every use, never captured: plugin-sharing
+            // registers the service and may start after this plugin. Absent, a
+            // `queue:` audience reaches nobody and the warning says why.
+            getOwnershipQueues: () => {
+                try {
+                    return ctx.getService<QueueMemberSource>(OWNERSHIP_QUEUE_SERVICE);
+                } catch {
+                    return undefined;
+                }
+            },
             mandatoryTopics: this.options.mandatoryTopics,
             textRenderer,
         });

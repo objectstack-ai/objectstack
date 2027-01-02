@@ -19,7 +19,8 @@
  * to `user_id` — and `resolveOwnerOf` (the
  * named record, projected to `id` plus its owner fields and its organization
  * column — maintainer ruling Q2 — read with the emitting organization as its
- * `tenantId` when the emit has one), the organization filter every resolved
+ * `tenantId` when the emit has one) and `resolveQueueOf` (the same read,
+ * projected to `id`, `owner_id` and `queue`), the organization filter every resolved
  * recipient passes (`sys_member` of the emitting organization and the ids,
  * projected to `user_id`, then `sys_user` by id, projected to `id`), the email and SMS channels' recipient reads (`sys_user`: the address or
  * number, and the locale), `NotificationTemplateStore.load`

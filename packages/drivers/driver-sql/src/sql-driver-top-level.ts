@@ -1104,13 +1104,10 @@ const SQL_AGGREGATE_FUNCTIONS: ReadonlyMap<string, SqlAggregateLowering> = new M
 // `'number'` presenter, so the analytics native-SQL face presents a count or a
 // total with this driver's own rule.
 
-// [#20387, #21042] `AGGREGATE_ACCUMULATION` — what each declared aggregate
-// function ACCUMULATES IN on PostgreSQL and MySQL, the arithmetic half of the
-// one-double policy — lives in `@objectstack/core` (`utils/aggregate-answer.ts`)
-// with its docblock, beside the boolean-aggregand cast and the column-class
-// predicate both read. {@link SqlDriver.aggregate} asks them through
-// `aggregandOperandSql`, so the analytics native-SQL face accumulates the same
-// operand with this driver's own rule.
+// [#20387, #21042, #47904] How each declared aggregate function ADDS lives there
+// too, beside the boolean-aggregand cast and the column-class predicate.
+// {@link SqlDriver.aggregate} writes its calls through `aggregateCallSql`, so
+// the analytics native-SQL face answers the same number.
 
 /**
  * [#5907] The aggregate vocabulary the Query Protocol DECLARES, read from the
