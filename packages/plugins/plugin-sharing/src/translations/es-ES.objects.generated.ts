@@ -337,6 +337,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "Todos los miembros"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "El nombre de API debe empezar por una letra minúscula y usar solo letras minúsculas, dígitos y guiones bajos, como after_sales. Los registros, las reglas de asignación, las aprobaciones y las reglas de compartición se refieren a la cola con él."

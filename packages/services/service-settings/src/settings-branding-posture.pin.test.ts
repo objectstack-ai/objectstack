@@ -215,7 +215,6 @@ describe('the Branding namespace where no wall stands (#24766)', () => {
         'nav_work_calendar_exceptions',
         'nav_exchange_rates',
         'nav_units_of_measure',
-        'nav_standard_unit_settings',
       ]);
     });
   }

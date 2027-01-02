@@ -1013,8 +1013,8 @@ export class SharingServicePlugin implements Plugin {
         },
         {
           // [#47926] Who was given which record: a log opened when access went
-          // wrong, so it sits with the other logs, after Failing Jobs
-          // (`@objectstack/service-job`, 300) and before Delivery Log
+          // wrong, so it sits with the other logs, after Job Runs
+          // (platform-objects, 200) and before Delivery Log
           // (platform-objects, 320). That slot carries no gate; the entry does.
           app: 'setup',
           group: 'group_audit_data',
@@ -1029,8 +1029,7 @@ export class SharingServicePlugin implements Plugin {
           priority: 200,
           items: [
             { id: 'nav_assignment_rules', type: 'object', label: 'Assignment Rules', objectName: 'sys_assignment_rule', icon: 'route', requiresObject: 'sys_assignment_rule', requiredPermissions: ['manage_platform_settings'] },
-            { id: 'nav_queues', type: 'object', label: 'Work Queues', keywords: ['Queues'], objectName: 'sys_queue', icon: 'inbox', requiresObject: 'sys_queue', requiredPermissions: ['manage_platform_settings'] },
-            { id: 'nav_queue_members', type: 'object', label: 'Queue Members', objectName: 'sys_queue_member', icon: 'users', requiresObject: 'sys_queue_member', requiredPermissions: ['manage_platform_settings'] },
+            { id: 'nav_queues', type: 'object', label: 'Work Queues', keywords: ['Queues', 'Queue Members'], objectName: 'sys_queue', icon: 'inbox', requiresObject: 'sys_queue', requiredPermissions: ['manage_platform_settings'] },
           ],
         },
       ],

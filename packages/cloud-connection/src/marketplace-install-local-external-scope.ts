@@ -76,7 +76,7 @@ export interface ExternalScopeInstallRefusal {
     readonly packageId?: string;
 }
 
-interface DeliveredExtension {
+export interface DeliveredExtension {
     readonly entry: Rec;
     readonly packageId?: string;
     /**
@@ -86,7 +86,7 @@ interface DeliveredExtension {
     readonly residual?: true;
 }
 
-interface DeliveredObject {
+export interface DeliveredObject {
     readonly object: Rec;
     readonly name: string;
     readonly path: string;
@@ -94,14 +94,14 @@ interface DeliveredObject {
 }
 
 /** A body flat: its manifest fields beside its collections, the collections winning, as the install reads one. */
-function flat(body: Rec): Rec {
+export function flat(body: Rec): Rec {
     if (!isRec(body.manifest)) return body;
     const { manifest, ...sections } = body;
     return { ...manifest, ...sections };
 }
 
-/** What the install registers that this rule reads. */
-function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensions: DeliveredExtension[]; packageIds: Set<string> } {
+/** The objects and object extensions the install registers. Read by step 1c-flows too. */
+export function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensions: DeliveredExtension[]; packageIds: Set<string> } {
     const objects: DeliveredObject[] = [];
     const extensions: DeliveredExtension[] = [];
     const packageIds = new Set<string>();

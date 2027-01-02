@@ -633,6 +633,7 @@ The published metadata item body, opaque by ruling (1C). Shape is the item's own
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **capabilities** | `Record<string, { label?: string; description?: string }>` | optional | Capability translations keyed by capability name |
+| **sharingRules** | `Record<string, { label?: string; description?: string }>` | optional | Sharing-rule translations keyed by rule name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |

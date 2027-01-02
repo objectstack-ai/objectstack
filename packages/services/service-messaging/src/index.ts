@@ -41,6 +41,7 @@ export {
 export type {
     RecipientResolverOptions,
     RecipientResolverLogger,
+    QueueMemberSource,
     ResolveContext,
 } from './recipient-resolver.js';
 

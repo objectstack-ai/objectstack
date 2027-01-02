@@ -14,10 +14,10 @@ import { Config } from '@oclif/core';
 import { Doors } from './doors-46467.fixture.js';
 import { ID, folderWith, swap } from './sync-46467.fixture.js';
 
-const terminal = vi.hoisted(() => ({ present: false, answer: false, asked: [] as string[] }));
+const terminal = vi.hoisted(() => ({ present: false, answer: false, asked: [] as string[], asking: (): void => undefined }));
 vi.mock('../utils/terminal-confirm.js', () => ({
   canAskOnTerminal: () => terminal.present,
-  askYesNo: async (question: string) => { terminal.asked.push(question); return terminal.answer; },
+  askYesNo: async (question: string) => { terminal.asked.push(question); terminal.asking(); return terminal.answer; },
 }));
 const { default: Push } = await import('../commands/push.js');
 const { default: Pull } = await import('../commands/pull.js');
@@ -38,7 +38,7 @@ beforeEach(() => {
   project = join(root, String(made++));
   mkdirSync(project);
   doors = new Doors();
-  Object.assign(terminal, { present: false, answer: false, asked: [] });
+  Object.assign(terminal, { present: false, answer: false, asked: [], asking: () => undefined });
   vi.spyOn(process, 'cwd').mockReturnValue(project);
   vi.stubGlobal('fetch', doors.fetch);
 });
@@ -131,26 +131,82 @@ describe('the yes it waits for', () => {
     expect((await push()).said).not.toContain('`fields.days.label`');
   });
 
-  it('an object that holds no record loses a field, or goes, with nobody asked (#47779)', async () => {
-    put(folderWith());
-    await push();
-    for (const object of ['leave_type', 'leave_request']) doors.records.set(object, { live: 0, deleted: 0 });
-    put(withoutType);
-    expect((await push()).exit).toBe(0);
-    expect(doors.items.has('object/leave_type')).toBe(false);
-    expect(doors.items.get('object/leave_request')!.body.fields).not.toHaveProperty('leave_type');
-  });
+  describe('an object that holds no record (#47779)', () => {
+    /** Each request goes with its type: a deleted type takes its requests along. */
+    const TAKES = { 'objects/leave_request.object.ts': swap("{ label: 'Type' }", "{ label: 'Type', deleteBehavior: 'cascade' }") };
+    const withoutDays = folderWith({ ...TAKES, 'objects/leave_request.object.ts': (text) => TAKES['objects/leave_request.object.ts'](text).replace(/^ {4}days: .*\n/m, '') });
+    const FLAG = "Field 'days' removed.\n      If that is meant, a person runs this on a terminal with --allow-data-loss object/leave_request";
+    const fields = (): string[] => Object.keys(doors.items.get('object/leave_request')!.body.fields);
+    beforeEach(async () => {
+      put(folderWith(TAKES));
+      await push();
+      for (const object of ['leave_type', 'leave_request']) doors.records.set(object, 0);
+      doors.writes.length = 0;
+    });
 
-  it.each([
-    ['one record', { live: 1, deleted: 0 }],
-    ['a deleted record that can be restored', { live: 0, deleted: 1 }],
-  ])('an object that holds %s does not', async (_, records) => {
-    put(folderWith());
-    await push();
-    doors.records.set('leave_type', { live: 0, deleted: 0 }).set('leave_request', records);
-    put(withoutType);
-    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining("Field 'leave_type' removed.\n      If that is meant, a person runs this on a terminal with --allow-data-loss object/leave_request") });
-    expect([doors.items.has('object/leave_type'), doors.drafts.size]).toEqual([true, 0]);
+    it('loses a field, or goes, with nobody asked', async () => {
+      // What others lost is no reason to ask, however much it is.
+      doors.bin.push({ object: 'leave_type', rows: ['leave_type'] }, ...Array.from({ length: 450 }, () => ({ object: 'crm_account', rows: ['crm_account', 'crm_contact'] })));
+      put(withoutDays);
+      expect((await push()).exit).toBe(0);
+      expect(fields()).not.toContain('days');
+      doors.bin.length = 0;
+      put(withoutType);
+      expect((await push()).exit).toBe(0);
+      expect(doors.items.has('object/leave_type')).toBe(false);
+    });
+
+    it.each<[string, () => void]>([
+      ['it holds a record', () => doors.records.set('leave_request', 1)],
+      ['a deleted one can be restored', () => doors.bin.push({ object: 'leave_request', rows: ['leave_request'] })],
+      ['one that was deleted with another record can be restored with it (#48092)', () => doors.bin.push({ object: 'crm_note', rows: ['crm_note'] }, { object: 'leave_type', rows: ['leave_type', 'leave_request'] })],
+      ['that is on a later page of the recycle bin', () => doors.bin.push(...Array.from({ length: 200 }, () => ({ object: 'crm_note', rows: ['crm_note'] })), { object: 'crm_note', rows: ['crm_note', 'leave_request'] })],
+      ['the bin of what takes its records along is not shown', () => doors.closedBins.add('leave_type')],
+      ['its own bin is not shown', () => doors.closedBins.add('leave_request')],
+      ['the server cannot read an entry', () => doors.bin.push({ object: 'crm_note' })],
+      ['the bin holds more than is read', () => doors.bin.push(...Array.from({ length: 2001 }, () => ({ object: 'crm_note', rows: ['crm_note'] })))],
+      ['the server keeps organizations apart', () => { doors.posture = 'isolated'; }],
+    ])('is not taken for one when %s', async (_, arrange) => {
+      arrange();
+      put(withoutDays);
+      expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(FLAG) });
+      expect([fields().includes('days'), doors.drafts.size]).toEqual([true, 0]);
+    });
+
+    it('keeps the field when the first record comes while the push sends', async () => {
+      doors.before = (method, path) => void (path.endsWith('/meta/_drafts') && doors.drafts.size > 0 && doors.records.set('leave_request', 1));
+      put(withoutDays);
+      expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(FLAG) });
+      expect([fields().includes('days'), doors.drafts.size]).toEqual([true, 0]);
+    });
+
+    it('stays when the first record comes while a person is asked, and the next push asks for the flag', async () => {
+      await push('--url', REMOTE, '--yes');
+      put(withoutType);
+      Object.assign(terminal, { present: true, answer: true, asking: () => void doors.records.set('leave_type', 1) });
+      const pushed = await push('--url', REMOTE);
+      expect(pushed).toMatchObject({ exit: 1, said: expect.stringContaining("object 'leave_type': It held no record when this began, and may hold one now, so it stays.") });
+      expect(doors.items.has('object/leave_type')).toBe(true);
+      expect(await push('--url', REMOTE)).toMatchObject({ exit: 1, said: expect.stringContaining('--allow-data-loss object/leave_type') });
+    });
+
+    it('is asked about again when a push takes over the draft of one that was cut off', async () => {
+      doors.cut = { at: (method, path) => method === 'POST' && path.endsWith('/publish-drafts'), done: false };
+      put(withoutDays);
+      expect((await push()).exit).toBe(1);
+      doors.back();
+      expect(doors.drafts.size).toBe(1);
+      doors.records.set('leave_request', 1);
+      expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(FLAG) });
+      expect([fields().includes('days'), doors.drafts.size]).toEqual([true, 0]);
+      // With none, the draft is taken over and goes through.
+      doors.cut = { at: (method, path) => method === 'POST' && path.endsWith('/publish-drafts'), done: false };
+      doors.records.set('leave_request', 0);
+      await push();
+      doors.back();
+      expect((await push()).exit).toBe(0);
+      expect(fields()).not.toContain('days');
+    });
   });
 
   it('`--allow-data-loss` for an item that this push does not touch asks nothing', async () => {

@@ -534,8 +534,8 @@ Three rules the shape enforces:
 - **The top level is the declared group set and nothing else** — `objects`,
   `picklists`, `apps`, `messages`, `globalActions`, `dashboards`, `datasets`,
   `reports`, `pages`, `forms`, `flows`, `hooks`, `positions`, `permissions`,
-  `capabilities`, `queues`, `knowledgeSources`, `books`, `mappings`, `packages`,
-  `metadataForms`, `settingsCommon`.
+  `capabilities`, `sharingRules`, `queues`, `knowledgeSources`, `books`, `mappings`,
+  `packages`, `metadataForms`, `settingsCommon`.
   A group invented beside them (`"account"`, `"fields"`, `"list"`,
   `"industries"`) is rejected **by name** at both authoring doors, with the
   group to use instead named in the rejection.
@@ -1216,6 +1216,7 @@ beneath an action entry are judged the same way under either.
 | `positions.{name}` | a position's `name`, declared, or an audience anchor (`everyone`, `guest`) |
 | `permissions.{name}` | a permission set's `name`, declared |
 | `capabilities.{name}` | a capability's `name`, declared under the stack's `capabilities` — one of the platform's own is refused: the console already translates it |
+| `sharingRules.{name}` | a sharing rule's `name`, declared under the stack's `sharingRules` — one that another package or the platform declares is refused, and a rule created in Setup is a record no bundle key addresses |
 | `queues.{name}` | a queue's `name`, declared under the stack's `queues` — a queue created in Setup is a record, and no bundle key addresses it |
 | `knowledgeSources.{name}` | a knowledge source's `name`, declared |
 | `reports.{name}` | a report's `name`, declared |

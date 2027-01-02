@@ -1674,7 +1674,7 @@ export default class Compile extends Command {
         }
       }
 
-      const jsonContent = JSON.stringify(finalBundle, null, 2);
+      const jsonContent = JSON.stringify(finalBundle);
       fs.writeFileSync(artifactPath, jsonContent);
       writeBodyMaps(artifactPath, loaded.handlerBundling.bundled);
 

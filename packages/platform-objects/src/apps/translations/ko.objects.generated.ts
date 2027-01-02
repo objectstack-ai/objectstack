@@ -3999,6 +3999,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "작업 실패 알림"
+      },
       run_again: {
         label: "다시 실행",
         confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
@@ -5221,6 +5224,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           title: "아직 측정 단위 없음",
           message: "킬로그램(KGM), 개(H87) 같은 표준 단위는 이미 사용할 수 있습니다. 표준 단위에 없는 단위가 조직에 필요할 때만 여기에 추가하세요."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "표준 단위 소수 자릿수"
       }
     },
     _validations: {
