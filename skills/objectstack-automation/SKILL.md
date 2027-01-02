@@ -29,7 +29,7 @@ metadata:
 4. **Verify before reporting done.** `os validate`; CEL checks:
    **objectstack-formula** § Verify your work.
 
-**Nothing to read yet?** Say so, then still give the whole
+**Nothing to read yet?** Say so, then give the whole
 definition as code.
 
 ## Where to go
@@ -39,7 +39,7 @@ definition as code.
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
-  (the next states: `GET /api/v1/meta/object/:name/state/:field`)
+  (next states: `GET /api/v1/meta/object/:name/state/:field?from=:state`)
 - A vendor integration or callback:
   [integration-recipes.md](./references/integration-recipes.md)
 

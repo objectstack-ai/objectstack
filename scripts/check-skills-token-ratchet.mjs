@@ -1052,9 +1052,9 @@ export const CEILINGS = new Map([
   // bullet, whose "one send per key" says what they illustrate. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8969 / 4)
   // 2243 -> 2243 (#47653): who adds to an append-only object. PAID IN FULL BY DELETION, same file: the
-  // save notice's translation path, which the linked page gives, the query of the state-introspection
-  // route, and words in the `dedupKey` bullet and two others. 8992 -> 8990 bytes.
-  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8970 / 4)
+  // save notice's translation path, which the linked page gives, and words in the `dedupKey` bullet
+  // and three other places. 8992 -> 8992 bytes.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8972 / 4)
   ['skills/objectstack-automation/SKILL.md', 2243],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
