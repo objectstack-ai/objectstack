@@ -30,6 +30,7 @@ import { readScopeUnresolvedError } from './read-scope-refusal.js';
 import { readAdmissionUnresolvedError, type ObjectReadAdmissionProvider } from './read-admission.js';
 import { keyedAsGiven } from './strategies/related-record-key.js';
 import { createReferenceValueReader } from './filter-reference-values.js';
+import { createDeclaredReferenceNameReader } from './declared-reference-names.js';
 // [#16206] The narrowing from a driver's FOUR-name `dialectName` to the THREE
 // this package's config hook declares — see the bridge below.
 import { asAcceptedSqlDialect, type AcceptedSqlDialect } from './text-match-sql.js';
@@ -1434,6 +1435,16 @@ export class AnalyticsServicePlugin implements Plugin {
             objectOf: (name) => dataEngine()?.getObject?.(name),
             assertScopeRunnable: assertLabelScopeRunnable,
             aggregate: executeAggregate,
+            logger: ctx.logger,
+          })
+        : undefined,
+      // [#48227] The names `referenceNameVisible` serves, from the engine's own `$expand`.
+      fetchDeclaredReferenceNames: recordReader
+        ? createDeclaredReferenceNameReader({
+            fieldsOf: (name) => dataEngine()?.getObject?.(name)?.fields,
+            assertScopeRunnable: assertLabelScopeRunnable,
+            aggregate: executeAggregate,
+            recordReader,
             logger: ctx.logger,
           })
         : undefined,
