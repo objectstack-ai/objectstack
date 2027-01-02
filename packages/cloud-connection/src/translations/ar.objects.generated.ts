@@ -54,6 +54,41 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "سجل الحزمة",
+    pluralLabel: "سجلات الحزم",
+    description: "الحزم التي ثُبّتت على هذا النشر أثناء عمله، والحزم التي أوقفها أحدهم، محفوظة حيث يقرؤها كل مثيل عند بدء تشغيله.",
+    fields: {
+      package_id: {
+        label: "الحزمة",
+        help: "معرّف الحزمة التي يخصها السجل."
+      },
+      install_state: {
+        label: "حالة التثبيت",
+        help: "هل الحزمة مثبّتة أم أُزيلت. فارغ لحزمة لم تأتِ من تثبيت.",
+        options: {
+          installed: "مثبّتة",
+          removed: "مُزالة"
+        }
+      },
+      install_record: {
+        label: "بيانات التثبيت",
+        help: "الحزمة المثبّتة وكيفية تثبيتها، بصيغة JSON. فارغ بعد إزالة الحزمة."
+      },
+      install_digest: {
+        label: "بصمة بيانات التثبيت",
+        help: "قيمة SHA-256 لبيانات التثبيت، حتى لا يعيد المثيل قراءتها إلا عند تغيّرها."
+      },
+      switched: {
+        label: "التشغيل والإيقاف",
+        help: "آخر اختيار أُجري للحزمة. فارغ إذا لم يبدّلها أحد: تكون عندئذٍ مشغّلة.",
+        options: {
+          on: "مشغّلة",
+          off: "متوقفة"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "نسخة غير مُدارة",
     pluralLabel: "نسخ غير مُدارة",

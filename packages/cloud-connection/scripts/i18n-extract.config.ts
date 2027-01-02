@@ -20,6 +20,7 @@
 
 import { defineStack, type ObjectStackDefinition } from '@objectstack/spec';
 import { SysCloudBindingCredential } from '../src/sys-cloud-binding-credential.object.js';
+import { SysPackageRecord } from '../src/sys-package-record.object.js';
 import { SysUnmanagedCopy } from '../src/sys-unmanaged-copy.object.js';
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
@@ -38,7 +39,7 @@ import { koObjects } from '../src/translations/ko.objects.generated.js';
  * `defineStack`'s return type and cannot name some of its parts (TS2883).
  */
 const config: ObjectStackDefinition = defineStack({
-  objects: [SysCloudBindingCredential, SysUnmanagedCopy] as any,
+  objects: [SysCloudBindingCredential, SysPackageRecord, SysUnmanagedCopy] as any,
   translations: [
     { en: { objects: enObjects } },
     { 'zh-CN': { objects: zhCNObjects } },

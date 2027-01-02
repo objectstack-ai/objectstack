@@ -54,6 +54,41 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "패키지 기록",
+    pluralLabel: "패키지 기록",
+    description: "이 배포가 실행되는 동안 설치된 패키지와 누군가 끈 패키지입니다. 모든 복제본이 시작할 때 읽는 곳에 보관됩니다.",
+    fields: {
+      package_id: {
+        label: "패키지",
+        help: "이 기록이 가리키는 패키지의 ID입니다."
+      },
+      install_state: {
+        label: "설치 상태",
+        help: "패키지가 설치되어 있는지 제거되었는지를 나타냅니다. 설치로 들어오지 않은 패키지는 비어 있습니다.",
+        options: {
+          installed: "설치됨",
+          removed: "제거됨"
+        }
+      },
+      install_record: {
+        label: "설치 기록",
+        help: "설치된 패키지와 설치 방법(JSON)입니다. 패키지를 제거하면 비워집니다."
+      },
+      install_digest: {
+        label: "설치 기록 다이제스트",
+        help: "설치 기록의 SHA-256입니다. 복제본은 기록이 바뀐 경우에만 다시 읽습니다."
+      },
+      switched: {
+        label: "켜기/끄기",
+        help: "이 패키지에 대한 마지막 선택입니다. 아무도 바꾸지 않았으면 비어 있으며, 이때는 켜진 상태입니다.",
+        options: {
+          on: "켜짐",
+          off: "꺼짐"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "비관리형 사본",
     pluralLabel: "비관리형 사본",

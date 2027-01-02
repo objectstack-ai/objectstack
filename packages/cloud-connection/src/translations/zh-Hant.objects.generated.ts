@@ -54,6 +54,41 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "套件記錄",
+    pluralLabel: "套件記錄",
+    description: "本部署執行期間安裝的套件，以及有人停用的套件，儲存在每個執行個體啟動時都會讀取的位置。",
+    fields: {
+      package_id: {
+        label: "套件",
+        help: "本筆記錄所屬套件的 ID。"
+      },
+      install_state: {
+        label: "安裝狀態",
+        help: "套件是已安裝還是已移除。不是透過安裝而來的套件為空。",
+        options: {
+          installed: "已安裝",
+          removed: "已移除"
+        }
+      },
+      install_record: {
+        label: "安裝記錄",
+        help: "已安裝的套件及其安裝方式，JSON 格式。套件移除後為空。"
+      },
+      install_digest: {
+        label: "安裝記錄摘要",
+        help: "安裝記錄的 SHA-256，執行個體僅在記錄變更時才重新讀取。"
+      },
+      switched: {
+        label: "啟停",
+        help: "最近一次對該套件的選擇。沒有人切換過時為空，此時為啟用。",
+        options: {
+          on: "啟用",
+          off: "停用"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "非託管副本",
     pluralLabel: "非託管副本",

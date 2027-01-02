@@ -111,6 +111,17 @@ export interface InstallLocalDoor {
      * Optional: a door from before this member reads as holding no copy.
      */
     heldUnmanagedCopyOf?(sourcePackageId: string): Promise<HeldUnmanagedCopy | null>;
+
+    /**
+     * [#48201] Take the installs the shared database holds into this server's
+     * install ledger, before the start phase reads it. For the boot that
+     * SERVES: `os serve` calls it from an `init()` that runs after the default
+     * datasource's. The door's own `init()` does not do it, because a boot that
+     * only reads this deployment composes the door too, and writes nothing.
+     * Nothing happens where the files are the store. Never throws: a table that
+     * cannot be read is reported when the installs load.
+     */
+    takeSharedInstalls?(): Promise<void>;
 }
 
 /**

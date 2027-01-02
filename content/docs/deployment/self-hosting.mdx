@@ -657,6 +657,29 @@ the data-driver check, and recovery needs no restart. A single-node deployment
 sees no change: its body and status code are exactly what they were, and its
 Redis, if any, is never probed.
 
+**Apps installed on the running deployment are in the database.** On a database
+server (PostgreSQL, MySQL or a remote libSQL database) an app installed with
+[`os package install`](/docs/deployment/cli#os-package-install) or in Setup, and a
+package somebody switched off, are records of the default database
+(`sys_package_record`), so every replica starts with the same apps and a
+replica needs no volume for them. Each replica also keeps a copy of the install
+records under its `OS_HOME`. It brings that copy up to date when it starts, so a
+new container with an empty disk loads the same apps. On a SQLite file the
+files under `OS_HOME` are the only record: keep that directory on a volume, as
+you keep the database file.
+
+The change itself is still made in a maintenance window. A running replica does
+not load what another one installed, so while several replicas are declared an
+install, an uninstall and a switch are refused with
+`MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`. Scale to one replica and restart it with
+`OS_CLUSTER_REPLICAS=1` and `OS_EXPECT_MULTI_NODE` unset, make the change, then
+restore the count and the declaration and restart every replica.
+
+The first start of a release that has this record takes in the installs and the
+switched-off packages that the server finds under its `OS_HOME`. So start the
+replica that holds them first, or with its volume still mounted: a replica whose
+disk was empty all along has nothing to bring.
+
 **`/ready` reports whether the boot seed has landed.** When the app declares
 seed data, the 200 body carries `seed`: `"pending"` while the boot seed is
 still writing (past its budget it continues in the background after the kernel

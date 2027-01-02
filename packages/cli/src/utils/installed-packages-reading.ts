@@ -93,17 +93,36 @@ export async function installLocalDoorFor(plugins: readonly unknown[]): Promise<
     resolveCloudUrl: () => string;
     MarketplaceInstallLocalPlugin: new (config?: { controlPlaneUrl?: string }) => object;
   };
-  const isRuntimeHostKernel = plugins.some((p) => {
-    const plugin = p as { name?: unknown; constructor?: { name?: string } } | null;
-    return plugin?.name === 'com.objectstack.runtime.objectos-environment'
-      || plugin?.constructor?.name === 'ObjectOSEnvironmentPlugin';
-  });
+  const isRuntimeHostKernel = composesRuntimeHost(plugins);
   // Imported here, not at the top: `serve` reaches this module's neighbours.
   const { default: Serve } = await import('../commands/serve.js');
   const marketplaceUrl = resolveCloudUrl();
   const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins });
   if (!wiring.cloudInstallLocal && !wiring.offlineInstallLocal) return null;
   return new MarketplaceInstallLocalPlugin({ controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE });
+}
+
+/** A runtime host kernel serves many environments and mounts none of this itself. */
+function composesRuntimeHost(plugins: readonly unknown[]): boolean {
+  return plugins.some((p) => {
+    const plugin = p as { name?: unknown; constructor?: { name?: string } } | null;
+    return plugin?.name === 'com.objectstack.runtime.objectos-environment'
+      || plugin?.constructor?.name === 'ObjectOSEnvironmentPlugin';
+  });
+}
+
+/**
+ * [#48201] The package-state store `os serve` mounts on this composition by
+ * itself: `null` where the host registers one of its own, and on a runtime host
+ * kernel. Its `init()` declares the shared table and, on a shared database,
+ * answers which packages are switched off.
+ */
+export async function sharedPackageStateFor(plugins: readonly unknown[]): Promise<object | null> {
+  if (composesRuntimeHost(plugins)) return null;
+  const { default: Serve } = await import('../commands/serve.js');
+  if (Serve.providesCapability(plugins, Serve.PACKAGE_STATE_IDENTITIES)) return null;
+  const { SharedPackageStatePlugin } = await import('@objectstack/cloud-connection');
+  return new SharedPackageStatePlugin();
 }
 
 /** Why a run that composed nothing looked at no installed package ({@link uncomposedInstalledPackagesReading}). */
@@ -291,13 +310,13 @@ export function describeInstalledPackageNotRead(pkg: InstalledPackageNotRead, le
  * is unset, so a run from another environment reads a directory that is not
  * the deployment's and finds nothing in it.
  */
-export function describeInstalledPackagesRead({ ledger, read, notRead }: InstalledPackagesReading): string {
+export function describeInstalledPackagesRead({ ledger, readFrom = ledger, read, notRead }: InstalledPackagesReading): string {
   if (read.length === 0 && notRead.length === 0) {
-    return `Installed packages: none found in ${ledger}. If packages are installed on this deployment, run this again `
+    return `Installed packages: none found in ${readFrom}. If packages are installed on this deployment, run this again `
       + 'with the OS_HOME it runs with (`os start` prints it as Home).';
   }
   const named = read.map(({ id, version }) => `${id}@${version}`).join(', ');
-  return `Installed packages: ${read.length} read from ${ledger}${named ? ` (${named})` : ''}`;
+  return `Installed packages: ${read.length} read from ${readFrom}${named ? ` (${named})` : ''}`;
 }
 
 /** What {@link installedPackagesOf} reads: a booted stack's composition. */
@@ -341,7 +360,7 @@ export function describeInstalledPackages(composition: ReadComposition, missing:
   }
   return {
     read: describeInstalledPackagesRead(reading),
-    unread: reading.notRead.map((pkg) => `${describeInstalledPackageNotRead(pkg, reading.ledger)} ${missing}`),
+    unread: reading.notRead.map((pkg) => `${describeInstalledPackageNotRead(pkg, reading.readFrom ?? reading.ledger)} ${missing}`),
   };
 }
 
@@ -976,7 +995,7 @@ export function refuseWithoutAppObjects(composition: ReadComposition, loaded: re
   } else if (composition.servedBoot?.reason === 'nothing-to-compose') {
     const found = reading === null || notRead.length > 0
       ? ''
-      : reading.read.length === 0 ? `, and no app is installed in ${reading.ledger}` : ', and no app installed here declares an object';
+      : reading.read.length === 0 ? `, and no app is installed in ${reading.readFrom ?? reading.ledger}` : ', and no app installed here declares an object';
     why = `${NO_PROJECT_HERE}${found}.${unread} If this deployment has a project, run "os build" in the project's root and re-run from there. `
       + 'If it consists of installed apps, re-run with the OS_HOME it runs with (`os start` prints it as Home).';
   } else {

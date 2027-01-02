@@ -512,8 +512,8 @@ export const ERROR_CODE_LEDGER = {
     // (`multi-replica-package-refusal.ts`), plus the flow and permission-set
     // clone doors when the copy would CREATE the source's paired
     // customization package (its App's pair, `pairOf`). Each change would reach only the serving
-    // replica: the registry is read at boot and the enable/disable choice is
-    // kept per replica. The string is the shared constant one package over
+    // replica: the registry and the enable/disable choice are read at boot.
+    // The string is the shared constant one package over
     // (see the `@objectstack/cloud-connection` row and PROVENANCE_WAIVERS);
     // this row records runtime's own doors.
     'MULTI_REPLICA_PACKAGE_CHANGE_REFUSED',

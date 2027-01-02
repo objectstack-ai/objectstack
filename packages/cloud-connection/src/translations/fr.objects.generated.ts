@@ -54,6 +54,41 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "Enregistrement de paquet",
+    pluralLabel: "Enregistrements de paquets",
+    description: "Les paquets installés sur ce déploiement pendant son fonctionnement et les paquets que quelqu’un a désactivés, conservés là où chaque réplica les lit au démarrage.",
+    fields: {
+      package_id: {
+        label: "Paquet",
+        help: "L’ID du paquet concerné par l’enregistrement."
+      },
+      install_state: {
+        label: "État d’installation",
+        help: "Indique si le paquet est installé ou a été supprimé. Vide pour un paquet qui ne provient pas d’une installation.",
+        options: {
+          installed: "Installé",
+          removed: "Supprimé"
+        }
+      },
+      install_record: {
+        label: "Données d’installation",
+        help: "Le paquet installé et la façon dont il l’a été, en JSON. Vide une fois le paquet supprimé."
+      },
+      install_digest: {
+        label: "Empreinte des données d’installation",
+        help: "SHA-256 des données d’installation, pour qu’un réplica ne les relise que lorsqu’elles ont changé."
+      },
+      switched: {
+        label: "Activation",
+        help: "Le dernier choix fait pour le paquet. Vide si personne ne l’a modifié : il est alors activé.",
+        options: {
+          on: "Activé",
+          off: "Désactivé"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "Copie non gérée",
     pluralLabel: "Copies non gérées",
