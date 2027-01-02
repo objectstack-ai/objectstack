@@ -33,8 +33,15 @@ const host = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type
 
 interface ListedApp { name: string; label?: string; _packageId?: string }
 
+// The link is what a member who was granted no object can open: an app that
+// leaves a person nothing to open is not offered to them.
 const appOf = (ns: string, label: string, extra: Record<string, unknown> = {}) => ({
-  name: `${ns}_app`, label, navigation: [{ id: 'nav_visit', type: 'object', label: 'Visits', objectName: `${ns}_visit` }], ...extra,
+  name: `${ns}_app`, label,
+  navigation: [
+    { id: 'nav_visit', type: 'object', label: 'Visits', objectName: `${ns}_visit` },
+    { id: 'nav_site', type: 'url', label: 'Site', url: 'https://example.com' },
+  ],
+  ...extra,
 });
 const packageOf = (ns: string) => ({
   id: `com.qa.${ns}`, name: ns, namespace: ns, version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },

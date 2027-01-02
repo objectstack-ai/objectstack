@@ -29,11 +29,9 @@ import { isStoredMetadataBodyObject, STORED_METADATA_BODY_OBJECTS } from '../ker
  *    action surface keeps (`systemObjectActionExposureError` in the runtime).
  * 2. **A system object** (a `sys_` name: the one predicate the MCP guards
  *    apply, `/^sys_/i`) is where the key has a reader.
- * 3. **Any other object** is refused: who reads a business object through the
- *    MCP record tools is settled by the caller's permissions, the object's
- *    `access` (one marked `private` is closed to an assistant a person signed
- *    in through the browser, whatever the person holds) and its API exposure
- *    (`apiEnabled`, `apiMethods`), so the key would change nothing —
+ * 3. **Any other object** is refused: the MCP record tools already read a
+ *    business object as the caller, under its permissions and its API
+ *    exposure (`apiEnabled`, `apiMethods`), so the key would change nothing —
  *    `true` opens nothing new and `false` closes nothing — and an author
  *    reading `false` as a lock is misled (ADR-0049: a key is enforced or it is
  *    not declared).
@@ -95,10 +93,9 @@ export function aiReadExposureRefusal(objectName: unknown, enable: unknown): AiR
     path: AI_READ_EXPOSURE_PATH,
     message:
       `Object '${name}' is not a system object, and enable.aiReadable has a meaning only on one (a name ` +
-      "starting with 'sys_'). On a business object the caller's permissions, the object's access and its API " +
-      'exposure (enable.apiEnabled, enable.apiMethods) already decide what the AI read tools reach; an object ' +
-      "with access: { default: 'private' } is closed to an assistant a person signed in through the browser, " +
-      'whatever the person holds. This key would change nothing: true opens nothing and false locks nothing. Remove it; to keep this ' +
+      "starting with 'sys_'): the AI read tools already read a business object as the caller, under the " +
+      "caller's permissions and the object's API exposure (enable.apiEnabled, enable.apiMethods), so this " +
+      'key would change nothing — true opens nothing and false locks nothing. Remove it; to keep this ' +
       "object's records off every API, agents included, use enable.apiEnabled: false.",
   };
 }

@@ -157,6 +157,7 @@ import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
 import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
+import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -1138,6 +1139,7 @@ function MarketplacePackagePageBody() {
           ok: true,
           message: t('marketplace.install.unmanagedSuccess', { version: result.version, name, base: result.targetPackageId }),
           unmanaged: { strippedLocks: result.strippedLocks },
+          advisories: result.advisories,
           ...withProtocolNote,
           ...withMissing,
         });
@@ -1814,6 +1816,7 @@ function MarketplacePackagePageBody() {
         <MissingCapabilitiesNote missing={localResult.missingCapabilities} />
         <ClosedSetsNote sets={localResult.closedSets} />
         <FlowAddressesNote advisories={localResult.advisories} />
+        <UniqueRulesNote advisories={localResult.advisories} remedy={localResult.unmanaged ? 'saveCopy' : 'reinstall'} />
         <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:
@@ -1821,7 +1824,7 @@ function MarketplacePackagePageBody() {
             record or link that did not load, listed under a disclosure. */}
         {localResult.sampleData ? (
           <div className="mt-2 whitespace-normal text-foreground" data-testid="install-sample-data">
-            {localResult.sampleData.outcome.written > 0 || localResult.sampleData.outcome.kept > 0 || localResult.sampleData.reinstall
+            {localResult.sampleData.outcome.written > 0 || localResult.sampleData.outcome.kept > 0 || localResult.sampleData.outcome.heldBack > 0 || localResult.sampleData.reinstall
               || localResult.sampleData.outcome.outside.length > 0 || localResult.sampleData.outcome.noRowToUpdate.length > 0 ? (
               <p>
                 {localResult.sampleData.outcome.written > 0
@@ -1829,6 +1832,10 @@ function MarketplacePackagePageBody() {
                   : null}
                 {localResult.sampleData.outcome.kept > 0
                   ? <>{t('marketplace.detail.sampleDataKept', { count: localResult.sampleData.outcome.kept })}{' '}</>
+                  : null}
+                {/* objectstack#48121 — not loaded because the sample data was removed. They may never have been here. */}
+                {localResult.sampleData.outcome.heldBack > 0
+                  ? <>{t('marketplace.detail.sampleDataHeldBack', { count: localResult.sampleData.outcome.heldBack })}{' '}</>
                   : null}
                 {/* objectstack#39681 — rows written beside the sample records, to
                     objects the package does not define, and updates that found
@@ -1845,7 +1852,8 @@ function MarketplacePackagePageBody() {
                     objects: objectCountList(localResult.sampleData.outcome.noRowToUpdate, objectLabelOf),
                   })}{' '}</span>
                   : null}
-                {localResult.sampleData.reinstall ? t('marketplace.detail.sampleDataReinstall') : null}
+                {/* The held-back sentence already says how to get the sample data. */}
+                {localResult.sampleData.reinstall && localResult.sampleData.outcome.heldBack === 0 ? t('marketplace.detail.sampleDataReinstall') : null}
               </p>
             ) : null}
             {localResult.sampleData.outcome.problems > 0 ? (

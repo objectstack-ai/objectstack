@@ -53,7 +53,8 @@ import {
 import { Database, Lock, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMetadataError } from '@object-ui/data-objectstack';
-import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
+import { countryFieldText } from '@object-ui/fields';
+import { useDisplayLocale, useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions, useFieldPermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { optionDisplayLabel, parentRelationshipFieldDef, resolveAffordance, resolveFilterPlaceholders, type SchemaLike } from '@object-ui/core';
@@ -95,6 +96,8 @@ import { useRecordFormOpener } from './useRecordFormOpener.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
+import { useLeaveShownRecord } from './recordDrawerStack.js';
+import { HeldByPaneContext } from '../chrome/unsavedEdits.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { createRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
@@ -354,6 +357,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const createApp = useRuntimeCreateApp();
   const metadataLocale = useMetadataLocale();
   const { objectLabel, objectPluralLabel, fieldLabel, translateOptions } = useObjectLabel();
+  const displayLocale = useDisplayLocale();
   const navigate = useNavigate();
   // The router's root href, basename included (`documentHref`).
   const routerRootHref = useHref('/');
@@ -576,6 +580,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   //   translated at this seam like the operator labels;
   // - a lookup id as the name of the record it points at (above), the raw id
   //   while that read is in flight, fails or names nothing;
+  // - a country code as the country's name;
   // - a value of a field that declares `options` as its option's translated
   //   label: `translateOptions` over the declared list, then the matched
   //   option's label (objectstack#37259).
@@ -586,6 +591,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     const raw = String(value);
     const recordName = lookupNameOf(field, raw);
     if (recordName) return recordName;
+    const country = countryFieldText(objectDef?.fields?.[field], raw, displayLocale);
+    if (country) return country;
     const options = objectDef?.fields?.[field]?.options;
     if (!objectDef || !Array.isArray(options) || options.length === 0) return raw;
     const option = translateOptions(objectDef.name, field, options).find(
@@ -758,14 +765,24 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete(RECORD_DRAWER_PARAM); return n; });
   }, [setSearchParams]);
   const openedRecordId = recordServed ? drawerRecordId : null;
+  // Every way out of the drawer asks before it drops what the record in it
+  // holds unsaved, as the object list's drawer does (objectstack#48453).
+  const leaveShownRecord = useLeaveShownRecord();
+  const leaveRecordDrawer = React.useCallback(
+    () => leaveShownRecord(closeRecordDrawer),
+    [leaveShownRecord, closeRecordDrawer],
+  );
   // The drawer bar's ⤢ 「Open as full page」, as the object list's drawer
   // draws it (objectstack#36300): the drawer closes and the record's full page
   // opens with the same origin a name click carries, so its ✕ comes back here.
-  const openDrawerRecordAsPage = React.useCallback(() => {
+  const openDrawerRecordAsPage = React.useCallback((then?: () => void) => {
     if (!openedRecordId) return;
-    closeRecordDrawer();
-    openRecordPage(openedRecordId);
-  }, [openedRecordId, closeRecordDrawer, openRecordPage]);
+    leaveShownRecord(() => {
+      closeRecordDrawer();
+      openRecordPage(openedRecordId);
+      then?.();
+    }, { leavesPage: true });
+  }, [openedRecordId, leaveShownRecord, closeRecordDrawer, openRecordPage]);
   // objectstack#36998 — the drawer is the modal sheet over the whole page,
   // the top bar's robot (the assistant's one standing entry) included. So
   // its bar carries the entry beside ⤢, drawn where the robot is (a layout
@@ -775,11 +792,12 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const dock = useChatDockControl();
   const openDrawerRecordWithAssistant = React.useCallback(() => {
     if (!openedRecordId || !dock) return;
-    openDrawerRecordAsPage();
     // ui ADR-0057 Amendment A5 — this is the assistant's entry, drawn on the
     // pane: with the drawer closed it opens as the entry does.
-    if (dock.openEntry) dock.openEntry();
-    else dock.open();
+    openDrawerRecordAsPage(() => {
+      if (dock.openEntry) dock.openEntry();
+      else dock.open();
+    });
   }, [openedRecordId, dock, openDrawerRecordAsPage]);
   React.useEffect(() => {
     if (openedRecordId && !navOverlay.isOpen) navOverlay.open({ id: openedRecordId });
@@ -1320,8 +1338,10 @@ export function ObjectDataPage({ dataSource, objects }: any) {
         <NavigationOverlay
           {...navOverlay}
           storageKey={RECORD_PREVIEW_WIDTH_KEY}
-          setIsOpen={(open: boolean) => { if (!open) closeRecordDrawer(); }}
-          onExpand={openedRecordId ? openDrawerRecordAsPage : undefined}
+          // ✕ calls `close`; Esc and a press outside call `setIsOpen`.
+          close={leaveRecordDrawer}
+          setIsOpen={(open: boolean) => { if (!open) leaveRecordDrawer(); }}
+          onExpand={openedRecordId ? () => openDrawerRecordAsPage() : undefined}
           toggles={openedRecordId && dock ? (
             <RecordTopBarButton
               label={t('home.askAI', { defaultValue: 'Ask AI' })}
@@ -1334,22 +1354,24 @@ export function ObjectDataPage({ dataSource, objects }: any) {
           title={servedObjectLabel(objectDef, language, objectLabel)}
         >
           {(record: any) => (
-            <RecordDetailView
-              objectNameOverride={objectDef.name}
-              recordIdOverride={String(record?.id ?? record?._id ?? drawerRecordId ?? '')}
-              embedded
-              dataSource={dataSource}
-              objects={objects}
-              // objectstack#43732 — the drawer's Edit opens the record form
-              // over the drawer. A record opened inside it may be another
-              // object's.
-              onEdit={(rec: any, recordObject?: string, options?: RecordFormOpenOptions) => {
-                const target = !recordObject || recordObject === objectDef.name
-                  ? objectDef
-                  : (objects || []).find((o: any) => o?.name === recordObject);
-                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
-              }}
-            />
+            <HeldByPaneContext.Provider value>
+              <RecordDetailView
+                objectNameOverride={objectDef.name}
+                recordIdOverride={String(record?.id ?? record?._id ?? drawerRecordId ?? '')}
+                embedded
+                dataSource={dataSource}
+                objects={objects}
+                // objectstack#43732 — the drawer's Edit opens the record form
+                // over the drawer. A record opened inside it may be another
+                // object's.
+                onEdit={(rec: any, recordObject?: string, options?: RecordFormOpenOptions) => {
+                  const target = !recordObject || recordObject === objectDef.name
+                    ? objectDef
+                    : (objects || []).find((o: any) => o?.name === recordObject);
+                  if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
+                }}
+              />
+            </HeldByPaneContext.Provider>
           )}
         </NavigationOverlay>
       )}

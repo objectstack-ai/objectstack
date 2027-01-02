@@ -96,7 +96,8 @@ name: Scheduled Full Run Card
 #
 # The merge queue does not run `Test UI`, so for that suite a push run is the first
 # run that tests a merge, and nobody watches a push run. The job `push-red` runs the
-# failed jobs once more, and files one card when they are red again. A red that
+# failed jobs once more, and files one card when they are red again. A job of the
+# two suites that its own time limit cut off is red too. A red that
 # passes the second time files nothing. One open card, one row per red push,
 # with the pull requests of that push and the failing files. The rule, the body
 # and the self-test live in `scripts/ci/main-push-red.mjs`.
@@ -257,20 +258,23 @@ jobs:
 
   push-red:
     name: Re-run a red push once, then file the card
-    # `CI` only: the two suites this job reads live there. A cancelled push run
-    # is not read: the next push run tests its commits too.
-    # One cancelled run counts: a RE-RUN, because the red it was to answer is open.
+    # `CI` only: the two suites this job reads live there. A cancelled push run is
+    # read on every try, and the step tells its two kinds apart. Somebody stopped it:
+    # a first try is left, because the next push run tests its commits too, and a
+    # RE-RUN is filed from the red it was to answer. A job of the two suites met its
+    # own `timeout-minutes`: that is a red like any other.
     if: >-
       github.event.workflow_run.name == 'CI' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out' ||
-       (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))
+       github.event.workflow_run.conclusion == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: read # the run, its jobs and their logs, and the push runs before it
+      checks: read # why a job was cancelled: the annotations of its check run
       contents: read # checkout, and the commits listing of the run's range
       issues: write # the card
     steps:

@@ -714,9 +714,11 @@ describe('#19403 round 4 — the blind spot, FOURTH shape: a type-level coverage
     // whose four string leaves that card authored in all three locales.
     // 11 since #27184: `currencyConfig.currencyField` (the record mode's code
     // field), its two string leaves authored in all three locales.
-    expect(UNWALKED_CHILDREN.length).toBe(11);
+    // 12 since #48129: `currencyConfig.maxDecimals`, its string leaves and its
+    // two option names authored in every locale.
+    expect(UNWALKED_CHILDREN.length).toBe(12);
     for (const child of [
-      'currencyConfig.currencyMode', 'currencyConfig.defaultCurrency', 'currencyConfig.currencyField', 'storage.notNull',
+      'currencyConfig.currencyMode', 'currencyConfig.defaultCurrency', 'currencyConfig.currencyField', 'currencyConfig.maxDecimals', 'storage.notNull',
       'referenceDeletedWhen.field', 'referenceDeletedWhen.value',
     ]) {
       expect(UNWALKED_CHILDREN).toContain(child);

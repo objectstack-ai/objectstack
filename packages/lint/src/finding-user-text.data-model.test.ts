@@ -26,7 +26,7 @@ import {
   lintAutonumberFormats,
 } from './lint-autonumber-formats.js';
 import { SORT_FIELD_BY_RECORD_ID, SORT_FIELD_UNPROVISIONED, validateSortableFields } from './validate-sortable-fields.js';
-import { SEARCHABLE_FIELD_UNPROVISIONED, validateSearchableFields } from './validate-searchable-fields.js';
+import { SEARCHABLE_FIELD_BY_RECORD_ID, SEARCHABLE_FIELD_UNPROVISIONED, validateSearchableFields } from './validate-searchable-fields.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 import {
   OBJECT_REFERENCE_UNREGISTERED_PLATFORM,
@@ -46,7 +46,7 @@ type AnyRec = Record<string, unknown>;
 const CATALOGS = [
   { catalog: AUTONUMBER_FORMATS_USER_TEXT, rules: [AUTONUMBER_LITERAL_TOKEN, AUTONUMBER_OPTIONAL_FIELD] },
   { catalog: SORTABLE_FIELDS_USER_TEXT, rules: [SORT_FIELD_UNPROVISIONED, SORT_FIELD_BY_RECORD_ID] },
-  { catalog: SEARCHABLE_FIELDS_USER_TEXT, rules: [SEARCHABLE_FIELD_UNPROVISIONED] },
+  { catalog: SEARCHABLE_FIELDS_USER_TEXT, rules: [SEARCHABLE_FIELD_UNPROVISIONED, SEARCHABLE_FIELD_BY_RECORD_ID] },
   { catalog: OBJECT_REFERENCES_USER_TEXT, rules: [OBJECT_REFERENCE_UNREGISTERED_PLATFORM] },
 ] as const;
 
@@ -171,6 +171,13 @@ const CASES: readonly Case[] = [
     run: (s) => validateSearchableFields(s),
   },
   {
+    label: 'object searchable fields naming a field that links to another record',
+    rule: SEARCHABLE_FIELD_BY_RECORD_ID,
+    stack: linkedSortStack({ searchableFields: ['name', 'project'] }),
+    params: { object: '任务', field: '所属项目' },
+    run: (s) => validateSearchableFields(s),
+  },
+  {
     label: 'dataset based on a platform-shaped object no package provides',
     rule: OBJECT_REFERENCE_UNREGISTERED_PLATFORM,
     stack: datasetStack('sys_customer_score'),
@@ -214,6 +221,7 @@ describe('data-model advisories user text · the catalogs', () => {
       'sort-field-unprovisioned',
       'sort-field-by-record-id',
       'searchable-field-unprovisioned',
+      'searchable-field-by-record-id',
       'object-reference-unregistered-platform',
     ]);
   });
@@ -331,6 +339,18 @@ describe('data-model advisories user text · from the runtime gate to the wire f
       expect(issue.rule).toBe(rule);
       expect(issue.userMessage).toContain('l’objet externe « acme_ext_customer »');
     }
+  });
+
+  it('an object save returns the linked-search advisory, in the reader\'s language, and is not refused', () => {
+    const stack = linkedSortStack({ sharingModel: 'private', searchableFields: ['name', 'project'] }) as { objects: AnyRec[] };
+    const result = runRuntimeAuthoringRules({ type: 'object', item: stack.objects[0], context: { objects: [] } });
+    expect(result.errors.filter((f) => f.rule.startsWith('searchable-field-'))).toEqual([]);
+    const advisory = result.advisories.find((f) => f.rule === SEARCHABLE_FIELD_BY_RECORD_ID);
+    expect(advisory, JSON.stringify(result.advisories)).toBeDefined();
+    expect(issueOf(advisory!, ['zh-CN']).userMessage).toBe(
+      '“任务”的搜索包含“所属项目”，而该字段关联的是另一条记录。搜索只会匹配该记录存储的 ID，不会匹配它的名称。' +
+        '如需按名称查找，请在“任务”中用一个文本字段保存该名称，并改为搜索那个字段。',
+    );
   });
 
   it('a page save returns the linked-sort advisory, in the reader\'s language, and is not refused', () => {

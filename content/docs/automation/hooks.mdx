@@ -131,15 +131,14 @@ In an update, by `id` or by a condition, `ctx.previous` in an `after*` hook is t
 record as the write replaced it, with what other people stored since the
 `before*` hooks ran. So a hook or a flow that starts when a field changes starts
 for the save that changed it, and not again for another save at the same moment.
-Where the row cannot be locked (remote Turso / libSQL, MongoDB, the memory
-driver, an external object, or an object written by `id` outside a transaction
+Where the row cannot be locked (remote Turso / libSQL, an external object, or an object written by `id` outside a transaction
 that is open on another datasource) the record is read right before the write
 instead, so a save that lands between the two can still be missed.
 
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
-MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
-and the memory driver, and on an external object, `after*` hooks then run for
+MySQL and a local SQLite database have them. On remote Turso / libSQL
+and on an external object, `after*` hooks then run for
 every record that matched. Write one record per call there when it matters.
 
 ## All records of one insert in one run — `batch: true`
@@ -627,18 +626,9 @@ with `CrossDatasourceTransactionWriteError`. The one exception is an
 append-only ledger on another datasource (an object whose `lifecycle.class` is
 `audit`, `telemetry` or `event`): it is written outside the unit and survives
 the rollback. Keep the objects a `before*` hook
-writes on the default datasource; on MongoDB, run it as a replica set, which
-any unit needs. On a standalone MongoDB server every write the unit carries is
-refused, the hook's own `ctx.api` write first, even when nothing in the write
-fails, with `NOT_IMPLEMENTED` (501) "This MongoDB server is a standalone
-mongod, and MongoDB runs transactions only on a replica set member or through
-mongos…", and the driver says so once when it connects. A single-node replica
-set is enough. Adding `retryWrites=false` to the connection string, which the
-MongoDB client's own message suggests, does not help: what is missing is
-transactions, not retryable writes. Writes to an object that opens no unit are
-unaffected.
+writes on the default datasource.
 
-On PostgreSQL and on a MongoDB replica set, a statement that fails at the
+On PostgreSQL, a statement that fails at the
 database aborts the whole unit, and the unit takes no savepoint around a
 hook's `ctx.api` write. A `before*` hook whose `ctx.api` statement fails there
 (a unique constraint, a type error) therefore refuses the write it belongs to,
@@ -646,8 +636,7 @@ even when the hook body catches the error, `onError: 'log'` swallows it, or
 its `retryPolicy` re-runs it: every later statement in the unit, a retry's
 included, is refused too. The outer write is refused with the database's own
 error, not a refusal code: `25P02` "current transaction is aborted, commands
-ignored until end of transaction block" on PostgreSQL, code `251` "Transaction
-… has been aborted" on MongoDB. Neither the row nor the hook's writes are
+ignored until end of transaction block". Neither the row nor the hook's writes are
 stored. On SQLite the failed statement leaves the unit usable, so a caught or
 swallowed failure lets the write through and a retry can succeed. Check the
 condition before writing, or make that write from an `after*` hook with
@@ -687,8 +676,8 @@ open, join it and roll back with it. Its bounds:
   (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger
   (`lifecycle.class` `audit`, `telemetry` or `event`), which is written outside
   the unit and survives its rollback.
-- **A failed statement aborts the unit.** On PostgreSQL and a MongoDB replica
-  set, as above, a statement that fails inside the callback aborts the whole
+- **A failed statement aborts the unit.** On PostgreSQL,
+  as above, a statement that fails inside the callback aborts the whole
   unit even when the callback catches it: every later statement in it is
   refused, and nothing the unit wrote is stored.
 - **No transactions, no unit.** On a driver with no transactions (Turso's
@@ -754,6 +743,15 @@ no entry. People who only read the record do not wait.
   deadlock. The answer keeps your order. This covers one call. Two calls that
   hold different records can still deadlock with a body that makes them in the
   other order, so hold all records of one object in one call.
+- **Roll-up totals lock records too.** A save in a transaction locks the records
+  whose totals it moves when its hooks have run: the one nearest the line first
+  (the order, then the region of the order). Of two records where neither is above
+  the other, the one whose object has more levels of roll-ups above it goes first;
+  at the same number, they go by object name. Records of one object go by `id`. A
+  body that holds several of them itself should hold them in that order. A
+  transaction that changes an order and then adds a line with an automatic number
+  can still deadlock with another numbered line saved on that order. The one refused answers `LOCK_CONFLICT`
+  (409) and can be sent again.
 - **The query is asked first, then the records are held.** A record that stopped
   matching while the read waited is left out. One that came to match meanwhile
   is not added, so `lockRows` does not stop new records from being created. One
@@ -767,8 +765,8 @@ no entry. People who only read the record do not wait.
   records. SQLite has no record locks, and the same body runs there unchanged:
   one server's transactions take turns. If another process writes to the same
   file in between, the next write of your transaction fails, so a change is
-  never overlooked. MongoDB and the in-memory driver cannot hold a record, and the
-  read is refused (`501 NOT_IMPLEMENTED`). Turso's remote transport is the next
+  never overlooked. A driver that
+  cannot hold a record refuses the read (`501 NOT_IMPLEMENTED`). Turso's remote transport is the next
   section.
 
 Keep the time short: whoever saves one of the records waits until your body and
@@ -812,6 +810,27 @@ There a record can be held only inside a short transaction, which needs
 - **It ends after 5 seconds.** Every later call and the commit are then refused
   (`409 ERR_TRANSACTION_TIME_LIMIT`), and nothing is stored. A mail or a call to
   another service made meanwhile is not undone.
+
+#### Find out before the first run
+
+You are told which code cannot hold its records before anybody presses the button:
+
+- **Saving or publishing** an action, a hook or an object with actions answers a
+  `held-read-unsupported` warning in `advisories` for each body whose held read
+  this deployment's database would refuse. The save goes through.
+- **Installing** a package answers the same, also in a dry run, and the server logs
+  it at the install and at every start.
+- **`os validate`, `os build` and `os lint`** do not know where the app will run.
+  They name the bodies that hold records in one note (`held-read-needs-database`).
+
+What to change depends on the body. An action, or a hook that runs after the save,
+puts the read and the writes that depend on it into one `ctx.api.transaction`. A
+`before*` hook cannot do that on Turso's remote transport: move the read and the
+save into one action, or save through an atomic batch. Where the database holds
+nothing at all, use an `update` with the condition in `where`.
+
+Only a read that names its object in place, with `lockRows` in its own options, is
+found.
 
 ### `async: true` after hooks run after the commit
 

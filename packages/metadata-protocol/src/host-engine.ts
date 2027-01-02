@@ -4,6 +4,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/core';
 import type { RecordLock } from '@objectstack/spec/api';
 import type { StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
 import type { PublishedColumnChanges } from './protocol-registry-hydration.js';
+import type { ObjectStorage } from './protocol-storage-left-notice.js';
 
 /**
  * The engine surface the metadata protocol needs from its host (ADR-0076).
@@ -30,7 +31,13 @@ export interface MetadataHostEngine extends IDataEngine {
    * the additive one it always was.
    */
   applyPublishedColumnChanges?(objectName: string): Promise<PublishedColumnChanges | undefined>;
-  /** DDL: drop the physical table for an object schema. */
+  /**
+   * [#48252] Where an object's records are, asked while the object is registered; what it answers is
+   * {@link dropObjectSchema}'s second argument. Declared explicitly for the reason `transaction` is;
+   * optional because a host may be a test double or a metadata-only store: the drop then goes by the name alone.
+   */
+  objectStorageOf?(objectName: string, stored?: unknown): ObjectStorage;
+  /** DDL: drop the physical table for an object schema. Rejects when it could not be dropped. */
   dropObjectSchema(...args: any[]): Promise<any>;
   /**
    * ObjectQL's ambient transaction (ADR-0034), typed off the `objectql` slot

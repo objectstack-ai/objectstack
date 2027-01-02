@@ -22,8 +22,8 @@ import {
  *
  * Describes the MongoDB connection settings and capabilities.
  *
- * Since 19.2 the platform no longer opens this driver. This definition only
- * reads a configuration that is already stored, and protects its credentials.
+ * Since 19.2 the platform no longer opens this driver. This definition is kept
+ * so that a stored configuration still parses and its credentials stay withheld.
  *
  * ENFORCED as of #4410. This block used to claim it was "used by the Platform
  * to validate `datasource.config` when `driver: 'mongo'`", which was false: the
@@ -184,13 +184,13 @@ export const getMongoConfigJsonSchema = driverConfigJsonSchema(MongoConfigSchema
  */
 export const MongoDriverSpec = {
   // `mongodb`, not `mongo`, since commit e2798fab7: the canonical driver id was renamed to
-  // the spelling both boot hosts, the `@objectstack/driver-mongodb` package and
+  // the spelling both boot hosts, the driver package (removed in 19.2) and
   // every URL scheme already used, so driver selection and config-contract
   // selection are one string. `mongo` was retired as a value at 18: refused
   // when authored, it still resolves this contract for a stored legacy row.
   id: 'mongodb',
   label: 'MongoDB',
-  description: 'Official MongoDB Driver for ObjectStack. Supports rich queries, aggregation, and atomic updates.',
+  description: 'MongoDB is not supported since 19.2. Kept so that a stored configuration still parses.',
   icon: 'database',
   get configSchema() {
     return getMongoConfigJsonSchema();

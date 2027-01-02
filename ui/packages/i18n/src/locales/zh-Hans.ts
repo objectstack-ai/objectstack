@@ -3838,9 +3838,9 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少{min}个字符）',
+      passwordPlaceholder: '至少 {min} 个字符',
       confirmPasswordLabel: '确认密码',
-      confirmPasswordPlaceholder: '确认您的密码',
+      confirmPasswordPlaceholder: '再输入一次',
       passwordMismatchError: '两次输入的密码不一致',
       passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
@@ -4029,6 +4029,7 @@ const zh = {
     shell: {
       tenantHostHint: '您正在登录本系统',
       poweredBy: '由 ObjectStack 提供技术支持',
+      poweredByProduct: 'Powered by {{product}}',
     },
     layout: {
       headline: '更快地构建强大的业务应用。',
@@ -4100,7 +4101,6 @@ const zh = {
         metadataWrite: '以草稿形式构建和修改此应用的元数据（不超出您自己的权限），由人来发布',
         unrecognised: '无法识别的权限：{{scope}}',
       },
-      privateRecords: '在本系统中标记为私有的记录，不对以这种方式连接的助手开放，即使您本人可以打开。',
       deny: '拒绝',
       authorize: '授权',
       submitting: '授权中…',

@@ -144,7 +144,7 @@ Add the plugin to your kernel configuration:
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { DriverPlugin } from '@objectstack/runtime';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthPlugin } from '@objectstack/plugin-auth';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
@@ -152,9 +152,14 @@ import { createRestApiPlugin } from '@objectstack/rest';
 const kernel = new ObjectKernel();
 
 // AuthPlugin depends on the ObjectQL engine for data persistence,
-// so register ObjectQLPlugin and a driver first.
+// so register ObjectQLPlugin and a driver first. This one keeps the data in a
+// SQLite file; ':memory:' as the filename is empty at every start.
 await kernel.use(new ObjectQLPlugin());
-await kernel.use(new DriverPlugin(new InMemoryDriver(), 'memory'));
+await kernel.use(new DriverPlugin(new SqlDriver({
+  client: 'better-sqlite3',
+  connection: { filename: './data.sqlite' },
+  useNullAsDefault: true,
+}), 'sqlite'));
 
 // HTTP server (optional — auth works without it in MSW/mock mode)
 await kernel.use(new HonoServerPlugin({
@@ -2391,13 +2396,14 @@ AuthPlugin is designed to work in **both** server and MSW/mock (browser-only) en
 ```typescript
 import { ObjectKernel, DriverPlugin, AppPlugin } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { AuthPlugin } from '@objectstack/plugin-auth';
 
 const kernel = new ObjectKernel();
 
+// SQLite as WebAssembly: an empty database at every start, with no native module.
 await kernel.use(new ObjectQLPlugin());
-await kernel.use(new DriverPlugin(new InMemoryDriver(), 'memory'));
+await kernel.use(new DriverPlugin(new SqliteWasmDriver({ filename: ':memory:' }), 'sqlite-wasm'));
 
 // AuthPlugin works without HonoServerPlugin — no HTTP server needed
 await kernel.use(new AuthPlugin({

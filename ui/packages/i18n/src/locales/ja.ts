@@ -3703,9 +3703,9 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
+      passwordPlaceholder: "{min}文字以上",
       confirmPasswordLabel: "パスワード確認",
-      confirmPasswordPlaceholder: "パスワードを再入力",
+      confirmPasswordPlaceholder: "もう一度入力",
       passwordMismatchError: "パスワードが一致しません",
       passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
@@ -3880,6 +3880,7 @@ const ja = {
     shell: {
       tenantHostHint: "このシステムにサインインしています",
       poweredBy: "Powered by ObjectStack",
+      poweredByProduct: "Powered by {{product}}",
     },
     layout: {
       headline: "強力なビジネスアプリを、より速く。",
@@ -3951,7 +3952,6 @@ const ja = {
         metadataWrite: "このアプリのメタデータを下書きとして作成・変更する（ご自身の権限の範囲内）。公開は人が行います",
         unrecognised: "認識できない権限：{{scope}}",
       },
-      privateRecords: "このシステムで非公開に設定されたレコードは、ご自身が開ける場合でも、この方法で接続したアシスタントには公開されません。",
       deny: "拒否",
       authorize: "許可",
       submitting: "許可中…",

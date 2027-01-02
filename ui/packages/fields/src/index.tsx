@@ -32,7 +32,10 @@ import { withFieldCarrier } from './withFieldCarrier.js';
 import { recoverableLazy } from './recoverableLazy.js';
 // Pure formatting rule shared with `AddressField`'s readonly branch — no React,
 // so this does not pull the widget out of its lazy chunk (objectui#4037).
-import { formatAddress, type AddressValue } from './widgets/address-format.js';
+import { countryName, formatAddress, isCountryCode, isCountryCodeField, type AddressValue } from './widgets/address-format.js';
+// The country list of a text field that holds a country code, for a host that
+// draws such a value, or offers it in a filter, outside a cell (objectstack#48012).
+export { countryChoices, countryFieldText, isCountryCodeField } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
 import { ReferenceReadsContext, type ReferenceReadStateOf } from './widgets/referenceReadsContext.js';
 import { batchReferenceReads, type ReferenceReadBatches } from './widgets/referenceBatches.js';
@@ -1023,6 +1026,8 @@ export function TextCellRenderer({ value, field, dependentValues }: CellRenderer
   if (typeof value === 'string' && declaresQuantityUnit(field)) {
     return <UnitCodeText value={value} field={field} record={dependentValues} />;
   }
+  // A country code reads as the country's name, as the form's own picker names it.
+  if (isCountryCode(value) && isCountryCodeField(field)) return <CountryNameText code={value} />;
   // `options` is a spec key on every field (`FieldSchema.options`), but the
   // per-type metadata of the types this cell draws does not name it, so it is
   // read structurally, as `LookupCellRenderer` reads its static options.
@@ -1032,6 +1037,11 @@ export function TextCellRenderer({ value, field, dependentValues }: CellRenderer
       ? findDeclaredOption(options as SelectOptionMetadata[], value)
       : undefined;
   return <TruncatedText text={option ? optionDisplayLabel(option) : String(safe)} />;
+}
+
+/** A country code as its name in the reader's language. */
+function CountryNameText({ code }: { code: string }): React.ReactElement {
+  return <TruncatedText text={countryName(code, useDisplayLocale())} />;
 }
 
 /**

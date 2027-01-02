@@ -13,12 +13,6 @@
  * without an active organization, at one membership, or inside a mobile shell
  * that carries its own switcher (below).
  *
- * Under `group` tenancy posture (ADR-0105) the active organization is only the
- * WRITE target — reads span every organization the member belongs to — so the
- * submenu labels it as the working organization and says so. ADR-0105 requires
- * that write-context switcher to stay reachable in group posture; the avatar
- * menu is where it is reached.
- *
  * Below the phone breakpoint (`usePhoneViewport`) the rows render inline in the
  * avatar menu under a "Switch organization" label instead of in a submenu: a
  * submenu opens beside the menu, and at phone width the menu already spans the
@@ -92,7 +86,7 @@ export function WorkspaceSwitcher() {
 }
 
 /** The avatar menu's "Switch organization" submenu (inline rows on a phone). Render it inside a `DropdownMenuContent`. */
-export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: boolean }) {
+export function WorkspaceSwitcherMenu() {
   const { t } = useObjectTranslation();
   const { organizations, activeOrganization, switchOrganization } = useAuth();
   const nativeSwitcher = nativeHostCan(useNativeHost(), 'showConnectionSwitcher');
@@ -127,23 +121,6 @@ export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: bool
     });
   };
 
-  const groupHint = isGroupPosture ? (
-    <>
-      <DropdownMenuLabel className="text-xs text-muted-foreground">
-        {t('organization.switcher.groupLabel', { defaultValue: 'Working organization' })}
-      </DropdownMenuLabel>
-      {/* Bounded width: the menu sizes to its content, so an unbounded line
-          widens it past a phone screen instead of wrapping. */}
-      <p
-        className="max-w-60 px-2 pb-1.5 text-xs font-normal leading-snug text-muted-foreground"
-        data-testid="workspace-switcher-group-hint"
-      >
-        {t('organization.switcher.groupHint', {
-          defaultValue: 'New records are created here. Views show data from all your organizations.',
-        })}
-      </p>
-    </>
-  ) : null;
   const rows = orgList.map((org) => (
     <DropdownMenuItem
       key={org.id}
@@ -171,7 +148,6 @@ export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: bool
             <ArrowLeftRight className="me-2 h-3.5 w-3.5" />
             {label}
           </DropdownMenuLabel>
-          {groupHint}
           {rows}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
@@ -186,7 +162,6 @@ export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: bool
         {label}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-60" data-testid="workspace-switcher-menu">
-        {groupHint}
         {rows}
       </DropdownMenuSubContent>
     </DropdownMenuSub>

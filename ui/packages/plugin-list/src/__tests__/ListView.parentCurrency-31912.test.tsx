@@ -68,13 +68,13 @@ function source() {
   return { ds, calls };
 }
 
-async function rowsOf(columns: string[]) {
+async function rowsOf(columns: string[], bulkActionDefs?: unknown[]) {
   const { ds, calls } = source();
   render(
     <LocalizationProvider value={{ locale: 'en-US', currency: 'USD' }}>
       <SchemaRendererProvider dataSource={ds as never}>
         <ActionProvider>
-          <ListView schema={{ type: 'list-view', objectName: 'inv_line', viewType: 'grid', columns } as never} dataSource={ds as never} />
+          <ListView schema={{ type: 'list-view', objectName: 'inv_line', viewType: 'grid', columns, bulkActionDefs } as never} dataSource={ds as never} />
         </ActionProvider>
       </SchemaRendererProvider>
     </LocalizationProvider>,
@@ -117,5 +117,25 @@ describe('list view: a sibling-pointer amount with its code column not shown (AD
     ]);
     expect(rows[1]).not.toContain('¥10.00');
     expect(calls.some((c) => (c.$select as string[] | undefined)?.includes('currency_code'))).toBe(true);
+  });
+});
+
+describe('list view: an amount only a bulk confirm sentence totals (objectstack#48142)', () => {
+  const totals = (field: string) => [{ name: 'pay', operation: 'update', patch: { name: 'x' }, confirmText: `Pay {{ sum.${field} }}?` }];
+
+  it('reads the amount and each row\'s own code, with neither column shown', async () => {
+    const { calls } = await rowsOf(['name'], totals('amount2'));
+    expect(calls.some((c) => ['amount2', 'currency_code'].every((f) => (c.$select as string[] | undefined)?.includes(f)))).toBe(true);
+  });
+
+  it('reads the parent an amount takes its currency from', async () => {
+    const { calls } = await rowsOf(['name'], totals('amount'));
+    expect(calls.some((c) => (c.$select as string[] | undefined)?.includes('amount')
+      && (c.$expand as string[] | undefined)?.includes('invoice'))).toBe(true);
+  });
+
+  it('reads neither without the sentence', async () => {
+    const { calls } = await rowsOf(['name']);
+    expect(calls.some((c) => ['amount2', 'currency_code', 'invoice'].some((f) => (c.$select as string[] | undefined)?.includes(f)))).toBe(false);
   });
 });

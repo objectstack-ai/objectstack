@@ -324,8 +324,8 @@ names the groups and the order that picks each group's row:
   `orderBy`. A computed, JSON or multi-value field, or a dotted path, is refused
   as a partition or order field.
 - The SQL drivers serve it (Postgres, MySQL, SQLite, and Turso on a local or
-  embedded-replica database). Elsewhere (the in-memory driver, Turso's remote
-  connection, MongoDB) the call is refused with `INVALID_QUERY` before anything
+  embedded-replica database). Elsewhere (Turso's remote
+  connection, OData) the call is refused with `INVALID_QUERY` before anything
   is read, as it is for an object with an `afterFind` hook or object-scoped read
   middleware.
 
@@ -575,6 +575,11 @@ can reach is the **default exposure policy (v1)**:
   that names a record (`object_name` + `record_id`) is served with that pair as
   stored; the agent learns that record's name only by reading the record
   itself, as you. No write tool opens either.
+  An object marked `access: { default: 'private' }` is served to an assistant you
+  signed in through the browser where your own grant opens it to you: read with
+  `data:read`, changed with `data:write`, the same as with your API key. What an
+  assistant may still not do is listed under
+  [what an assistant may write](/docs/ai/agents#what-an-assistant-may-write).
 - **Actions require the author's opt-in**: `ai: { exposed: true }` plus an
   `ai.description` of at least 40 characters, and the action must be callable
   without a UI. In the open framework that means three types — `script`
@@ -806,12 +811,6 @@ drive this MCP server. Same word, different layer.
   or is a code library (`type: 'module'`). It refuses nothing: a change to a
   published item needs no app, and neither does a package that only serves
   other packages' apps.
-- **Records marked private stay closed to a browser sign-in.** An assistant
-  that signed in through the browser reads and writes no object marked
-  `access: { default: 'private' }`, whatever its person holds, and no dataset
-  on one. Where the person could read the object themselves, the refusal says
-  so; where they could not, it is the ordinary refusal. See
-  [Records marked private stay closed](/docs/ai/agents#records-marked-private-stay-closed).
 - **A person can withdraw an assistant they authorized, at any time.**
   `GET /api/v1/auth/authorized-clients` lists the assistants the signed-in
   person authorized (each row's `id` is the grant), and
@@ -988,7 +987,6 @@ skill and a guided `/objectstack:connect` command.
 | `401` on every call | Anonymous or invalid credentials. Interactive clients: complete the browser login (the `WWW-Authenticate` header advertises the OAuth metadata). Headless: check the `osk_` key and header spelling |
 | `403 insufficient_scope` | The OAuth token lacks the scope for that tool family (e.g. writes without `data:write`) — reconnect and grant the scope |
 | An action is missing from `list_actions` | `ai.exposed` is not `true`, `ai.description` is shorter than 40 characters, the type isn't headless-callable here (`script` with a body/handler, `flow` with an automation service, and `api` with a same-origin `target` are — `url`, `modal`, `form`, and an `api` action whose `target` is on another origin never appear), it targets `sys_metadata` / `sys_metadata_history` (refused even when flagged — use the metadata API), or the caller fails its `requiredPermissions`, or one of its params binds a field the caller cannot read |
-| A call answers that the app marks these records as private | The object is declared `access: { default: 'private' }`, which an assistant that signed in through the browser never reaches, even where you can. Use the app itself for these records ([why](/docs/ai/agents#records-marked-private-stay-closed)) |
 | Reads return few rows / writes denied | Working as designed — the caller's permissions and RLS apply. Verify with the same user in the Console |
 
 ## Related

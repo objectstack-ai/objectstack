@@ -882,11 +882,6 @@ export { isTenancyDisabled } from './tenancy-disabled';
  *   otherwise narrow the result — sees all rows, while non-admins without an
  *   explicit grant see none.
  *
- * An assistant a person signed in through the browser (OAuth over MCP) reaches
- * no `private` object, read or write, whatever that person holds: its ceiling
- * sets grant by `'*'`, and the explicit grant is the person's, never the
- * connection's (ADR-0090 D10).
- *
  * Pair with the object's `requiredPermissions` (D3) to additionally gate access
  * on holding a capability.
  */
@@ -918,7 +913,7 @@ export const ObjectAccessConfigSchema = lazySchema(() => strictObject({
   },
 }, {
   default: z.enum(['public', 'private']).default('public')
-    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS; closed to an assistant a person signed in through the browser, for reads and writes, whatever the person holds).'),
+    .describe('Default exposure posture: public (covered by wildcard grants) | private (needs explicit grant; exempt from wildcard RLS).'),
 }));
 
 /**
@@ -4713,7 +4708,7 @@ const ObjectSchemaBase = strictObject(
   ),
 
   /**
-   * [ADR-0117] Which related records give a NEW record of this object its
+   * [ADR-0117] Which related records give a record of this object its
    * company, the value of the platform's `owning_company_id` column:
    * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
    * insert the listed lookups are asked in order, and the first one that is
@@ -4724,8 +4719,9 @@ const ObjectSchemaBase = strictObject(
    * takes the company of the record that set it off before that of its owner.
    * A company the write names itself always wins.
    *
-   * Read once, at insert: changing a listed lookup afterwards leaves the
-   * record's company as it is. The record scope `company`, a `sharingModel` that
+   * Read at insert, and again when an update gives an owner to a record that
+   * has no company ([#47830]). Changing a listed lookup leaves a record's
+   * company as it is. The record scope `company`, a `sharingModel` that
    * says "own company", a sharing rule with `sharedWith.withinRecordCompany`, and a
    * row rule or a sharing rule whose condition names the column decide access by
    * the company. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
@@ -4733,13 +4729,13 @@ const ObjectSchemaBase = strictObject(
    * through its own `owningCompany`.
    */
   owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
-    'Which related records give a new record its company (the platform column `owning_company_id`): '
+    'Which related records give a record its company (the platform column `owning_company_id`): '
     + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
     + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
-    + 'A company the write names wins. Read once, at create. The record scope company, a sharingModel that says own company, a sharing rule with withinRecordCompany, and a row rule or a sharing rule whose condition names the column decide access by the company.',
+    + 'A company the write names wins. Read at create, and again when an update gives an owner to a record that has no company. The record scope company, a sharingModel that says own company, a sharing rule with withinRecordCompany, and a row rule or a sharing rule whose condition names the column decide access by the company.',
   ),
 
   /**
@@ -4878,8 +4874,8 @@ const ObjectSchemaBase = strictObject(
    *     `'org' | 'none'`.
    *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
    *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
-   *     The engine writes it when a record is created (see the `owningCompany`
-   *     key); a create may name one, an update by a caller may not. An author's
+   *     The engine writes it when a record is created, and when an update gives
+   *     an owner to a record that has none (see the `owningCompany` key); a create may name one, an update by a caller may not. An author's
    *     own field under this name is refused on such an object.
    *
    * The authority on which of these an object actually carries is
@@ -5067,7 +5063,7 @@ const ObjectSchemaBase = strictObject(
    * via the posture-gated superuser bypass. Absent ⇒ `public` (today's
    * allow-by-default behaviour; no migration for existing objects).
    */
-  access: ObjectAccessConfigSchema.optional().describe('[ADR-0066 D2] Object exposure posture (public-by-default vs private secure-by-default). A private object is closed to an assistant a person signed in through the browser, whatever the person holds.'),
+  access: ObjectAccessConfigSchema.optional().describe('[ADR-0066 D2] Object exposure posture (public-by-default vs private secure-by-default).'),
 
   /**
    * [ADR-0066 D3/⑤] Capability contract — capability name(s) (permission-set
@@ -7809,7 +7805,7 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
    */
   owningCompany: EXTENSION_OWNING_COMPANY_SCHEMA.optional().describe(
     'Lookups this extension adds to the extended object\'s `owningCompany.inheritFrom` (which related records '
-    + 'give a new record its company), each at a place in the order: '
+    + 'give a record its company), each at a place in the order: '
     + '{ inheritFrom: [{ field: \'quote\', before: \'contract\' }] }. `field` is a single-value lookup of this extension\'s own '
     + '`fields`; write `after` or `before` (a lookup of the list), or neither to be asked last. On an object that '
     + 'declares no list, the entries start one, and the object then no longer takes its master\'s company. An anchor '

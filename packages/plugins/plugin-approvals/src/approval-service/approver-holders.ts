@@ -36,7 +36,7 @@ import {
 } from './approver-directory.js';
 import { bannedAmong, membershipsUnread, peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
-import { accountNamedBy, accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
+import { accountNamedBy, accountOfAddress, accountsOfAddress, isEmailAddress, type AddressedAccount } from './person-address.js';
 
 /** [#47939] Why a slot is not handed to a banned person; {@link ApproverHolders.reassignTargetRefusal} answers it. */
 export const BANNED_TARGET_REFUSAL =
@@ -903,12 +903,22 @@ export class ApproverHolders {
   }
 
   /**
-   * `target` as a slot stores it: an email in the spelling of the account it
-   * names, and everything else (an id, a `kind:value` address, an email that
+   * `target` as a slot stores it: an email or a user id in the spelling of the
+   * account it names, and everything else (a `kind:value` address, one that
    * names no account) as written. A failed read throws.
+   *
+   * An id is the account the store answers for it, as
+   * {@link reassignTargetRefusal} asks: a store that ignores letter case takes
+   * `U_Ann` for `u_ann`, and whoever reads the slot compares its text.
    */
   async storedSlotAddress(target: string): Promise<string> {
-    return (await this.accountOfAddress(target))?.email ?? target;
+    if (isEmailAddress(target.trim())) return (await this.accountOfAddress(target))?.email ?? target;
+    if (!target.trim() || target.includes(':')) return target;
+    const rows = await this.engine.find('sys_user', {
+      where: { id: target }, fields: ['id'], limit: 1, context: this.systemContext,
+    } satisfies EngineQueryOptions);
+    const id = Array.isArray(rows) ? rows[0]?.id : undefined;
+    return id != null && String(id) !== '' ? String(id) : target;
   }
 
   /**

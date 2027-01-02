@@ -564,11 +564,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "Origen de la empresa",
-        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Un registro que un flujo o un gancho crea como sistema toma la empresa del registro que lo disparó antes que la de su propietario. Se lee una sola vez, al crear el registro."
+        helpText: "Qué registros relacionados dan su empresa a un registro, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Un registro que un flujo o un gancho crea como sistema toma la empresa del registro que lo disparó antes que la de su propietario. Se lee al crear el registro y de nuevo cuando una actualización da un propietario a un registro sin empresa."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de búsqueda",
-        helpText: "Nombres de los campos de búsqueda de este objeto, en el orden en que se consultan. El primero que está relleno y cuyo registro tiene empresa se la da al registro nuevo."
+        helpText: "Nombres de los campos de búsqueda de este objeto, en el orden en que se consultan. El primero que está relleno y cuyo registro tiene empresa se la da al registro."
       },
       sharingModel: {
         label: "Modelo de uso compartido",
@@ -960,6 +960,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "currencyConfig.defaultCurrency": {
         label: "Moneda predeterminada",
         helpText: "La única moneda de un campo en modo fixed, como código ISO 4217 de tres caracteres (p. ej., USD, EUR). Obligatorio en modo fixed; no se rellena automáticamente. No se lee en modo dynamic; se rechaza en modo record."
+      },
+      "currencyConfig.maxDecimals": {
+        label: "Más decimales que la moneda",
+        helpText: "Qué ocurre con un importe que tiene más decimales que su moneda (2 en USD, 0 en JPY, 3 en KWD). Sin declarar: el servidor lo guarda tal como llega y la consola pide uno más corto. Se rechaza en una fórmula y en un campo calculado.",
+        options: {
+          currency: "Rechazar: en toda escritura",
+          any: "Permitir: p. ej., un precio unitario"
+        }
       },
       step: {
         label: "Incremento",

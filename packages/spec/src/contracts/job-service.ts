@@ -36,8 +36,21 @@ export interface JobSchedule {
     type: 'cron' | 'interval' | 'once';
     /** Cron expression (when type is 'cron') */
     expression?: string;
-    /** Timezone for cron (when type is 'cron') */
+    /**
+     * Timezone for cron (when type is 'cron'): an IANA name, or the reserved
+     * `'organization'` (`ORGANIZATION_TIME_ZONE`), which the job service reads as
+     * the time zone of {@link organization} and follows when it changes. An
+     * implementation that does not serve the reserved value must reject the
+     * schedule, never read another zone.
+     */
     timezone?: string;
+    /**
+     * Whose time zone `timezone: 'organization'` names: the `sys_organization.id`
+     * the job runs as. Absent when the job runs as none; the zone is then the one
+     * a caller that names no organization gets (under the `single` posture, its
+     * one organization's). Read for nothing else.
+     */
+    organization?: string;
     /** Interval in milliseconds (when type is 'interval') */
     intervalMs?: number;
     /** ISO 8601 datetime (when type is 'once') */
@@ -128,8 +141,13 @@ export interface JobRunOutcome {
  * - `trigger`: why the run started — `schedule` for a timer's fire,
  *   `manual` for `trigger()` (and `replay()`, which runs through it).
  *
- * Both are optional, the same additivity as the return type above: a handler
- * that reads neither is unchanged, and an implementation that sends neither
+ * - `schedule`: the schedule as it is armed, with the real time zone in it.
+ *   Sent for a job whose schedule says `timezone: 'organization'`, because the
+ *   handler cannot know the zone otherwise: a handler that works out which due
+ *   time this run is for has to use the calendar the timer fired by.
+ *
+ * All are optional, the same additivity as the return type above: a handler
+ * that reads none is unchanged, and an implementation that sends none
  * still satisfies the contract — the handler then records no run id and no
  * trigger.
  */
@@ -140,6 +158,8 @@ export type JobHandler = (context: {
     runId?: string;
     /** Why this run started. */
     trigger?: JobRunTrigger;
+    /** The schedule as armed, for one that follows its organization's time zone. */
+    schedule?: JobSchedule;
 }) => Promise<void | JobRunOutcome>;
 
 /**

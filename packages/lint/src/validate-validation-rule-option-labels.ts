@@ -119,8 +119,8 @@
  * `record`). Not judged: a `create` or `import` override (evaluated against
  * the host record of a related list, another object's row), a lookup that
  * draws no grid, a `parent.F` where the line's grids have no single header,
- * and a `parent.F` in a `settledWhen` (`parent` is unbound there for every
- * spelling: a root-binding defect, not a label one).
+ * and a `parent.F` or `previous.F` in a `settledWhen` (neither is bound there,
+ * so the expression rule refuses every spelling of it).
  *
  * [#40293] Step 2 of the same ruling, at the `form` and `page` doors, each a
  * cross-type read of the ONE object the position binds (the `objects` the
@@ -150,8 +150,11 @@
  * `{ field }` entry's, and an inline field's three predicates, read as the
  * `customFields` ones are; a field a section entry re-declares (an inline
  * field of that `name`, or an entry with its own `options` or `type`) is left
- * out for the whole form. Not judged: the `visibleWhen` of a wizard's step,
- * which the wizard never reads. And the two row formatting positions below.
+ * out for the whole form. An `object-master-detail-form` block's `sections[]`
+ * are judged the same way: it hands them unread to the same form for its parent
+ * half, bound by `dataSource.object`, then `objectName`. Not judged: the
+ * `visibleWhen` of a wizard's step, which the wizard never reads. And the two
+ * row formatting positions below.
  *
  * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
  *
@@ -874,12 +877,13 @@ function judgeFormPagePredicates(
         judge(component.visibleWhen, rowReads, 'component visibleWhen', `page '${label}' · ${type} visibleWhen`, `${path}.visibleWhen`);
       }
       if (isRec(component.dataSource) || isRec(props.parentDataSource)) rebound.push(path);
-      if (type !== 'object-form') continue;
-      const members = Array.isArray(props.customFields) ? props.customFields : [];
+      // [#41514] `object-master-detail-form` hands its `sections` to the same form for its parent half.
+      if (type !== 'object-form' && type !== 'object-master-detail-form') continue;
+      const members = type === 'object-form' && Array.isArray(props.customFields) ? props.customFields : [];
       const sections = Array.isArray(props.sections) ? props.sections : [];
       const bound = nameOf(isRec(component.dataSource) ? component.dataSource.object : undefined) ?? nameOf(props.objectName);
       const reads = readsOf(bound, new Set([...members.filter(isRec).map((m) => nameOf(m.name) ?? ''), ...redeclaredBySections(sections)]), VALIDATION_RULE_READS);
-      const form = `page '${label}' · object-form`;
+      const form = `page '${label}' · ${type}`;
       members.forEach((member: unknown, i: number) => {
         if (!isRec(member)) return;
         const name = nameOf(member.name) ?? String(i);

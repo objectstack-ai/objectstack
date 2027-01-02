@@ -49,7 +49,8 @@ import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-interna
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
 import { NamedReferenceReads, referencesBesideStoredMembers, referencesCheckedBeforeRules, type WriteOfReferences } from './engine-referential-integrity.js';
-import { assertOwningCompanyOnUpdate, carriesOwningCompany } from './owning-company-stamp.js';
+import { assertOwningCompanyOnUpdate, carriesOwningCompany, openTransactionOf } from './owning-company-stamp.js';
+import { FirstOwnerCompanies, companyGroups, companyItMayWrite, expectingNoCompany, payloadOfRow } from './first-owner-company.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { asksToMoveOwningCompany, recordNotFoundError } from '@objectstack/core';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -266,19 +267,19 @@ export class UpdateFacet {
      // the conditional write whose 0-row answer is `ConcurrentUpdateError`.
      // Everything the unit exists for — the `before*` hooks' `ctx.api` writes,
      // the row, the `after*` chain — runs inside the executor.
-     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context, [data, options?.increment]);
+     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context, [data, options?.increment, companyItMayWrite(this.getSchema(object), data)]);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
        ownUnit ? () => {
          ownUnit = unitAsTheUpdateStarts(hooksAndFunctionsHost.of(this.facade), object, opCtx.context, ownUnit,
-           () => this.opensAfterAbortUnit('afterUpdate', object, opCtx.context, [opCtx.data, options?.increment]));
+           () => this.opensAfterAbortUnit('afterUpdate', object, opCtx.context, [opCtx.data, options?.increment, companyItMayWrite(this.getSchema(object), opCtx.data)]));
          return ownUnit ? this.inAfterAbortUnit(body, ownUnit) : body();
        } : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own
      // columns (`writeDataOwnKeys`) first, so every reader below — the dispatch
-     // that routes by `data.id` included — reads the row's own columns. An
-     // ordinary patch is the same reference.
+     // that routes by `data.id` included — reads the row's own columns. The
+     // patch is copied, so nothing filled in below reaches the caller's own object.
      data = writeDataOwnKeys(data);
      // [ADR-0153 D4] The insert face's rule: a `_sync_` provenance column is the
      // sync-in pull's alone, judged on the caller's payload before anything
@@ -723,11 +724,21 @@ export class UpdateFacet {
        const references = referenceCheckOfUpdate(updateSchema, (payload, storedRows, messages) => this.assertReferencesResolve(
          updateSchema, payload, opCtx.data as Record<string, unknown>, opCtx.context, messages, storedRows,
        ));
+       // [#44795] The parents whose totals the write moves, held before the row: those it has and those it is given.
+       // [#48270] Not for a row that holds totals itself, which is locked before its parents.
+       const holdsTotals = this.facade['getOwnedSummaryDescriptors'](object).length > 0;
+       const parentsMoved = (payload: unknown, rows: readonly (Record<string, unknown> | null | undefined)[] | null | undefined) => {
+         if (!rows?.length || holdsTotals) return {};
+         // [#47830] With the company a row without one may get: a total by company moves too.
+         const mayFill = rows.some((row) => row && row[SystemFieldName.OWNING_COMPANY_ID] == null) && companyItMayWrite(updateSchema, payload);
+         const keys = summaryKeysOf({ ...mayFill, ...payload as Record<string, unknown> });
+         return { rollsUpInto: summaryKeyRows(rows, keys), movesInto: summaryKeyRows([payload], keys)[0] };
+       };
        // [#44795] What the write's links name, checked, and held before the row itself is locked.
-       const holdFirst = (payload: unknown, row: Record<string, unknown> | null, check: () => Promise<void>) => holdReferencesFirst({
+       const holdFirst = (payload: unknown, rows: readonly (Record<string, unknown> | null)[] | null | undefined, check: () => Promise<void>) => holdReferencesFirst({
          engine: this.facade, driver, schema: updateSchema, context: opCtx.context,
          driverOptions: this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck }), rows: [{ data: payload, supplied: opCtx.data }],
-         rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf(payload))[0] : undefined,
+         ...parentsMoved(payload, rows),
        }, check);
        // [#44246] The row, locked until this write's unit ends (or compared by
        // the statement, where no lock can be held), and the numbers
@@ -739,7 +750,7 @@ export class UpdateFacet {
        if (increment) {
          await place?.enter();
          lockedIn = this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction;
-         if (guard!.by !== 'compare') await holdFirst(opCtx.data, unlockedRow, () => references.beforeHold(opCtx.data as Record<string, unknown>, async () => [unlockedRow]));
+         if (guard!.by !== 'compare') await holdFirst(opCtx.data, [unlockedRow], () => references.beforeHold(opCtx.data as Record<string, unknown>, async () => [unlockedRow]));
          lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, guard!.by === 'compare' ? opCtx.options : { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
          if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
          settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
@@ -775,6 +786,11 @@ export class UpdateFacet {
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
+       // [#47830] The company of a record that has none, where this update gives it an owner.
+       const firstOwner = new FirstOwnerCompanies(
+         { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never), transaction: openTransactionOf(this.facade, opCtx.context) },
+         updateSchema, opCtx.context,
+       );
        // [#46080] …and what is computed before what, the home amounts and base quantities included.
        const steps = planComputedSteps(storedExpressionPlan, updateSchema);
        const undeclared = undeclaredWriteFieldErrors(
@@ -1073,6 +1089,11 @@ export class UpdateFacet {
        // `null`: zero matched rows is zero record changes, hence zero hook
        // calls.
        let bulkPerRowRows: Record<string, unknown>[] | null = null;
+       // [#47830] The matched rows a predicate update gives a company, and the payload as one row gets it.
+       let bulkCompanies: ReadonlyMap<Record<string, unknown>, string> | undefined;
+       const bulkPayloadOf = (row: Record<string, unknown> | null | undefined, payload: Record<string, unknown>) => payloadOfRow(payload, row, bulkCompanies);
+       // The payload with every field the update writes to some row, for a question about the names alone.
+       const bulkFieldsOf = (payload: Record<string, unknown>) => bulkPayloadOf(bulkCompanies?.keys().next().value, payload);
 
        if (isByIdWrite) {
            // [#5284] Demand-driven, and the demand is asked PER OBJECT — see
@@ -1414,7 +1435,7 @@ export class UpdateFacet {
        // mechanisms agree the wrong way: the recorder's `set` trap counts it as
        // a hook write, the hand-back below skips the key because `k in target`,
        // and the strip keeps it on that record — so a driver is handed
-       // `{ x: undefined }`. On the memory driver that ERASES the stored
+       // `{ x: undefined }`. On a driver that stores what it is handed that ERASES the stored
        // read-only value; on a knex-backed one `formatInput` does not drop
        // `undefined` and `builder.update(payload)` hands knex an undefined
        // binding, a bare compile-time `Error` OUTSIDE the ADR-0112 envelope.
@@ -1954,6 +1975,8 @@ export class UpdateFacet {
                const writtenReferences = () => referencesBesideStoredMembers(
                  hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field,
                );
+               // [#47830] The row is held: nobody gives it a company before the statement.
+               let rowHeld = false;
                const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
@@ -2024,7 +2047,15 @@ export class UpdateFacet {
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, [computed!]));
                    applyStoredExpressionsToPatch(patch, computed!, priorRecord);
                };
+               // [#47830] Before everything that computes from the row or judges it.
+               let getsCompany = false;
                try {
+                   if (!noOpUpdate) {
+                     const payload = hookContext.input.data as Record<string, unknown>;
+                     const withCompany = payloadOfRow(payload, priorRecord, await firstOwner.of(payload, [priorRecord]));
+                     getsCompany = withCompany !== payload;
+                     hookContext.input.data = withCompany as any;
+                   }
                    await compute(steps.first);
                    for (const round of steps.rounds) { await convert(round); await compute(round.expressions); }
                } catch (err) {
@@ -2163,8 +2194,8 @@ export class UpdateFacet {
                const checkReferences = async () => {
                  await references.judge(writtenReferences(), async () => [priorRecord], updateMsgCtx);
                  // [ADR-0117] A system write that moves the record to another
-                 // company names a company, or is refused.
-                 await assertOwningCompanyOnUpdate(
+                 // company names a company, or is refused. One the engine worked out is one.
+                 if (!getsCompany) await assertOwningCompanyOnUpdate(
                    { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never) },
                    updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord], opCtx.context, updateMsgCtx,
                  );
@@ -2195,7 +2226,9 @@ export class UpdateFacet {
                    // [ADR-0142 D4] A write under a precondition is the driver's
                    // conditional update plus a readback — see
                    // `OperationContext.writePrecondition`.
-                   const precondition = opCtx.writePrecondition;
+                   const precondition = getsCompany && !rowHeld
+                     ? { ...opCtx.writePrecondition, ...expectingNoCompany(priorRecord) }
+                     : opCtx.writePrecondition;
                    // [#42745] A no-op under the caller's `expect` has no
                    // statement to carry the compare, so a read makes it.
                    if (noOpUpdate && callerPrecondition) {
@@ -2211,7 +2244,7 @@ export class UpdateFacet {
                    result = noOpUpdate ? { ...priorRecord } : await writeHoldingReferences({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
-                     rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
+                     ...(rollsUpInUnit ? parentsMoved(columns, [priorRecord]) : {}),
                    }, (driverOptions) => writeNotingParents({
                      driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && parentsAtWrite.length === 0 ? [storedPreImage(hookContext, priorRecord)] : [],
                      target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
@@ -2252,11 +2285,14 @@ export class UpdateFacet {
                // it put another update's change down to this one, and a flow that
                // starts on that change started twice.
                const computes = storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema);
-               if (!lockedRow && !noOpUpdate && (computes || this.hasHooksFor('afterUpdate', object))) {
+               // [#47830] And one that may give the record its first company.
+               if (!lockedRow && !noOpUpdate && (computes || this.hasHooksFor('afterUpdate', object)
+                 || await firstOwner.mayFill(hookContext.input.data, [priorRecord], async () => [priorRecord]))) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
+                       rowHeld = locked;
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? [priorRecord] : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
                        if (row) return row;
                        if (computes) throw recordNotFoundError(object, id, opCtx.context);
@@ -2631,12 +2667,16 @@ export class UpdateFacet {
                    const matched = await matchedRows();
                    const patch = hookContext.input.data as Record<string, unknown>;
                    const before = await computeStoredExpressions(plan, matched, opCtx.context, storedServing);
-                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedServing);
+                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...bulkPayloadOf(row, patch) })), opCtx.context, storedServing);
                    const settled = settleBulkStoredExpressions(plan, patch, before, after, object);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, matched.map((row) => ({ ...row, ...settled }))));
                    hookContext.input.data = settled as any;
                };
                try {
+                   if (fresh) {
+                     const companies = await firstOwner.of(hookContext.input.data, fresh.rows);
+                     if (companies.size > 0) bulkCompanies = companies;
+                   }
                    await compute(steps.first);
                    for (const round of steps.rounds) { await convert(round); await compute(round.expressions); }
                } catch (err) {
@@ -2764,7 +2804,7 @@ export class UpdateFacet {
                    const payload = hookContext.input.data as Record<string, unknown>;
                    await predicateImageCheck.evaluate(
                      matchedRows.map(
-                       (row) => coerceBooleanFields(updateSchema as any, { ...row, ...payload } as any) as Record<string, unknown>,
+                       (row) => coerceBooleanFields(updateSchema as any, { ...row, ...bulkPayloadOf(row, payload) } as any) as Record<string, unknown>,
                      ),
                    );
                }
@@ -2786,7 +2826,7 @@ export class UpdateFacet {
                const bulkRelatedForRow = rulesNeedRows
                    ? await this.resolvePredicateRelated(
                        updateSchema,
-                       (priorRows ?? []).map((r) => ({ ...(r ?? {}), ...bulkPatch })),
+                       (priorRows ?? []).map((r) => ({ ...(r ?? {}), ...bulkPayloadOf(r, bulkPatch) })),
                        opCtx.context,
                      )
                    : undefined;
@@ -2827,10 +2867,10 @@ export class UpdateFacet {
                    // foreign key, source or filter field of it) is not folded:
                    // its rules read the stored value, as the by-id update does.
                    const readSummaries = matchedRows.length > 1
-                     ? this.summaryDescriptorsReadByRules(object).filter((desc) => summaryPatchCanMove(desc, bulkPatch))
+                     ? this.summaryDescriptorsReadByRules(object).filter((desc) => summaryPatchCanMove(desc, bulkFieldsOf(bulkPatch)))
                      : [];
                    const matchedStates = readSummaries.length > 0
-                     ? matchedRows.map((row) => ({ previous: row ?? {}, next: { ...(row ?? {}), ...bulkPatch } }))
+                     ? matchedRows.map((row) => ({ previous: row ?? {}, next: { ...(row ?? {}), ...bulkPayloadOf(row, bulkPatch) } }))
                      : [];
                    // [#34821] A roll-up left unfolded leaves one trace, naming it and why.
                    const standDown: SummaryFoldStandDownSink = (desc, reason) => this.logger.debug('Roll-up left unfolded in a predicate update: its rules read the stored value', {
@@ -2853,8 +2893,8 @@ export class UpdateFacet {
                            // [#44793] The headers were read for the first read's rows.
                            const asFirstRead = fresh?.firstReadOf(row) ?? row;
                            const header = parentForRow?.(asFirstRead);
-                           const related = bulkRelatedForRow?.({ ...(row ?? {}), ...bulkPatch });
-                           emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: row, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: foldMaster ? summaryFold!.overlayRow(foldMaster, header) : header, previousParent: foldMaster ? summaryFold!.overlayRow(foldMaster, previousParentForRow?.(asFirstRead)) : previousParentForRow?.(asFirstRead), related: summaryFold ? summaryFold.overlay(related) : related, permissions: bulkPermissions, formulaValues: bulkFormulaValues, timezone: opCtx.context?.timezone }), this.logger, object);
+                           const related = bulkRelatedForRow?.({ ...(row ?? {}), ...bulkPayloadOf(row, bulkPatch) });
+                           emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, bulkPayloadOf(row, bulkPatch), 'update', { previous: row, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: foldMaster ? summaryFold!.overlayRow(foldMaster, header) : header, previousParent: foldMaster ? summaryFold!.overlayRow(foldMaster, previousParentForRow?.(asFirstRead)) : previousParentForRow?.(asFirstRead), related: summaryFold ? summaryFold.overlay(related) : related, permissions: bulkPermissions, formulaValues: bulkFormulaValues, timezone: opCtx.context?.timezone }), this.logger, object);
                            summaryFold?.advance(i);
                        } catch (err) {
                            if (err instanceof ValidationError && row?.id != null) {
@@ -2878,7 +2918,7 @@ export class UpdateFacet {
                    // evaluation: a refused payload stays refused whatever its
                    // message says.
                    const holeRows = holesNeedRows ? (priorRows ?? []) : [];
-                   const evaluateBulk = (previous: Record<string, unknown> | null) => emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, permissions: bulkPermissions, formulaValues: bulkFormulaValues, timezone: opCtx.context?.timezone }), this.logger, object);
+                   const evaluateBulk = (previous: Record<string, unknown> | null) => emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, bulkPayloadOf(previous, bulkPatch), 'update', { previous, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, permissions: bulkPermissions, formulaValues: bulkFormulaValues, timezone: opCtx.context?.timezone }), this.logger, object);
                    if (holeRows.length === 0) evaluateBulk(null);
                    for (const row of holeRows) {
                        try {
@@ -2911,7 +2951,7 @@ export class UpdateFacet {
                // object no roll-up aggregates reads nothing here. [#44309] Nor does
                // a payload that can move none of them. [#46847] With no such memo they are
                // read right at the write, under its lock (`writeNotingParents`), and never here.
-               if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
+               if (!noOpUpdate) summaryKeys = summaryKeysOf(bulkFieldsOf(hookContext.input.data as Record<string, unknown>));
                if (summaryKeys.length > 0) {
                    // [#44539] The rows are the ones the hooks were handed: their keys as
                    // stored, in objects no hook holds.
@@ -2929,7 +2969,7 @@ export class UpdateFacet {
                  : priorRowsRead
                    ? ((await readPriorRows()) ?? [])
                    : (((await driver.find(object, { ...ast, fields: ['id', ...movedSecretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]);
-               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, bulkFieldsOf(hookContext.input.data as Record<string, unknown>), ownUnit);
                // Only the rows the payload still names, as on the by-id branch.
                // [#44793] None where the second read left no row to write.
                if (fresh?.rows.length !== 0) {
@@ -2949,37 +2989,48 @@ export class UpdateFacet {
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                        rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
+                       // [#48270] Their parents too, where the rows were read already; else the roll-up locks them after the rows.
+                       ...(rollsUpInUnit ? parentsMoved(hookContext.input.data, summaryRows?.previous) : {}),
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
-                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
+                       matched: bulkPerRowRows, settled: fresh?.rows,
+                       ...(bulkCompanies && { groupsOf: (rows: Record<string, unknown>[]) => companyGroups(hookContext.input.data as Record<string, unknown>, rows, bulkCompanies!) }),
+                       idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        noting: { keys: summaryKeys, noted: parentsAtWrite },
                        readAgain: matchedRowsOf, standIn: driver !== this.facade['getDriver'](object),
-                       write: (reach, reachOptions) => writeNotingParents({
-                         driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
+                       write: (reach, reachOptions, group) => writeNotingParents({
+                         driver, schema: updateSchema, keys: summaryKeys, payload: group?.payload ?? hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
                          // [#46847] The count names no row. `parentsAtWrite` holds them already where an after hook had the rows read again ([#47876]).
                          every: !fresh,
                          unmatched: 0,
-                       }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
+                       }, (target, options) => driver.updateMany!(object, target, group?.payload ?? hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
                      if (outcome.written && bulkPerRowRows) {
                        renewPreImages(outcome.written, outcome.written.map((row) => coerceBooleanFields(updateSchema as any, row as any)), bulkPerRowRows);
                      }
                      bulkPerRowRows = outcome.written;
-                     if (summaryRows) summaryRows.next = [...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...hookContext.input.data as Record<string, unknown> }));
+                     const written = hookContext.input.data as Record<string, unknown>;
+                     if (summaryRows) summaryRows.next = [
+                       ...[...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...written })),
+                       // [#47830] The company may be the parent, and the rows above hold their keys as stored.
+                       ...[...bulkCompanies?.keys() ?? []].map((row) => ({ ...row, ...bulkPayloadOf(row, written) })),
+                     ];
                    }
                } catch (driverError) {
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
                }
                retiredSecrets = retiredSecretSlots(updateSchema, priorSecretRows, hookContext.input.data);
                };
-               if (!noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)) {
+               // [#47830] So does one that may give a matched row its first company.
+               if (!noOpUpdate && (storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)
+                 || await firstOwner.mayFill(hookContext.input.data, priorRowsRead ? priorRows ?? [] : null, readPriorRows))) {
                    await onFreshMatchedRows({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, ast,
                      first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
                      read: async (reach, locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, null, () => references.beforeHold(
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit && priorRowsRead ? await readPriorRows() : null, () => references.beforeHold(
                          hookContext.input.data as Record<string, unknown>, async () => (priorRowsRead ? priorRows : findMatchedRows(ast, false)),
                        ));
                        return findMatchedRows(reach, locked);
@@ -3057,7 +3108,7 @@ export class UpdateFacet {
              // context, and that is now what it always gets.
              const rowContexts = this.buildPerRowAfterContexts(
                object, 'afterUpdate', bulkPerRowRows, hookContext,
-               hookContext.input.data as Record<string, unknown>,
+               (row) => bulkPayloadOf(row, hookContext.input.data as Record<string, unknown>),
              );
              await withRowRuns(rowContexts, openTransactionKind(this, opCtx.context?.transaction) !== 'none', async () => {
                for (const rowCtx of rowContexts) await this.triggerHooks('afterUpdate', rowCtx);

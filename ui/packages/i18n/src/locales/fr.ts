@@ -3796,9 +3796,9 @@ const fr = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Mot de passe",
-      passwordPlaceholder: "Créer un mot de passe (min. {min} caractères)",
+      passwordPlaceholder: "Au moins {min} caractères",
       confirmPasswordLabel: "Confirmer le mot de passe",
-      confirmPasswordPlaceholder: "Confirmez votre mot de passe",
+      confirmPasswordPlaceholder: "Répétez-le",
       passwordMismatchError: "Les mots de passe ne correspondent pas",
       passwordTooShortError: "Le mot de passe doit contenir au moins {min} caractères",
       nameRequiredError: 'Saisissez votre nom',
@@ -3973,6 +3973,7 @@ const fr = {
     shell: {
       tenantHostHint: "Vous vous connectez à ce système",
       poweredBy: "Propulsé par ObjectStack",
+      poweredByProduct: "Propulsé par {{product}}",
     },
     layout: {
       headline: "Créez des applications métier puissantes, plus vite.",
@@ -4044,7 +4045,6 @@ const fr = {
         metadataWrite: "Créer et modifier les métadonnées de cette application sous forme de brouillons (dans la limite de vos propres autorisations) — une personne les publie",
         unrecognised: "Autorisation non reconnue : {{scope}}",
       },
-      privateRecords: "Les enregistrements marqués comme privés sur ce système restent fermés aux assistants connectés ainsi, même si vous pouvez les ouvrir.",
       deny: "Refuser",
       authorize: "Autoriser",
       submitting: "Autorisation…",

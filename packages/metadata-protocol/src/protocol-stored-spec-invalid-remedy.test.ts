@@ -49,6 +49,9 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
     const REFUSED = ' The server can refuse this DELETE, and its answer says why: some types take no change on a running server.';
     const OTHERWISE = 'Where a package ships or holds an item of this name, do not send it: it can be refused, or remove the item of the package and leave this one.';
 
+    const WAY_OUT = 'A sharing_rule is such a type: where the answer is NOT_CREATABLE, start the server with '
+        + 'OS_METADATA_WRITABLE=sharing_rule, send the DELETE, and start it again without the setting.';
+
     it('a row of no package: the condition stands before the address', async () => {
         const line = await bootLine(stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' }));
         expect(line).toContain(`${CONDITION}dashboard/acme_board removes this stored item with everything changed in it.${REFUSED} ${OTHERWISE}`);
@@ -61,7 +64,7 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
 
     it.each([null, 'app.acme'])('a sharing_rule row (package %s): says that the delete can be refused', async (package_id) => {
         const line = await bootLine(stored({ type: 'sharing_rule', name: 'acme_x', package_id }, { label: 5 }));
-        expect(line).toContain(`removes this stored item with everything changed in it.${REFUSED}`);
+        expect(line).toContain(`removes this stored item with everything changed in it.${REFUSED} ${WAY_OUT}`);
     });
 
     it('a row in a package: no such condition', async () => {
@@ -96,5 +99,19 @@ describe('storedSpecInvalidRemedy', () => {
     it('a bundle member: the address names the member the row holds', () => {
         expect(storedSpecInvalidRemedy('email_template', { name: 'acme', package_id: 'app.acme', bundle_member: 'zh-CN' }))
             .toContain('DELETE /api/v1/meta/email_template/acme?package=app.acme&member=zh-CN removes');
+    });
+
+    it.each(['sharing_rule', 'assignment_rule', 'queue', 'api', 'field', 'picklist'])('[#48176] a %s: names the setting under which the server takes the delete', (type) => {
+        expect(storedSpecInvalidRemedy(type, { name: 'x', package_id: null })).toContain(`start the server with OS_METADATA_WRITABLE=${type}, send the DELETE`);
+    });
+
+    it.each(['dashboard', 'flow', 'position', 'not_a_type'])('[#48176] a %s: names no such setting', (type) => {
+        expect(storedSpecInvalidRemedy(type, { name: 'x', package_id: null })).not.toContain('OS_METADATA_WRITABLE');
+    });
+
+    it('[#48176] a row of no package, where the delete is not to be sent: says what to do instead', () => {
+        expect(storedSpecInvalidRemedy('page', { name: 'x', package_id: null }))
+            .toMatch(/This one can stay stored: correct the item in that package .* and that item is served in its place\.$/);
+        expect(storedSpecInvalidRemedy('page', { name: 'x', package_id: 'app.acme' })).not.toContain('can stay stored');
     });
 });

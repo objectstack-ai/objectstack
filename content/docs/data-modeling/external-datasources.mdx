@@ -550,6 +550,14 @@ removed, while objects of another package, or objects of no package, are on it. 
 datasource and the first ten of the objects, each with its package. The package's own objects do not
 count.
 
+**Uninstalling a package with its data** drops the table of each of its objects in the datasource the
+records are in. With `?keepData=true`, or *Structure only* in Studio, every table stays. A table of an
+external datasource is never dropped. When the datasource cannot be reached or is switched off, the
+uninstall still goes through, and its answer names the table and the datasource it is still in: one
+`object-storage-left` entry in `advisories`, which Studio shows as a warning. Drop that table there
+with a database client. If an object of that name is created on the datasource again before that, it
+shows the old records.
+
 **A package created in Studio or through `POST /api/v1/packages`** follows the same table, unless
 records of it are in the main database already. Nothing moves them, so:
 
@@ -698,7 +706,7 @@ the platform derives from the datasource name:
 
 The name is upper-cased and every character outside `A-Z0-9` becomes `_`. The
 value is handed to the driver as the connection's secret: the password for
-`postgres`, `mysql` and `mongodb`, the `authToken` for `turso`. It is never
+`postgres` and `mysql`, the `authToken` for `turso`. It is never
 logged, stored or answered.
 
 ```typescript
@@ -812,7 +820,7 @@ its header or query parameter. The rules:
 - **One channel.** `connector` beside a `credentialsRef` is refused. Keep the one that
   should supply the credential.
 - **API-backed datasources only.** `connector` is refused on a built-in driver
-  (`postgres`, `mysql`, `mongodb` and the rest), which takes a database credential: bind
+  (`postgres`, `mysql`, `turso` and the rest), which takes a database credential: bind
   that with `credentialsRef`. It is refused on a `managed` datasource too, since an API's
   schema is never ObjectStack's to manage: set `schemaMode: 'external'` (or
   `'validate-only'`).

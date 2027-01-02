@@ -169,9 +169,6 @@ const readRefusal = () => Object.assign(new Error('[Security] Access denied: rea
   name: 'PermissionDeniedError', code: 'PERMISSION_DENIED', status: 403, statusCode: 403,
 });
 
-/** The sentence the security layer words a read with that only an assistant's ceiling refuses. */
-const CLOSED = 'These records are private. Use the app itself.';
-
 /** Every target read, with whether it ran under the caller's own context or elevated. */
 type TargetRead = { object: string; operation: string; elevated: boolean };
 
@@ -191,9 +188,6 @@ function makeEngine() {
       targetReads.push({ object: ctx.object, operation: ctx.operation, elevated });
       const userId = ctx.context?.userId;
       if (!elevated && userId === 'carol') throw readRefusal();
-      if (!elevated && userId === 'alice' && ctx.context?.assistant) {
-        throw Object.assign(readRefusal(), { message: CLOSED, details: { reason: ctx.context.assistant } });
-      }
       // Read scope shaped like the security/sharing middlewares: a non-system
       // caller reads only the target rows it owns.
       if (!elevated && userId) {
@@ -323,32 +317,6 @@ describe('[#29029] a non-system lookup or user write may name only a record the 
         { operation: 'findOne', elevated: true },
       ]);
     });
-  });
-
-  // A read only the assistant's ceiling refuses is marked by the security layer
-  // (`details.reason`), which asks that the person behind it could read the
-  // object. The write keeps its envelope and takes that sentence, one and the
-  // same for every id.
-  it.each(FIELDS.flatMap(({ field }) => DOORS.map((door) => [field, door] as const)))('%s, %s: a read refused by the assistant\'s ceiling alone gives its reason, whatever id is named', async (field, door) => {
-    const label = field === 'duty' ? 'Duty' : 'Assignee';
-    for (const id of ['t_mine', UNREADABLE, NOWHERE]) {
-      const err = await refusalOf(() => write(door, { [field]: id }, { ...ALICE, assistant: 'agent_private_object' }));
-      expect(envelopeOf(err), id).toEqual(notFound(field));
-      expect(String((err as Error).message), id).toContain(`${label}: this value cannot be set. ${CLOSED}`);
-      expect(String((err as Error).message), id).not.toContain(id);
-      const unmarked = await refusalOf(() => write(door, { [field]: id }, { ...ALICE, assistant: 'another_reason' }));
-      expect(unmarked, id).toMatchObject({ message: (await refusalOf(() => write(door, { [field]: id }, CAROL)) as Error).message });
-    }
-    expect(storedItems()).toEqual([{ id: 'k1', title: 'stored' }]);
-  });
-
-  it('several references refused at once: each says what it would say alone, and a stored value carried back is not refused', async () => {
-    const assistant = { ...ALICE, assistant: 'agent_private_object' };
-    const err = await refusalOf(() => write('insert', { duties: ['t_mine', NOWHERE], assignee: 't_mine' }, assistant));
-    expect((err as any).fields.map((f: any) => f.message)).toEqual([`Duties: this value cannot be set. ${CLOSED}`, `Duties: this value cannot be set. ${CLOSED}`, `Assignee: this value cannot be set. ${CLOSED}`]);
-    storeFor(ITEM).set('k1', { id: 'k1', title: 'stored', duty: UNREADABLE });
-    await write('update by id', { title: 'renamed', duty: UNREADABLE }, assistant);
-    expect(storedItems()).toEqual([{ id: 'k1', title: 'renamed', duty: UNREADABLE }]);
   });
 
   describe.each([

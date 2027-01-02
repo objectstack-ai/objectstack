@@ -100,8 +100,9 @@ import {
   PLATFORM_PROVIDED_OBJECT_NAMES,
 } from '@objectstack/spec/system';
 import { referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
+import { pluralToSingular } from '@objectstack/spec/shared';
 
-import { closureDependencyRemedy, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { closureDependencyRemedy, ownDraftObjectWords, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkFlowNodes } from './flow-walk.js';
 import { withoutTopLevelContext } from './top-level-context.js';
 import type { UserTextParams } from './finding-user-text.js';
@@ -360,6 +361,8 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
  *   shared closure prescription — declare the dependency (ADR-0141 D1) —
  *   instead of the stack-relative one. It changes the HINT only: the ladder,
  *   the severity and the verdict sentence are the same with or without it.
+ *   [#48266] Its `ownDraftObjects` also change the verdict sentence, for an
+ *   object of the package that is still a draft: publish it.
  *   The CLI never sets it, so `os validate` / `os build` / `os lint` print
  *   today's hint. In practice the dataset base object is the site that reaches
  *   it: the gate dispatches this rule on `flow` and `dataset` writes, a flow
@@ -385,7 +388,12 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
 export function validateObjectReferences(
   stack: AnyRec,
   options: {
-    packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+    packageScope?: {
+      readonly packageId: string;
+      readonly dependencies: readonly string[];
+      /** [#48266] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+      readonly ownDraftObjects?: readonly string[];
+    };
     wholeCollection?: boolean;
     extensionWrite?: ObjectReferenceFieldWrite;
     objectWrite?: ObjectReferenceFieldWrite & { readonly name: string };
@@ -506,6 +514,21 @@ export function validateObjectReferences(
         hint:
           'Point it at an object this stack defines, or declare the package that defines it in the manifest\'s ' +
           '`dependencies`; ignore this if a declared dependency does',
+      });
+      return;
+    }
+    // [#48266] The package's own object, still a draft: publish it, and no
+    // dependency is missing. The path's root collection is the item that binds
+    // it (`datasets[0].object` is a dataset), which is what the author publishes.
+    const draft = closure && ownDraftObjectWords(name, closure, pluralToSingular(path.slice(0, path.indexOf('['))));
+    if (draft) {
+      findings.push({
+        severity: 'error',
+        rule: OBJECT_REFERENCE_UNKNOWN,
+        where,
+        path,
+        message: `${subject} is "${name}", ${draft.is}.`,
+        hint: draft.hint,
       });
       return;
     }

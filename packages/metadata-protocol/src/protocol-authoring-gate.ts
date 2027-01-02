@@ -55,6 +55,7 @@ import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './
 import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
+import { servedTranslationsForAdvisory } from './protocol-served-translations.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
@@ -74,7 +75,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
-import type { RuntimePackageScope, StoredObjectExtension } from '@objectstack/lint/runtime';
+import { heldReadSupportIn, type RuntimePackageScope, type StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
@@ -1134,8 +1135,12 @@ export async function judgeRuntimeAuthoringRules(
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
         // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
         ...(agentSkills !== undefined ? { agentSkills } : {}),
+        // [#48415] The catalog a dataset write's synonyms are compared with.
+        ...(singular === 'dataset' ? { servedTranslations: servedTranslationsForAdvisory(this.servicesRegistry?.()?.()) } : {}),
         // [#43823] With it the finding the live webhook already has is an advisory.
         ...(replacesNeverFiringWebhook ? { replacesNeverFiringWebhook } : {}),
+        // [#48213] With it a body that holds records its database cannot hold is an advisory.
+        heldReadSupport: heldReadSupportIn(this.engine, [...judgedObjects, ...(pending?.objects ?? [])]),
     });
     // [#42179] Judged first with every served field as the object serves it.
     // Refused there, and only where a disabled package redeclares a field of
@@ -1177,8 +1182,11 @@ export async function judgeRuntimeAuthoringRules(
     return verdict;
 }
 
-/** [#47982] The refusals that name a draft of the written package as what it is (`ownDraftObjectWords` in `@objectstack/lint`). */
-const REFUSED_OUTSIDE_CLOSURE: ReadonlySet<string> = new Set(['list-view-object-outside-closure', 'page-object-outside-closure']);
+/** [#47982, #48266] The refusals that name a draft of the written package as what it is (`ownDraftObjectWords` in `@objectstack/lint`). */
+const REFUSED_OUTSIDE_CLOSURE: ReadonlySet<string> = new Set([
+    'list-view-object-outside-closure', 'page-object-outside-closure',
+    'flow-trigger-unknown-object', 'flow-input-unknown-object', 'object-reference-unknown',
+]);
 
 /**
  * [#47982] The names of a package's objects that are still drafts. It only

@@ -26,6 +26,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeAiAgentRunErrorSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { ORGANIZATION_TIME_ZONE } from '@objectstack/spec/system';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { formatDateTimeCompactParts } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
@@ -188,6 +189,13 @@ function displayZoneCases(browser?: string): void {
       'Sat, Mar 13, 05:00 PM',
       'Sun, Mar 14, 04:00 PM',
     ]);
+  });
+
+  at('a cron that follows its organization is read in the display zone, which is the organization\'s, or in UTC with none (objectstack#48097)', () => {
+    const schedule = { type: 'cron', expression: '0 9 * * 1-5', timezone: ORGANIZATION_TIME_ZONE };
+    expect(fires(schedule, EAST)[0]).toBe('Tue, Dec 22, 09:00 AM');
+    cleanup();
+    expect(fires(schedule, 'UTC')[0]).toBe('Tue, Dec 22, 09:00 AM');
   });
 
   at('a cron in a zone that does not exist has no fire time, as the scheduler refuses it', () => {

@@ -230,11 +230,6 @@ export interface McpDataBridge {
    * before, and nothing anywhere claims completeness it did not establish.
    */
   listObjectsDiagnosed?(): Promise<DiagnosedObjectListing<McpObjectSummary>>;
-  /**
-   * The object as this caller is served it; `null` for one it is not served,
-   * whether hidden or made up. A bridge may throw a 404 without a code instead,
-   * whose message says why, where that tells the caller nothing it may not know.
-   */
   describeObject(name: string): Promise<unknown | null>;
   /**
    * [#32442, ruling A] Has the system object `name` opted its records into the
@@ -2228,10 +2223,8 @@ async function notRecordedMembersOf(
   let served: unknown;
   try {
     served = await bridge.describeObject(objectName);
-  } catch (err) {
-    // A 404 is a bridge saying why the object is not served: not served all the same.
-    if ((err as { status?: unknown } | null | undefined)?.status !== 404) return undefined;
-    served = null;
+  } catch {
+    return undefined;
   }
   let notRecorded: NotRecordedMembers['notRecorded'];
   if (served == null) {

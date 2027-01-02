@@ -240,21 +240,6 @@ On a plain-HTTP non-localhost deployment the OAuth track stays dark and the
 endpoint is API-key-only, fail-closed.
 </Callout>
 
-### Records marked private stay closed
-
-An object marked `access: { default: 'private' }` is closed to an assistant a
-person signed in through the browser, for reads and writes alike, whatever the
-person holds. The consent scopes cover objects as a `'*'` grant does, and such
-an object needs a grant by name, which a person can hold and the connection never
-does. A dataset on that object, or one that joins it, is closed with it, and on
-another object the assistant can save no lookup that names one of its records.
-
-- **Where you could read the object yourself**, the refusal says so: the app
-  marks these records as private, and the app itself is the place for them. The
-  consent page says it before you connect.
-- **Where you could not**, the assistant gets the answer it gets for any object
-  you may not read, and no reason.
-
 ### What an assistant may write
 
 An assistant you connect with write access (`data:write`) changes and deletes
@@ -269,6 +254,14 @@ attach a file to such a record, and remove a file or a comment that someone else
 put on it. The [access explanation](/docs/permissions/explain) of a record
 answers for the assistant what its write is then answered.
 
+An object marked `access: { default: 'private' }` is no exception. The assistant
+reads its records where your own grant lets you read them, and with write access
+changes and deletes those you may change and delete. `search_knowledge` and
+`get_record_context` follow the same rule. So an administrator's assistant reads
+every record of every private business object, as the administrator does. A
+business object has no setting made for assistants: decide who holds the grant,
+and who connects an assistant.
+
 It still may not:
 
 - give a record to another owner, queue or company, even where you may.
@@ -276,8 +269,10 @@ It still may not:
 - manage a record's shares;
 - bring back a deleted record, or remove one from the recycle bin for good;
 - write user accounts and the other platform tables behind sign-in and access;
-- reach an object [marked private](#records-marked-private-stay-closed), which it cannot
-  read either;
+- reach a system object the platform marks private, such as a stored secret or a
+  saved personal view;
+- reach an object that declares `requiredPermissions`, for the operations it
+  covers, even where you hold the capability;
 - change a record that only a
   [row-level policy](/docs/permissions/rls) opens to you, outside your record
   scope and your shares;

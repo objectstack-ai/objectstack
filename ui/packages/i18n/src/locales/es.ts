@@ -3800,9 +3800,9 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
+      passwordPlaceholder: "Mínimo {min} caracteres",
       confirmPasswordLabel: "Confirmar contraseña",
-      confirmPasswordPlaceholder: "Confirma tu contraseña",
+      confirmPasswordPlaceholder: "Repítela",
       passwordMismatchError: "Las contraseñas no coinciden",
       passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
@@ -3977,6 +3977,7 @@ const es = {
     shell: {
       tenantHostHint: "Está iniciando sesión en este sistema",
       poweredBy: "Desarrollado por ObjectStack",
+      poweredByProduct: "Desarrollado por {{product}}",
     },
     layout: {
       headline: "Cree aplicaciones empresariales potentes, más rápido.",
@@ -4048,7 +4049,6 @@ const es = {
         metadataWrite: "Crear y modificar los metadatos de esta aplicación como borradores (dentro de sus propios permisos); una persona los publica",
         unrecognised: "Permiso no reconocido: {{scope}}",
       },
-      privateRecords: "Los registros marcados como privados en este sistema permanecen cerrados a los asistentes conectados de esta forma, aunque usted pueda abrirlos.",
       deny: "Denegar",
       authorize: "Autorizar",
       submitting: "Autorizando…",

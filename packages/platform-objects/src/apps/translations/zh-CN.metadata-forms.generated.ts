@@ -564,11 +564,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "归属公司来源",
-        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。由流程或钩子以系统身份创建的记录，先取触发它的那条记录的公司，再取负责人的公司。只在创建记录时读取一次。"
+        helpText: "记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。由流程或钩子以系统身份创建的记录，先取触发它的那条记录的公司，再取负责人的公司。创建记录时读取；没有公司的记录在更新时得到负责人，会再读取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找字段",
-        helpText: "本对象的查找字段名，按查看的先后顺序排列。第一个已填写且其记录有公司的，就作为新记录的公司来源。"
+        helpText: "本对象的查找字段名，按查看的先后顺序排列。第一个已填写且其记录有公司的，就作为记录的公司来源。"
       },
       sharingModel: {
         label: "共享模型",
@@ -960,6 +960,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "currencyConfig.defaultCurrency": {
         label: "默认货币",
         helpText: "fixed 模式字段的唯一货币，使用三个字符的 ISO 4217 代码（例如 USD、EUR）。fixed 模式下必填，不会自动填入。dynamic 模式下不读取；record 模式下不允许设置。"
+      },
+      "currencyConfig.maxDecimals": {
+        label: "超出币种的小数位",
+        helpText: "当金额的小数位多于其币种允许的位数时如何处理（USD 2 位，JPY 0 位，KWD 3 位）。未声明时：服务器按原样保存，控制台会要求改短。公式字段和计算字段不能设置。",
+        options: {
+          currency: "拒绝 — 对所有写入",
+          any: "允许 — 例如单价"
+        }
       },
       step: {
         label: "步进值",

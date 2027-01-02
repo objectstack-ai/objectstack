@@ -23,8 +23,9 @@
 //   node scripts/ci/snapshot-next.mjs stable-lane --workflow release.yml [--quiet-skip]
 //       before any deployment is queued: refuses while a stable release prompt
 //       (`Publish <version> to npm (awaiting approval)`) is waiting at the
-//       `release` environment, or a stable publish is running -- read the way
-//       the stable sweep reads release.yml's runs (release-pending-publish.mjs
+//       `release` environment, a stable publish is running, or another run's
+//       `next` snapshot job is running -- read the way the stable sweep reads
+//       release.yml's runs (release-pending-publish.mjs
 //       `collectWaitingRuns` and `collectPublishRuns`). Reads only; a read it
 //       cannot complete is NOT MEASURED, never "clear".
 //   node scripts/ci/snapshot-next.mjs name-version
@@ -50,13 +51,15 @@
 //       more, and fails when any member already has the snapshot version there.
 //   node scripts/ci/snapshot-next.mjs verify --record FILE --version V
 //       after the publish: every member's `next` is V and `latest` did not move.
-//   node scripts/ci/snapshot-next.mjs dry-run [--main-ref REF] [--keep]
+//   node scripts/ci/snapshot-next.mjs dry-run [--main-ref REF] [--keep] [--workflow release.yml] [--quiet-skip]
 //       the rehearsal: the registry reading of `preflight` (reported, not
 //       stopped on), then `name-version`, the bare `changeset version --snapshot next`,
 //       `guard` with the pack, then the tree put back. Publishes nothing and
 //       needs no npm token. Run locally or by the lane before the approval.
 //       It refuses a dirty tree and owns the tree while it runs: the restore
 //       puts every tracked path back to HEAD, so an edit made meanwhile is lost.
+//       With `--workflow`, a guard that finds the version on npm already asks
+//       once whether another run's snapshot job is running (header, check 7).
 //   node scripts/ci/snapshot-next.mjs supersede --workflow release.yml [--dry-run]
 //       the daily supersede (ADR-0125, amendment of 2026-11-06; ruling record
 //       6677910954, line 3: "the next day's run supersedes it"). Run by the
@@ -130,14 +133,24 @@
 //      and a LATER candidate passes the check, with or without a changeset.
 //      A candidate from BEFORE that version commit still carries an older stable
 //      version, so its snapshot would sort below `next` and move it backwards:
-//      refused as `behind-stable`, which is not one of the expected kinds. An
-//      RC cycle's `X.Y.Z-next.N` passes through; a `next` snapshot that
+//      refused as `behind-stable`, an expected kind: it clears when a commit
+//      from that version commit on has the full battery green. An RC cycle's `X.Y.Z-next.N` passes through; a `next` snapshot that
 //      records NO commit was not cut by this lane and is refused as the
 //      incident it is -- not one of the expected kinds.
 //   6. the stable lane. A stable `Publish <version> to npm (awaiting approval)`
 //      prompt waiting at the environment, or a stable publish running, refuses
 //      the proposal for the day (`stable-lane`): the maintainer is shown one
 //      prompt at a time, and no snapshot is cut beside a stable publish.
+//   7. another run's snapshot (ADR-0125, amendment of 2027-01-02, #47890). A
+//      `next` snapshot job of another run that has started and has not
+//      completed refuses the proposal (`snapshot-running`): that run publishes
+//      the day's snapshot. One that has not started -- waiting for its
+//      approval, or behind another in the concurrency group -- does not. Read
+//      with check 6, and read once more when the dry run's guard finds the
+//      version on npm already, since a snapshot approved after the first
+//      reading publishes meanwhile. The guard still refuses; only the kind
+//      differs. With no snapshot job running, a version that npm has in part
+//      stays an unexpected refusal.
 //
 // `verify` is the after-the-fact reading of the same promise: every member's
 // `next` names the snapshot and its `latest` is what it was before the publish.
@@ -209,14 +222,16 @@
 //
 // ## The quiet skip (schedule), the loud refusal (dispatch), and the card
 //
-// Five refusals are EXPECTED of a daily proposal and say nothing is wrong
+// Seven refusals are EXPECTED of a daily proposal and say nothing is wrong
 // (`SNAPSHOT_EXPECTED_REFUSALS`, one spelling shared with the card's module):
 // the candidate already on `next` (`same-commit`), an RC cycle (`rc-cycle`), a
 // member not yet on npm (`debut` -- daily until a person runs
 // scripts/ci/npm-debut.mjs for it), no fully green commit on main
 // (`no-green-commit`, the select step's; the red battery already has its own
-// scheduled-full-run card) and a stable prompt waiting or a stable publish
-// running (`stable-lane`). On the SCHEDULE each is a QUIET SKIP: the step exits
+// scheduled-full-run card), a stable prompt waiting or a stable publish running
+// (`stable-lane`), another run's snapshot running (`snapshot-running`) and a
+// candidate from before the stable release it is judged by (`behind-stable`; the
+// last two by the amendment of 2027-01-02). On the SCHEDULE each is a QUIET SKIP: the step exits
 // 0, prints a `::notice::`, writes the reason to the step summary, records
 // `refusal=<kind>` and `reason=` in `$GITHUB_OUTPUT`, and the job's later steps
 // and the snapshot job read that output and do nothing -- a green run, nothing
@@ -228,7 +243,7 @@
 // branches; `snapshotWiring` pins each branch on its own). The switch is
 // `--quiet-skip`, which release.yml spells on the preflight job's refusing
 // steps as the schedule-only expression QUIET_SKIP_EXPRESSION and never on the
-// post-approval preflight. `proposalVerdict` is the one place the five kinds,
+// post-approval preflight. `proposalVerdict` is the one place the seven kinds,
 // the flag and the exit code meet.
 //
 // Everything else that stops the preflight -- a NOT MEASURED read, a group that
@@ -314,7 +329,7 @@ import { collectPublishRuns, collectWaitingRuns, findVersionCommit, PUBLISH_JOB_
 // The anchor package whose `next` version document the same-commit check reads
 // (one group, one version: one read answers for every member).
 import { ANCHOR_PACKAGE } from '../release-verify-npm.mjs';
-// The five expected refusals, spelled ONCE, where the card's case judgement
+// The seven expected refusals, spelled ONCE, where the card's case judgement
 // reads them too (header, "The quiet skip").
 import { SNAPSHOT_EXPECTED_REFUSALS } from './scheduled-full-run.mjs';
 import { atLeast, environmentProblems, hasRequiredReviewer, isOurTrust, main as trustMain, membersToRegister, NEXT_ENVIRONMENT, parseTrustList, STABLE_ENVIRONMENT, TRUST, TRUST_ENVIRONMENTS, TRUST_NPM_MIN, TRUST_SCRIPT, trustArgs } from './npm-trust-next.mjs';
@@ -391,7 +406,7 @@ export const QUIET_SKIP_FLAG = '--quiet-skip';
 export const QUIET_SKIP_EXPRESSION = "${{ github.event_name == 'schedule' && ' --quiet-skip' || '' }}";
 // The refusal kinds this script records that are NOT expected of a daily
 // proposal (header, check 5): refused on either start, and the card files.
-export const UNEXPECTED_REFUSALS = Object.freeze(['group', 'same-commit-unrecorded', 'behind-stable']);
+export const UNEXPECTED_REFUSALS = Object.freeze(['group', 'same-commit-unrecorded']);
 // The bookkeeping job the OTHER cron starts (#11233), which the snapshot cron never starts.
 export const BOOKKEEPING_JOB = 'version-pr';
 // One daily tick, `M H * * *` -- the ruling binds once a day, never a repeat.
@@ -405,6 +420,10 @@ export const SNAPSHOT_JOB_NAME = /^Snapshot next of main ([0-9a-f]{12}) \(awaiti
 // exact word `automatic` leaves `release`, so an empty mode is held.
 export const AUTOPUBLISH_VARIABLE = 'OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED';
 export const PUBLISH_JOB = 'publish';
+// The snapshot job in either mode, which check 7 looks for in other runs, and
+// the statuses of one that has not started.
+export const SNAPSHOT_ANY_JOB_NAME = /^Snapshot next of main ([0-9a-f]{12}) \((?:awaiting approval|automatic)\)$/;
+const JOB_NOT_STARTED = Object.freeze(['waiting', 'pending', 'queued', 'requested']);
 const MODE_OUTPUT = `needs.${PREFLIGHT_JOB}.outputs.publish-mode`;
 const ENVIRONMENT_EXPRESSION = `\${{ ${MODE_OUTPUT} == 'automatic' && '${NEXT_ENVIRONMENT}' || '${STABLE_ENVIRONMENT}' }}`;
 export const ENVIRONMENT_LINE = `environment: ${ENVIRONMENT_EXPRESSION}`;
@@ -435,7 +454,6 @@ export const PUBLISH_MODE_CALL = `${LANE_TOOLING_CALL} publish-mode`;
 export const TRUSTED_CALL = `${LANE_TOOLING_CALL} trusted-publishing --environment "$PUBLISH_ENVIRONMENT"`;
 export const STABLE_TRUSTED_CALL = `node scripts/ci/snapshot-next.mjs trusted-publishing --environment ${STABLE_ENVIRONMENT}`;
 export const DROP_IDENTITY = 'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN';
-export const SMOKE_CALL = 'scripts/downstream-smoke.sh';
 // npm's documented floors for trusted publishing (docs.npmjs.com/trusted-publishers).
 export const TRUSTED_NPM_MIN = '11.5.1';
 export const TRUSTED_NODE_MIN = '22.14.0';
@@ -589,8 +607,8 @@ export function releaseToJudge({ next = null, latest = null } = {}) {
  * (header, check 5) -- pure. `carries` is the version the candidate's own
  * tree is at: only the version commit moves it, and the lane cuts from main
  * alone, so an older one means the candidate comes before that commit. Its
- * snapshot (19.1.0-next.20261231.1) would sort below `next` (19.1.0). Refused,
- * and not one of the expected kinds. Any other `next` has no version commit to
+ * snapshot (19.1.0-next.20261231.1) would sort below `next` (19.1.0). Refused
+ * as an expected kind: it clears by itself. Any other `next` has no version commit to
  * be behind, and passes through.
  */
 export function behindStableRefusal({ commit, nextVersion, carries }) {
@@ -603,13 +621,15 @@ export function behindStableRefusal({ commit, nextVersion, carries }) {
 }
 
 /**
- * The stable lane's state (header, check 6), judged over release.yml's runs as
+ * The stable lane's state, and another run's snapshot (header, checks 6 and 7), judged over release.yml's runs as
  * the stable sweep reads them -- pure. Each run is `{ id, event, status, jobs:
  * [{ name, status }] | null }`. A stable `Publish <version> to npm (awaiting
  * approval)` job `waiting` is a prompt the maintainer has not answered; one in
  * any status but `waiting` or `completed` is a stable publish running. Either
- * is the EXPECTED refusal `stable-lane`. The calling run and a completed run
- * (its jobs are not read) are passed over.
+ * is the EXPECTED refusal `stable-lane`. A snapshot job `in_progress`, in either
+ * publish mode, is the EXPECTED refusal `snapshot-running`; one that has not
+ * started refuses nothing, and a status GitHub does not document is unread. The
+ * calling run and a completed run (its jobs are not read) are passed over.
  */
 export function judgeStableLane({ runs, currentRunId }) {
   const refusals = [];
@@ -624,6 +644,15 @@ export function judgeStableLane({ runs, currentRunId }) {
       continue;
     }
     for (const job of run.jobs) {
+      const snapshot = SNAPSHOT_ANY_JOB_NAME.exec(job.name);
+      if (snapshot) {
+        if (job.status === 'in_progress') {
+          refusals.push({ kind: 'snapshot-running', text: `another run is publishing a \`next\` snapshot: "${job.name}" is ${job.status} in run ${id} (${run.event}). That run publishes the day's snapshot.` });
+        } else if (job.status !== 'completed' && !JOB_NOT_STARTED.includes(job.status)) {
+          unread.push(`whether "${job.name}" in run ${id} is running: its status is ${job.status}, which this lane does not know`);
+        }
+        continue;
+      }
       const m = PUBLISH_JOB_NAME.exec(job.name);
       if (!m) continue;
       if (job.status === 'waiting') {
@@ -643,7 +672,7 @@ export function judgeStableLane({ runs, currentRunId }) {
  *
  *   pass              exit 0, no outputs.
  *   skipped           exit 0, `refusal=<kind>` + `reason`: the QUIET SKIP --
- *                     every refusal one of the five expected kinds, nothing
+ *                     every refusal one of the seven expected kinds, nothing
  *                     unread, on the schedule. Green, nothing queued.
  *   refused-expected  exit EXIT_FINDINGS, the same outputs: that reading on a
  *                     dispatch -- today's loud refusal, which files no card.
@@ -1068,13 +1097,15 @@ export async function guard({ root = REPO_ROOT, packDir = null, env = process.en
   const manifests = publishable.map((p) => ({ name: p.name, manifest: readJson(join(p.dir, 'package.json')) }));
   problems.push(...tagOverrideProblems({ manifests, npmrcs: npmrcFiles(root, publishable), env }));
 
-  const report = { ok: false, version, tag: SNAPSHOT_TAG, members: group.names.length, planned: 0, packed: 0, internalRanges: 0, packages: [], problems };
+  const report = { ok: false, version, tag: SNAPSHOT_TAG, members: group.names.length, planned: 0, packed: 0, internalRanges: 0, packages: [], problems, taken: false };
   if (problems.length > 0 || !version) return report;
 
   const { states, unread } = await readGroupStates(group.names, { read });
   if (unread.length > 0) throw new RegistryUnreadable(`whether ${version} is already on npm was not read for ${unread.length} member(s): ${unread.slice(0, 3).join('; ')}`);
   problems.push(...takenVersionProblems(states, version));
-  if (problems.length > 0) return report;
+  // Nothing else was wrong up to here, and nothing after it is read.
+  report.taken = problems.length > 0;
+  if (report.taken) return report;
 
   const scratch = mkdtempSync(join(tmpdir(), 'snapshot-next-plan-'));
   try {
@@ -1181,11 +1212,33 @@ function restoreTree(root, untrackedBefore) {
 }
 
 /**
+ * A guard's problems as refusals (header, check 7). They are of the kind `guard`,
+ * never expected, but for one: the version is on npm already (`taken`) and
+ * `readLane`, read now, finds another run's snapshot job running. Then that job is
+ * the reason, and the kind is `snapshot-running`. A reading that fails leaves the
+ * guard's refusal as it is and is reported beside it as unread.
+ */
+export async function guardRefusals({ report, readLane = null }) {
+  const guarded = report.problems.map((text) => ({ kind: 'guard', text }));
+  if (!report.taken || !readLane) return { refusals: guarded, unread: [] };
+  let lane;
+  try {
+    lane = await readLane();
+  } catch (err) {
+    return { refusals: guarded, unread: [`whether another run's snapshot is running: ${err.message}`] };
+  }
+  const running = lane.refusals.find((r) => r.kind === 'snapshot-running');
+  if (!running) return { refusals: guarded, unread: lane.unread };
+  return { refusals: [{ kind: running.kind, text: [running.text, ...report.problems].join(' ') }], unread: [] };
+}
+
+/**
  * The dry run's early returns -- a reason recorded for every one, as the catch
  * path records it, so the card never says "no reason was recorded by the run".
- * `pre`, `tree`, `hasChangeset`, `name` and `env` are injectable for the self-test.
+ * `pre`, `tree`, `hasChangeset`, `name` and `env` are injectable for the self-test;
+ * `readLane` is the live job's second reading of check 7, absent on a local run.
  */
-export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)), name = nameVersion } = {}) {
+export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)), name = nameVersion, readLane = null } = {}) {
   console.log(`snapshot-next dry-run: nothing is published, tagged or pushed; no npm token is read.`);
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: root }).stdout.trim();
   console.log(`tree: ${root} at ${head}`);
@@ -1239,15 +1292,16 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
   for (const p of report.packages) console.log(`  ${p.name} · ${p.version} · ${p.tag} · ${p.internalRanges}`);
   for (const p of report.problems) console.log(`  GUARD    ${p}`);
   console.log(keep ? 'tree: left versioned (--keep)' : 'tree: restored to HEAD');
-  // A guard problem is never an expected refusal: it is refused on either start.
-  const refusals = [...pre.refusals, ...report.problems.map((text) => ({ kind: 'guard', text }))];
-  const verdict = proposalVerdict({ refusals, unread: pre.unread, quietSkip });
+  const guarded = await guardRefusals({ report, readLane });
+  const refusals = [...pre.refusals, ...guarded.refusals];
+  const unread = [...pre.unread, ...guarded.unread];
+  const verdict = proposalVerdict({ refusals, unread, quietSkip });
   console.log(
     verdict.verdict === 'pass'
       ? `VERDICT: a snapshot of ${head.slice(0, 10)} would publish ${report.packed} package(s) at ${report.version} under \`${SNAPSHOT_TAG}\` alone.`
-      : `VERDICT: ${verdict.verdict === 'skipped' ? 'QUIET SKIP' : 'REFUSED'} -- ${pre.refusals.length} preflight refusal(s), ${pre.unread.length} unread, ${report.problems.length} guard problem(s). The lane would publish nothing.`,
+      : `VERDICT: ${verdict.verdict === 'skipped' ? 'QUIET SKIP' : 'REFUSED'} -- ${pre.refusals.length} preflight refusal(s), ${unread.length} unread, ${report.problems.length} guard problem(s). The lane would publish nothing.`,
   );
-  return concludeProposal('dry run', { verdict, refusals, unread: pre.unread });
+  return concludeProposal('dry run', { verdict, refusals, unread });
 }
 
 // ---------------------------------------------------------------------------
@@ -1512,6 +1566,9 @@ export function snapshotWiring(yamlText, publishScriptText) {
   const stableCalls = pre.filter((line) => line.includes(STABLE_LANE_CALL));
   if (stableCalls.length !== 1) findings.push(`\`${PREFLIGHT_JOB}\` must run \`${STABLE_LANE_CALL}\` exactly once, before any deployment is queued (found ${stableCalls.length})`);
   if (has(snap, /snapshot-next\.mjs"? stable-lane\b/)) findings.push(`\`${SNAPSHOT_JOB}\` runs \`stable-lane\` after the approval: the stable lane is a pre-queue question, and the approval is the maintainer's answer`);
+  for (const line of pre.filter((l) => tooling('dry-run').test(l))) {
+    if (!/ --workflow release\.yml\b/.test(line)) findings.push(`\`${PREFLIGHT_JOB}\`'s dry run does not name \`--workflow release.yml\`: a snapshot approved while it runs would be refused as an unexpected one, and the card would file`);
+  }
   for (const line of pre.filter((l) => tooling('(preflight|dry-run|stable-lane)').test(l))) {
     if (!line.includes(QUIET_SKIP_EXPRESSION)) findings.push(`\`${PREFLIGHT_JOB}\`'s call \`${line.trim()}\` lacks the schedule-only quiet-skip expression \`${QUIET_SKIP_EXPRESSION}\`: the schedule skips quietly and a dispatch refuses loudly, by ONE spelling`);
   }
@@ -1608,11 +1665,6 @@ function stablePublishProblems(job) {
   const installAt = steps.findIndex((step) => /setup-workspace\b/.test(step.uses ?? ''));
   const buildAt = steps.findIndex((step) => /\bpnpm run (build|release)\b/.test(runOf(step)));
   if (asks.length !== 1 || askAt === -1 || !(installAt < askAt && askAt < buildAt)) findings.push(`\`${PUBLISH_JOB}\` must run \`${STABLE_TRUSTED_CALL}\` once, with no condition, after the install and before the build: npm is asked for every package before anything is published`);
-  for (const step of steps.filter((candidate) => runOf(candidate).includes(SMOKE_CALL))) {
-    const lines = commandsOf(runOf(step)).split('\n').map((line) => line.trim());
-    const dropAt = lines.indexOf(DROP_IDENTITY);
-    if (dropAt === -1 || dropAt > lines.findIndex((line) => line.includes(SMOKE_CALL))) findings.push(`\`${PUBLISH_JOB}\` runs \`${SMOKE_CALL}\` with the job's identity: it installs another repository's dependencies, whose scripts could then publish every package. \`${DROP_IDENTITY}\` comes first`);
-  }
   return findings;
 }
 
@@ -2050,11 +2102,11 @@ export async function supersede({ workflow, dryRun = false, env = process.env, h
 }
 
 // ---------------------------------------------------------------------------
-// The stable lane: a waiting stable prompt, or a stable publish running
+// The stable lane and another run's snapshot, read in one listing
 // ---------------------------------------------------------------------------
 
 /**
- * release.yml's runs as the stable sweep reads them (header, check 6): the
+ * release.yml's runs as the stable sweep reads them (header, checks 6 and 7): the
  * waiting runs through `collectWaitingRuns` (the `?status=waiting` filter PLUS
  * each version commit's push run by `head_sha`, since the filter was measured
  * omitting a waiting run) and the in-flight runs through `collectPublishRuns`
@@ -2149,13 +2201,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the registry read: 404 is never published, anything unread is never guessed': 8,
   'verify: next names the snapshot, latest never moves to it': 4,
   'the same-commit check: next records the commit it was cut from, read back from npm': 21,
-  'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 16,
-  'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
+  'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 20,
+  'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 15,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
   'dry-run: every early return records its reason': 3,
-  'release.yml: the snapshot wiring': 30,
+  'dry-run: a version npm has already, beside a running snapshot and without one': 4,
+  'release.yml: the snapshot wiring': 31,
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
-  'every workflow: the stable gate, and one job alone at npm-next': 19,
+  'every workflow: the stable gate, and one job alone at npm-next': 18,
   'publishing without a token: the job, then a credential for every package': 13,
   'npm-trust-next: one registration per package and environment, always with the environment': 20,
   'npm-debut: a new name is put on npm by a person, with a placeholder': 5,
@@ -2564,13 +2617,14 @@ export async function selfTest() {
       return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'same-commit' && r.unread.length === 0 && r.next.commit === released && verdict(true).exit === 0 && verdict(true).outputs.refusal === 'same-commit' && verdict(false).exit === EXIT_FINDINGS;
     });
     await t('a later commit is not the published one: no skip, the dry run judges it', async () => (await onDay(later)).ok);
-    await t('⛔ a commit from before the release would move `next` backwards: refused as `behind-stable`, red on either start, no refusal output, so the card files', async () => {
+    await t('⛔ a commit from before the release would move `next` backwards: refused as `behind-stable`, quiet on the schedule, loud on a dispatch, and the card files on neither', async () => {
       const r = await onDay(before);
-      const red = [true, false].every((quietSkip) => {
-        const v = proposalVerdict({ refusals: r.refusals, unread: r.unread, quietSkip });
-        return v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs) && v.outputs.reason.includes('18.2.0') && v.outputs.reason.includes('18.3.0');
+      const verdict = (quietSkip) => proposalVerdict({ refusals: r.refusals, unread: r.unread, quietSkip });
+      const named = [true, false].every((quietSkip) => {
+        const o = verdict(quietSkip).outputs;
+        return o.refusal === 'behind-stable' && o.reason.includes('18.2.0') && o.reason.includes('18.3.0');
       });
-      return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'behind-stable' && UNEXPECTED_REFUSALS.includes('behind-stable') && !SNAPSHOT_EXPECTED_REFUSALS.includes('behind-stable') && r.unread.length === 0 && red;
+      return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'behind-stable' && r.unread.length === 0 && named && verdict(true).verdict === 'skipped' && verdict(true).exit === 0 && verdict(false).verdict === 'refused-expected' && verdict(false).exit === EXIT_FINDINGS;
     });
     await t('⭐ a stable release that could not move `next` is judged as if it had: its version commit is a quiet skip, an older one refused, a later one passes', async () => {
       const left = (commit) => preflight({ read: nextAt('18.3.0-next.20261105.1'), readCommit: async () => C1, readStableCommit: (q) => stableCommitFor({ ...q, root: repo }), readPre: quietPre, commit });
@@ -2618,6 +2672,19 @@ export async function selfTest() {
   });
   await t('a publish job completed inside a run still running (its docker job behind it) is settled: no refusal', () => judgeLane([stableRun('100', { status: 'in_progress', jobs: [publishJob('completed'), { name: 'Docker image / build', status: 'in_progress' }] })]).refusals.length === 0);
   await t('the calling run and a completed run are passed over', () => judgeLane([stableRun('200'), stableRun('100', { status: 'completed', jobs: null })]).refusals.length === 0);
+  const snapJobs = (status, mode = 'awaiting approval') => [stableRun('100', { event: 'workflow_dispatch', status: 'in_progress', jobs: [{ name: `Snapshot next of main 0123456789ab (${mode})`, status }] })];
+  await t('⭐ another run\'s snapshot job running is the expected refusal `snapshot-running`, in either publish mode, naming the run (2026-12-29)', () => ['awaiting approval', 'automatic'].every((mode) => {
+    const r = judgeLane(snapJobs('in_progress', mode));
+    return r.refusals.length === 1 && r.refusals[0].kind === 'snapshot-running' && SNAPSHOT_EXPECTED_REFUSALS.includes('snapshot-running') && r.refusals[0].text.includes('run 100') && r.unread.length === 0;
+  }));
+  await t('a snapshot job that has not started (waiting for its approval, behind another in the group, no runner yet) or has completed refuses nothing', () => ['waiting', 'pending', 'queued', 'requested', 'completed'].every((status) => {
+    const r = judgeLane(snapJobs(status));
+    return r.refusals.length === 0 && r.unread.length === 0;
+  }));
+  await t('⛔ a snapshot job whose status is not a documented one is UNREAD, never clear', () => {
+    const r = judgeLane(snapJobs('held'));
+    return r.refusals.length === 0 && r.unread.length === 1 && /held/.test(r.unread[0]);
+  });
   await t('the snapshot lane\'s own waiting prompt is not a stable prompt', () => judgeLane([stableRun('100', { event: 'schedule', jobs: [{ name: 'Snapshot next of main 0123456789ab (awaiting approval)', status: 'waiting' }] })]).refusals.length === 0);
   await t('⛔ a run in flight whose jobs were not read is UNREAD, never clear', () => {
     const r = judgeLane([stableRun('100', { status: 'in_progress', jobs: null })]);
@@ -2685,6 +2752,12 @@ export async function selfTest() {
     const s = laneHttp({ inProgress: [150, 200], runs: { 150: { event: 'push', status: 'in_progress', jobs: [publishJob('in_progress')] }, 200: current } });
     const r = await lane(s);
     return r.refusals.length === 1 && /running/.test(r.refusals[0].text) && r.read.runs.some((x) => x.id === '150');
+  });
+  await laneT('⭐ live: a snapshot another run publishes is found through the in_progress filter: a quiet skip on the schedule, loud on a dispatch', async () => {
+    const s = laneHttp({ inProgress: [170, 200], runs: { 170: { event: 'workflow_dispatch', status: 'in_progress', jobs: [{ name: 'Snapshot next of main 0123456789ab (awaiting approval)', status: 'in_progress' }] }, 200: current } });
+    const r = await lane(s);
+    const verdict = (quietSkip) => proposalVerdict({ refusals: r.refusals, unread: r.unread, quietSkip });
+    return verdict(true).verdict === 'skipped' && verdict(true).outputs.refusal === 'snapshot-running' && verdict(false).verdict === 'refused-expected' && verdict(false).exit === EXIT_FINDINGS;
   });
   await laneT('live: nothing waiting and nothing running is a pass (no refusal, nothing unread)', async () => {
     const s = laneHttp({ inProgress: [200], runs: { 200: current } });
@@ -2774,14 +2847,14 @@ export async function selfTest() {
 
   battery('the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red');
   const kinds = [...SNAPSHOT_EXPECTED_REFUSALS];
-  await t('the five expected kinds are the ruled five, and no unexpected kind is among them', () => kinds.sort().join() === ['same-commit', 'rc-cycle', 'debut', 'no-green-commit', 'stable-lane'].sort().join() && UNEXPECTED_REFUSALS.every((k) => !kinds.includes(k)));
+  await t('the seven expected kinds are the ruled seven, and no unexpected kind is among them', () => kinds.sort().join() === ['same-commit', 'rc-cycle', 'debut', 'no-green-commit', 'stable-lane', 'snapshot-running', 'behind-stable'].sort().join() && UNEXPECTED_REFUSALS.every((k) => !kinds.includes(k)));
   for (const kind of SNAPSHOT_EXPECTED_REFUSALS) {
     await t(`⭐ ${kind} on the schedule: exit 0, refusal=${kind}, the reason recorded -- green, nothing queued`, () => {
       const v = proposalVerdict({ refusals: [{ kind, text: `because ${kind}` }], quietSkip: true });
       return v.verdict === 'skipped' && v.exit === 0 && v.outputs.refusal === kind && v.outputs.reason === `because ${kind}`;
     });
   }
-  await t('⭐ the same five on a dispatch: exit EXIT_FINDINGS, the same outputs -- today\'s loud refusal', () => kinds.every((kind) => {
+  await t('⭐ the same seven on a dispatch: exit EXIT_FINDINGS, the same outputs -- today\'s loud refusal', () => kinds.every((kind) => {
     const v = proposalVerdict({ refusals: [{ kind, text: 'x' }], quietSkip: false });
     return v.verdict === 'refused-expected' && v.exit === EXIT_FINDINGS && v.outputs.refusal === kind;
   }));
@@ -2789,7 +2862,7 @@ export async function selfTest() {
     const v = proposalVerdict({ refusals: [], unread: [] });
     return v.verdict === 'pass' && v.exit === 0 && Object.keys(v.outputs).length === 0;
   });
-  await t('⛔ an unexpected kind (the group, an unrecorded snapshot, a candidate behind the stable `next`, a guard problem) is red on either start, with `reason` and NO `refusal`', () => [...UNEXPECTED_REFUSALS, 'guard'].every((kind) => [true, false].every((quietSkip) => {
+  await t('⛔ an unexpected kind (the group, an unrecorded snapshot, a guard problem) is red on either start, with `reason` and NO `refusal`', () => [...UNEXPECTED_REFUSALS, 'guard'].every((kind) => [true, false].every((quietSkip) => {
     const v = proposalVerdict({ refusals: [{ kind, text: 'x' }], quietSkip });
     return v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs) && v.outputs.reason === 'x';
   })));
@@ -2853,6 +2926,35 @@ export async function selfTest() {
     const packed = (gitHead) => packedManifestProblems({ name: FIXED[0], version: V, ...(gitHead ? { gitHead } : {}) }, { name: FIXED[0], version: V, fixedNames: FIXED, commit: C1 }).problems;
     return packed(C1).length === 0 && packed(null).length === 1 && packed(C2).length === 1 && /record-commit/.test(packed(null)[0]) && packedManifestProblems({ name: FIXED[0], version: V }, { name: FIXED[0], version: V, fixedNames: FIXED }).problems.length === 0;
   });
+
+  battery('dry-run: a version npm has already, beside a running snapshot and without one');
+  {
+    const taken = { taken: true, problems: takenVersionProblems({ a: on('18.4.0-next.20261229.1'), b: null }, '18.4.0-next.20261229.1') };
+    const beside = (status) => async () => judgeLane(snapJobs(status));
+    const verdictOf = async (report, readLane, quietSkip = true) => {
+      const r = await guardRefusals({ report, readLane });
+      return proposalVerdict({ ...r, quietSkip });
+    };
+    await t('⭐ with the other run\'s snapshot job running: a quiet skip on the schedule, loud on a dispatch, naming the run and npm\'s answer', async () => {
+      const quiet = await verdictOf(taken, beside('in_progress'));
+      const loud = await verdictOf(taken, beside('in_progress'), false);
+      return quiet.verdict === 'skipped' && quiet.outputs.refusal === 'snapshot-running' && /run 100/.test(quiet.outputs.reason) && /already on npm for 1 of 2/.test(quiet.outputs.reason) && loud.verdict === 'refused-expected' && loud.exit === EXIT_FINDINGS;
+    });
+    await t('⛔ with no snapshot job running (none, waiting, completed), or no reading of the runs at all: an unexpected refusal, red, and the card files', async () => {
+      const all = await Promise.all([async () => ({ refusals: [], unread: [] }), beside('waiting'), beside('completed'), null].map((read) => verdictOf(taken, read)));
+      return all.every((v) => v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs));
+    });
+    await t('⛔ a stable publish running does not excuse it, and a reading that fails is reported beside it: both red', async () => {
+      const stable = await verdictOf(taken, async () => judgeLane([stableRun('100', { status: 'in_progress', jobs: [publishJob('in_progress')] })]));
+      const failed = await verdictOf(taken, async () => { throw new Error('502'); });
+      return stable.verdict === 'refused' && failed.verdict === 'refused' && /NOT MEASURED/.test(failed.outputs.reason) && /already on npm/.test(failed.outputs.reason);
+    });
+    await t('⛔ any other guard problem never asks, and stays red beside a running snapshot', async () => {
+      let asked = 0;
+      const v = await verdictOf({ taken: false, problems: ['x'] }, async () => { asked += 1; return judgeLane(snapJobs('in_progress')); });
+      return v.verdict === 'refused' && asked === 0;
+    });
+  }
 
   battery('dry-run: every early return records its reason');
   // A scratch repository stands in for the tree; the preflight is stubbed to a
@@ -2968,6 +3070,7 @@ export async function selfTest() {
   await t('a publish script that never prints npm\'s answers is refused', () => firesSh(sh.replace(/\nnode scripts\/release-verify-npm\.mjs --npm-answers \\\n[^\n]*\n/, '\n'), '--npm-answers'));
   await t('a publish whose exit is not kept (the answers would never print on a failure) is refused', () => firesSh(sh.replace(PUBLISH_LINE_RE, `\n${PUBLISH_COMMAND}\n`), 'exactly one publish') && firesSh(sh.replace(/\nexit "\$publish_status"\n/, '\n'), 'exit with the publish'));
   await t('a preflight in either job without --main-ref is refused', () => fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit`, `${LANE_TOOLING_CALL} preflight --commit`), '--main-ref') && fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record`, `${LANE_TOOLING_CALL} preflight --commit "$COMMIT" --record`), '--main-ref'));
+  await t('a dry run without --workflow is refused: a snapshot approved while it runs would file the card', () => fires(yml.replace(/(snapshot-next\.mjs"? dry-run --main-ref refs\/remotes\/origin\/main) --workflow release\.yml/, '$1'), '--workflow release.yml'));
   await t('a dry run without --main-ref is refused', () => fires(yml.replace(/(snapshot-next\.mjs"? dry-run) --main-ref refs\/remotes\/origin\/main/, '$1'), '--main-ref'));
   await t('pnpm run version in the lane is refused', () => fires(yml.replace(/changeset version --snapshot next\s*\n/, 'changeset version --snapshot next\n          pnpm run version\n'), 'pnpm run version'));
 
@@ -3040,7 +3143,6 @@ export async function selfTest() {
     const step = `      - name: Ask npm whether this job may publish every package\n${run}`;
     return [inPublish(step, ''), inPublish(run, `        continue-on-error: true\n${run}`), inPublish(run, `        if: inputs.force\n${run}`), inPublish(STABLE_TRUSTED_CALL, STABLE_TRUSTED_CALL.replace(/release$/, NEXT_ENVIRONMENT)), (y) => inPublish('        run: pnpm run build\n', `        run: pnpm run build\n\n${step}`)(inPublish(step, '')(y))].every((mutate) => gate('release.yml', mutate, 'npm is asked for every package'));
   });
-  await t('⭐ the downstream smoke run with the identity of the job is refused', () => gate('release.yml', inPublish(`          ${DROP_IDENTITY}\n`, ''), 'with the job\'s identity') && gate('release.yml', (y) => inPublish('          if bash scripts/downstream-smoke.sh; then\n', `          if bash scripts/downstream-smoke.sh; then\n            ${DROP_IDENTITY}\n`)(inPublish(`          ${DROP_IDENTITY}\n`, '')(y)), 'with the job\'s identity'));
   await t('the stable publish script in any other job, the snapshot job included, is refused', () => gate('new.yml', otherJob('    steps:\n      - run: bash scripts/release-publish.sh\n'), 'runs a publishing command') && gate('release.yml', (y) => y.replace(PUBLISH_SCRIPT_CALL, 'bash scripts/release-publish.sh'), 'runs a publish other than'));
   await t('an expression or npm-next in a block scalar is refused', () => gate('new.yml', otherJob("    environment: >-\n      ${{ inputs.where }}\n"), 'picks its environment') && gate('new.yml', otherJob('    environment: |\n      npm-next\n'), 'picks its environment'));
   await t('another indentation, a flow mapping, a quoted key and an escaped name are read as GitHub reads them', () => ['on: push\njobs:\n    other:\n        environment: npm-next\n', 'on: push\njobs: { other: { environment: { name: npm-next } } }\n', 'on: push\njobs:\n  other:\n    "environment": "npm\\x2dnext"\n', 'on: push\nenv:\n  E: &e npm-next\njobs:\n  other:\n    environment: *e\n'].every((text) => gate('new.yml', () => text, 'picks its environment')));
@@ -3768,8 +3870,9 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (mode === 'dry-run') {
+    const workflow = argValue(argv, '--workflow');
     try {
-      return await dryRun({ keep: argv.includes('--keep'), mainRef: argValue(argv, '--main-ref') ?? MAIN_REF, quietSkip });
+      return await dryRun({ readLane: workflow ? () => stableLane({ workflow }) : null, keep: argv.includes('--keep'), mainRef: argValue(argv, '--main-ref') ?? MAIN_REF, quietSkip });
     } catch (err) {
       const reason = `snapshot dry run failed -- ${err.message}`;
       console.error(`::error::${reason}`);
@@ -3797,7 +3900,7 @@ async function main(argv = process.argv.slice(2)) {
       '       snapshot-next.mjs record-commit --commit SHA\n' +
       '       snapshot-next.mjs guard [--pack-dir DIR] [--commit SHA] [--json-out FILE]\n' +
       '       snapshot-next.mjs verify --record FILE --version V\n' +
-      '       snapshot-next.mjs dry-run [--main-ref REF] [--keep] [--quiet-skip]\n' +
+      '       snapshot-next.mjs dry-run [--main-ref REF] [--keep] [--workflow release.yml] [--quiet-skip]\n' +
       '       snapshot-next.mjs supersede --workflow release.yml [--dry-run]\n' +
       '       snapshot-next.mjs publish-mode\n' +
       '       snapshot-next.mjs trusted-publishing --environment npm-next|release\n' +

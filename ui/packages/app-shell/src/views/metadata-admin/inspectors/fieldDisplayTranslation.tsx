@@ -281,6 +281,8 @@ export interface FieldDisplayTranslationBuffer {
 export function useFieldDisplayTranslationBuffer(options: {
   readonly active: boolean;
   readonly label: string;
+  /** The name the object's own save just gave it, for the toast; absent where it kept its name. */
+  readonly renamed?: () => string | undefined;
   readonly order: number;
   readonly pairFor: () => Promise<string>;
   readonly client: AppMenuSaveDoors['client'];
@@ -348,8 +350,10 @@ export function useFieldDisplayTranslationBuffer(options: {
   const ownItems = ownPackage && stored?.of === storedKey ? stored.items : null;
   const language = ownPackage && !ownItems ? null : spoken;
   const ownRef = React.useRef(own);
+  const renamedRef = React.useRef(options.renamed);
   React.useLayoutEffect(() => {
     ownRef.current = own;
+    renamedRef.current = options.renamed;
   });
   const [pending, setPending] = React.useState<FieldTranslationEdits>({});
   const stage = React.useCallback((objectName: string, fieldName: string, edit: FieldTranslationEdit) => {
@@ -413,7 +417,7 @@ export function useFieldDisplayTranslationBuffer(options: {
       for (const objectName of Object.keys(held)) {
         void (async () => adapter?.getObjectSchema(objectName))().catch(() => undefined);
       }
-      return { kind: 'saved' };
+      return { kind: 'saved', label: renamedRef.current?.() };
     } catch (err) {
       return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
     }

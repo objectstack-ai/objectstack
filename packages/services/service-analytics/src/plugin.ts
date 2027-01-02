@@ -30,6 +30,7 @@ import { readScopeUnresolvedError } from './read-scope-refusal.js';
 import { readAdmissionUnresolvedError, type ObjectReadAdmissionProvider } from './read-admission.js';
 import { keyedAsGiven } from './strategies/related-record-key.js';
 import { createReferenceValueReader } from './filter-reference-values.js';
+import { createDeclaredReferenceNameReader } from './declared-reference-names.js';
 // [#16206] The narrowing from a driver's FOUR-name `dialectName` to the THREE
 // this package's config hook declares — see the bridge below.
 import { asAcceptedSqlDialect, type AcceptedSqlDialect } from './text-match-sql.js';
@@ -650,7 +651,7 @@ export class AnalyticsServicePlugin implements Plugin {
         // `object.datasource`, a `datasourceMapping` rule) read `no such table`
         // on the default DB and degraded to a confident `0` over live rows.
         const result = await engine.execute(knexSql, { args: params, object: objectName });
-        // A driver that cannot run SQL (e.g. the in-memory driver) returns
+        // A driver that cannot run SQL (e.g. OData) returns
         // null from execute(). Silently mapping that to [] made EVERY dataset
         // query on such environments report "No rows" while looking healthy
         // (HTTP 200, compiled SQL attached). Throw a TYPED error instead so
@@ -1434,6 +1435,16 @@ export class AnalyticsServicePlugin implements Plugin {
             objectOf: (name) => dataEngine()?.getObject?.(name),
             assertScopeRunnable: assertLabelScopeRunnable,
             aggregate: executeAggregate,
+            logger: ctx.logger,
+          })
+        : undefined,
+      // [#48227] The names `referenceNameVisible` serves, from the engine's own `$expand`.
+      fetchDeclaredReferenceNames: recordReader
+        ? createDeclaredReferenceNameReader({
+            fieldsOf: (name) => dataEngine()?.getObject?.(name)?.fields,
+            assertScopeRunnable: assertLabelScopeRunnable,
+            aggregate: executeAggregate,
+            recordReader,
             logger: ctx.logger,
           })
         : undefined,

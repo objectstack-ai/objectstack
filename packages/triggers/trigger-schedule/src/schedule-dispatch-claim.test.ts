@@ -729,3 +729,60 @@ describe('R10 — one arbiter across a rolling upgrade: the bare key is claimed 
         await expect(store.read(scoped('com.acme.other'))).resolves.toMatchObject({ outcome: 'succeeded' });
     });
 });
+
+// ─── #48097 — a schedule that follows its organization's time zone ──
+
+describe('timezone: organization: the window is the one the timer fired by', () => {
+    const FOLLOWING = { type: 'cron' as const, expression: '0 9 * * *', timezone: 'organization' };
+    const inZone = (timezone: string) => ({ type: 'cron' as const, expression: '0 9 * * *', timezone });
+
+    async function following() {
+        let now = new Date('2026-01-10T01:00:00Z');
+        const { ledger } = realLedger();
+        const handed: unknown[] = [];
+        const handlers: ((ctx: unknown) => Promise<unknown>)[] = [];
+        let guard: ReplayGuard | null = null;
+        const service: JobServiceSurface = {
+            async schedule(_name, schedule, handler) { handed.push(schedule); handlers.push(handler as never); },
+            async cancel() {},
+            setReplayGuard(_name, given) { guard = given; },
+        };
+        const runs: unknown[] = [];
+        new ScheduleTrigger(() => service, recordingLogger().logger, () => ledger, () => now)
+            .start({ ...CRON, schedule: FOLLOWING }, async (ctx) => { runs.push((ctx.params as any).schedule.timezone); });
+        await flush();
+        return {
+            handed, runs,
+            guard: (timezone: string) => guard!({ force: false, schedule: inZone(timezone) }),
+            fireAt: (at: string, timezone: string) => {
+                now = new Date(at);
+                return handlers[0]!({ jobId: 'j1', trigger: 'schedule', schedule: inZone(timezone) });
+            },
+        };
+    }
+
+    it('hands the job service the organization the flow runs as, and a named zone as it always did', async () => {
+        const r = await following();
+        expect(r.handed).toEqual([{ ...FOLLOWING, organization: CRON.organization }]);
+        const plain = captureJobService();
+        const handed: unknown[] = [];
+        new ScheduleTrigger(
+            () => ({ ...plain.service, schedule: async (_n, schedule) => { handed.push(schedule); } }),
+            recordingLogger().logger, () => realLedger().ledger,
+        ).start(CRON, async () => {});
+        await flush();
+        expect(handed).toEqual([CRON.schedule]);
+    });
+
+    it('the first run after a zone change is not taken for one already delivered, and its replay is refused', async () => {
+        const r = await following();
+        await r.fireAt('2026-01-10T01:00:00Z', 'Asia/Shanghai');
+        // The organization moves to Berlin: 9:00 there is seven hours later, inside Shanghai's window.
+        await r.fireAt('2026-01-10T08:00:00Z', 'Europe/Berlin');
+        expect(r.runs).toEqual(['Asia/Shanghai', 'Europe/Berlin']);
+        await expect(r.guard('Europe/Berlin')).resolves.toMatchObject({ allow: false, window: expect.stringContaining('2026-01-10T08:00:00.000Z') });
+        // A second tick of that same window still is one.
+        await r.fireAt('2026-01-10T08:00:01Z', 'Europe/Berlin');
+        expect(r.runs).toHaveLength(2);
+    });
+});

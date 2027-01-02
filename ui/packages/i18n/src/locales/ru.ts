@@ -3904,9 +3904,9 @@ const ru = {
       emailLabel: "Электронная почта",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Пароль",
-      passwordPlaceholder: "Создайте пароль (мин. {min} символов)",
+      passwordPlaceholder: "Не менее {min} символов",
       confirmPasswordLabel: "Подтвердите пароль",
-      confirmPasswordPlaceholder: "Подтвердите свой пароль",
+      confirmPasswordPlaceholder: "Повторите пароль",
       passwordMismatchError: "Пароли не совпадают",
       passwordTooShortError: "Пароль должен содержать не менее {min} символов",
       nameRequiredError: 'Введите имя',
@@ -4081,6 +4081,7 @@ const ru = {
     shell: {
       tenantHostHint: "Вы входите в эту систему",
       poweredBy: "Работает на ObjectStack",
+      poweredByProduct: "Работает на {{product}}",
     },
     layout: {
       headline: "Создавайте мощные бизнес-приложения быстрее.",
@@ -4152,7 +4153,6 @@ const ru = {
         metadataWrite: "Создавать и изменять метаданные этого приложения в виде черновиков (в пределах ваших собственных прав) — публикует их человек",
         unrecognised: "Нераспознанное разрешение: {{scope}}",
       },
-      privateRecords: "Записи, помеченные в этой системе как закрытые, остаются недоступными для помощников, подключённых таким способом, даже если вы можете их открыть.",
       deny: "Отклонить",
       authorize: "Разрешить",
       submitting: "Авторизация…",

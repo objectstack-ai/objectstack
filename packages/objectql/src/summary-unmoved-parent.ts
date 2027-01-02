@@ -74,8 +74,8 @@ export interface ComputedParent {
  * - `open`: under the row lock, in the transaction the write would run in;
  * - `own`: under the row lock, in a short transaction of its own;
  * - `plain`: the driver has no transactions, so nothing is ever pending;
- * - `undefined`: it cannot. A driver with transactions and no row lock (MongoDB,
- *   the memory driver, remote libSQL with its short units), and a federated
+ * - `undefined`: it cannot. A driver with transactions and no row lock
+ *   (remote libSQL with its short units), and a federated
  *   object, whose remote role may hold no privilege to lock.
  */
 interface Proof {
@@ -92,6 +92,12 @@ function proofFor(engine: ObjectQL, object: string, context: ExecutionContext): 
   if (driverOptions?.transaction != null) return locks ? { how: 'open', driver, driverOptions } : undefined;
   if (driverSupportsTransactions(driver)) return locks ? { how: 'own', driver, driverOptions } : undefined;
   return driverSupportsShortTransactions(driver) ? undefined : { how: 'plain', driver, driverOptions };
+}
+
+/** [#48270] The driver of `object` and the options of a read that can lock its rows until the open transaction ends; `undefined` where none is open or it cannot. */
+export function openRowLock(engine: ObjectQL, object: string, context: ExecutionContext): Pick<Proof, 'driver' | 'driverOptions'> | undefined {
+  const proof = proofFor(engine, object, context);
+  return proof?.how === 'open' ? proof : undefined;
 }
 
 /**

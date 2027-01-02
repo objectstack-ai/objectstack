@@ -3701,9 +3701,9 @@ const ko = {
       emailLabel: "이메일",
       emailPlaceholder: "name@example.com",
       passwordLabel: "비밀번호",
-      passwordPlaceholder: "비밀번호 생성 (최소 {min}자)",
+      passwordPlaceholder: "{min}자 이상",
       confirmPasswordLabel: "비밀번호 확인",
-      confirmPasswordPlaceholder: "비밀번호를 다시 입력하세요",
+      confirmPasswordPlaceholder: "한 번 더 입력",
       passwordMismatchError: "비밀번호가 일치하지 않습니다",
       passwordTooShortError: "비밀번호는 최소 {min}자 이상이어야 합니다",
       nameRequiredError: '이름을 입력하세요',
@@ -3878,6 +3878,7 @@ const ko = {
     shell: {
       tenantHostHint: "이 시스템에 로그인하는 중입니다",
       poweredBy: "ObjectStack 제공",
+      poweredByProduct: "{{product}} 제공",
     },
     layout: {
       headline: "강력한 비즈니스 애플리케이션을 더 빠르게.",
@@ -3949,7 +3950,6 @@ const ko = {
         metadataWrite: "이 앱의 메타데이터를 초안으로 작성 및 변경(본인 권한 범위 내), 게시는 사람이 합니다",
         unrecognised: "인식할 수 없는 권한: {{scope}}",
       },
-      privateRecords: "이 시스템에서 비공개로 표시된 레코드는 본인이 열 수 있더라도 이 방식으로 연결된 어시스턴트에는 공개되지 않습니다.",
       deny: "거부",
       authorize: "허용",
       submitting: "허용 중…",

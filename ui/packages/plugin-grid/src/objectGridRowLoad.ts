@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, useDefinitionsRevision, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { bulkConfirmSumFields, definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -513,6 +513,9 @@ export function useObjectGridRowLoad({
                   .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
                   .filter((f) => passesProjectionGate(f))
               : [];
+            // objectstack#48142: a field a bulk confirm sentence totals is read
+            // like a shown one, its currency or unit included, column or not.
+            const totalledColumns = [...shownColumns, ...bulkConfirmSumFields((schema as { bulkActionDefs?: readonly unknown[] }).bulkActionDefs)];
             // [ADR-0144 D2] A shown RECORD-MODE amount's code. The cell reads
             // it off the ROW (`resolveFieldCurrency`): the sibling code field,
             // or, for a parent path, the `master_detail` it starts with, which
@@ -522,7 +525,7 @@ export function useObjectGridRowLoad({
             // keeps and the grid draws, then the same two gates as the
             // harvests above.
             const recordCurrencyFields = declared
-              ? recordCurrencyReadFieldsOf(shownColumns, declared as Record<string, unknown>, passesProjectionGate)
+              ? recordCurrencyReadFieldsOf(totalledColumns, declared as Record<string, unknown>, passesProjectionGate)
                   .map((read) => read.field)
                   .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
                   .filter((f) => passesProjectionGate(f))
@@ -533,7 +536,7 @@ export function useObjectGridRowLoad({
             // (`useQuantityUnit`), so a grid not showing the code drew the
             // number with no unit. The same two gates as the harvests above.
             const quantityUnitFields = declared
-              ? shownQuantityUnitReads(shownColumns.filter(passesProjectionGate), declared as Record<string, unknown>)
+              ? shownQuantityUnitReads(totalledColumns.filter(passesProjectionGate), declared as Record<string, unknown>)
                   .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
                   .filter((f) => passesProjectionGate(f))
               : [];
@@ -792,7 +795,7 @@ export function useObjectGridRowLoad({
           // [ADR-0144 D2] A shown amount that follows its parent reads the
           // parent's code off the expanded `master_detail` (harvested above).
           const parentCurrencyRoots = expandColumns && resolvedSchema?.fields
-            ? recordCurrencyReadFieldsOf(expandColumns as unknown[], resolvedSchema.fields as Record<string, unknown>, () => true)
+            ? recordCurrencyReadFieldsOf([...(expandColumns as unknown[]), ...bulkConfirmSumFields((schema as { bulkActionDefs?: readonly unknown[] }).bulkActionDefs)], resolvedSchema.fields as Record<string, unknown>, () => true)
                 .filter((read) => read.expand)
                 .map((read) => read.field)
             : [];

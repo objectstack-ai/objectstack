@@ -425,6 +425,21 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
     expect(f.message).toContain("is a 'secret' field, a credential");
   });
 
+  it('publishes an object whose searchableFields names a lookup, and returns the advisory', () => {
+    // The runtime scans the entry (over the stored id), so the door says what
+    // search does with it and refuses nothing.
+    const result = gateObject(
+      cleanObject({
+        fields: { owner: { type: 'text' }, caller: { type: 'lookup', reference: 'leave_request' } },
+        searchableFields: ['owner', 'caller'],
+      }),
+    );
+    expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+    expect(result.advisories.filter((a) => a.rule === 'searchable-field-by-record-id').map((a) => a.path)).toEqual([
+      'objects.leave_request.searchableFields[1]',
+    ]);
+  });
+
   it('REFUSES an object whose built-in list view names a column it does not have', () => {
     const result = expectSingleRefusal(
       cleanObject({ listViews: { all: { label: 'All', columns: ['owner', 'gone_column'] } } }),

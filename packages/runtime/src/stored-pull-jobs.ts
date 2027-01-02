@@ -332,7 +332,7 @@ export class StoredPullJobsPlugin implements Plugin {
         try {
             await this.service<IJobService>('job')!.schedule(
                 key,
-                toBoundaryJobSchedule(job.schedule, name),
+                toBoundaryJobSchedule(job.schedule, name, organization),
                 pullJobRun({
                     getAutomation: () => ctx.getService<IAutomationService>('automation'),
                     ql: this.service('objectql'),

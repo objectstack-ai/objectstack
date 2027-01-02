@@ -53,6 +53,7 @@ import { toast } from 'sonner';
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 // The enlarged related list draws its rows with `object-grid`, which registers
 // on this load. Loaded inside one block, the block's restore would take the
 // registration off for every block after it.
@@ -3138,7 +3139,7 @@ describe('RecordDetailView.objectRouteAbsence-34740', () => {
  * changes, no question); ruling A's client half — a record an approval locks
  * draws no New on its master-detail body table (CONTROL: the same page
  * unlocked does); item 5 — a child without `bulk` keeps its table read-only
- * in the edit state, with a notice saying why.
+ * in the edit state (and, objectstack#48062, nothing is said about it).
  *
  * Fixtures: the `bodyTablePredicate-27478` harness at 1440 px.
  */
@@ -3765,15 +3766,16 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect({ table: details().includes('Anvil'), fields: details().includes('Plain value') }).toEqual({ table: shown, fields: shown });
   });
 
-  it('item 5: a child without bulk keeps its table read-only in the edit state, with the notice', async () => {
+  it('item 5: a child without bulk keeps its table read-only in the edit state, and no sentence about the setup is drawn (objectstack#48062)', async () => {
     const view = renderPage(objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }));
     await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
     fireEvent.click(headerButton('Edit')!);
-    await waitFor(() => expect(view.container.querySelector('[data-record-edit-tables-read-only]')).not.toBeNull(), { timeout: 5000 });
-    expect(view.container.querySelector('[data-body-table-editor]')).toBeNull();
     // The record's own fields still edit and save, through the plain update.
     await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+    expect(view.container.querySelector('[data-body-table-editor]')).toBeNull();
+    expect(view.container.querySelector('[data-record-edit-state]')).toBeNull();
+    expect(view.container.textContent).not.toContain('bodyTablesReadOnlyBulk');
     fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
     await act(async () => { fireEvent.click(headerButton('Save')!); });
     await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
@@ -6185,6 +6187,17 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     ],
   };
 
+  /** An app's own page with a form in it (objectstack#48469). */
+  const formPage = (block: Record<string, unknown>) => ({
+    ...LINE_ITEMS_PAGE,
+    name: 'order_form_page_44855',
+    regions: [LINE_ITEMS_PAGE.regions[0], { name: 'main', components: [block] }],
+  });
+  const editForm = (properties: Record<string, unknown> = {}) => formPage({
+    type: 'object-form',
+    properties: { objectName: PARENT, mode: 'edit', recordId: RECORD_ID, fields: ['name', 'summary'], ...properties },
+  });
+
   const at = { current: '' };
   function AddressProbe() {
     at.current = useLocation().pathname;
@@ -6429,6 +6442,90 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
     expect(cells('Quantity')[0].value).toBe('1');
     await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+
+  // objectstack#48469 — a form block placed on the record page.
+  const typed = () => document.querySelector('input[name="summary"]') as HTMLInputElement | null;
+  async function openForm(page: unknown) {
+    const view = renderPage([page]);
+    await waitFor(() => expect(typed()).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return view;
+  }
+  const typeSummary = (value: string) => fireEvent.change(typed()!, { target: { value } });
+  const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+  const section = (name: string, field: string) => ({ name, label: name, fields: [field] });
+
+  it.each([
+    ['plain', editForm()],
+    ['tabbed', editForm({ formType: 'tabbed', sections: [section('One', 'summary'), section('Two', 'name')] })],
+    ['wizard', editForm({ formType: 'wizard', sections: [section('One', 'summary'), section('Two', 'name')] })],
+    ['with lines', editForm({ subforms: [{ childObject: CHILD, relationshipField: 'order' }] })],
+    ['object-master-detail-form', formPage({
+      type: 'object-master-detail-form',
+      properties: { objectName: PARENT, mode: 'edit', recordId: RECORD_ID, fields: ['name', 'summary'], details: [{ childObject: CHILD, relationshipField: 'order' }] },
+    })],
+  ])('a form on the page (%s): leaving asks once something is typed, and the header action waits', async (_kind, page) => {
+    await openForm(page);
+    await waitFor(() => expect(typed()!.value).toBe('First'));
+    expect(button('Submit')!.disabled).toBe(false);
+    const here = at.current;
+
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    leave();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+    expect(at.current).toBe(here);
+    expect(typed()!.value).toBe('Second');
+
+    // What was typed is typed back: nothing is left to lose.
+    typeSummary('First');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    leave();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a form on the page: the action says "Saving…" during the save, and a refused save still asks', async () => {
+    const { dataSource } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+    let refuse = () => {};
+    dataSource.update.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new Error('No')); }));
+    await act(async () => { fireEvent.click(button('Update')!); });
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(button('Submit')).toHaveAccessibleDescription('Saving…');
+    await act(async () => { refuse(); });
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+    leave();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Update', 'Cancel'])('a form on the page: %s ends the question', async (press) => {
+    const { dataSource } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    await act(async () => { fireEvent.click(button(press)!); });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    expect(dataSource.update).toHaveBeenCalledTimes(press === 'Update' ? 1 : 0);
+    leave();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Edit over a typed form on the page asks first, and Discard drops what was typed', async () => {
+    const { onEdit } = await openForm(editForm());
+    typeSummary('Second');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(button('Discard')!);
+    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(typed()?.value).toBe('First'));
+    expect(button('Submit')!.disabled).toBe(false);
   });
 });
 
@@ -8110,5 +8207,159 @@ describe('RecordDetailView.claimVersion-47606', () => {
     await pressClaim(update);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Someone else claimed this record first.'));
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['keeps changing', { ...PARKED }, 5],
+    ['has an owner the user may not see', { id: RECORD_ID, queue: 'intake' }, 1],
+  ])('says in the language of the page that the claim was not accepted, of a record that %s', async (_what, currentRecord, presses) => {
+    vi.mocked(toast.error).mockClear();
+    const update = vi.fn(async () => {
+      throw Object.assign(new Error(`Record ${RECORD_ID} was modified by another user (version 2027-01-01T05:00:01.000Z)`), {
+        code: 'CONCURRENT_UPDATE', httpStatus: 409, currentVersion: '2027-01-01T05:00:01.000Z', currentRecord,
+      });
+    });
+    await pressClaim(update);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The claim was not accepted.'));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(presses);
+  });
+});
+
+/**
+ * RecordDetailView.lineGridSave-48468 — a save of one `record:line_items` may
+ * change rows of another object on the server, through a hook. Everything the
+ * page shows of the record is then read again, as after an action, and lines
+ * typed and not saved stay.
+ */
+describe('RecordDetailView.lineGridSave-48468', () => {
+  restoreAfterBlock();
+
+  const ORDER = 'order_48468';
+  const LINE = 'line_48468';
+  const CHARGE = 'charge_48468';
+  const NOTE = 'note_48468';
+  const child = (name: string, label: string) => ({
+    name, label, pluralLabel: `${label}s`, nameField: 'name',
+    fields: {
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Name' },
+      order: { type: 'master_detail', reference: ORDER, label: 'Order' },
+    },
+  });
+  const objects = [
+    { name: ORDER, label: 'Order', fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } } },
+    child(LINE, 'Line'), child(CHARGE, 'Charge'), child(NOTE, 'Note'),
+  ];
+  const grid = (childObject: string, label: string) => ({
+    type: 'record:line_items',
+    properties: { childObject, relationshipField: 'order', columns: [{ name: 'name', label, type: 'text' }] },
+  });
+  const page = {
+    name: 'order_48468_page', type: 'record', object: ORDER, kind: 'full', template: 'default', isDefault: true,
+    regions: [{
+      name: 'main', width: 'full',
+      components: [
+        { type: 'page:header' },
+        grid(LINE, 'Line name'),
+        grid(CHARGE, 'Charge name'),
+        { type: 'record:related_list', properties: { objectName: NOTE, relationshipField: 'order', columns: ['name'] } },
+      ],
+    }],
+  };
+
+  async function mount() {
+    const row = (id: string, name: string) => ({ id, name, order: 'O-1' });
+    const tables: Record<string, Array<{ id: string; name: string }>> = {
+      [LINE]: [row('l1', 'Anvil')],
+      [CHARGE]: [row('c1', 'Freight'), row('c2', 'Customs')],
+      [NOTE]: [row('n1', 'First note')],
+    };
+    const listeners = new Set<(e: DataSourceMutationEvent) => void>();
+    const dataSource = {
+      find: vi.fn(async (object: string) => {
+        const rows = tables[object] ?? [];
+        return { data: rows.map((r) => ({ ...r })), total: rows.length };
+      }),
+      findOne: vi.fn(async () => ({ id: 'O-1', name: 'SO-1' })),
+      create: vi.fn(async () => ({})), update: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      onMutation: (cb: (e: DataSourceMutationEvent) => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      // The save of a line; the line's hook rewrites the charges and the notes.
+      batchTransaction: vi.fn(async (ops: Array<{ object: string; id: string; data: { name: string } }>) => {
+        tables[LINE] = [row('l1', ops[0].data.name)];
+        tables[CHARGE] = [row('c1', 'Freight, by the hook'), row('c3', 'Insurance, by the hook')];
+        tables[NOTE] = [row('n1', 'First note'), row('n2', 'Note of the hook')];
+        for (const cb of listeners) cb({ type: 'update', resource: ops[0].object, id: ops[0].id } as DataSourceMutationEvent);
+        return { results: ops.map(() => ({})) };
+      }),
+    };
+    const metadata = {
+      objects, pages: [page], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? [page] : []), getItem: async () => null,
+      getItemsByType: (type: string) => (type === 'page' ? [page] : []),
+    } as never;
+    function Shell({ children }: { children: React.ReactNode }) {
+      useMutationInvalidationBridge(dataSource);
+      return <>{children}</>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <SchemaRendererProvider dataSource={dataSource as never}>
+            <Shell>
+              <MemoryRouter initialEntries={[`/apps/crm/${ORDER}/record/O-1`]}>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </Shell>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect([names('Line name'), names('Charge name')]).toEqual([['Anvil'], ['Freight', 'Customs']]), { timeout: 5000 });
+    await waitFor(() => expect(document.body.textContent).toContain('First note'), { timeout: 5000 });
+  }
+  const inputs = (label: string) => Array.from(document.querySelectorAll(`input[aria-label="${label}"]`)) as HTMLInputElement[];
+  const names = (label: string) => inputs(label).map((input) => input.value).filter(Boolean);
+  const type = (label: string, value: string) => fireEvent.change(inputs(label)[0], { target: { value } });
+  const saveFirstGrid = () =>
+    fireEvent.click(Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Save')[0]);
+
+  beforeEach(() => {
+    cleanup();
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('the other grid and a related list show the rows the hook made, changed and deleted', async () => {
+    await mount();
+    type('Line name', 'Anvil, heavy');
+    saveFirstGrid();
+    await waitFor(() => expect(names('Charge name')).toEqual(['Freight, by the hook', 'Insurance, by the hook']), { timeout: 5000 });
+    await waitFor(() => expect(names('Line name')).toEqual(['Anvil, heavy']), { timeout: 5000 });
+    await waitFor(() => expect(document.body.textContent).toContain('Note of the hook'), { timeout: 5000 });
+  });
+
+  it('lines typed and not saved in the other grid stay', async () => {
+    await mount();
+    type('Charge name', 'Typed, not saved');
+    type('Line name', 'Anvil, heavy');
+    saveFirstGrid();
+    await waitFor(() => expect(document.body.textContent).toContain('Note of the hook'), { timeout: 5000 });
+    expect(names('Charge name')).toEqual(['Typed, not saved', 'Customs']);
   });
 });

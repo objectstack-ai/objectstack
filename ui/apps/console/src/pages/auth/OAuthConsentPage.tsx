@@ -43,13 +43,6 @@
  * disabled; when it cannot answer, the page says the destination could not be
  * confirmed and Authorize stays disabled. Deny always works.
  *
- * ## What a data scope never covers
- *
- * Where a data scope is asked for, one sentence under the list says that
- * records marked private (`access: { default: 'private' }`) stay
- * closed to an assistant connected this way, whatever the person holds: the
- * grant's ceiling covers no such object (ADR-0066 D2, ADR-0090 D10).
- *
  * ## After a decision
  *
  * Once the server has answered a decision with a redirect, the signed query is
@@ -452,14 +445,6 @@ export function OAuthConsentPage() {
                   </li>
                 ))}
               </ul>
-              {scopes.some(isDataScope) && (
-                <p className="mt-2 text-xs text-muted-foreground" data-testid="oauth-consent-private-records">
-                  {t('oauth.consent.privateRecords', {
-                    defaultValue:
-                      'Records marked private on this system stay closed to assistants connected this way, even if you can open them.',
-                  })}
-                </p>
-              )}
             </div>
           )}
 
@@ -495,11 +480,6 @@ type Translate = ReturnType<typeof useObjectTranslation>['t'];
 
 function isMcpOauthScope(scope: string): scope is McpOauthScope {
   return (MCP_OAUTH_SCOPES as readonly string[]).includes(scope);
-}
-
-/** A scope that lets the assistant reach records, so the page says which it never reaches. */
-function isDataScope(scope: string): boolean {
-  return scope === MCP_OAUTH_SCOPE_DATA_READ || scope === MCP_OAUTH_SCOPE_DATA_WRITE;
 }
 
 function describeScope(scope: string, t: Translate): string {

@@ -1378,20 +1378,7 @@ export function buildMcpBridge(
                 : await ((await getMeta()) as any)?.getObject?.(name);
             return isAiReadExposed(def);
         },
-        // An object this caller is not served is `null`, "not found", whether it
-        // is hidden or does not exist. One answer besides: where the person
-        // could read it and the assistant's ceiling alone closes it, the
-        // refusal's own sentence ({@link privateObjectReason}). Thrown with no
-        // code, so the tool renders that sentence as it renders "not found".
-        describeObject: async (name: string) => {
-            const described = await describeForCaller(name);
-            if (described) return described;
-            // Only a declared private object is asked about: any other is closed for another reason.
-            if ((await readServedObject(name))?.access?.default !== 'private') return null;
-            const reason = await privateObjectReason(deps, context, name, ec);
-            if (reason === undefined) return null;
-            throw Object.assign(new Error(reason), { status: 404 });
-        },
+        describeObject: describeForCaller,
         // [#28715] The fields `validate_expression` judges a `label()` call
         // against, from the object `describeObject` reads: the served object,
         // where a picklist-bound field carries its list's resolved `options`,
@@ -2293,37 +2280,6 @@ function fieldOfObject(def: any, field: string): { label?: unknown; options?: an
 }
 
 /**
- * Why an object an assistant may not read stays closed to it, where the answer
- * may say so: the sentence of the data door's own refusal of a read, as this
- * caller, when that refusal is marked `agent_private_object`. The security
- * plugin marks it only where the person the assistant acts for could read the
- * object and the assistant's ceiling alone closes it
- * (`agent-private-object.ts`, `@objectstack/plugin-security`).
- *
- * `undefined` for every other outcome, so the answer of an object the person
- * may not read is the answer of a name that does not exist: a read that is
- * admitted, refused for another reason, or fails. Nothing is asked for a caller
- * that acts for nobody (a person, an API key).
- */
-async function privateObjectReason(
-    deps: DomainHandlerDeps,
-    context: HttpProtocolContext,
-    object: string,
-    ec: unknown,
-): Promise<string | undefined> {
-    if (!(ec as { onBehalfOf?: { userId?: string } } | undefined)?.onBehalfOf?.userId) return undefined;
-    try {
-        await actionExec.callData(deps, context, 'query', { object, query: { fields: ['id'], limit: 1 } }, context.dataDriver, context.environmentId, ec as any);
-        return undefined;
-    } catch (err) {
-        const refusal = err as { message?: unknown; details?: { reason?: unknown } } | null | undefined;
-        return refusal?.details?.reason === 'agent_private_object' && typeof refusal.message === 'string'
-            ? refusal.message
-            : undefined;
-    }
-}
-
-/**
  * [ADR-0149 D2] The bridge's three dataset members over the analytics
  * service's executor, bound to THIS request's principal.
  *
@@ -2341,8 +2297,7 @@ async function privateObjectReason(
  *   saved language and an app default that is not English.
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
  *   of this request's security service, so `query_dataset` states a narrowing
- *   exactly where `query_records` does. Of an object the caller may not read
- *   it answers {@link privateObjectReason}, or nothing.
+ *   exactly where `query_records` does.
  * - [#47750] `organizationCurrency` is the reading the bridge's own member
  *   gives the object tools, so both say one thing of an unset currency.
  * - `maxRows` is the tool layer's page cap; the executor holds
@@ -2379,12 +2334,6 @@ function datasetToolMembers(
         try {
             const security = await deps.resolveService(context, 'security', envId) as
                 Partial<ISecurityService> | undefined;
-            // An object the caller may not read at all: the executor asks about
-            // the objects behind a dataset it is about to call "not found".
-            if (typeof security?.canReadObject === 'function' && !(await security.canReadObject(object, ec as any))) {
-                const statement = await privateObjectReason(deps, context, object, ec);
-                return statement === undefined ? undefined : { narrowed: true, statement };
-            }
             if (typeof security?.describeDelegationNarrowing !== 'function') return undefined;
             return await security.describeDelegationNarrowing(object, ec as any);
         } catch {
