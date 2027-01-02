@@ -120,8 +120,8 @@
  * ## ⭐ Two kinds of number, rendered apart
  *
  * The artefacts carry the POPULATION this census certifies (every write call
- * site and its tenancy/context verdict, with `census.totals` split per package
- * into the shards under {@link SHARD_DIR}) and, separately, the CORPUS SCALE it
+ * site's row, one shard per package under {@link SHARD_DIR}; the counts are
+ * printed by the gate and committed nowhere) and, separately, the CORPUS SCALE it
  * walked ({@link corpusScaleRows}: sources read, engine-shaped types recognised,
  * objects declared, same-named calls subtracted -- on the page region and the
  * ledger index). The gate enforces the first and deliberately does not enforce
@@ -154,8 +154,8 @@
  * ⇒ {@link NON_ENGINE_REASONS} is now a closed set of eight, five of which name a
  *   fact that DEFENDS the subtraction and three of which admit the census could not
  *   place the receiver's type. The undefended ones are printed per site on every
- *   run, carried per site in `--json`, and counted under ENFORCEMENT in both
- *   artefacts -- so a type that leaves the index lands in the diff by name instead
+ *   run, carried per site in `--json`, and listed under ENFORCEMENT in the
+ *   package's shard -- so a type that leaves the index lands in the diff by name instead
  *   of removing a site in silence. ⛔ No subtraction is withdrawn on this basis and
  *   ⛔ no exit code changed: one site on a clean tree is undefended today, and a
  *   gate that reds on arrival is a gate that gets weakened.
@@ -201,8 +201,8 @@
  *      back rather than ending the run -- and the verdict is ACTED ON, never
  *      swallowed. The site is classified `type-text-not-round-trippable`, an
  *      UNDEFENDED arm: printed against its own file and line with the parse
- *      failure under it, carried per site in `--json`, counted under
- *      ENFORCEMENT in both artefacts, and REFUSED by
+ *      failure under it, carried per site in `--json`, listed under
+ *      ENFORCEMENT in the package's shard, and REFUSED by
  *      `check-tenant-audit-census.mjs` -- which is the reading CI takes, since
  *      `lint.yml` invokes the gate and never this generator.
  *   2. ⭐ The text is no longer collapsed when it is STORED. {@link declaredTypesIn}
@@ -1215,7 +1215,7 @@ const TYPE_SYNTAX_WORDS = new Set([
  *
  * ⇒ Five arms name a fact that DEFENDS the subtraction. Three -- `type-not-in-corpus`,
  *   `anonymous-type` and `type-text-not-round-trippable` -- say the census could not
- *   place the receiver's type, and those are reported per site, in both artefacts, by
+ *   place the receiver's type, and those are reported per site, in the package's shard, by
  *   receiver and by the type text it could not place. ⛔ A subtraction is never *withdrawn* on this basis: that
  *   would be the census guessing in the other direction. It is DECLARED.
  *
@@ -1223,7 +1223,7 @@ const TYPE_SYNTAX_WORDS = new Set([
  * literal whose own text states a write door is placed by
  * {@link inlineEngineDoorOrOther} and never reaches here, so what lands on this arm
  * is an unnamed type the door rule read and rejected. Its `doorShaped` flag is
- * therefore 0 in both artefacts by construction, and is kept as that invariant's
+ * therefore 0 by construction, and is kept as that invariant's
  * alarm rather than as a running count.
  */
 export const NON_ENGINE_REASONS = Object.freeze({
@@ -1342,7 +1342,7 @@ export function readTypeTextDoor(typeText, origin) {
  * index is keyed on names and this receiver has none. `--json` is where a reader
  * navigating one site learns which rule placed it; the enforced artefacts
  * aggregate by (file, verb, object, tenancy, context posture) and never render
- * this text, so its wording cannot move a count.
+ * this text, so its wording cannot move a row.
  */
 const INLINE_ENGINE_TYPE = 'inline type literal stating an engine door';
 
@@ -1814,12 +1814,9 @@ export function resolveObjectNameArg(a0, sf, decls) {
 /**
  * The population totals of a set of sites.
  *
- * ⭐ Every figure is a COUNT of sites under a predicate, so the totals of a union
- * are the sums of the totals of its parts. That is what lets the committed
- * artefacts carry them PER PACKAGE (one shard each, see {@link SHARD_DIR}) and
- * no cross-package total at all: every census total is still enforced, because a
- * moved total moves the shard of the package it moved in, and the gate prints the
- * census totals from the census it runs.
+ * ⛔ Printed, never committed: the gate prints them from the census it runs, and
+ * no artefact states one, for a package or across packages. See
+ * {@link SHARD_DIR} for what a committed count did in a merge.
  */
 export function totalsOf(sites) {
   const tenancyEnabled = sites.filter((s) => s.tenancy === 'enabled');
@@ -1960,7 +1957,7 @@ export function runCensus({ root = ROOT, roots = SURFACE_ROOTS } = {}) {
               // The located parse verdict for the one arm that has one, so the
               // run can print it against THIS site. ⛔ Not part of any artefact
               // key: `undefendedRows` aggregates on (file, receiver, verb,
-              // reason, type, doorShaped), so a diagnostic cannot move a count.
+              // reason, type, doorShaped), so a diagnostic cannot move a row.
               derivedFailure: why.failure ?? null,
             });
           }
@@ -2020,28 +2017,33 @@ export const COUNTS = 'docs/audits/2026-08-tenant-audit-write-call-sites.counts.
 /**
  * The ledger's SHARDS: one file per package, `<services|plugins>/<package>.md`.
  *
- * ## ⭐ Why the population is sharded, and why no total is committed anywhere
+ * ## ⭐ Why no count is committed at all
  *
- * The census used to be ONE page region and ONE ledger file, each carrying the
- * cross-package totals (and the page's prose quoting them). Every PR that added a
- * write call site rewrote those totals, so ANY two such PRs conflicted on the
- * same lines -- in GitHub's server-side merge, which runs no driver -- and each
- * landing left every other one `dirty` until a merge-and-regenerate round.
+ * A committed count is one line that every change to what it counts rewrites, and
+ * git merges lines, not numbers. Two branches from one base that each add a site
+ * either write different numbers, which is a conflict, or the SAME number, which
+ * merges clean and WRONG: each was green alone, and the merge queue is the first
+ * to see the sum. That was true of the one cross-package total, and after the
+ * ledger was split by package it stayed true inside each package, of its totals
+ * table and of the count column beside each row.
  *
- * ⇒ The cure: one file per PACKAGE, each holding that package's rows AND that
- *   package's totals, and ⛔ no total across packages committed anywhere. Two
- *   branches that add a write call site in two different packages now edit two
- *   different files. `node scripts/check-tenant-audit-census.mjs` prints the
- *   census totals on every run, from the census it just ran.
+ * ⇒ A shard holds ROWS only. A row states a fact about one source file ("this file
+ *   updates `sys_user` under an elevated context"), so it is either there or not,
+ *   and it is the same row whichever branch writes it. Rows are grouped under one
+ *   heading per source file, and those headings are what keeps two branches that
+ *   touch two files of one package from editing adjacent lines.
+ *   `node scripts/check-tenant-audit-census.mjs` prints every total on every run.
  *
- * ⭐ Nothing stopped being enforced. Every census total is a COUNT of sites
- * under a predicate ({@link totalsOf}), so it is the sum of the per-package
- * totals: a total that moves moves the shard of the package it moved in, and
- * that shard fails the byte comparison exactly as the single file did.
- * `scripts/tenant-audit-census-replay.mjs` is the measurement: two branches off
- * one base, each adding a site in a different package, merge with no conflict
- * and the merged tree passes the gate with `--write` a no-op -- and the same
- * replay on the unsharded artefacts conflicts.
+ * ⚠️ What that gives up, on purpose: a site that repeats a row its file already has
+ * -- the same verb, object, tenancy and posture -- moves the printed totals and no
+ * committed line. A site with any NEW fact is still a missing row, and still fails.
+ *
+ * ⚠️ Two cases still conflict, loudly and on the pull request: two branches that add
+ * neighbouring rows for ONE source file, and two that each add the first site of a
+ * file when the two files are neighbours in the list. `--write` is the repair.
+ *
+ * The gate's self-test merges rendered shards with `git merge-file` to hold this;
+ * `scripts/tenant-audit-census-replay.mjs` is the end-to-end measurement.
  */
 export const SHARD_DIR = 'docs/audits/2026-08-tenant-audit-write-call-sites.counts';
 export const BEGIN_MARKER = '{/* BEGIN GENERATED: tenant-audit-census (scripts/tenant-audit-census.mjs) — DO NOT EDIT */}';
@@ -2084,7 +2086,7 @@ export function shardPathOf(key) {
  * day one would be a choice rather than an accident.
  *
  * So the rows are AGGREGATED: one per (file, verb, object name, tenancy, context
- * posture), with a count. That key is invariant under displacement, so the only
+ * posture), and ⛔ no count beside it (see {@link SHARD_DIR}). That key is invariant under displacement, so the only
  * thing that can move these files is the population itself -- which is the only
  * thing they claim to describe. `--json` still carries every site's `file:line`
  * for anyone navigating to one.
@@ -2101,23 +2103,31 @@ export function shardPathOf(key) {
  * excludes `content/docs/references/` for exactly that reason, and a hybrid page
  * is a shape its directory-level exclusion cannot express.
  */
-function aggregate(census) {
-  const groups = new Map();
-  for (const site of census.sites) {
+function siteRows(sites) {
+  return distinctRows(sites.map((site) => {
     const posture = site.carriesTenantContext === true
       ? (site.elevatedContext === true ? 'elevated'
         : site.elevatedContext === false ? 'tenant-scoped'
         : 'context, elevation undecidable')
       : site.carriesTenantContext === false ? 'PROVABLY NONE'
       : 'options unreadable';
-    const key = JSON.stringify([site.file, site.verb, site.objectName, site.tenancy, posture]);
-    groups.set(key, (groups.get(key) ?? 0) + 1);
-  }
-  return [...groups.entries()]
-    .map(([key, count]) => ({ cells: JSON.parse(key), count }))
-    .sort((a, b) => a.cells[0].localeCompare(b.cells[0])
-      || a.cells[2].localeCompare(b.cells[2])
-      || a.cells[1].localeCompare(b.cells[1]));
+    return [site.file, site.objectName, site.verb, site.tenancy, posture];
+  }));
+}
+
+/**
+ * The distinct rows, ordered by EVERY cell. ⛔ Never by a prefix of them: a tie
+ * left to input order is an order that a moved call site changes.
+ */
+function distinctRows(rows) {
+  const byKey = new Map(rows.map((cells) => [JSON.stringify(cells), cells]));
+  return [...byKey.values()].sort((a, b) => {
+    for (let i = 0; i < a.length; i += 1) {
+      const order = String(a[i]).localeCompare(String(b[i]));
+      if (order !== 0) return order;
+    }
+    return 0;
+  });
 }
 
 /**
@@ -2137,30 +2147,19 @@ function aggregate(census) {
  * here BY NAME, in the diff, instead of subtracting a site at exit 0.
  */
 export function undefendedRows(census) {
-  const groups = new Map();
-  for (const u of census.undefendedSubtractions ?? []) {
-    const key = JSON.stringify([u.file, u.receiver, u.verb, u.reason, u.type, u.doorShaped === true]);
-    groups.set(key, (groups.get(key) ?? 0) + 1);
-  }
-  return [...groups.entries()]
-    .map(([key, count]) => ({ cells: JSON.parse(key), count }))
-    .sort((a, b) => a.cells[0].localeCompare(b.cells[0])
-      || a.cells[1].localeCompare(b.cells[1])
-      || a.cells[2].localeCompare(b.cells[2]));
+  return distinctRows((census.undefendedSubtractions ?? [])
+    .map((u) => [u.file, u.receiver, u.verb, u.reason, u.type, u.doorShaped === true]));
 }
 
-/** A type text in one markdown cell: one line, and no cell-splitting pipe. */
-function cell(text) {
-  return String(text ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+/** A source text on one markdown line. */
+function oneLine(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim();
 }
 
 /**
  * The population totals, as labelled rows: every field of {@link totalsOf}, in
- * the order the artefacts and the gate's output print them.
- *
- * ⭐ One list, read by the shard renderer AND by the gate's printed totals, so a
- * total cannot be enforced in the shards and missing from what the gate prints,
- * or the other way round.
+ * the order the gate prints them. ⛔ No renderer here reads it: no total is
+ * committed.
  */
 export function totalsRows(t) {
   return [
@@ -2191,17 +2190,16 @@ export function totalsRows(t) {
 
 /** The two undefended-subtraction counts, as labelled rows. */
 export function undefendedCountRows(census) {
-  const rows = undefendedRows(census);
+  const all = census.undefendedSubtractions ?? [];
   return [
-    ['Write calls subtracted with no defensible reason', rows.reduce((n, r) => n + r.count, 0)],
-    ['…whose declared type text states an engine door anyway',
-      rows.filter((r) => r.cells[5]).reduce((n, r) => n + r.count, 0)],
+    ['Write calls subtracted with no defensible reason', all.length],
+    ['…whose declared type text states an engine door anyway', all.filter((u) => u.doorShaped === true).length],
   ];
 }
 
 /**
  * The census split by package: one entry per shard key that holds a write call
- * site OR an undefended subtraction, each with its own totals. A package with
+ * site OR an undefended subtraction. A package with
  * neither has no shard -- an empty shard is a file nothing needs, and a stale one
  * is refused by the gate.
  */
@@ -2212,14 +2210,14 @@ export function shardsOf(census) {
   return [...keys].sort((a, b) => a.localeCompare(b)).map((key) => {
     const sites = census.sites.filter((s) => shardKeyOf(s.file) === key);
     const undefendedSubtractions = (census.undefendedSubtractions ?? []).filter((u) => shardKeyOf(u.file) === key);
-    return { key, path: shardPathOf(key), sites, undefendedSubtractions, totals: totalsOf(sites) };
+    return { key, path: shardPathOf(key), sites, undefendedSubtractions };
   });
 }
 
 /**
  * The undefended-subtraction METHOD, stated once in the page region and once in
- * the ledger index. ⛔ No count: each shard counts its own package's, and the
- * gate prints the sum.
+ * the ledger index. ⛔ No count: each shard lists its own package's, and the
+ * gate prints how many there are.
  */
 function undefendedMethod(heading) {
   return [
@@ -2229,7 +2227,7 @@ function undefendedMethod(heading) {
     'builtin, a value it watched being constructed, a language global, a type THIS',
     'corpus declares and the door rule rejected, or an `UNTYPED_RECEIVERS` row.',
     '',
-    '⚠️ Counted in every package shard are the subtractions it can name no such fact',
+    '⚠️ Listed in the package shard is every subtraction it can name no such fact',
     'for — the receiver carries a declared type the engine type index does not hold,',
     'and that index is built from TRACKED sources only, deliberately. An untracked,',
     'generated or dependency-owned declaration is one this census never saw, and',
@@ -2241,11 +2239,11 @@ function undefendedMethod(heading) {
     'never be read off it. That is a fault in this tool rather than a fact about the',
     'corpus, and it is the one arm here that also fails the gate.',
     '',
-    '⛔ A shard\'s door-shaped count is **0 by construction**, not a tally that happens',
-    'to be low. An inline type literal stating a write door has no name for the engine',
+    '⛔ A subtraction marked door-shaped is **ruled out by construction**, not merely',
+    'absent today. An inline type literal stating a write door has no name for the engine',
     'type index to be keyed on, so the door rule is read off the type text itself and',
-    'the site is PLACED — it is in the population rather than subtracted. A non-zero',
-    'value there means a door-shaped receiver reached the subtraction anyway.',
+    'the site is PLACED — it is in the population rather than subtracted. Such a row',
+    'would mean a door-shaped receiver reached the subtraction anyway.',
   ];
 }
 
@@ -2330,18 +2328,19 @@ const COUNTS_URL = `https://github.com/objectstack-ai/objectstack/blob/main/${CO
 
 /**
  * The page's generated region: where the figures are, the subtraction method and
- * the dated corpus scale -- ⛔ and no population figure. Those are per package in
- * the shards, and the gate prints the totals.
+ * the dated corpus scale -- ⛔ and no population figure. The rows are per package
+ * in the shards, and the gate prints the totals.
  */
 export function renderGeneratedRegion(census) {
   const out = [];
   out.push(BEGIN_MARKER, '');
   out.push('## The measurement', '');
-  out.push('⛔ This page states no population figure, and no committed file states a total');
-  out.push('across packages: two branches that each add a write call site would both');
-  out.push('rewrite it. The figures live per package — one shard per package under');
+  out.push('⛔ No committed file states a population figure, this page included: two');
+  out.push('branches that each add a write call site would both rewrite it, and git would');
+  out.push('merge the two edits into a wrong number. What is committed is the list of');
+  out.push('sites — one shard per package under');
   out.push(`[\`${SHARD_DIR}/\`](${SHARD_DIR_URL}),`);
-  out.push('each holding that package\'s totals and every one of its sites — and');
+  out.push('grouped by source file, one row for each distinct kind of write — and');
   out.push('`node scripts/check-tenant-audit-census.mjs` prints the census totals on every');
   out.push('run, from the census it has just taken. `node scripts/tenant-audit-census.mjs`');
   out.push('prints the same summary without checking anything.');
@@ -2385,24 +2384,27 @@ export function renderCountsFile(census) {
   out.push('');
   out.push(`One file per package, under [\`${SHARD_DIR.split('/').pop()}/\`](${SHARD_DIR.split('/').pop()}/) —`);
   out.push('`services/<package>.md` and `plugins/<package>.md`, for every package that holds');
-  out.push('a write call site or a subtraction the census could not defend. Each shard');
-  out.push('carries that package\'s totals and every one of its sites. ⛔ No total across');
-  out.push('packages is committed anywhere, so two branches that each add a write call site');
-  out.push('in a different package edit different files and merge apart.');
+  out.push('a write call site or a subtraction the census could not defend. Each shard has');
+  out.push('one section per source file, and one row per distinct kind of write in it.');
+  out.push('');
+  out.push('⛔ No count of sites is committed, per package or in total. Two branches that');
+  out.push('each move a count write one line twice: a conflict when the numbers differ, and');
+  out.push('a clean merge to a WRONG number when they are equal. Rows merge apart instead.');
   out.push('`node scripts/check-tenant-audit-census.mjs` prints the census totals on every run.');
   out.push('');
-  out.push('⛔ **Never hand-patch a row or a number in a shard** — fix the code, or the census,');
+  out.push('⛔ **Never hand-patch a row in a shard** — fix the code, or the census,');
   out.push('and regenerate. `scripts/check-tenant-audit-census.mjs` fails the build when a');
   out.push('shard and the tree disagree, when a package with sites has no shard, and when a');
   out.push('shard names a package the census finds nothing in.');
   out.push('');
-  out.push('Rows are aggregated by (file, verb, object, tenancy, context posture) and carry no');
-  out.push('line numbers, so a pure displacement cannot move them. Run the generator with');
-  out.push('`--json` for per-site `file:line`.');
+  out.push('A row is a distinct (file, verb, object, tenancy, context posture) and carries no');
+  out.push('line number, so a pure displacement cannot move it, and a second site with all');
+  out.push('five the same adds no row: only the printed totals move. Run the generator with');
+  out.push('`--json` for every site\'s `file:line`.');
   out.push('');
   out.push('⚠️ **On a merge conflict in a shard, regenerate — never resolve by hand.** Two');
-  out.push('branches that add a write call site in the SAME package produce a shard whose');
-  out.push('rows can merge cleanly and whose totals merge cleanly and WRONG. These files are');
+  out.push('branches still meet when they add neighbouring rows for the SAME source file, or');
+  out.push('the first site of two neighbouring files. These files are');
   out.push('NOT `merge=os-regen`: no `.gitattributes` row names them, so `git check-attr merge`');
   out.push('over them reads `unspecified`. Routing them would take a `REGEN_ARTIFACTS` row');
   out.push('whose `gen:`/`check:` names exist in the manifest that row declares as owner, and');
@@ -2418,9 +2420,24 @@ export function renderCountsFile(census) {
   return out.join('\n');
 }
 
-/** One package's shard: its totals, its undefended subtractions and every site. */
-export function renderShard(census, shard) {
-  const sub = { ...census, sites: shard.sites, undefendedSubtractions: shard.undefendedSubtractions };
+/**
+ * Rows under one heading per source file. ⭐ The headings are load-bearing, not
+ * layout: the unchanged lines they put between two files' rows are what lets git
+ * merge an added row in each.
+ */
+function sectionsByFile(rows, renderRow) {
+  const out = [];
+  let open = null;
+  for (const [file, ...cells] of rows) {
+    if (file !== open) out.push('', `### \`${file}\``, '');
+    open = file;
+    out.push(`- ${renderRow(cells)}`);
+  }
+  return out;
+}
+
+/** One package's shard: its undefended subtractions and its sites. ⛔ No count: see {@link SHARD_DIR}. */
+export function renderShard(shard) {
   const out = [];
   out.push('<!-- GENERATED — DO NOT EDIT BY HAND. -->');
   out.push('<!-- Regenerate: node scripts/tenant-audit-census.mjs --write -->');
@@ -2428,46 +2445,23 @@ export function renderShard(census, shard) {
   out.push(`# \`${shard.key}\` — tenant-audit census shard (generated)`);
   out.push('');
   out.push(`The write call sites in \`packages/${shard.key}/\`, as \`scripts/tenant-audit-census.mjs\``);
-  out.push('derives them from the tree: this package\'s totals and every one of its sites.');
-  out.push('One file per package, and no total across packages is committed anywhere —');
+  out.push('derives them from the tree: one section per source file, one row per distinct');
+  out.push('verb · object · tenancy · tenant context. No count of them is committed anywhere;');
   out.push('`node scripts/check-tenant-audit-census.mjs` prints the census totals. The');
   out.push(`method is in [the ledger index](${'../'.repeat(shard.key.split('/').length)}${COUNTS.split('/').pop()}). ⛔ Never hand-patch`);
-  out.push('a row or a number here — fix the code, or the census, and regenerate.');
-  out.push('');
-  out.push('## Totals in this package');
-  out.push('');
-  out.push('| Measure | Value |');
-  out.push('|---|---:|');
-  for (const [label, value] of totalsRows(shard.totals)) out.push(`| ${label} | ${value} |`);
-  out.push('');
-  out.push('## Subtractions the census could NOT defend — enforced');
-  out.push('');
-  out.push('| what | count |');
-  out.push('|---|---:|');
-  for (const [label, value] of undefendedCountRows(sub)) out.push(`| ${label} | ${value} |`);
-  const undefended = undefendedRows(sub);
+  out.push('a row here — fix the code, or the census, and regenerate.');
+  const undefended = undefendedRows(shard);
   if (undefended.length > 0) {
-    out.push('');
-    out.push('| file | receiver | verb | why | declared type | door | n |');
-    out.push('|---|---|---|---|---|---|---:|');
-    for (const r of undefended) {
-      const [file, receiver, verb, reason, type, door] = r.cells;
-      out.push(`| \`${file}\` | \`${cell(receiver)}\` | \`${verb}\` | ${reason} | \`${cell(type)}\` | ${door ? '⚠️ yes' : 'no'} | ${r.count} |`);
-    }
+    out.push('', '## Subtractions the census could NOT defend — enforced', '');
+    out.push('Receiver, verb, why, and the declared type it could not place.');
+    out.push(...sectionsByFile(undefended, ([receiver, verb, reason, type, door]) =>
+      `\`${oneLine(receiver)}\` · \`${verb}\` · ${reason} · \`${oneLine(type)}\`${door ? ' · ⚠️ door-shaped' : ''}`));
   }
-  out.push('');
-  out.push('## Every site');
-  out.push('');
-  const rows = aggregate(sub);
-  if (rows.length === 0) {
-    out.push('None: this package holds no write call site, only the subtraction above.');
-  } else {
-    out.push('| file | verb | object | tenancy | tenant context | n |');
-    out.push('|---|---|---|---|---|---:|');
-    for (const r of rows) {
-      const [file, verb, object, tenancy, context] = r.cells;
-      out.push(`| \`${file}\` | \`${verb}\` | \`${object}\` | ${tenancy} | ${context} | ${r.count} |`);
-    }
+  const sites = siteRows(shard.sites);
+  if (sites.length > 0) {
+    out.push('', '## Every kind of write, by source file');
+    out.push(...sectionsByFile(sites, ([object, verb, tenancy, context]) =>
+      `\`${verb}\` · \`${oneLine(object)}\` · ${tenancy} · ${context}`));
   }
   out.push('');
   return out.join('\n');
@@ -2475,7 +2469,7 @@ export function renderShard(census, shard) {
 
 /** Every shard, rendered: repo-relative path -> text, in shard order. */
 export function renderShards(census) {
-  return new Map(shardsOf(census).map((shard) => [shard.path, renderShard(census, shard)]));
+  return new Map(shardsOf(census).map((shard) => [shard.path, renderShard(shard)]));
 }
 
 /**
@@ -2844,7 +2838,7 @@ export function selfTest() {
     resolveInline(NEWLINE_DOOR), `engine/${INLINE_ENGINE_TYPE}`);
   t('⭐ LIT CONTROL: the SEMICOLON spelling of the SAME literal is PLACED too -- the collapse was the defect, not the shape',
     resolveInline(SEMICOLON_DOOR), `engine/${INLINE_ENGINE_TYPE}`);
-  t('⛔ the arm is DECLARED undefended, so the site lands in both artefacts instead of dropping out in silence',
+  t('⛔ the arm is DECLARED undefended, so the site lands in its shard instead of dropping out in silence',
     String(UNDEFENDED_REASONS.includes('type-text-not-round-trippable')), 'true');
   t('⛔ CONTROL: a DEFENSIBLE arm is not in that set -- "declared" and "undefended" are not the same word',
     String(UNDEFENDED_REASONS.includes('corpus-type')), 'false');
@@ -3385,7 +3379,7 @@ function main(argv) {
   // findings nobody has ruled on yet -- and a gate that reds on arrival gets
   // weakened, which is the opposite of what this card asked for. What the census
   // owes is to stop being SILENT: every run now names the receiver and the type it
-  // could not place, and both artefacts carry the count under enforcement.
+  // could not place, and the package's shard carries the row under enforcement.
   for (const u of c.undefendedSubtractions) {
     // ⛔ The round-trip arm is NOT printed here: every word of the sentence below
     // ("not in the engine type index", "TRACKED sources only") is false about it.

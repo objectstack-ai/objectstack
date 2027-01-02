@@ -4,68 +4,65 @@
 # `services/service-storage` — tenant-audit census shard (generated)
 
 The write call sites in `packages/services/service-storage/`, as `scripts/tenant-audit-census.mjs`
-derives them from the tree: this package's totals and every one of its sites.
-One file per package, and no total across packages is committed anywhere —
+derives them from the tree: one section per source file, one row per distinct
+verb · object · tenancy · tenant context. No count of them is committed anywhere;
 `node scripts/check-tenant-audit-census.mjs` prints the census totals. The
 method is in [the ledger index](../../2026-08-tenant-audit-write-call-sites.counts.md). ⛔ Never hand-patch
-a row or a number here — fix the code, or the census, and regenerate.
+a row here — fix the code, or the census, and regenerate.
 
-## Totals in this package
+## Every kind of write, by source file
 
-| Measure | Value |
-|---|---:|
-| Write call sites | 32 |
-| Object name statically decidable | 25 |
-| Object name chosen at run time | 7 |
-| Object name spelled inline | 22 |
-| Object name spelled through a `const` | 3 |
-| Object name is an `object: string` parameter | 0 |
-| Object name is some other run-time expression | 7 |
-| Against a tenancy-enabled object | 25 |
-| Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 23 |
-| Provably carrying none (options read, no context key) | 0 |
-| …and decidably tenancy-enabled | 0 |
-| Options argument unreadable | 9 |
-| …and decidably tenancy-enabled | 8 |
-| Threading a decidably elevated (`isSystem`) context | 10 |
-| Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 22 |
-| Receiver carried a readable engine type | 22 |
-| Receiver erased, placed by the object NAME | 10 |
-| Receiver erased, placed by an `object: string` PARAMETER | 0 |
-| Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
+### `packages/services/service-storage/src/attachment-lifecycle.ts`
 
-## Subtractions the census could NOT defend — enforced
+- `update` · `sys_file` · enabled · elevated
 
-| what | count |
-|---|---:|
-| Write calls subtracted with no defensible reason | 0 |
-| …whose declared type text states an engine door anyway | 0 |
+### `packages/services/service-storage/src/attachment-new-version.ts`
 
-## Every site
+- `delete` · `ATTACHMENT_VERSION_OBJECT` · undecidable · elevated
+- `insert` · `ATTACHMENT_VERSION_OBJECT` · undecidable · context, elevation undecidable
+- `update` · `sys_attachment` · enabled · context, elevation undecidable
 
-| file | verb | object | tenancy | tenant context | n |
-|---|---|---|---|---|---:|
-| `packages/services/service-storage/src/attachment-lifecycle.ts` | `update` | `sys_file` | enabled | elevated | 5 |
-| `packages/services/service-storage/src/attachment-new-version.ts` | `delete` | `ATTACHMENT_VERSION_OBJECT` | undecidable | elevated | 1 |
-| `packages/services/service-storage/src/attachment-new-version.ts` | `insert` | `ATTACHMENT_VERSION_OBJECT` | undecidable | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/attachment-new-version.ts` | `update` | `sys_attachment` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/attachment-removal-routes.ts` | `update` | `sys_attachment` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/attachment-version-rows.ts` | `delete` | `ATTACHMENT_VERSION_OBJECT` | undecidable | context, elevation undecidable | 2 |
-| `packages/services/service-storage/src/backfill-file-references.ts` | `update` | `object` | undecidable | options unreadable | 1 |
-| `packages/services/service-storage/src/backfill-file-references.ts` | `update` | `object` | undecidable | elevated | 1 |
-| `packages/services/service-storage/src/backfill-file-references.ts` | `insert` | `sys_file` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/backfill-sys-file-organizations.ts` | `update` | `sys_file` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/backfill-sys-file-public-scope.ts` | `update` | `sys_file` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/file-attachment-service.ts` | `delete` | `sys_attachment` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/file-attachment-service.ts` | `insert` | `sys_attachment` | enabled | context, elevation undecidable | 2 |
-| `packages/services/service-storage/src/file-reference-lifecycle.ts` | `insert` | `sys_file` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-storage/src/file-reference-lifecycle.ts` | `update` | `sys_file` | enabled | elevated | 3 |
-| `packages/services/service-storage/src/metadata-store.ts` | `delete` | `sys_file` | enabled | options unreadable | 1 |
-| `packages/services/service-storage/src/metadata-store.ts` | `insert` | `sys_file` | enabled | options unreadable | 1 |
-| `packages/services/service-storage/src/metadata-store.ts` | `update` | `sys_file` | enabled | options unreadable | 2 |
-| `packages/services/service-storage/src/metadata-store.ts` | `delete` | `sys_upload_session` | enabled | options unreadable | 1 |
-| `packages/services/service-storage/src/metadata-store.ts` | `insert` | `sys_upload_session` | enabled | options unreadable | 1 |
-| `packages/services/service-storage/src/metadata-store.ts` | `update` | `sys_upload_session` | enabled | options unreadable | 2 |
-| `packages/services/service-storage/src/record-file-access.ts` | `update` | `state.object` | undecidable | context, elevation undecidable | 1 |
+### `packages/services/service-storage/src/attachment-removal-routes.ts`
+
+- `update` · `sys_attachment` · enabled · context, elevation undecidable
+
+### `packages/services/service-storage/src/attachment-version-rows.ts`
+
+- `delete` · `ATTACHMENT_VERSION_OBJECT` · undecidable · context, elevation undecidable
+
+### `packages/services/service-storage/src/backfill-file-references.ts`
+
+- `update` · `object` · undecidable · elevated
+- `update` · `object` · undecidable · options unreadable
+- `insert` · `sys_file` · enabled · context, elevation undecidable
+
+### `packages/services/service-storage/src/backfill-sys-file-organizations.ts`
+
+- `update` · `sys_file` · enabled · context, elevation undecidable
+
+### `packages/services/service-storage/src/backfill-sys-file-public-scope.ts`
+
+- `update` · `sys_file` · enabled · context, elevation undecidable
+
+### `packages/services/service-storage/src/file-attachment-service.ts`
+
+- `delete` · `sys_attachment` · enabled · context, elevation undecidable
+- `insert` · `sys_attachment` · enabled · context, elevation undecidable
+
+### `packages/services/service-storage/src/file-reference-lifecycle.ts`
+
+- `insert` · `sys_file` · enabled · context, elevation undecidable
+- `update` · `sys_file` · enabled · elevated
+
+### `packages/services/service-storage/src/metadata-store.ts`
+
+- `delete` · `sys_file` · enabled · options unreadable
+- `insert` · `sys_file` · enabled · options unreadable
+- `update` · `sys_file` · enabled · options unreadable
+- `delete` · `sys_upload_session` · enabled · options unreadable
+- `insert` · `sys_upload_session` · enabled · options unreadable
+- `update` · `sys_upload_session` · enabled · options unreadable
+
+### `packages/services/service-storage/src/record-file-access.ts`
+
+- `update` · `state.object` · undecidable · context, elevation undecidable

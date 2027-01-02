@@ -414,8 +414,8 @@ export const NOT_DRIVER_MANAGED = Object.freeze([
       + 'every PR and queue build in the required `Lint & Repo Gates` job, so a text merge that '
       + 'leaves a region wrong is red, never silent; the register carries one line per symbol and '
       + 'no total, so two read-adding branches text-merge apart; and the tenant-audit region carries '
-      + 'no population figure since #33942 (its totals live in the ledger\'s per-package shards under '
-      + '`docs/audits/`), so a branch adding a write site does not touch the page at all. Routing the tree the way its sibling '
+      + 'no population figure since #33942 (its rows live in the ledger\'s per-package shards under '
+      + '`docs/audits/`, and no count of them is committed), so a branch adding a write site does not touch the page at all. Routing the tree the way its sibling '
       + '`content/docs/references/**` is routed reads as symmetry and is not: that sibling is '
       + 'generated whole, this one would defer every prose page to OURS and lose the other side\'s '
       + 'edits silently. Should a page generated WHOLE arrive here, route that FILE and leave its '
@@ -846,8 +846,8 @@ export const NOT_DRIVER_MANAGED = Object.freeze([
       + 'straight from the lint workflow; the driver runs only in a local merge anyway, and '
       + '`check-tenant-audit-census.mjs` holds the index and every shard to their `--write` output on '
       + 'every PR, so a clean-and-wrong text merge is red, never silent (the index\'s own header says the '
-      + 'same). No total across packages is committed, so two branches adding sites in different '
-      + 'packages edit different shards and merge apart. '
+      + 'same). No count of sites is committed, per package or in total, so two branches adding sites '
+      + 'in two source files edit separate sections and merge apart. '
       + 'Regenerating a ledger would discard evidence, which is the opposite trade — so this '
       + 'exclusion covers the prose and must stay.',
   },
