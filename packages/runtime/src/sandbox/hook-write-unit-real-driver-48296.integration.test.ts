@@ -10,6 +10,9 @@
  * `QuickJSScriptRunner`. A middleware holds the write until the save has answered,
  * so that the write always outlives its unit. The rules of the engine, unit by
  * unit, are in `packages/objectql/src/unit-rollback.test.ts`.
+ *
+ * Named as its siblings `hook-write-unit-real-driver-*` are, so that the live step of
+ * `temporal-conformance` (ci.yml) selects it.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';

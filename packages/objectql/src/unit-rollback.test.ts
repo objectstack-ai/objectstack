@@ -9,7 +9,7 @@
  * the write go on, so the order is made and not waited for. The driver refuses a
  * finished handle as a knex transaction does, and a rollback restores the rows
  * its unit began from. The sandbox twin, with a body cut off at its time limit on
- * a real database, is `packages/runtime/src/sandbox/late-write-rollback.integration.test.ts`.
+ * a real database, is `packages/runtime/src/sandbox/hook-write-unit-real-driver-48296.integration.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest';
