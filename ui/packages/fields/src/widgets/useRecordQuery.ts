@@ -263,9 +263,11 @@ export function useRecordQuery(options: UseRecordQueryOptions): UseRecordQueryRe
       } catch (err) {
         if (!isCurrent()) return;
         if (sortArg && errorCodeIs(err, 'INVALID_SORT')) {
-          // The fetch effect reads again, in the order the records had.
+          // The fetch effect reads again, in the order the records had, unless
+          // that one sorts by the same field: then in the default order.
+          const answered = answeredSortRef.current;
           setRefusedSort(sortArg.field);
-          setSortState(answeredSortRef.current);
+          setSortState(answered?.field === sortArg.field ? null : answered);
           return;
         }
         setError(err instanceof Error ? err.message : String(err));

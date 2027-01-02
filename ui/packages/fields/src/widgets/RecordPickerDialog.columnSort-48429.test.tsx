@@ -133,6 +133,23 @@ describe('a sort the server refuses all the same', () => {
     expect(lastQuery(find)).not.toHaveProperty('$orderby');
   });
 
+  it('goes back to the default order when the order it had sorts by the refused field too', async () => {
+    const refused: string[] = [];
+    const { find, dataSource } = server();
+    find.mockImplementation(async (_object: string, params: any) => {
+      if (refused.includes(Object.keys(params.$orderby ?? {})[0])) throw Object.assign(new Error('no'), { code: 'INVALID_SORT' });
+      return { data: ROWS, total: 2 };
+    });
+    await open(dataSource);
+    fireEvent.click(head('Contact'));
+    await waitFor(() => expect(head('Contact')).toHaveAttribute('aria-sort', 'ascending'));
+    refused.push('contact');
+    fireEvent.click(head('Contact'));
+    await screen.findByTestId('record-picker-sort-refused');
+    await waitFor(() => expect(lastQuery(find)).not.toHaveProperty('$orderby'));
+    expect(head('Contact')).toHaveAttribute('aria-sort', 'none');
+  });
+
   it('any other failure of a sorted read is still an error with Retry', async () => {
     const find = vi.fn(async (_object: string, params: any) => {
       if (params.$orderby) throw new Error('Network down');
