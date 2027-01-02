@@ -31,25 +31,20 @@
  * they speak of `SqlDriver.aggregate` and `formatOutput` in that driver's
  * voice.
  *
- * ## The operand policies (#21042)
+ * ## The arithmetic (#21042, #47904)
  *
- * The same two faces must also AGGREGATE the same operand, or they answer
- * different numbers for one query before any presenter runs: on PostgreSQL the
- * analytics native-SQL face added exact decimals where `driver-sql` adds
- * doubles (#20387), and answered `500` for a `sum` over a boolean that
- * `driver-sql` casts first (#11635). So the operand half moved here too, from
- * `driver-sql`, where it was module-private:
+ * The same two faces must also ADD the same way, or they answer different
+ * numbers for one query before any presenter runs. So the arithmetic lives here
+ * too, from `driver-sql`, where it was module-private:
  *
- * - {@link AGGREGATE_ACCUMULATION} (moved with its docblock, in the driver's
- *   voice) — what each function accumulates in;
- * - {@link aggregandColumnClass} — the ONE column-class predicate both
- *   policies read, over the declared shape `{ type, multiple }`;
- * - {@link POSTGRES_BOOLEAN_AGGREGAND_CAST} — the functions a PostgreSQL
+ * - {@link AGGREGATE_ACCUMULATION}: which functions do arithmetic of their own
+ *   over which columns;
+ * - {@link aggregandColumnClass}: the ONE column-class predicate the policies
+ *   read, over the declared shape `{ type, multiple }`;
+ * - {@link POSTGRES_BOOLEAN_AGGREGAND_CAST}: the functions a PostgreSQL
  *   boolean aggregand is cast for;
- * - {@link doubleAccumulationOperand} — the double operand, the dialect a
- *   parameter;
- * - {@link aggregandOperandSql} — the three composed, in the one order both
- *   faces emit: the cast inside, the double operand around it.
+ * - {@link aggregandOperandSql}: what one row hands the function;
+ * - {@link aggregateCallSql}: the whole call, which both faces write.
  *
  * `driver-sql` reads its own registries for a column's class (filled by the
  * predicate), and the native-SQL face asks the predicate with the declaration
@@ -64,6 +59,7 @@ import {
   NUMERIC_VALUE_TYPES,
   type AggregationFunction,
 } from '@objectstack/spec/data';
+import { BINARY_SCALE, DECIMAL_STEPS, MAX_DECIMAL_PLACES } from './decimal-steps.js';
 
 /**
  * [#20335] What each declared aggregate function ANSWERS — a derived `number`,
@@ -151,50 +147,42 @@ export function presentAsNumber(value: unknown): unknown {
 }
 
 /**
- * [#20387] What each declared aggregate function ACCUMULATES IN on PostgreSQL
- * and MySQL — the arithmetic half of the one-double policy
- * {@link AGGREGATE_ANSWER_KIND} states for the answer's type.
+ * [#20387, #47904] Which aggregate functions do arithmetic over fractions, and
+ * over which columns. Their answer is the double nearest to the EXACT result:
  *
- * - `'double'` — `avg`, over every declared numeric or boolean aggregand.
- * - `'double-over-fractional'` — `sum`, over a declared column whose values are
+ * - `'double'`: `avg`, over every declared numeric or boolean aggregand.
+ * - `'double-over-fractional'`: `sum`, over a declared column whose values are
  *   fractions (`fractionalNumericFields`: the exact-decimal family and the
  *   driver's `float` alias). A `sum` over an integer-valued column (`rating`,
- *   the `integer` / `int` aliases, a boolean) stays the database's exact
- *   integer total, rounded once to the double by the presenter.
- * - `'as-stored'` — `count` / `count_distinct` (a count is an exact integer)
+ *   the `integer` / `int` aliases, a boolean) is the database's exact integer
+ *   total as it stands.
+ * - `'as-stored'`: `count` / `count_distinct` (a count is an exact integer)
  *   and `min` / `max` (a value OF the column; no arithmetic happens).
  *
- * Why: the engine's rows path (`objectql`'s `in-memory-aggregation.ts`) and
- * SQLite add JS doubles, while PostgreSQL's `numeric` and MySQL's `DECIMAL`
- * add exact decimals. Measured on live PostgreSQL 16.13 and MySQL 8.0.46 over
- * a `number` column holding `0.1` and `0.2`: `sum` answered `0.3` natively and
- * `0.30000000000000004` on SQLite and every rows path, so
- * `having { s: { $eq: 0.3 } }` kept the group on those two native faces only.
- * `avg` over an INTEGER column diverged too, which is why `avg` is `'double'`
- * whatever the column holds: MySQL rounds a `DECIMAL` average to
- * `div_precision_increment` (4) places (`avg` of 1, 2, 2 answered `1.6667`),
- * and PostgreSQL's `numeric` average rounds to 16 places before the presenter
- * rounds again (`11 / 9` answered `1.2222222222222222`, JS
- * `1.2222222222222223`; 10 of 27,962 integer pairs measured).
+ * ## Why exact
  *
- * The operand is the column's TEXT, parsed as a double —
- * `cast(cast(x as text) as double precision)` on PostgreSQL,
- * `cast(cast(x as char) as double)` on MySQL — because that is the value the
- * SQL client hands `find()`, and so the value the rows path adds. For an
- * exact-decimal column it is the plain cast (both servers convert a decimal to
- * a double through its text); for a binary `real` / `FLOAT` column, which a
- * table created before the exact-decimal columns still carries, the plain cast
- * would widen the binary32 value (`0.1` → `0.10000000149011612`) where the
- * client reads `0.1`. MySQL's `CAST(… AS DOUBLE)` needs 8.0.17 or later.
+ * Every face must answer one number for one query. Until #47904 they agreed on
+ * the doubles SQLite adds, so PostgreSQL and MySQL were made to add doubles too
+ * and `0.1 + 0.2` answered `0.30000000000000004` everywhere, in a report and in
+ * the total a parent stores. The exact sum is the number all of them can reach:
  *
- * ⚠️ Residual, stated: on PostgreSQL and MySQL the double sums are added in
- * scan order, one after another, without compensation. SQLite (3.43+) adds with
- * compensated (Kahan-Babuska-Neumaier) summation, and since #20489 so does the
- * engine's rows path (`in-memory-aggregation.ts`, `compensatedSum`), so a group
- * of three or more fractions can still differ in the last place between the
- * PostgreSQL / MySQL native faces and those two (`0.1 + 0.2 + 0.3`: PostgreSQL /
- * MySQL `0.6000000000000001`, SQLite and the rows path `0.6`). Two addends
- * cannot differ, which is why the pin is `0.1 + 0.2`.
+ * - PostgreSQL and MySQL hold the values as decimals (`numeric(65,30)` /
+ *   `DECIMAL(65,30)`) and add those ({@link aggregandOperandSql}).
+ * - SQLite holds doubles. {@link aggregateCallSql} rounds their sum to the most
+ *   decimal places any of the values has: the exact sum has no more, and what
+ *   lies beyond is what the doubles added.
+ * - `decimalTotal` (`compensated-sum.ts`) is that same rule for what is added
+ *   in JavaScript.
+ *
+ * Where the values need more digits than a double holds (about 15), the last
+ * of them may still differ between SQLite and the other two.
+ *
+ * `avg` has an arm of its own over INTEGER columns too: MySQL rounds a
+ * `DECIMAL` average to `div_precision_increment` (4) places (`avg` of 1, 2, 2
+ * answered `1.6667`), and PostgreSQL's `numeric` average to 16 digits before
+ * the presenter rounds again (`11 / 9` answered `1.2222222222222222`, the
+ * nearest double is `1.2222222222222223`). Operands of 30 decimal places give
+ * the quotient 30 on both.
  *
  * A `Record` over `AggregationFunction` for the same reason as
  * {@link AGGREGATE_ANSWER_KIND}: a function added to the vocabulary without an
@@ -287,16 +275,19 @@ export const POSTGRES_BOOLEAN_AGGREGAND_CAST: Readonly<Record<AggregationFunctio
  * The SQL dialects the operand policies are stated for: the three a SQL face
  * of the platform emits for, and `'unknown'` — the same four names
  * `driver-sql`'s `SqlDialectName` and the analytics compilers' dialect carry.
- * Neither policy applies on SQLite (it already adds doubles and stores a
- * boolean as 0 / 1) or on a dialect nobody named.
+ * No policy applies on a dialect nobody named.
  */
 export type AggregandSqlDialect = 'sqlite' | 'postgres' | 'mysql' | 'unknown';
 
 /**
- * [#20387] The operand of a double-accumulated `sum` / `avg`: the column's
- * text, parsed as a double — the value the SQL client hands `find()`, and so
- * the value the rows path adds. See {@link AGGREGATE_ACCUMULATION} for why the
- * text and not a plain cast.
+ * [#20387] `operand` as the double the SQL client hands `find()`: its text,
+ * parsed as a double. The text, because both servers convert a decimal through
+ * it anyway, and a binary `real` / `FLOAT` column would widen under a plain
+ * cast (`0.1` to `0.10000000149011612`) where the client reads `0.1`. MySQL's
+ * `CAST(… AS DOUBLE)` needs 8.0.17 or later.
+ *
+ * ⛔ For comparing an answer, never for adding: `having` reads it
+ * (`driver-sql`'s `sql-driver-aggregate-having.ts`).
  */
 export function doubleAccumulationOperand(operand: string, dialect: 'postgres' | 'mysql'): string {
   return dialect === 'postgres'
@@ -304,13 +295,21 @@ export function doubleAccumulationOperand(operand: string, dialect: 'postgres' |
     : `cast(cast(${operand} as char) as double)`;
 }
 
-/** [#20387] Whether `func` accumulates in double over a column of `columnClass` on `dialect`. */
-function accumulatesInDouble(
-  func: AggregationFunction,
-  columnClass: AggregandColumnClass | undefined,
-  dialect: AggregandSqlDialect,
-): dialect is 'postgres' | 'mysql' {
-  if (dialect !== 'postgres' && dialect !== 'mysql') return false;
+/**
+ * [#47904] `operand` as the exact decimal a `sum` / `avg` adds: its text, parsed
+ * as a decimal. The text for the reason {@link doubleAccumulationOperand} gives.
+ * MySQL's decimal is the column type the platform gives every fraction; an
+ * external `DOUBLE` of 10^35 or more does not fit it.
+ */
+function exactDecimalOperand(func: AggregationFunction, operand: string, dialect: 'postgres' | 'mysql'): string {
+  if (dialect === 'mysql') return `cast(cast(${operand} as char) as decimal(65,30))`;
+  const exact = `cast(cast(${operand} as text) as numeric)`;
+  // A quotient has as many places as its operands have, and at least 16 digits.
+  return func === 'avg' ? `${exact} + 0.${'0'.repeat(30)}` : exact;
+}
+
+/** [#20387] Whether `func` does arithmetic of its own over a column of `columnClass` ({@link AGGREGATE_ACCUMULATION}). */
+function addsFractions(func: AggregationFunction, columnClass: AggregandColumnClass | undefined): boolean {
   switch (AGGREGATE_ACCUMULATION[func]) {
     case 'double':
       return columnClass !== undefined;
@@ -322,18 +321,17 @@ function accumulatesInDouble(
 }
 
 /**
- * [#20387, #11635, #21042] The operand an aggregate wraps, per the policies
- * above: `operand` — the column as the caller already spells it (a knex
- * identifier binding, a quoted column) — cast to `int` when it is a PostgreSQL
- * boolean aggregand of a function {@link POSTGRES_BOOLEAN_AGGREGAND_CAST}
- * names, and then wrapped in {@link doubleAccumulationOperand} when
- * {@link AGGREGATE_ACCUMULATION} says the function accumulates in double over
- * its class on PostgreSQL or MySQL. Otherwise `operand`, unchanged.
- *
- * One composition, so the faces cannot order the two differently: a PostgreSQL
- * boolean `avg` is `cast(cast(cast(x as int) as text) as double precision)` on
- * every face. A column in no class (`undefined`) is aggregated as stored — the
+ * [#20387, #11635, #21042, #47904] What one row hands an aggregate: `operand`
+ * (the column as the caller already spells it: a knex identifier binding, a
+ * quoted column), cast to `int` when it is a PostgreSQL boolean aggregand of a
+ * function {@link POSTGRES_BOOLEAN_AGGREGAND_CAST} names, and then read as an
+ * exact decimal when {@link AGGREGATE_ACCUMULATION} says the function adds
+ * fractions over its class, on PostgreSQL or MySQL. Otherwise `operand`,
+ * unchanged. A column in no class (`undefined`) is aggregated as stored: the
  * answer a face that cannot read the column's declaration keeps.
+ *
+ * ⛔ Not enough on SQLite, where the SUM is what needs a rule. A face writes
+ * {@link aggregateCallSql}.
  */
 export function aggregandOperandSql(
   func: AggregationFunction,
@@ -344,5 +342,49 @@ export function aggregandOperandSql(
   const cast = dialect === 'postgres' && columnClass === 'boolean' && POSTGRES_BOOLEAN_AGGREGAND_CAST[func]
     ? `cast(${operand} as int)`
     : operand;
-  return accumulatesInDouble(func, columnClass, dialect) ? doubleAccumulationOperand(cast, dialect) : cast;
+  return addsFractions(func, columnClass) && (dialect === 'postgres' || dialect === 'mysql')
+    ? exactDecimalOperand(func, cast, dialect)
+    : cast;
+}
+
+/**
+ * One value per step of {@link DECIMAL_STEPS}: what the finest step `value`
+ * needs is worth, as SQLite finds it. `round(x, n)` there prints `x` to `n`
+ * places and reads it back, so it equals `x` exactly when `x` is the double of
+ * a number with `n` places.
+ */
+function sqliteDecimalStep(value: string, worth: (step: (typeof DECIMAL_STEPS)[number]) => string, otherwise: string): string {
+  const arms = DECIMAL_STEPS.map((step) => `when ${value} = round(${value}, ${step.places}) then ${worth(step)}`);
+  return `case when ${value} is null then null ${arms.join(' ')} else ${otherwise} end`;
+}
+
+/**
+ * [#47904] The whole aggregate both SQL faces write for `func` over a column of
+ * `columnClass`. Its answer is the double nearest to the exact result on every
+ * dialect ({@link AGGREGATE_ACCUMULATION} says why, and how each gets there).
+ *
+ * @param call - One plain aggregate over `value`, as the caller spells it: its
+ *   case, and the rows a measure's own filter admits. ⚠️ Called more than once
+ *   on SQLite, so a filter's bound values stand in the statement more than once.
+ */
+export function aggregateCallSql(
+  func: AggregationFunction,
+  columnClass: AggregandColumnClass | undefined,
+  dialect: AggregandSqlDialect,
+  operand: string,
+  call: (func: AggregationFunction, value: string) => string,
+): string {
+  if (dialect === 'sqlite' && columnClass === 'fractional') {
+    if (func === 'sum') {
+      const places = sqliteDecimalStep(operand, (step) => String(step.places), String(MAX_DECIMAL_PLACES));
+      return `round(${call('sum', operand)}, ${call('max', places)})`;
+    }
+    if (func === 'avg') {
+      // Both sides times the scale, so the quotient is rounded once: `0.3 / 3`
+      // answers 0.09999999999999999, `30 / 300` answers 0.1.
+      const scale = call('max', sqliteDecimalStep(operand, (step) => `1e${step.places}`, String(BINARY_SCALE)));
+      return `round(${call('sum', operand)} * ${scale}) / (${scale} * ${call('count', operand)})`;
+    }
+  }
+  return call(func, aggregandOperandSql(func, columnClass, dialect, operand));
 }

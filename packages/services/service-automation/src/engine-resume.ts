@@ -894,6 +894,12 @@ export interface SuspendedRunStore {
      * OPTIONAL: a store without it is asked through {@link load}, once per run.
      */
     loadMany?(runIds: readonly string[]): Promise<SuspendedRun[]>;
+    /**
+     * Which of `runIds` {@link loadMany} would answer, without the runs. A run
+     * left out is asked for through {@link load}. OPTIONAL: without it every
+     * run is.
+     */
+    parkedIds?(runIds: readonly string[]): Promise<string[]>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
     /**

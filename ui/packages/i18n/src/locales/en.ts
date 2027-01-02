@@ -3775,6 +3775,7 @@ const en = {
       none: 'This person holds no records you can read.',
       summary: 'Records you can read: {{total}}, owns {{owned}}, assigned {{assigned}}.',
       row: '{{object}} · {{field}}',
+      approvals: 'Approval requests waiting for this person',
       notTransferable: 'Lists several people, so it cannot be handed over here.',
       ownerKept: 'Not handed over: this object keeps the owner of each record (Change Owner is off for it).',
       truncated: 'Not every user field was counted; this person may hold more.',
@@ -7270,7 +7271,7 @@ const en = {
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // Beside the run's own toast: a step that creates a list of records was
     // refused some of them (objectstack#46716), then why.
-    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    recordsNotCreated: 'Records not created ({{object}}): {{refused}} of {{total}}',
     firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.

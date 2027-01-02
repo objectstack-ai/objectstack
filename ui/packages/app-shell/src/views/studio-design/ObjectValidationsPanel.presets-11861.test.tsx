@@ -33,6 +33,9 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 import { ValidationRuleSchema, ObjectSchema } from '@objectstack/spec/data';
 import { celEngine } from '@objectstack/formula';
 
@@ -268,6 +271,24 @@ describe('the Validations New menu opens on presets (objectui#11861)', () => {
     // The menu hands focus back to "New", as it always did.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText('New')));
     expect(document.activeElement).not.toBe(screen.getByRole('group', { name: /When this condition is/ }));
+  });
+
+  it('dates the platform writes are no date pair for the author (objectstack#46635)', () => {
+    const fields = {
+      name: { type: 'text', label: 'Name' },
+      ban_expires: { type: 'datetime', label: 'Ban Expires', readonly: true },
+      locked_until: { type: 'datetime', label: 'Locked Until', readonly: true },
+    };
+    render(<Harness onPatch={vi.fn()} initial={{ name: 'person', label: 'Person', fields, validations: [] }} />);
+    openNew();
+    expect(presetButton('end_after_start')).toBeDisabled();
+    cleanup();
+
+    // CONTROL: the two dates a person enters are paired, past the read-only ones.
+    const entered = { starts_on: { type: 'datetime', label: 'Starts On' }, ends_on: { type: 'datetime', label: 'Ends On' } };
+    render(<Harness onPatch={vi.fn()} initial={{ name: 'person', label: 'Person', fields: { ...fields, ...entered }, validations: [] }} />);
+    openNew();
+    expect(presetButton('end_after_start')).toHaveAccessibleDescription('Uses “Starts On” and “Ends On”.');
   });
 
   it('a preset the object cannot serve is disabled, says what it needs, and never takes a system or hidden field', () => {

@@ -23,17 +23,16 @@ import {
 
 type Mw = (ctx: any, next: () => Promise<void>) => Promise<void>;
 
-/** A write seam shaped like ObjectQL's: middlewares per object, run around the driver step. */
+/** A write seam shaped like ObjectQL's: middlewares per object or for all of them, run around the driver step. */
 function fakeEngine() {
-  const chains = new Map<string, Mw[]>();
+  const registered: Array<{ fn: Mw; object?: string }> = [];
   return {
-    registerMiddleware(fn: Mw, options: { object: string }) {
-      const list = chains.get(options.object) ?? [];
-      list.push(fn);
-      chains.set(options.object, list);
+    registered,
+    registerMiddleware(fn: Mw, options?: { object?: string }) {
+      registered.push({ fn, object: options?.object });
     },
     async write(object: string, ctx: Record<string, unknown>, driver: () => Promise<void> = async () => {}) {
-      const list = chains.get(object) ?? [];
+      const list = registered.filter((m) => !m.object || m.object === object).map((m) => m.fn);
       const run = (i: number): Promise<void> => (i < list.length ? list[i]!({ object, ...ctx }, () => run(i + 1)) : driver());
       await run(0);
     },
@@ -86,6 +85,16 @@ describe('the knob', () => {
     expect(createSessionReadCache({ engine: undefined, ttlMs: 60_000 })).toBeUndefined();
     const throwing = { registerMiddleware() { throw new Error('no'); } };
     expect(createSessionReadCache({ engine: throwing, ttlMs: 60_000 })).toBeUndefined();
+  });
+
+  it('[#47749] watches its two objects through a registration keyed to none, and passes every other object by', async () => {
+    const { engine, cache, store } = seeded();
+    expect(engine.registered.map((m) => m.object)).toEqual([undefined]);
+    store();
+    await engine.write('crm_account', { operation: 'update', data: { id: 'u1' } });
+    expect(cache.serve('tok-1')).toBeDefined();
+    await engine.write('sys_user', { operation: 'update', data: { id: 'u1', name: 'x' } });
+    expect(cache.serve('tok-1')).toBeUndefined();
   });
 });
 

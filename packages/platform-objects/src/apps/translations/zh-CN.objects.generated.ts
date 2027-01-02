@@ -3467,6 +3467,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "主题",
         help: "通知主题，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "标题",
+        help: "发送这条通知时的标题；发送时没有标题的，显示其主题。"
+      },
       payload: {
         label: "负载",
         help: "传递给各通道的模板输入（title/body/url/actor/source/…）"
@@ -3998,6 +4002,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "任务失败提醒"
+      },
       run_again: {
         label: "重新运行",
         confirmText: "现在重新运行 {{ record.job_name }} 吗？它在 {{ record.started_at | datetime }} 的那次执行没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
@@ -5084,6 +5091,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "种子键",
         help: "用来识别一条初始数据：匹配时所用的字段和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "记录 ID",
+        help: "种子数据创建的那条记录。如果同名的记录原本就在，或者记录是在开始保存此信息之前写入的，则为空。"
+      },
       organization_id: {
         label: "组织",
         help: "种子行写入的组织。删除该组织会同时删除其行。"
@@ -5216,6 +5227,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           title: "尚无计量单位",
           message: "千克（KGM）、件（H87）等标准单位已可直接使用。仅当组织需要标准单位未涵盖的单位时，才在此添加。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "标准单位小数位"
       }
     },
     _validations: {
@@ -5409,7 +5425,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "知识源",
-        help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
+        help: "知识源的名称。别处要填知识源时（比如检索词条），就填这个名称。"
       },
       source_label: {
         label: "知识源名称",
@@ -5563,7 +5579,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "知识源",
-        help: "词条只适用的那一个知识源，按调用方的叫法：包内知识源为 NAMESPACE-NAME，否则为裸名称。为空：部署中的所有知识源。"
+        help: "词条只适用的那一个知识源，填「知识库同步状态」里「知识源」显示的名称。为空：部署中的所有知识源。"
       },
       enabled: {
         label: "启用",
@@ -5593,7 +5609,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "知识源",
-            helpText: "包内知识源为 NAMESPACE-NAME，否则为裸名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
+            helpText: "填「知识库同步状态」里「知识源」显示的名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
           }
         },
         resultDialog: {

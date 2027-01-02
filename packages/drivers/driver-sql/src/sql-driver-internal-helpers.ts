@@ -63,7 +63,7 @@ export interface FixedReadLeafOuter {
    * list bind its members as `HEXTORAW(?)`.
    */
   readonly oracleRawUuid?: boolean;
-  /** The statement answers records and counts none (`answersRecords`): MySQL reads the grants as they stand. */
+  /** The statement answers records and counts none (`answersRecords`), or the leaf is one arm of several (`besideAnotherArm`): MySQL reads the grants as they stand. */
   readonly records?: boolean;
 }
 
@@ -254,8 +254,8 @@ export class InternalHelpersFacet {
    * - **MySQL, each id once (#46742).** In a statement that counts, the read
    *   above stands there in a derived table that holds each id once (`eachIdOnce`,
    *   `fixed-read-leaf-compile.ts`), because MySQL can count a record once per
-   *   grant that names it. A statement that answers records (`outer.records`)
-   *   keeps the plain read.
+   *   grant that names it. A statement that answers records, and a leaf beside
+   *   another arm of an `$or` (`outer.records`), keep the plain read.
    */
   static fixedReadLeafSubquery(this: Pick<InternalHelpersHost, 'getBuilder' | 'isOracle' | 'knex' | 'logger' | 'physicalSchemaByObject' | 'physicalTableByObject'>, leaf: FixedReadLeaf, outer?: FixedReadLeafOuter): Knex.QueryBuilder {
     const read = fixedInnerReadPredicates(leaf, { emptyStringIsNull: this.isOracle });

@@ -12,6 +12,7 @@ import { Plugin, PluginContext } from '@objectstack/core';
 // `packages[]` here would make the two readers disagree about which artifacts
 // are loadable at all.
 import { resolveArtifactPackageOrder, artifactPackageId } from '@objectstack/core';
+import { withBoundActionsOnObjects } from './artifact-bound-actions.js';
 import { NodeMetadataManager } from './node-metadata-manager.js';
 import { MemoryLoader } from './loaders/memory-loader.js';
 import { endpointPackageRegistryOf, handOverEndpointPackageRegistry } from './package-endpoints.js';
@@ -1562,6 +1563,11 @@ export class MetadataPlugin implements Plugin {
                 );
             }
         }
+
+        // [#47976] A body may carry a bound action in its top-level `actions`
+        // alone; its object is registered, and handed to the reload's
+        // subscribers, with the action on it.
+        metadata = withBoundActionsOnObjects(metadata);
 
         this.lastParsedMetadata = metadata;
 

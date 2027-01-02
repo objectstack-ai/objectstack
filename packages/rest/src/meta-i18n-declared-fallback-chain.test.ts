@@ -676,3 +676,31 @@ describe('#47663 — a capability label follows a regional tag as every other it
         expect(item.label).toBe('Refund Payments');
     });
 });
+
+// ---------------------------------------------------------------------------
+// #47968 — a sharing rule a package declares, read in a declared regional tag
+// ---------------------------------------------------------------------------
+
+describe('#47968 — a sharing rule label follows a regional tag as every other item does (#47593)', () => {
+    const RULE = {
+        name: 'crm_hot_leads', label: 'Hot leads', description: 'Shares hot leads with managers', object: 'crm_lead',
+        _packageId: 'com.acme.crm',
+    };
+    const regional = {
+        ...i18nFor({
+            bundles: { en: {}, 'de-DE': { sharingRules: { crm_hot_leads: { label: 'Heiße Leads' } } } },
+            defaultLocale: 'en', fallbackLocale: 'en',
+        }),
+        // The owning package declares no `i18n` of its own.
+        getPackageSourceLocale: () => undefined,
+    };
+
+    it('the list and the item answer the tag and its language; another language keeps the declared label', async () => {
+        const server = makeRest(regional, { sharing_rule: RULE });
+        for (const [locale, label] of [['de-DE', 'Heiße Leads'], ['de', 'Heiße Leads'], ['fr', 'Hot leads']] as const) {
+            expect(await readItem(server, 'sharing_rule', 'crm_hot_leads', locale), locale)
+                .toMatchObject({ label, description: 'Shares hot leads with managers' });
+            expect((await readList(server, 'sharing_rule', locale))[0].label, locale).toBe(label);
+        }
+    });
+});

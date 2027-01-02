@@ -36,7 +36,12 @@ import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hoo
 import { isViaOverrideRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
 import { formatIdentity } from '../../utils/approverIdentity.js';
+import { parseEscalationNote, parseOooSubstituteNote } from './approvalNotes.js';
 import { useApproverDirectory, type ApproverDirectory } from '../../hooks/useApproverDirectory.js';
+
+/** Loaded with the first escalation drawn: its words and its names are Setup's own (objectstack#47693). */
+const EscalationTimelineNote = React.lazy(() =>
+  import('../widget-ref-cells/SetupLogCellFaces.js').then((m) => ({ default: m.EscalationTimelineNote })));
 
 /** Timeline dot color per action kind — same palette as the Approval Center. */
 const ACTION_DOT: Record<string, string> = {
@@ -127,34 +132,6 @@ export function isUnchangedRestore(a: Pick<ApprovalActionLite, 'action' | 'comme
   return a.action === 'restore' && !isRefusedRestore(a) && a.restore_unchanged === true;
 }
 
-/** The two people and the reason an `ooo_substitute` row's stored note names. */
-export interface OooSubstituteNote {
-  /** The out-of-office approver's user id. */
-  from: string;
-  /** The substitute's user id. */
-  to: string;
-  /** The reason the server recorded, or `null` when it wrote none. */
-  reason: string | null;
-}
-
-/**
- * The stored note of an `ooo_substitute` row, read back into its parts.
- *
- * The approvals service writes that row's `comment` as the two user ids and,
- * when it has one, the reason: `FROM → TO` or `FROM → TO — REASON`. It keeps
- * the ids on purpose (the row is an audit trail of identities), so naming the
- * people is the reader's job. A note of any other shape, or on any other
- * kind, is `null`: the timeline then shows it as written.
- */
-export function parseOooSubstituteNote(
-  a: Pick<ApprovalActionLite, 'action' | 'comment'>,
-): OooSubstituteNote | null {
-  if (a.action !== 'ooo_substitute' || typeof a.comment !== 'string') return null;
-  const m = /^(\S+) \u2192 (\S+)(?: \u2014 ([\s\S]*\S[\s\S]*))?$/u.exec(a.comment.trim());
-  if (!m) return null;
-  return { from: m[1], to: m[2], reason: m[3]?.trim() || null };
-}
-
 /** The directory reference a user id is looked up by (`useApproverDirectory`). */
 const userRef = (id: string): string => `user:${id}`;
 
@@ -196,9 +173,11 @@ export interface ApprovalActionTimelineProps {
   loading?: boolean;
   /** The step a row names, as a reader should see it; null names none. */
   stepText?: (action: ApprovalActionLite) => string | null;
+  /** The email of an actor whose name someone else on the request also has, by `actor_id` (`useNamesakeEmails`). */
+  actorEmails?: Record<string, string>;
 }
 
-export function ApprovalActionTimeline({ actions, loading = false, stepText }: ApprovalActionTimelineProps) {
+export function ApprovalActionTimeline({ actions, loading = false, stepText, actorEmails }: ApprovalActionTimelineProps) {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const tr = React.useCallback(
@@ -309,6 +288,8 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     <ol className="relative space-y-3 ps-5 before:absolute before:start-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
       {actions.map((a) => {
         const ooo = oooSubstituteNames(a, directory);
+        const escalation = parseEscalationNote(a);
+        const storedNote = <div className="text-muted-foreground italic mt-0.5">"{a.comment}"</div>;
         return (
         <li key={a.id} className="relative text-xs">
           {/* objectui#5178 — an admin override does not wear the ordinary
@@ -330,6 +311,11 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             <span className="font-medium">{actionText(a)}</span>
             <span className="text-muted-foreground">·</span>
             <span title={unnamedActorId(a)}>{actorName(a)}</span>
+            {a.actor_id && actorEmails?.[a.actor_id] && (
+              <span className="text-muted-foreground" data-testid="approval-action-actor-email">
+                · {actorEmails[a.actor_id]}
+              </span>
+            )}
             {/* The marker framework#4466 wrote and nothing read. Only an
                 explicit `via_override: true` earns it — see
                 `isViaOverrideRow` for why "not recorded" must not
@@ -383,9 +369,11 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="restore-refused-cause">
               {refusedCauseText(a)}
             </div>
-          ) : a.comment && (
-            <div className="text-muted-foreground italic mt-0.5">"{a.comment}"</div>
-          )}
+          ) : escalation ? (
+            <React.Suspense fallback={storedNote}>
+              <EscalationTimelineNote note={escalation} stored={a.comment ?? ''} asStored={storedNote} />
+            </React.Suspense>
+          ) : a.comment && storedNote}
           {Array.isArray(a.attachments) && a.attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-1">
               {a.attachments.map((att, i) => (

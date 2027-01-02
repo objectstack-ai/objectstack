@@ -5,6 +5,7 @@ import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { CurrencyCodeField, isCurrencyCodeField } from './CurrencyCodeField.js';
+import { CountryField, isCountryCodeField } from './CountryField.js';
 import { ScanFieldButton, useFieldScanOffered } from './ScanFieldButton.js';
 import { InCellTextInput } from './InCellTextInput.js';
 import { declaresUnitCode } from '@object-ui/core';
@@ -25,6 +26,12 @@ export function TextField({ value, onChange, field, readonly, error, inCell, onC
   // text field (form, inline edit, action dialog) gets the select.
   if (isCurrencyCodeField(fieldData)) {
     return <CurrencyCodeField value={value} onChange={onChange} field={field} readonly={readonly} error={error} {...props} />;
+  }
+
+  // A country code field (`valueDomain: 'iso_3166_alpha2'`) is chosen from the
+  // country list under the reader's names (objectstack#47108).
+  if (isCountryCodeField(fieldData)) {
+    return <CountryField value={value} onChange={onChange} field={field} readonly={readonly} error={error} {...props} />;
   }
 
   // A unit code field (ADR-0158 Open item 8): declared `unitMode: 'code'`, or

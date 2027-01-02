@@ -15,6 +15,9 @@ export type AssignedWorkTransferReport = Awaited<ReturnType<AssignedWorkApi['tra
 /** The platform owner field: a record whose owner is the user is "owned". */
 export const OWNER_FIELD = 'owner_id';
 
+/** The object the server reports the approval requests waiting on the user under (objectstack#47939). */
+export const PENDING_APPROVAL_OBJECT = 'sys_approval_request';
+
 /** Owned and assigned totals of a count answer. */
 export function splitAssignedWork(summary: AssignedWorkSummary): { owned: number; assigned: number } {
   let owned = 0;

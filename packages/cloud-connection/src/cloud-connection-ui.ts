@@ -20,13 +20,12 @@ import type { Page } from '@objectstack/spec/ui';
  * on — the nav entry below, the connection record `GET /status` serves, and the
  * three doors that change the connection (`CloudConnectionPlugin`).
  *
- * It is `manage_platform_settings`, the Integrations & Developer group's own
- * gate (`requiredPermissions` on `group_integrations_dev`, `SETUP_APP` in
- * `@objectstack/platform-objects`), which the platform's capability registry
+ * It is `manage_platform_settings`, which the platform's capability registry
  * describes as the one for "platform-only Setup pages". One constant, read by
  * the entry and by the doors, so the two cannot drift apart. ⛔ Not
  * `setup.access`: that admits the organization administrator's default set,
- * which the Integrations & Developer group does not.
+ * and the connection is the whole deployment's. The Integrations & Developer
+ * group itself carries no gate (#47926).
  *
  * The page itself declares nothing: a page carries no permission key
  * (`PageSchema`), so it is held at this line where its data is served — the
@@ -72,8 +71,8 @@ export const CloudConnectionSettingsPage: Page = {
  * self-hosted or local runtime, not an app).
  *
  * `priority` orders contributions within a group, lowest first. The group's
- * other contributors, read where they are declared: API Keys and OAuth
- * Applications (`@objectstack/platform-objects`) at 100, Datasources
+ * other contributors, read where they are declared: API Keys, OAuth
+ * Applications and Calendar Subscriptions (`@objectstack/platform-objects`) at 100, Datasources
  * (`@objectstack/service-datasource`) at 105, Webhooks / HTTP Deliveries
  * (`@objectstack/plugin-webhooks`) at 115, Connector Credentials and Connector
  * Connections (`@objectstack/service-automation`) at 120, Slack
@@ -81,10 +80,9 @@ export const CloudConnectionSettingsPage: Page = {
  * (`@objectstack/platform-objects`) at 500 — so 110 sorts this entry right
  * after Datasources, the order the epic's table lists.
  *
- * The group's own `requiredPermissions` (`manage_platform_settings`, on
- * `SETUP_APP` in `@objectstack/platform-objects`) applies to the entry, and
- * the entry declares the same capability on itself
- * ({@link CLOUD_CONNECTION_CAPABILITY}, ruling 乙, #25119): the rule the page's
+ * The group carries no gate (`SETUP_APP` in `@objectstack/platform-objects`,
+ * #47926), so the entry's own {@link CLOUD_CONNECTION_CAPABILITY} (ruling 乙,
+ * #25119) is the whole of what decides who is served it: the rule the page's
  * doors enforce is stated by the plugin that enforces it, not borrowed from
  * wherever the group happens to sit — the shape `service-datasource`'s
  * `nav_datasources` entry takes in the same group.

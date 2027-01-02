@@ -44,6 +44,8 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { ActionSchema } from '@objectstack/spec/ui';
 import { HookBodySchema } from '@objectstack/spec/data';
 
@@ -120,7 +122,7 @@ async function pick(label: string, option: string) {
 }
 
 function type(source: string) {
-  fireEvent.change(screen.getByPlaceholderText(/\(input, ctx\) => result/), { target: { value: source } });
+  fireEvent.change(screen.getByLabelText('Script body'), { target: { value: source } });
 }
 
 const bodyOf = (draft: Draft) => sent(draft).body;
@@ -138,9 +140,11 @@ describe('scriptBodyPin — the switch to "Run a script" seeds the language (obj
       type: 'script',
       operation: undefined,
       patch: undefined,
-      body: { language: 'expression' },
+      body: { language: 'js' },
     });
-    expect(screen.getByRole('combobox', { name: 'Script language' })).toHaveTextContent(EXPRESSION);
+    // The language the box's example is written in (objectstack#46635).
+    expect(screen.getByRole('combobox', { name: 'Script language' })).toHaveTextContent(SANDBOXED_JS);
+    expect(screen.getByLabelText('Script body')).toHaveAttribute('placeholder', expect.stringContaining('return { ok: true }'));
     // Before objectui#11921 this draft was refused at `body` (a script needs a
     // body or a target), and the first keystroke at `body.language`.
     expect(refusals(seen.draft)).toEqual(['body.source:invalid_type']);
@@ -151,12 +155,12 @@ describe('scriptBodyPin — the switch to "Run a script" seeds the language (obj
     await pick('What it does', RUN_A_SCRIPT);
 
     type('r');
-    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'expression', source: 'r' });
+    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js', source: 'r' });
     expect(refusals(seen.draft)).toEqual([]);
 
     // Typing keeps the language.
-    type("record.status == 'open'");
-    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'expression', source: "record.status == 'open'" });
+    type('return 1');
+    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js', source: 'return 1' });
     expect(refusals(seen.draft)).toEqual([]);
   });
 
@@ -165,12 +169,14 @@ describe('scriptBodyPin — the switch to "Run a script" seeds the language (obj
     await pick('What it does', RUN_A_SCRIPT);
     type('return { ok: true }');
 
-    await pick('Script language', SANDBOXED_JS);
-    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js', source: 'return { ok: true }' });
-    expect(refusals(seen.draft)).toEqual([]);
-
     await pick('Script language', EXPRESSION);
     expect(bodyOf(seen.draft)).toStrictEqual({ language: 'expression', source: 'return { ok: true }' });
+    expect(refusals(seen.draft)).toEqual([]);
+    // The JavaScript example is not an expression's.
+    expect(screen.getByLabelText('Script body')).not.toHaveAttribute('placeholder');
+
+    await pick('Script language', SANDBOXED_JS);
+    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js', source: 'return { ok: true }' });
     expect(refusals(seen.draft)).toEqual([]);
   });
 
@@ -189,7 +195,7 @@ describe('scriptBodyPin — the switch to "Run a script" seeds the language (obj
     expect(refusals(seen.draft)).toEqual([]);
 
     await pick('What it does', RUN_A_SCRIPT);
-    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'expression' });
+    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js' });
     type('true');
     expect(refusals(seen.draft)).toEqual([]);
   });
@@ -200,7 +206,7 @@ describe('scriptBodyPin — the switch to "Run a script" seeds the language (obj
     expect(refusals(seen.draft)).toEqual(['body:custom']);
 
     type('x');
-    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'expression', source: 'x' });
+    expect(bodyOf(seen.draft)).toStrictEqual({ language: 'js', source: 'x' });
     expect(refusals(seen.draft)).toEqual([]);
   });
 

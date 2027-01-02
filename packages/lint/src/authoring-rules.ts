@@ -2878,8 +2878,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // runtime REFUSES to execute), plus `flow-branch-label-unmatched` and
   // `flow-default-edge-with-condition` (#4414 — a declaration that is inert, so
   // the route silently differs from what the author wrote), and others since,
-  // `flow-approval-decision-unrouted` among them (an approval whose edges do not
-  // claim both decisions runs every branch on either). The bar for
+  // `flow-approval-decision-unrouted` among them (an approval step has one
+  // out-edge labelled `approve` and one labelled `reject`, and a decision goes on
+  // along the edge that carries its label). The bar for
   // promoting one is stated at the top of `lint-flow-patterns.ts`.
   {
     name: 'lintFlowPatterns',
@@ -4240,6 +4241,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // snapshot carries `objects` as context (`validateFormLayout` above reads it
   // the same way), and a position whose single bound object it does not carry
   // is not judged.
+  //
+  // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
+  // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
+  // `data.object` binding, and an object's own `listViews`. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

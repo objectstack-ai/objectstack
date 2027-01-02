@@ -14,13 +14,13 @@
  */
 
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning, sameValue, type StoredItem, type StoredItems } from './documents.js';
-import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
-import { accessLines } from './access.js';
+import { describeKey, documentKey, readPackageSource, type FolderFiles, type PackageSource } from './package-source.js';
+import { accessLines, quoted } from './access.js';
 import { differencesOf } from './differences.js';
 import { addressNote, scriptNote } from './scripts.js';
-import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
+import { SyncRequestError, each, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
-import { SYNCED_MANIFEST_KEYS, noCommonSync, syncedManifest, type SyncState, type UnfinishedPush } from './state.js';
+import { NO_COMMON_SYNC_REMEDY, SYNCED_MANIFEST_KEYS, noCommonSync, syncedManifest, type SyncState, type UnfinishedPush } from './state.js';
 import { readAs } from './stored-form.js';
 import { SYNCED_TYPES, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, withBarrelLine } from './write-source.js';
@@ -48,6 +48,13 @@ export interface PushPlan {
 export class PushStop extends Error {
   constructor(message: string, readonly reasons: readonly string[], readonly remedy?: string) {
     super(message);
+  }
+}
+
+/** A stop because the server is not as it was read, or as the last sync left it: a pull brings the files up to it. */
+export class MovedStop extends PushStop {
+  constructor(message: string, reasons: readonly string[]) {
+    super(message, reasons, 'Pull first, then push again.');
   }
 }
 
@@ -91,7 +98,7 @@ export function planPush({ id, source, state, served, replace, elsewhere = false
     const before = was?.get(key);
     // With no sync recorded nobody can tell which side is newer, an item that only the files hold included.
     const moved = was ? !sameMeaning(before, there) : served !== null;
-    if (moved && !replace) notPulled.push(nameOf(key));
+    if (moved && !replace) notPulled.push(describeKey(key));
     else if (here) send.add(key);
     else if (there) drop.add(key);
   }
@@ -100,8 +107,8 @@ export function planPush({ id, source, state, served, replace, elsewhere = false
   if (manifestDiffers && !replace && !(state && sameValue(state.manifest, held))) notPulled.push('the manifest');
   if (notPulled.length > 0) {
     throw state
-      ? new PushStop('The server holds changes that are not in these files:', notPulled, 'Pull first, then push again.')
-      : new PushStop(`${noCommonSync(elsewhere)}:`, notPulled, "Pass --replace to make the server equal to the files. Pull with --replace to do the opposite.");
+      ? new MovedStop('The server holds changes that are not in these files:', notPulled)
+      : new PushStop(`${noCommonSync(elsewhere)}:`, notPulled, NO_COMMON_SYNC_REMEDY);
   }
 
   const save: PushedItem[] = [];
@@ -156,8 +163,6 @@ export function planPush({ id, source, state, served, replace, elsewhere = false
     ],
   };
 }
-
-const nameOf = (key: string): string => describeDocument({ type: key.slice(0, key.indexOf('/')) as Document['type'], name: key.slice(key.indexOf('/') + 1) });
 
 export interface Refusal {
   what: string;
@@ -230,7 +235,7 @@ export async function adoptDrafts(id: string, server: SyncServer, plan: PushPlan
 }
 
 const draftedByAnother = (what: readonly string[]): PushStop =>
-  new PushStop('Somebody drafted another change of what this push changes, and did not publish it:', what, 'Publish or discard it in Studio, then push again.');
+  new PushStop('Somebody drafted another change of what this push changes, and did not publish it:', what, 'Publish or discard it in Studio, then run this again.');
 
 export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOutcome> {
   const { id, server, reader, source, folder, served, record, note } = input;
@@ -264,7 +269,7 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
   } else if (plan.manifest) {
     const again = await server.package(id);
     if (!again || !sameValue(syncedManifest(again.manifest), syncedManifest(served!.manifest))) {
-      throw new PushStop('The package was changed on the server while this ran:', ['the manifest'], 'Pull first, then push again.');
+      throw new MovedStop('The package was changed on the server while this ran:', ['the manifest']);
     }
     await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, plan.manifest);
     keep({ manifest: syncedManifest(manifest), files: new Map(state.files).set(PACKAGE_INDEX_FILE, folder.get(PACKAGE_INDEX_FILE)!) });
@@ -301,10 +306,15 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
   if (plan.save.length > 0) {
     note({ sent: new Map(plan.save.map(({ type, name, body }) => [`${type}/${name}`, { type, name, body, version: null }])), done: { ...state, ...published() } });
     const refusals: Refusal[] = [];
+    /** The objects that lose something with nobody asked, since they hold no record, each with what the server said of it. */
+    const unasked = new Map<PushedItem, SyncRequestError>();
     for (const item of plan.save) {
-      if (drafts.has(itemKey(item))) continue;
+      const adopted = drafts.has(itemKey(item));
+      // What an object loses is asked with each save, and a draft that is taken over was saved at another time.
+      if (adopted && (item.type !== 'object' || item.replaces === null)) continue;
       try {
-        const { version } = await saveDraft(server, item, itemPath(item, `&mode=draft${item.replaces === null ? '&createOnly=true' : ''}`), input.allowDataLoss);
+        const pin = adopted ? drafts.get(itemKey(item))! : item.replaces;
+        const { version } = await saveDraft(server, item, itemPath(item, `&mode=draft${item.replaces === null ? '&createOnly=true' : ''}`), pin, input.allowDataLoss, unasked);
         drafts.set(itemKey(item), typeof version === 'string' ? version : null);
       } catch (error) {
         if (!(error instanceof SyncRequestError)) throw error;
@@ -319,12 +329,20 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     const failed = (error: SyncRequestError): Refusal[] => [{ what: 'the publish', message: error.message, details: error.issues }];
     let moved: string[];
     try {
+      for (const item of plan.save) {
+        const asks = item.body.requiredPermissions;
+        if (Array.isArray(asks) && asks.length > 0 && !await server.showsDraft(id, item.type, item.name)) refusals.push(asksTooMuch(item, asks.map(String)));
+      }
+      if (refusals.length > 0) return refuse(refusals);
       moved = await movedSince(id, server, served, drafts, new Set(plan.remove.map(itemKey)));
+      // Last before the publish: somebody may have added the first record since the save.
+      refusals.push(...(await each([...unasked], async ([item, error]) => (await server.hasNoRecords(item.name) ? [] : [refusalOf(item, error)]))).flat());
     } catch (error) {
       if (!(error instanceof SyncRequestError)) throw error;
       return refuse(failed(error));
     }
     if (moved.length > 0) return refuse(moved.map((what) => ({ what, message: MOVED, details: [] })));
+    if (refusals.length > 0) return refuse(refusals);
 
     // The next push compares afresh, and takes over the drafts of this one that are still there.
     const unknown = (message: string): PushOutcome => ({ ...outcome, unknown: { message, changes: plan.save.map((i) => `${i.type} '${i.name}'`) } });
@@ -356,18 +374,23 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
       }));
     }
     if (answer.success !== true && answer.outcome !== 'published_unregistered') return unknown(`${server.url} answered the publish without saying what it did.`);
-    const versions = new Map((Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map((p) => [`${p.type}/${p.name}`, p.version]));
     const asked = new Set(plan.save.map(itemKey));
-    outcome.alsoPublished = [...versions.keys()].filter((key) => !asked.has(key)).map(whatOf);
+    outcome.alsoPublished = (Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map(itemKey).filter((key) => !asked.has(key)).map(whatOf);
     if (typeof answer.commitId === 'string') outcome.commitId = answer.commitId;
     outcome.unregistered = (Array.isArray(answer.unregistered) ? answer.unregistered as Array<Record<string, unknown>> : []).map((i) => `${String(i.type)} '${String(i.name)}'`);
-    for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: versions.get(`${type}/${name}`) ?? drafts.get(`${type}/${name}`) ?? null });
+    // A server may keep a body another way than it was sent. Without a version the next run reads what it has.
+    for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: null });
   }
 
   keep(published());
   note(null);
   for (const item of plan.remove) {
     try {
+      // It held none when the push began, or a flag names it.
+      if (item.type === 'object' && !input.allowDataLoss.has(itemKey(item)) && !await server.hasNoRecords(item.name)) {
+        outcome.undeleted.push({ what: whatOf(itemKey(item)), message: 'It held no record when this began, and may hold one now, so it stays.', details: [] });
+        continue;
+      }
       await server.request('DELETE', itemPath(item), undefined, item.version ? { 'If-Match': item.version } : {});
       owed.delete(itemKey(item));
       keep(published());
@@ -381,17 +404,23 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
   return outcome;
 }
 
-async function saveDraft(server: SyncServer, item: PushedItem, path: string, allow: ReadonlySet<string>): Promise<Record<string, unknown>> {
-  const headers: Record<string, string> = item.replaces === null ? {} : { 'If-Match': item.replaces };
+/** Saves a draft over the version `pin`, or as a new one. An object that loses something without a flag goes to `unasked`. */
+async function saveDraft(server: SyncServer, item: PushedItem, path: string, pin: string | null, allow: ReadonlySet<string>, unasked: Map<PushedItem, SyncRequestError>): Promise<Record<string, unknown>> {
+  const headers: Record<string, string> = pin === null ? {} : { 'If-Match': pin };
   try {
     return await server.request('PUT', path, item.body, headers);
   } catch (error) {
-    if (!(error instanceof SyncRequestError) || !losesData(error) || error.unforceable || !allow.has(itemKey(item))) throw error;
+    if (!(error instanceof SyncRequestError) || !losesData(error) || error.unforceable) throw error;
+    if (!allow.has(itemKey(item))) {
+      if (item.type !== 'object' || !await server.hasNoRecords(item.name)) throw error;
+      unasked.set(item, error);
+    }
     return server.request('PUT', `${path}&force=true`, item.body, headers);
   }
 }
 
-const MOVED = 'It changed on the server while this ran. Pull first, then push again.';
+/** What a refusal says of an item that somebody else changed. */
+export const MOVED = 'It changed on the server while this ran. Pull first, then push again.';
 
 /** `object/leave` as it is printed: `object 'leave'`. */
 const whatOf = (key: string): string => `${key.slice(0, key.indexOf('/'))} '${key.slice(key.indexOf('/') + 1)}'`;
@@ -403,16 +432,23 @@ function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, 
   // Beside a loss too: the flag would not let the save through.
   if (error.unforceable) return { ...base, message: 'It cannot be saved over the stored records:', details: error.issues };
   if (losesData(error)) {
-    return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, pass --allow-data-loss ${itemKey(item)}`] };
+    return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, a person runs this on a terminal with --allow-data-loss ${itemKey(item)}`] };
   }
   if (error.code === 'METADATA_CONFLICT') return { ...base, message: MOVED, details: [] };
   return { ...base, message: error.message, details: error.issues };
 }
 
+/** Published so, the item would be gone for the one who pushes it, and no later sync could tell it from a deleted one. */
+const asksTooMuch = ({ type, name, file }: PushedItem, asks: readonly string[]): Refusal => ({
+  what: `${type} '${name}'`, file,
+  message: `Its \`requiredPermissions\` ask for ${quoted(asks)}, and you do not hold all of that, so the server would not show it to you any more.`,
+  details: ['Leave `requiredPermissions` out for now. Put it back when you hold a permission set with them in `systemPermissions`: a person gives it to you in Setup.'],
+});
+
 /** The items, and the drafts of what the push changes or deletes, that are not as they were read when it began. */
 async function movedSince(id: string, server: SyncServer, served: ServedPackage | null, drafts: ReadonlyMap<string, string | null>, removed: ReadonlySet<string>): Promise<string[]> {
   const before = served?.items ?? new Map<string, StoredItem>();
-  const now = await server.items(id);
+  const now = await server.items(id, before);
   const moved = [...new Set([...before.keys(), ...now.keys()])].filter((key) => before.get(key)?.version !== now.get(key)?.version);
   const foreign: ServerDraft[] = [];
   for (const { type, name } of await server.drafts(id)) {

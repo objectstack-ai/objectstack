@@ -5,9 +5,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   COMMENT_NOTICE_PREVIEW_LENGTH,
+  COMMENT_NOTICE_RECORD_NAME_LENGTH,
   COMMENT_NOTICE_SOURCE_LENGTH,
   commentNoticePreview,
+  commentNoticeRecordName,
 } from './comment-notice-text.js';
+import { AuditTranslations } from './translations/index.js';
 
 describe('a comment notice carries the comment in plain words', () => {
   it.each([
@@ -90,5 +93,20 @@ describe('the cut', () => {
     const notice = commentNoticePreview(`${marked}${lead}\u{1F600} tail`);
     expect(notice.length).toBeLessThan(COMMENT_NOTICE_PREVIEW_LENGTH);
     expect(notice.endsWith(` ${lead}`)).toBe(true);
+  });
+});
+
+describe('a comment notice names its record', () => {
+  it('on one line, cut where it is too long, and empty for no title', () => {
+    expect(commentNoticeRecordName(' Acme\r\nrenewal  2026 ')).toBe('Acme renewal 2026');
+    expect(commentNoticeRecordName(undefined)).toBe('');
+    const long = commentNoticeRecordName('a'.repeat(COMMENT_NOTICE_RECORD_NAME_LENGTH + 1));
+    expect(long).toBe(`${'a'.repeat(COMMENT_NOTICE_RECORD_NAME_LENGTH)}…`);
+  });
+
+  it('in every language the catalog carries, the notice first and the record after it', () => {
+    for (const [locale, data] of Object.entries(AuditTranslations)) {
+      expect((data as any).messages.commentNoticeOnRecord, locale).toMatch(/^\{\{notice\}\}.+\{\{record\}\}$/);
+    }
   });
 });

@@ -34,6 +34,8 @@ import {
 } from '@object-ui/components';
 import { extractWriteErrorMessage, useAdapter } from '@object-ui/react';
 import { t as translate, tFormat } from './i18n.js';
+import { objectCell } from './objectCell.js';
+import { AccessLevelCell, RuleCriteria, RuleRecipient } from './sharedWithCell.js';
 import { writeCatalogActivation } from './catalog-activation.js';
 import {
   DECLARED_SHARING_RULE_TYPE,
@@ -81,7 +83,7 @@ export function SharingRuleCloneDialog({
   const [busy, setBusy] = React.useState(false);
   const [refusal, setRefusal] = React.useState<string | null>(null);
   /** The copy the server saved: the dialog's second step. */
-  const [created, setCreated] = React.useState<{ name: string; id: string } | null>(null);
+  const [created, setCreated] = React.useState<{ label: string; id: string } | null>(null);
   const [switchState, setSwitchState] = React.useState<'idle' | 'busy' | 'off' | { failed: string }>('idle');
 
   React.useEffect(() => {
@@ -119,7 +121,7 @@ export function SharingRuleCloneDialog({
     setRefusal(null);
     try {
       const saved = (await adapter.create(ORGANIZATION_SHARING_RULE_OBJECT, record)) as { id?: unknown } | null;
-      setCreated({ name: String(record.name), id: saved?.id != null ? String(saved.id) : '' });
+      setCreated({ label: String(record.label), id: saved?.id != null ? String(saved.id) : '' });
     } catch (err: unknown) {
       setRefusal(extractWriteErrorMessage(err) || t('engine.sharingRule.clone.failed'));
     } finally {
@@ -138,15 +140,12 @@ export function SharingRuleCloneDialog({
     }
   }
 
-  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown; withinRecordCompany?: unknown } | undefined;
-  const withinCompany = (served?.within_record_company ?? sharedWith?.withinRecordCompany) === true;
-  const summary: Array<[string, string]> = [
-    [t('engine.list.col.object'), String(served?.object_name ?? declaration.object ?? '—')],
-    [
-      t('engine.list.col.sharedWith'),
-      `${String(served?.recipient_type ?? sharedWith?.type ?? '—')}: ${String(served?.recipient_id ?? sharedWith?.value ?? '—')}${withinCompany ? ` (${t('engine.sharingRule.withinCompany')})` : ''}`,
-    ],
-    [t('engine.list.col.accessLevel'), String(served?.access_level ?? declaration.accessLevel ?? '—')],
+  // What the copy stores, said as the organization's own list says it.
+  const row = cloneRecordOf(declaration, served, { name, label });
+  const summary: Array<[string, React.ReactNode]> = [
+    [t('engine.list.col.object'), objectCell(row.object_name ?? '—')],
+    [t('engine.list.col.sharedWith'), <RuleRecipient row={row} />],
+    [t('engine.list.col.accessLevel'), <AccessLevelCell value={row.access_level} />],
   ];
 
   return (
@@ -154,16 +153,16 @@ export function SharingRuleCloneDialog({
       <DialogContent data-testid="sharing-rule-clone-dialog">
         <DialogHeader>
           <DialogTitle>{t('engine.sharingRule.clone.title')}</DialogTitle>
-          <DialogDescription>{tFormat('engine.sharingRule.clone.body', locale, { name: source })}</DialogDescription>
+          <DialogDescription>{tFormat('engine.sharingRule.clone.body', locale, { name: sourceLabel })}</DialogDescription>
         </DialogHeader>
         {created ? (
           <div className="space-y-3" data-testid="sharing-rule-clone-created">
             <p className="text-sm">
-              {tFormat('engine.sharingRule.clone.created', locale, { name: created.name, source })}
+              {tFormat('engine.sharingRule.clone.created', locale, { name: created.label, source: sourceLabel })}
             </p>
             {sourceActive === false || switchState === 'off' ? (
               <p className="text-sm text-muted-foreground" data-testid="sharing-rule-clone-source-off">
-                {tFormat('engine.sharingRule.clone.sourceOff', locale, { source })}
+                {tFormat('engine.sharingRule.clone.sourceOff', locale, { source: sourceLabel })}
               </p>
             ) : (
               <Button
@@ -174,7 +173,7 @@ export function SharingRuleCloneDialog({
                 data-testid="sharing-rule-clone-disable-source"
               >
                 {switchState === 'busy' && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
-                {tFormat('engine.sharingRule.clone.disableSource', locale, { source })}
+                {tFormat('engine.sharingRule.clone.disableSource', locale, { source: sourceLabel })}
               </Button>
             )}
             {typeof switchState === 'object' && (
@@ -227,19 +226,19 @@ export function SharingRuleCloneDialog({
                 }}
               />
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
               {summary.map(([k, v]) => (
                 <React.Fragment key={k}>
                   <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="font-mono break-all">{v}</dd>
+                  <dd className="min-w-0 break-words">{v}</dd>
                 </React.Fragment>
               ))}
               <dt className="text-muted-foreground">{t('engine.list.col.criteria')}</dt>
-              <dd className="font-mono break-all" data-testid="sharing-rule-clone-criteria">
+              <dd className="min-w-0 break-words" data-testid="sharing-rule-clone-criteria">
                 {projection === 'loading' ? (
                   <Loader2 className="h-3 w-3 animate-spin" aria-label={t('engine.sharingRule.clone.loading')} />
                 ) : served?.criteria != null ? (
-                  JSON.stringify(served.criteria)
+                  <RuleCriteria row={row} />
                 ) : (
                   '—'
                 )}
@@ -249,7 +248,7 @@ export function SharingRuleCloneDialog({
               <p className="text-xs text-muted-foreground" data-testid="sharing-rule-clone-no-criteria">
                 {projection !== null && 'failed' in projection
                   ? projection.failed
-                  : tFormat('engine.sharingRule.clone.noCriteria', locale, { name: source })}
+                  : tFormat('engine.sharingRule.clone.noCriteria', locale, { name: sourceLabel })}
               </p>
             )}
             {refusal !== null && (

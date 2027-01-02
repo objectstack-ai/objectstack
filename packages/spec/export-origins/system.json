@@ -949,6 +949,7 @@
     "translatePosition": "src/system/i18n-resolver.ts#translatePosition (function)",
     "translateQueue": "src/system/i18n-resolver.ts#translateQueue (function)",
     "translateReport": "src/system/i18n-resolver.ts#translateReport (function)",
+    "translateSharingRule": "src/system/i18n-resolver.ts#translateSharingRule (function)",
     "translateView": "src/system/i18n-resolver.ts#translateView (function)",
     "translationForm": "src/system/translation.metadata-form.ts#translationForm (const)",
     "validationMessageTranslationKey": "src/system/validation-message.ts#validationMessageTranslationKey (function)",

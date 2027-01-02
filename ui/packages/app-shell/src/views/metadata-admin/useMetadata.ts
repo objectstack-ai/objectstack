@@ -22,6 +22,7 @@ import { useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import { usePreviewDrafts } from '../../preview/PreviewModeContext.js';
 import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
+import { diagnosticsTallies } from './diagnosticsTallies.js';
 import { createConsoleMetadataClient } from './metadataClientFactory.js';
 import { installLiveDeletePulse } from './liveDeletePulse.js';
 import { dropPublishedViewList, installViewListDrop } from './viewListDrop.js';
@@ -421,75 +422,13 @@ export function useGlobalDiagnostics(
     };
   }, [client, severity, packageId, tick]);
 
-  const byType = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const e of summary.entries) {
-      // Only count entries that actually have errors — when severity is
-      // 'warning' the server returns BOTH error and warning-only rows
-      // in the same list, and we want a strict error count here so
-      // headline numbers stay consistent across severity modes.
-      if ((e.diagnostics?.errors?.length ?? 0) > 0) {
-        c[e.type] = (c[e.type] ?? 0) + 1;
-      }
-    }
-    return c;
-  }, [summary]);
-
-  const warnByType = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const e of summary.entries) {
-      const errs = e.diagnostics?.errors?.length ?? 0;
-      const warns = e.diagnostics?.warnings?.length ?? 0;
-      // "Warn-only" = no errors, ≥1 warning. Items with errors are
-      // already counted in `byType` and the louder tier dominates the
-      // UI badge — surfacing them under both would be noisy.
-      if (errs === 0 && warns > 0) {
-        c[e.type] = (c[e.type] ?? 0) + 1;
-      }
-    }
-    return c;
-  }, [summary]);
-
-  const countsByType = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const [t, s] of Object.entries(summary.stats ?? {})) c[t] = s.count;
-    return c;
-  }, [summary]);
-
-  const lockedByType = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const [t, s] of Object.entries(summary.stats ?? {})) {
-      if (typeof (s as any).locked === 'number' && (s as any).locked > 0) {
-        c[t] = (s as any).locked;
-      }
-    }
-    return c;
-  }, [summary]);
-
-  const packagesByType = useMemo(() => {
-    const c: Record<string, string[]> = {};
-    for (const [t, s] of Object.entries(summary.stats ?? {})) c[t] = s.packages ?? [];
-    return c;
-  }, [summary]);
-
-  const allPackages = useMemo(() => {
-    const set = new Set<string>();
-    for (const s of Object.values(summary.stats ?? {})) {
-      for (const p of s.packages ?? []) set.add(p);
-    }
-    return [...set].sort();
-  }, [summary]);
+  const tallies = useMemo(() => diagnosticsTallies(summary), [summary]);
 
   return {
     loading,
     error,
     summary,
-    byType,
-    warnByType,
-    countsByType,
-    lockedByType,
-    packagesByType,
-    allPackages,
+    ...tallies,
     reload: () => setTick((n) => n + 1),
   };
 }

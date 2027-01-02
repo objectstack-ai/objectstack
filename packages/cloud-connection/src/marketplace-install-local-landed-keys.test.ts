@@ -40,13 +40,15 @@ const LEDGER = 'sys_seed_landed_key';
 const ORG = INSTALLER_ORGANIZATION.id;
 
 /**
- * `where` as the seed loader spells it here: field equality only. A combinator
- * or a value operator is REFUSED rather than answered, so a shape this double
+ * `where` as it is spelled here: field equality, and `$in`. A combinator or any
+ * other value operator is REFUSED rather than answered, so a shape this double
  * does not implement can never read as a match or a miss.
  */
 function rowMatches(row: Row, where: Record<string, unknown> = {}): boolean {
     return Object.entries(where).every(([k, v]) => {
         if (k.startsWith('$')) throw new Error(`engine double: unsupported combinator ${k}`);
+        // The purge asks about rows by id, in batches.
+        if (v !== null && typeof v === 'object' && Object.keys(v).join() === '$in') return (v as { $in: unknown[] }).$in.includes(row[k]);
         if (v !== null && typeof v === 'object') {
             throw new Error(`engine double: unsupported value operator on ${k}: ${JSON.stringify(v)}`);
         }
@@ -72,7 +74,7 @@ function createEngine(store: Record<string, Row[]>) {
             return rows.map((r) => ({ ...r }));
         },
         async insert(object: string, data: any) {
-            const mint = (d: Row) => ({ id: d.id ?? `gen_${object}_${++next}`, ...d });
+            const mint = (d: Row) => ({ id: d.id ?? `gen_${object}_${++next}`, created_at: new Date().toISOString(), ...d });
             const rows = Array.isArray(data) ? data.map(mint) : [mint(data)];
             (store[object] ??= []).push(...rows);
             return Array.isArray(data) ? rows.map((r) => ({ ...r })) : { ...rows[0] };

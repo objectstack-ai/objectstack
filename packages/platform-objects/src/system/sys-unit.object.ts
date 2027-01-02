@@ -126,6 +126,21 @@ export const SysUnit = ObjectSchema.create({
   nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['code', 'label', 'dimension', 'ratio', 'retired'],
 
+  actions: [
+    // Standard units are a table in the spec, not rows here, so how many
+    // decimals they show is a list of its own, opened from this one (#47925).
+    // No `requiredPermissions`: every set that reads this object reads that one
+    // (`default-permission-sets.ts` in `@objectstack/plugin-security`).
+    {
+      name: 'open_standard_unit_decimals',
+      label: 'Standard Unit Decimals',
+      icon: 'ruler',
+      locations: ['list'],
+      type: 'url',
+      target: '/apps/setup/sys_standard_unit_setting',
+    },
+  ],
+
   fields: {
     id: Field.text({ label: 'ID', required: true, readonly: true, group: 'System' }),
 
