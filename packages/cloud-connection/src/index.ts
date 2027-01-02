@@ -176,3 +176,9 @@ export type { CloudBindingCredentialBeforeBoot, CloudBindingCredentialBeforeBoot
 export { SysCloudBindingCredential } from './sys-cloud-binding-credential.object.js';
 export { CloudConnectionSettingsPage, CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
 export { MARKETPLACE_BROWSE_UI_BUNDLE } from './marketplace-ui.js';
+
+// [#48217] What a host registers so an app's page can purge its sample data on a hosted environment.
+export { SAMPLE_DATA_CLEANUP_SERVICE } from './cloud-connection-sample-data.js';
+export type {
+    KeptSampleData, SampleDataCleanup, SampleDataCount, SampleDataPurge, SampleDataRequest,
+} from './cloud-connection-sample-data.js';
