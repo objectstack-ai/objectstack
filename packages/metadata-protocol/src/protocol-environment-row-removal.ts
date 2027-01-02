@@ -269,8 +269,8 @@ export async function closedEnvironmentRowRemedy(
  * row says where the environment's older package-less row is stored beside it
  * and the read naming no package serves that row from now on: that an older
  * customization shows again, and how to remove it. Asked AFTER the removal, of
- * the read itself, so a row no read serves (two packages ship the name) is
- * never said to show. Nor is a row that read declines and a hydrated registry
+ * the read itself, so a row that read does not serve is never said to
+ * show. Nor is a row that read declines and a hydrated registry
  * copy still shows (`datasource`, `position`). `shipped`: whether an artifact
  * of the item remains beneath; without one, that row is no customization.
  *
