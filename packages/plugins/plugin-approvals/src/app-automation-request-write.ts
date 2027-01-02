@@ -5,12 +5,9 @@
  *
  * A request is the approval engine's own row: who waits on it is read from the
  * approver index (`sys_approval_approver`) and from the step it was opened
- * with, and its decision resumes a flow. A field written beside them leaves
- * them apart: with a new name in `pending_approvers`, both that person and the
- * approver before them are refused the decision, and a `status` closes a
- * request whose flow keeps waiting. So no field is open to a
- * flow, a hook, an action body or a job that runs as the system
- * (`automationWriteOf`, `app-automation-hold.ts`).
+ * with, and its decision resumes a flow. The engine writes them together, so no
+ * field of the row is open to a flow, a hook, an action body or a job that runs
+ * as the system (`automationWriteOf`, `app-automation-hold.ts`).
  *
  * Who still writes: the approval service and every other platform writer, under
  * a system context of its own that names no app, and the engine where it clears

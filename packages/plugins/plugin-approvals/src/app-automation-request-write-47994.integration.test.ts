@@ -3,10 +3,8 @@
 /**
  * App automation does not write an approval request directly.
  *
- * A flow, a hook, an action body or a job that runs as the system could write
- * `sys_approval_request`: a new name in `pending_approvers` showed the request
- * to somebody whose decision was then refused, and `status: 'approved'` closed
- * a request whose flow kept waiting. Each such write is refused, and the
+ * An update of `sys_approval_request` by a flow, a hook, an action body or a
+ * job that runs as the system is refused, whatever field it writes, and the
  * refusal names the `approval_reassign` step. The step, the decision door and
  * the engine's own clearing of a reference to a deleted record write as before.
  *

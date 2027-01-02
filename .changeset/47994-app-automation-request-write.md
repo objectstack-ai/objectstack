@@ -8,7 +8,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: none
 Skills-docs: none — the automation skill already tells an author never to write `pending_approvers`
 
-**BREAKING** for an app whose flow, hook, action body or scheduled job runs as the system and updates a `sys_approval_request` row. The write used to land. With a new name in `pending_approvers`, neither that person nor the approver before them could decide the request. With `status: 'approved'`, the request closed while its flow kept waiting. Every such update, of any field, is now refused `403 PERMISSION_DENIED`, and nothing is written. The `message` names the step to use, and the `userMessage` tells the person who set it off, in their language, to open the request.
+**BREAKING** for an app whose flow, hook, action body or scheduled job runs as the system and updates a `sys_approval_request` row. An update of an approval request by app automation that runs as the system is refused, whatever field it writes: `403 PERMISSION_DENIED`, and nothing is written. The `message` names the step to use, and the `userMessage` tells the person who set it off, in their language, to open the request.
 
 **What an app does.** To hand a waiting approval to somebody else, use the `approval_reassign` step in a flow:
 
