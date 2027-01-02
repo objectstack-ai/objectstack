@@ -281,6 +281,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:ui-form-sharing-password-domains-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-modal-size-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-subforms-retired': ['views', 'viewItems', 'forms'],
+  '19:undeclared-code-after-regular-expression-refused': ['hooks', 'actions', 'objects'],
   '19:validation-condition-option-label-refused': ['objects', 'objectExtensions'],
   '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
   '19:validation-rule-nullable-reference-hop-refused': ['objects', 'objectExtensions'],

@@ -447,6 +447,7 @@ const ACTION_BODY = [
   'lowered-hook-and-action-bodies-capabilities-judged',
   'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
   'refusal-reasons-list-literal-judged',
+  'undeclared-code-after-regular-expression-refused',
 ];
 const ACTION_TYPE = [
   'action-locations-page-parts-retired',
@@ -814,6 +815,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'refusal-reasons-list-literal-judged',
       'system-work-names-the-organization-day',
       'timestamp-call-number-field-ordering-refused',
+      'undeclared-code-after-regular-expression-refused',
     ],
   },
   {

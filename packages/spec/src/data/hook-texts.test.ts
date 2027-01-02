@@ -249,3 +249,12 @@ describe('Hook.texts: `locale` marks a sentence that is only shown', () => {
     expect(said({ locale: true })).toContain("write `locale: 'caller'`");
   });
 });
+
+describe('a text key after a regular expression on its line (#48360)', () => {
+  it('is refused when `texts` does not declare it', () => {
+    const source = String.raw`const u = ctx.input.url.replace(/^https?:\/\//, ''); const s = await ctx.text('not_declared', { u });`;
+    expect(hookTextKeysAskedIn(source)).toEqual(['not_declared']);
+    const r = HookSchema.safeParse({ ...base, body: body(source), texts: { declared: { message: 'x' } } });
+    expect(r.error?.issues.map((i) => i.message)).toEqual([undeclaredHookTextKeyAtSave('not_declared', ['declared'])]);
+  });
+});

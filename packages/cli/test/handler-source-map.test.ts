@@ -85,7 +85,7 @@ const FILES: Record<string, string> = {
     '',
     'export function price(qty: number): number {',
     '  const rates = undefined as Rates;',
-    '  const 数量 = qty; return 数量 * rates!.rate;',
+    '  const 数量 = qty; return \'😀😀😀😀😀😀\'.length * 数量 * rates!.rate;',
     '}',
   ].join('\n'),
   'objectstack.config.ts': `import { defineStack } from '@objectstack/spec';
@@ -102,7 +102,7 @@ export default defineStack({
 });
 `,
 };
-const WRITTEN = 'src/logic/price.ts:6:31 (called from src/logic/stock.ts:6:32; src/logic/guard.ts:4:20)';
+const WRITTEN = 'src/logic/price.ts:6:55 (called from src/logic/stock.ts:6:32; src/logic/guard.ts:4:20)';
 
 let dir = '';
 let artifact = '';
@@ -154,7 +154,7 @@ describe('the place of a failure in a bundled handler', () => {
     const { code, printed } = await run(Locate, [log, '--artifact', artifact]);
     expect(printed.split('\n').map((line) => line.trim())).toEqual([
       expect.stringMatching(/^hook 'mpd_guard' line \d+, column \d+ \(called from /),
-      'src/logic/price.ts:6:31',
+      'src/logic/price.ts:6:55',
       'called from src/logic/stock.ts:6:32',
       'called from src/logic/guard.ts:4:20',
       '',
@@ -171,7 +171,7 @@ describe('the place of a failure in a bundled handler', () => {
       (file === 0 ? failure : read(file, options))) as never);
     try {
       const { code, printed } = await run(Locate, ['--artifact', artifact]);
-      expect(printed).toContain('  src/logic/price.ts:6:31\n');
+      expect(printed).toContain('  src/logic/price.ts:6:55\n');
       expect(code).toBe(0);
     } finally {
       spy.mockRestore();

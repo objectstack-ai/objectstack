@@ -19,6 +19,7 @@ import { linkSpec } from './helpers/define-stack-fixture.js';
 import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
 import '@objectstack/objectql/core';
 import '@objectstack/platform-objects/identity';
 import '@objectstack/platform-objects/plugin';
@@ -43,7 +44,7 @@ const TIMEOUT = 60_000;
 const FILES: Record<string, string> = {
   'src/logic/note.ts': [
     'const price = (rates: { rate: number } | undefined, qty: number): number => {',
-    '  return qty * rates!.rate;',
+    "  return '😀😀😀😀😀😀'.length * qty * rates!.rate;",
     '};',
     '',
     'export async function keep(ctx: any): Promise<void> {',
@@ -124,7 +125,7 @@ describe('os run', () => {
     const { code, report } = await run('hook', 'ro_keep', '--record', '{"qty":0}');
     expect(code).toBe(1);
     expect(report).toMatch(/✗ failed in/);
-    expect(report).toMatch(/at src\/logic\/note\.ts:2:\d+ \(hook 'ro_keep'\)/);
+    expect(report).toMatch(/at src\/logic\/note\.ts:2:40 \(hook 'ro_keep'\)/);
     expect(report).toMatch(/called from src\/logic\/note\.ts:7:\d+/);
   }, TIMEOUT);
 

@@ -111,16 +111,24 @@ const CODE_ASSIGNMENT = new RegExp(
  * `source` with every comment blanked and every string literal's contents
  * blanked, keeping each offset where it was — except a string that holds
  * nothing but a refusal code or a refusal reason, which are the literals the
- * reading looks for.
+ * reading looks for. What a regular expression holds is blanked too, so a `//`
+ * in one opens no comment and a quote in one opens no string.
  *
- * So a `throw`, a `code:` or a bracket written inside a comment or inside a
- * longer string is never read as code.
+ * So a `throw`, a `code:` or a bracket written inside a comment, a regular
+ * expression or a longer string is never read as code.
  */
 function maskedSource(source: string): string {
   const out = source.split('');
   const blank = (from: number, to: number) => {
     for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
   };
+  // Whether a `/` at this place divides what stands before it.
+  let afterValue = false;
+  // For each open `(`: whether a statement head opened it, `if (`, whose `)` ends no value.
+  const heads: boolean[] = [];
+  let headNext = false;
+  // After the `.` of a member access, where a keyword is a name: `a.in / 2`.
+  let member = false;
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
     if (ch === '"' || ch === "'" || ch === '`') {
@@ -128,6 +136,8 @@ function maskedSource(source: string): string {
       const inner = source.slice(i + 1, close);
       if (!HOOK_REFUSAL_CODE_PATTERN.test(inner) && !HOOK_REFUSAL_REASON_PATTERN.test(inner)) blank(i + 1, close);
       i = close;
+      afterValue = true;
+      member = false;
     } else if (ch === '/' && source[i + 1] === '/') {
       const nl = source.indexOf('\n', i);
       const end = nl === -1 ? source.length : nl;
@@ -138,9 +148,58 @@ function maskedSource(source: string): string {
       const end = close === -1 ? source.length : close + 2;
       blank(i, end);
       i = end - 1;
+    } else if (ch === '/') {
+      const close: number = afterValue ? -1 : closeOfRegExp(source, i);
+      if (close !== -1) {
+        blank(i + 1, close);
+        i = close;
+      }
+      afterValue = close !== -1;
+    } else if (WORD_CHAR.test(ch)) {
+      let end = i + 1;
+      while (WORD_CHAR.test(source[end] ?? '')) end++;
+      const word = source.slice(i, end);
+      afterValue = member || !BEFORE_OPERAND.has(word);
+      headNext = !member && STATEMENT_HEADS.has(word);
+      member = false;
+      i = end - 1;
+    } else if (!/\s/.test(ch)) {
+      if (ch === '(') heads.push(headNext);
+      // `i++ / 2` divides; a `}` closes a block far more often than a value that is divided.
+      afterValue = ch === ')' ? heads.pop() !== true
+        : ch === ']' || ((ch === '+' || ch === '-') && source[i - 1] === ch);
+      headNext = false;
+      member = ch === '.' && source[i - 1] !== '.';
     }
   }
   return out.join('');
+}
+
+/** A character of a name or a number; every letter outside ASCII counts. */
+const WORD_CHAR = /[\w$]|[^\x00-\x7f\s]/;
+
+/** The words an operand follows, so a `/` after one opens a regular expression. */
+const BEFORE_OPERAND = new Set([
+  'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of', 'return', 'throw', 'typeof', 'void', 'yield',
+]);
+
+/** The words whose parentheses end no value: `if (x) /a/.test(y)`. */
+const STATEMENT_HEADS = new Set(['for', 'if', 'while', 'with']);
+
+/** The index of the `/` that closes the regular expression opened at `open`, or -1 when its line ends first. */
+function closeOfRegExp(source: string, open: number): number {
+  let inClass = false;
+  for (let i = open + 1; i < source.length; i++) {
+    const ch = source[i];
+    if (/[\n\r\u2028\u2029]/.test(ch)) return -1;
+    if (ch === '\\') {
+      if (/[\n\r\u2028\u2029]/.test(source[i + 1] ?? '\n')) return -1;
+      i++;
+    } else if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) return i;
+  }
+  return -1;
 }
 
 /**

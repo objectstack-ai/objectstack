@@ -83,7 +83,8 @@ describe.each(KINDS)('the log line of a failed %s body names the place', (kind) 
     ['a capability the body does not hold', "const a = 1;\nreturn ctx.crypto.randomUUID();", 'line 2, column 29'],
     ['a body that does not compile', 'const a = 1;\nconst b = = 2;', 'line 2, column 11'],
     ['a body that ends too early', 'const a = 1;\nif (a) {', 'line 2, column 9'],
-    ['lines that end with CR LF, and text outside ASCII before the place', "const a = 1;\r\nconst b = '😀中'; prise;", 'line 2, column 17'],
+    ['lines that end with CR LF, and text outside ASCII before the place', "const a = 1;\r\nconst b = '😀中'; prise;", 'line 2, column 18'],
+    ['a body that ends too early after text outside the basic plane', "const a = 1;\nif ('😀') {", 'line 2, column 12'],
   ])('%s', async (_, source, at) => {
     const { line } = await failure(kind, source);
     expect(line.at).toBe(`${kind} 'b' ${at}`);

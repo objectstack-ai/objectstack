@@ -35,11 +35,8 @@ export function sourcePlaces(source: string, places: ReadonlyArray<{ line: numbe
   for (const folder of folders) {
     try {
       const map = new SourceMap(JSON.parse(readFileSync(join(folder, file), 'utf8')));
-      const lines = source.split('\n');
       return places.flatMap(({ line, column }) => {
-        // The engine counts characters, a source map UTF-16 units.
-        const offset = [...(lines[line - 1] ?? '')].slice(0, column - 1).join('').length;
-        const entry = map.findEntry(line - 1, offset);
+        const entry = map.findEntry(line - 1, column - 1);
         // An entry of an earlier line is the bundler's own text after it.
         return 'originalSource' in entry && entry.originalSource && entry.generatedLine === line - 1
           ? [`${entry.originalSource}:${entry.originalLine + 1}:${entry.originalColumn + 1}`]
