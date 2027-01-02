@@ -8,7 +8,9 @@
  *  1. Save writes the item's draft and then publishes that one item
  *     (`POST /meta/:type/:name/publish`), pinned to the published version the
  *     page loaded; the draft-version pin and the conflict dialog stay; there
- *     is no auto-save and no second Publish step.
+ *     is no auto-save and no second Publish step. What went live since the
+ *     load is saved with the edit, and only what both changed is asked about
+ *     (ADR-0171 D5).
  *  2. A create publishes after its first-write save.
  *  3. An AI-written draft (`draftChanges[].by` copilot or mcp) is the version
  *     on screen, with the designers' notice; Save makes it live; its discard
@@ -68,6 +70,10 @@ const server = {
   writes: [] as Array<{ method: string; key: string; search: string; ifMatch: string | null; ifNoneMatch: string | null; status: number }>,
   /** The publish door's next refusal, sent once. */
   refusePublish: null as null | { status: number; body: unknown },
+  /** Runs once, when a draft has been written: what goes live before that draft's publish. */
+  whileSaving: null as null | (() => void),
+  /** The next layered read fails. */
+  unread: false,
   /** The authoring check's findings, by the write door whose 200 carries them. */
   advise: { save: [] as unknown[], publish: [] as unknown[] },
   seq: 0,
@@ -99,6 +105,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const log = (status: number) =>
     server.writes.push({ method, key, search: url.search, ifMatch, ifNoneMatch, status });
   if (seg.length === 3 && seg[2] === 'layers') {
+    if (server.unread) {
+      server.unread = false;
+      return json(503, { error: { code: 'UNAVAILABLE', message: 'offline' } });
+    }
     const row = server.active.get(key);
     return row
       ? json(200, {
@@ -151,6 +161,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     const version = `draft:v${server.seq}`;
     server.drafts.set(key, { body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>, version });
     log(200);
+    const between = server.whileSaving;
+    server.whileSaving = null;
+    between?.();
     return json(200, { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${key}`, ...advised(server.advise.save) });
   }
   if (method === 'DELETE') {
@@ -233,6 +246,8 @@ beforeEach(() => {
   server.drafts.clear();
   server.writes = [];
   server.refusePublish = null;
+  server.whileSaving = null;
+  server.unread = false;
   server.advise = { save: [], publish: [] };
   server.seq = 0;
   for (const fn of Object.values(toasts)) fn.mockClear();
@@ -335,11 +350,56 @@ describe('Save takes effect at once (objectstack#36902 item 1)', () => {
     expect(screen.queryByTitle(/Auto-save/)).toBeNull();
   });
 
-  it('the published row moved since the load: the conflict dialog asks, and "keep editing" leaves nothing live or pending', async () => {
+  /** Another editor, or an `os push`, publishes the document the page loaded with `change`. */
+  const publishTheirs = (change: Record<string, unknown>) =>
+    void server.active.set('doc/guide', { body: { name: 'guide', label: 'Guide', content: '# Live', group: 'reference', ...change }, version: 'pub:theirs' });
+
+  it('another place of the published row changed since the load: both are live, a line says what came in, and the page goes on from both', async () => {
     await openGuide();
     await editSource();
-    // Another editor publishes in between.
-    server.active.set('doc/guide', { body: { name: 'guide', label: 'Guide', content: '# Theirs' }, version: 'pub:theirs' });
+    publishTheirs({ label: 'Guide (AI)' });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(publishWrites()).toHaveLength(1), { timeout: 8000 });
+    expect(publishWrites()[0]).toMatchObject({ ifMatch: 'pub:theirs', status: 200 });
+    expect(server.active.get('doc/guide')?.body).toMatchObject({ label: 'Guide (AI)', content: '# Live, edited' });
+    expect(server.drafts.has('doc/guide')).toBe(false);
+    await waitFor(() => expect(toasts.info.mock.calls).toEqual([['Saved together with changes made elsewhere', { description: 'Label' }]]));
+    expect(toasts.success.mock.calls.map(([text]) => text)).toEqual([tFormat('engine.studio.save.done', 'en-US', { items: 'Guide (AI)' })]);
+    await waitFor(() => expect(document.getElementById('mdf-label')).toHaveValue('Guide (AI)'));
+
+    await editSource('# two');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(publishWrites()).toHaveLength(2), { timeout: 8000 });
+    expect(server.active.get('doc/guide')?.body).toMatchObject({ label: 'Guide (AI)', content: '# two' });
+    expect(toasts.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same place changed: asked before anything is written, and "keep editing" leaves the edit on the page, unsaved', async () => {
+    await openGuide();
+    await editSource();
+    publishTheirs({ content: '# Theirs' });
+    fireEvent.click(saveButton());
+    const dialog = await screen.findByTestId('live-clash-dialog', {}, { timeout: 8000 });
+    expect(dialog).toHaveTextContent('Yours: # Live, edited');
+    expect(dialog).toHaveTextContent('Theirs: # Theirs');
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    await waitFor(() => expect(screen.getByTestId('resource-edit-error')).toHaveTextContent(/^Not saved:/));
+    expect(server.writes).toEqual([]);
+    expect(server.active.get('doc/guide')?.body).toMatchObject({ content: '# Theirs' });
+    expect(await source()).toHaveValue('# Live, edited');
+
+    fireEvent.click(saveButton());
+    fireEvent.click(await screen.findByTestId('live-clash-ours', {}, { timeout: 8000 }));
+    await waitFor(() => expect(server.active.get('doc/guide')?.body).toMatchObject({ content: '# Live, edited' }), { timeout: 8000 });
+  });
+
+  it('the published row moves while the draft is being written, and cannot be read again: the conflict dialog asks, and "keep editing" leaves nothing live or pending', async () => {
+    await openGuide();
+    await editSource();
+    server.whileSaving = () => {
+      publishTheirs({ content: '# Theirs' });
+      server.unread = true;
+    };
     fireEvent.click(saveButton());
     expect(await screen.findByTestId('draft-conflict-dialog', {}, { timeout: 8000 })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('draft-conflict-cancel'));

@@ -225,10 +225,10 @@ Field permissions are a map on the permission set keyed by `<object>.<field>`, e
 ```yaml
 # sales_rep.permission.yml (continued)
 fields:
-  user.salary:
+  employee.salary:
     readable: false
     editable: false
-  user.ssn:
+  employee.ssn:
     readable: false
     editable: false
 ```
@@ -236,19 +236,19 @@ fields:
 ```yaml
 # hr_manager.permission.yml
 fields:
-  user.salary:
+  employee.salary:
     readable: true
     editable: true
 ```
 
 **Behavior:**
 ```typescript
-// Sales rep reads a user — salary/ssn stripped (readable: false)
-const u = await dataEngine.findOne('user', { where: { id: '123' } });
+// Sales rep reads an employee — salary/ssn stripped (readable: false)
+const u = await dataEngine.findOne('employee', { where: { id: '123' } });
 // { id: '123', name: 'John Doe', email: 'john@example.com' }
 
-// HR manager (different permission set) reads the same user — salary visible
-const u2 = await dataEngine.findOne('user', { where: { id: '123' } });
+// HR manager (different permission set) reads the same employee — salary visible
+const u2 = await dataEngine.findOne('employee', { where: { id: '123' } });
 // { id: '123', name: 'John Doe', email: '…', salary: 120000 }
 ```
 

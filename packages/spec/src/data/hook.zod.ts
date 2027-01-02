@@ -2030,7 +2030,7 @@ export const HookContextSchema = lazySchema(() => z.object({
    * Usage in hooks — this example COMPILES, and is pinned as a compile probe
    * by `contracts/scoped-context.test.ts` so that it keeps doing so:
    *
-   *   const owner = await ctx.api?.object('user').findOne({
+   *   const owner = await ctx.api?.object('sys_user').findOne({
    *     where: { id: ctx.input.owner_id },
    *   });
    *

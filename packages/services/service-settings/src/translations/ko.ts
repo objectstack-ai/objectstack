@@ -96,7 +96,7 @@ export const ko: PlatformTranslationData = {
       keys: {
         workspace_name: {
           label: '제품 이름',
-          help: '콘솔, 로그인 페이지, 브라우저 제목에 표시되는 제품 이름이며 로그인 이메일, 인증 앱, MCP 로그인에도 쓰입니다. 비워 두면 이 배포를 설정할 때 지정한 이름을 사용합니다. 조직 자체의 이름이 아니며, 그 이름은 조직 레코드의 "이름"입니다.',
+          help: '콘솔, 로그인 페이지, 브라우저 제목에 표시되는 제품 이름이며 로그인 이메일, 인증 앱, MCP 로그인에도 쓰입니다. 비워 두면 이 배포를 설정할 때 지정한 이름을 사용합니다. 조직 자체의 이름이 아니며, 그 이름은 회사 설정 → 회사 정보 맨 위에서 바꿉니다.',
         },
         accent_color: { label: '브라우저 및 로그인 색상', help: '브라우저 탭 표시줄과 설치된 앱의 색상이며, 로그인·가입·비밀번호 페이지의 기본 색상입니다. 각 앱은 자체 색상을 유지합니다.' },
         logo_url: { label: '로고 URL', help: '로그인 페이지, 로딩 화면, 홈 헤더에 표시됩니다. 예: https://…/logo.svg' },
@@ -111,7 +111,7 @@ export const ko: PlatformTranslationData = {
         contact: { title: '연락처' },
       },
       keys: {
-        legal_name: { label: '법적 상호', help: '계약서와 청구서에 기재되는 조직의 등록 법적 상호입니다.' },
+        legal_name: { label: '법적 상호', help: '계약서와 청구서에 쓰는 조직의 등록 법적 상호입니다. 저장하기 전에는 조직 이름과 같습니다.' },
         registration_number: { label: '등록 번호', help: '회사 등록/설립 번호(예: EIN)입니다.' },
         tax_id: { label: '세금 ID / VAT', help: '청구서에 표시됩니다(예: VAT, GST, ABN).' },
         address_line1: { label: '주소 1' },

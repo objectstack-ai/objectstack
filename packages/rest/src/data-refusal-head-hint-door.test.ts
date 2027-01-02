@@ -139,7 +139,7 @@ describe('[#32279] long data-door refusals answer a head and a hint — sqlite',
       name: 'joins',
       body: { joins: [{ object: 'x' }] },
       field: 'query.joins', code: 'invalid_type', names: '`query.joins`',
-      prescription: 'Related records are read through `expand`', hintLength: 763,
+      prescription: 'Related records are read through `expand`', hintLength: 767,
     },
     {
       name: 'cursor',

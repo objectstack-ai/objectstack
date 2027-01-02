@@ -20,8 +20,6 @@
 // scripts/check-generated-ledger.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -38,6 +36,7 @@ import {
 // derives its sample carrier: flipping one of those to `live` would demand an
 // ADR-0054 proof and give the run a second cause.
 import { BOUND_PROOF_PATHS } from './proof-registry.mts';
+import { spawnScript } from '../lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SPEC = path.resolve(HERE, '../..');
@@ -58,10 +57,7 @@ const GATE_BUDGET_MS = 60_000;
 const ROTTED = 'packages/plugins/driver-sql/src/sql-driver.ts';
 
 function runGate(ledgerRoot?: string, extraArgs: readonly string[] = []): { status: number | null; output: string } {
-  const require = createRequire(import.meta.url);
-  const tsx = require.resolve('tsx/cli');
-  const argv = [tsx, GATE, ...(ledgerRoot ? [`--ledger-root=${ledgerRoot}`] : []), ...extraArgs];
-  const r = spawnSync(process.execPath, argv, { cwd: SPEC, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  const r = spawnScript(GATE, [...(ledgerRoot ? [`--ledger-root=${ledgerRoot}`] : []), ...extraArgs], { cwd: SPEC });
   if (r.error) throw r.error;
   return { status: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
@@ -1746,7 +1742,7 @@ describe('check:liveness — a `live` row may not opt into `authorWarn` (#21127)
 // same gate defaults to `hookTimeout` (10 s), so a 5 to 9 s run had 1 to 5 s of
 // margin and a loaded CI shard spent it — the `beforeAll` of the #19062 block
 // timed out and its cases were skipped behind it. This reads THIS file's own
-// source for every lifecycle hook whose callback reaches `spawnSync`, directly
+// source for every lifecycle hook whose callback reaches `spawnScript`, directly
 // or through another function here, and holds each to `GATE_BUDGET_MS` as its
 // timeout argument. Parsed rather than matched as text, so a hook is judged by
 // its call, never by what a comment or this block's own prose happens to spell.
@@ -1768,7 +1764,7 @@ describe('check:liveness — a hook that spawns the gate carries the case budget
     return hit;
   };
 
-  // Every function in this file that reaches `spawnSync`, to a fixpoint.
+  // Every function in this file that reaches `spawnScript`, to a fixpoint.
   const bodies = new Map<string, ts.Node>();
   const collect = (n: ts.Node): void => {
     if (ts.isFunctionDeclaration(n) && n.name && n.body) bodies.set(n.name.text, n.body);
@@ -1779,7 +1775,7 @@ describe('check:liveness — a hook that spawns the gate carries the case budget
     ts.forEachChild(n, collect);
   };
   collect(sf);
-  const spawners = new Set(['spawnSync']);
+  const spawners = new Set(['spawnScript']);
   for (let grew = true; grew;) {
     grew = false;
     for (const [name, body] of bodies) {
@@ -1808,7 +1804,7 @@ describe('check:liveness — a hook that spawns the gate carries the case budget
   // The scan must be capable of finding something: a refactor that renames
   // `runGate` or the hooks would otherwise leave the next case green over nothing.
   it('sees the gate runner and this file\'s hooks', () => {
-    expect(spawners.has('runGate'), 'the scan no longer recognises runGate as reaching spawnSync').toBe(true);
+    expect(spawners.has('runGate'), 'the scan no longer recognises runGate as reaching spawnScript').toBe(true);
     expect(hooks.length, 'the scan found no lifecycle hook in this file').toBeGreaterThan(0);
   });
 

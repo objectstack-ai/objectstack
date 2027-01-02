@@ -375,54 +375,6 @@ const CASE_SETS = [
 // its measured entry here. #5701 is the other way that happens — a new
 // CASE-SET, rather than a new driver, arriving ahead of the work — and it is
 // what the five FILTER_TEXT_CASES rows are.
-//
-// ## What driver-mongodb's cells mean since #5517 — read this before trusting them
-//
-// This gate judges coverage by IMPORT: does some file under the package's `src/`
-// name the marker export. That is deliberate (see "What 'covered' means"), and it
-// is why no entry below changed when #5517 made the mongodb suites that need a
-// real mongod OPT-IN (`OS_TEST_MONGODB_MEMORY_SERVER_ENABLED=1`, gate in
-// `packages/drivers/driver-mongodb/src/test-mongod.ts`): the files still exist
-// and still import the markers, so CONSUMED still passes — honestly, but about
-// less than it did. Recorded here rather than as a ledger entry because an entry
-// for a covered cell fails RECONCILED; this is the only place the fact fits.
-//
-// Measured on the day of that change, per marker, for driver-mongodb:
-//
-//   FILTER_LOGIC_CASES         still runs by default — `mongodb-filter-logic-
-//                              translation.test.ts` drives the whole case-set
-//                              server-free over the documents `translateFilter`
-//                              emits. The real-mongod twin
-//                              (`mongodb-filter-logic-conformance.test.ts`) is
-//                              opt-in.
-//   PAGINATION_CASES,          opt-in only. `mongodb-pagination-conformance.test.ts`
-//   PAGINATION_UNORDERED_CASES keeps a server-free half, but it asserts the SORT
-//                              SPEC, not the partition property the case-sets
-//                              define.
-//   TEMPORAL_CASES,            opt-in only — `mongodb-temporal-conformance.test.ts`
-//   TEMPORAL_TIME_CASES        has no server-free half.
-//
-// Two markers joined that column after the day it was measured, and both joined
-// it SERVER-FREE, which is the shape this note asks for rather than a way around
-// it — the driver's answer to each is a pure translation, so a suite that
-// evaluates the emitted document tests the driver and not MongoDB:
-//
-//   AGGREGATION_CASES          [#6850/#6814] `mongodb-aggregation-translation.
-//                              test.ts` runs the case-set by default. The
-//                              real-mongod half is absent, recorded on #6814.
-//   FILTER_TEXT_CASES          [#6682] `mongodb-filter-text-conformance.test.ts`
-//                              runs the case-set by default, rejection rows
-//                              included. The real-mongod half is absent,
-//                              recorded on #6682.
-//
-// Why: on a cold binary cache two vitest workers downloaded the same ~123 MB
-// archive and the loser's `rename` blew up an all-green run as an unhandled
-// rejection, ejecting unrelated PRs from the merge queue. The maintainer retired
-// the download rather than fund single-flight/prewarm for a family whose
-// investment was frozen at the time (#5499, 2026-08-05). ⚠️ That freeze was
-// dissolved on 2026-08-11 and the download was NOT restored: what these cells
-// wait on now is someone funding the provisioning, not an unfreeze. Until then,
-// this note is the honest state of the mongo column.
 
 // ## FILTER_TEXT_CASES: the five DEBT rows #5701 opened, and how each cleared
 //
@@ -592,6 +544,9 @@ const CASE_SETS = [
 
 // ## UNIQUE_NULL_DISTINCT: a twelfth column that arrived with SIX rows (#29377)
 //
+// Five since `driver-mongodb` was deleted (#47615). The history in this file
+// still names that driver; the matrix no longer has a row or a cell for it.
+//
 // The FILTER_TEXT shape again, on purpose: the case-set is the CONTRACT half,
 // landed ahead of every driver's suite, because the card that asked for it
 // (#29377, filed from #29278's contract review) puts each driver's adoption in
@@ -621,14 +576,6 @@ const LEDGER = [
     marker: 'UNIQUE_NULL_DISTINCT_CASES',
     kind: 'DEBT',
     why: `${UNIQUE_NULL_DISTINCT_DEBT_WHY}. Measured: 10 of 10 cases agree.`,
-    issue: '#29377',
-  },
-  {
-    driver: 'driver-mongodb',
-    marker: 'UNIQUE_NULL_DISTINCT_CASES',
-    kind: 'DEBT',
-    why: `${UNIQUE_NULL_DISTINCT_DEBT_WHY}. Six cases agree on a real mongod (PR #29339); `
-      + 'its suite needs a server-free half, as its other conformance suites have (#5517).',
     issue: '#29377',
   },
   {
@@ -1347,7 +1294,7 @@ function consumes(driverDir, marker) {
  * goes stale SILENTLY (one fewer scored package, still green).
  *
  * A package with no such testkit is single-backend — `driver-memory`,
- * `driver-mongodb`, `driver-sqlite-wasm` and `driver-turso` all are — and has no
+ * `driver-sqlite-wasm` and `driver-turso` all are — and has no
  * dialect axis to score. That is reported as a count rather than skipped in
  * silence.
  *

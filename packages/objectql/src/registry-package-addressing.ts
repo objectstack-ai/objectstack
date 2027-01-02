@@ -42,7 +42,7 @@
 import { ITEM_KEY_DISCRIMINATORS, readDiscriminatorValue as discriminatorValue, isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
 import { customizationBasePackageId, isOrganizationCustomizationPackage } from '@objectstack/spec/kernel';
 import type { InstalledPackage } from '@objectstack/spec/kernel';
-import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
+import { PackageScopedNameRefusedError, packageScopedRefusalMessage, packagelessRowOwner } from '@objectstack/core';
 import type { PackageScopedResolvableType } from '@objectstack/core';
 import { isPackageScopedReadType } from './package-scoped-read.js';
 import type { PackageScopedRefusal } from './package-scoped-resolver.js';
@@ -129,6 +129,8 @@ export class PackageAddressingFacet {
    *  - a package-less row when two or more packages hold the name →
    *    `undefined`: a customization of a name it cannot say whose, so it binds
    *    to no package and is no environment item either (never a guess);
+   *    these three are {@link packagelessRowOwner} (#46475), the rule the
+   *    metadata save door takes too;
    *  - a package that holds the name in its composite slot → that package
    *    (an ADR-0005 overlay of its item);
    *  - a customization pair's row, when some holder of the name is a package
@@ -159,8 +161,7 @@ export class PackageAddressingFacet {
     const composite = holders ?? new Set(this.compositeHoldersOf(collection, name));
     if (typeof stamped !== 'string' || stamped === '' || stamped === 'sys_metadata') {
       const customized = type === 'action' ? actionHoldersOnOwnerKeyOf(item, name, collection, composite) : [...composite];
-      if (customized.length === 0) return null;
-      return customized.length === 1 ? customized[0] : undefined;
+      return packagelessRowOwner(customized);
     }
     if (composite.has(stamped)) return stamped;
     const paired = this.pairRowBinding(type, stamped, item, name, collection, composite);

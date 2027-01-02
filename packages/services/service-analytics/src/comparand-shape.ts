@@ -40,12 +40,12 @@ import {
  * What stays IN the fence was measured across every face before being kept, not
  * assumed:
  *
- * | comparand | `driver-sql` | `driver-memory` | analytics (both doors) |
- * |---|---|---|---|
- * | `{$contains: 5}` | `%5%` | `%5%` | `%5%` |
- * | `{$contains: null}` | `%null%` | no match | `%null%` (#5526 pinned) |
- * | `{$contains: {}}` | matched a row reading `[object Object]` | same | same |
- * | `{$contains: ['al','be']}` | `%al,be%` | — | `%al,be%` (read scope) / `%al%` (`where` door) |
+ * | comparand | `driver-sql` | analytics (both doors) |
+ * |---|---|---|
+ * | `{$contains: 5}` | `%5%` | `%5%` |
+ * | `{$contains: null}` | `%null%` | `%null%` (#5526 pinned) |
+ * | `{$contains: {}}` | matched a row reading `[object Object]` | same |
+ * | `{$contains: ['al','be']}` | `%al,be%` | `%al,be%` (read scope) / `%al%` (`where` door) |
  *
  * The primitives agree, so refusing them would BREAK agreement — #5526 kept
  * `{$contains: 5}` deliberately for exactly that reason. The last row is the

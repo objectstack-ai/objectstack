@@ -212,6 +212,11 @@ for (const cell of CELLS) {
  * The real kernel, trigger and flow engine. Two ways to overlap: the later
  * update waits in its own `beforeUpdate` hook while the earlier one is stored
  * (every database), or both wait for a third transaction that holds the row.
+ *
+ * [#47876] The same for the two other ways to update, {@link WAYS}. `updateEach`
+ * runs in one transaction, which on SQLite holds the only connection, and a list
+ * of two reads its rows under the lock before any hook: there no other write gets
+ * in between. So its own hook makes the change, in that transaction.
  */
 const ORDER = 'os47837_order';
 const LINE = 'os47837_line';
@@ -260,9 +265,18 @@ function gate() {
   return { at, open, pass: async () => { arrived(); await opened; } };
 }
 
-for (const cell of CELLS) {
+/** How an update of `o1` is sent. `o2` was submitted long ago. */
+const WAYS: ReadonlyArray<{ name: string; send: (ql: ObjectQL, data: Record<string, unknown>) => Promise<unknown>; each?: true; rows?: 2 }> = [
+  { name: 'by id', send: (ql, data) => ql.update(ORDER, { id: 'o1', ...data }, { context: SYS } as never) },
+  { name: 'by condition, one row', send: (ql, data) => ql.update(ORDER, data, { where: { id: { $in: ['o1'] } }, multi: true, context: SYS } as never) },
+  { name: 'by condition, two rows', rows: 2, send: (ql, data) => ql.update(ORDER, data, { where: { id: { $in: ['o1', 'o2'] } }, multi: true, context: SYS } as never) },
+  { name: 'updateEach, one entry', each: true, send: (ql, data) => ql.updateEach(ORDER, [{ where: { id: 'o1' }, data }], { context: SYS } as never) },
+  { name: 'updateEach, two entries', each: true, rows: 2, send: (ql, data) => ql.updateEach(ORDER, ['o1', 'o2'].map((id) => ({ where: { id }, data })), { context: SYS } as never) },
+];
+
+for (const cell of CELLS) for (const way of WAYS) {
   const config = cell.config();
-  describe(`[#47837] a change starts its flow once — ${cell.label}`, { timeout: 60_000 }, () => {
+  describe(`[#47837][#47876] a change starts its flow once — ${cell.label}, ${way.name}`, { timeout: 60_000 }, () => {
     if (!config) {
       it.skip(`set ${cell.env} to run this cell`, () => {});
       return;
@@ -276,7 +290,7 @@ for (const cell of CELLS) {
     /** Per `afterUpdate` of the order: the statuses as an app's hook and as the platform's own readers see them. */
     const seen: string[][] = [];
 
-    const order = (data: Record<string, unknown>) => ql.update(ORDER, { id: 'o1', ...data }, { context: SYS } as never);
+    const order = (data: Record<string, unknown>) => way.send(ql, data);
     const submit = () => order({ status: 'submitted' });
     const OTHERS: Array<[string, () => Promise<unknown>]> = [
       ['a line is added and the sum is written', () => ql.insert(LINE, { id: 'l1', parent: 'o1', amount: 5 }, { context: SYS } as never)],
@@ -301,6 +315,7 @@ for (const cell of CELLS) {
       await ql.syncSchemas();
       ql.registerHook('beforeUpdate', async () => { await held.getStore()?.pass(); }, { object: ORDER, packageId: PACKAGE });
       ql.registerHook('afterUpdate', async (ctx: HookContext) => {
+        if (String(ctx.input.id) !== 'o1') return;
         const row = storedHookRow(ctx);
         seen.push([ctx.previous, ctx.result, row.previous, row.result].map((r) => String((r as { status?: unknown }).status)));
       }, { object: ORDER, packageId: PACKAGE });
@@ -309,6 +324,7 @@ for (const cell of CELLS) {
     beforeEach(async () => {
       for (const table of TABLES) await knex(table).del();
       await knex(ORDER).insert({ id: 'o1', name: 'First', status: 'draft' });
+      if (way.rows === 2) await knex(ORDER).insert({ id: 'o2', name: 'Second', status: 'submitted' });
       seen.length = 0;
     });
     afterAll(async () => {
@@ -323,13 +339,21 @@ for (const cell of CELLS) {
       expect(await runs()).toBe(1);
     });
 
-    it.each(OTHERS)('the later one waits in its hook: %s', async (_label, other) => {
+    // See the note at the top on `updateEach`.
+    it.skipIf(way.each && (!cell.env || way.rows === 2)).each(OTHERS)('the later one waits in its hook: %s', async (_label, other) => {
       const g = gate();
       const late = held.run(g, other);
       await g.at;
       try { await submit(); } finally { g.open(); }
       await late;
       expect(seen).toEqual([['draft', 'submitted', 'draft', 'submitted'], ['submitted', 'submitted', 'submitted', 'submitted']]);
+      expect(await runs()).toBe(1);
+    });
+
+    it.runIf(way.each).each(OTHERS.slice(1))('its own hook makes the change first: %s', async (_label, other) => {
+      await held.run({ ...gate(), pass: () => held.exit(() => ql.update(ORDER, { id: 'o1', status: 'submitted' }, { context: SYS } as never)) as never }, other);
+      expect(seen[0]).toEqual(['draft', 'submitted', 'draft', 'submitted']);
+      expect(seen[seen.length - 1]).toEqual(['submitted', 'submitted', 'submitted', 'submitted']);
       expect(await runs()).toBe(1);
     });
 

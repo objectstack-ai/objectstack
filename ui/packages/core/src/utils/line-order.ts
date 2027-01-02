@@ -39,7 +39,7 @@ export function documentLineOrder(
   declared?: readonly LineOrderEntry[],
 ): LineOrderEntry[] {
   const sorts = (field: string) => sortsBy(childDef, field);
-  const inherited = (declared ?? []).filter(({ field }) => field === 'id' || sorts(field));
+  const inherited = askable(childDef, declared);
   if (inherited.length > 0) return inherited;
   const position = deriveInlineGridSortField(childDef);
   if (position && sorts(position)) return byField(position);
@@ -61,6 +61,10 @@ function sortsBy(childDef: { fields?: unknown } | null | undefined, field: strin
   const def = (fields as Record<string, { sortable?: unknown } | null | undefined>)[field];
   return !isUnmaterializedFieldType(def) && def?.sortable !== false;
 }
+
+/** The entries of `declared` the server orders `childDef`'s records by, in a list of its own. */
+const askable = (childDef: { fields?: unknown } | null | undefined, declared: readonly LineOrderEntry[] | undefined): LineOrderEntry[] =>
+  (declared ?? []).filter(({ field }) => field === 'id' || sortsBy(childDef, field));
 
 const byField = (field: string): LineOrderEntry[] => [{ field, order: 'asc' }, { field: 'id', order: 'asc' }];
 
@@ -108,6 +112,23 @@ export function defaultListViewSort(object: ObjectWithListViews | null | undefin
   if (!map) return undefined;
   const entries = Object.entries(map).map(([field, order]) => ({ field, order }));
   return entries.length > 0 ? entries : undefined;
+}
+
+/**
+ * objectstack#48156 — the order a picker lists an object's records in when
+ * nothing else says one: the sort of the object's default list view
+ * ({@link defaultListViewSort}), as a derived related list has it, less the
+ * fields the server does not sort by. `listed` is the object as the registry
+ * lists it, where the caller has it beside `objectDef`, as in
+ * {@link relatedLineOrder}. `undefined`, never `[]`, where that leaves nothing:
+ * the query then names no order.
+ */
+export function defaultListOrder(
+  objectDef: ObjectWithListViews | null | undefined,
+  listed: ObjectWithListViews | null | undefined = objectDef,
+): LineOrderEntry[] | undefined {
+  const order = askable(objectDef, defaultListViewSort(listed));
+  return order.length > 0 ? order : undefined;
 }
 
 /**

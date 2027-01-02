@@ -48,7 +48,7 @@
  *     `runtime/artifact-reference.ts`, `cli/utils/console.ts`,
  *     `cli/utils/artifact-boot-migration.ts`,
  *     `service-datasource/sqlite-driver-fallback.ts`,
- *     `driver-mongodb/src/test-mongod.ts`, `cli/commands/serve.ts`,
+ *     `cli/commands/serve.ts`,
  *     `core/src/logger.ts`. These are caller-supplied PLAIN FUNCTIONS in a bag,
  *     never a method lifted off a receiver-sensitive class.
  *

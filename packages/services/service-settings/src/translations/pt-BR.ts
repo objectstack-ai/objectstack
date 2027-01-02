@@ -107,7 +107,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         workspace_name: {
           label: 'Nome do produto',
-          help: 'O nome do produto no console, na página de login e no título do navegador, além dos e-mails de login, do aplicativo autenticador e do login MCP. Deixe em branco para usar o nome com que esta implantação foi configurada. Este não é o nome da própria organização, que é o Nome no registro da Organização.',
+          help: 'O nome do produto no console, na página de login e no título do navegador, além dos e-mails de login, do aplicativo autenticador e do login MCP. Deixe em branco para usar o nome com que esta implantação foi configurada. Este não é o nome da própria organização, que é alterado no topo de Configurações da empresa → Informações da empresa.',
         },
         accent_color: {
           label: 'Cor do navegador e do login',
@@ -130,7 +130,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         legal_name: {
           label: 'Razão social',
-          help: 'Nome jurídico registrado da organização, como aparece em contratos e faturas.',
+          help: 'Nome jurídico registrado da organização, para contratos e faturas. Enquanto você não salvar um, é igual ao nome da organização.',
         },
         registration_number: {
           label: 'Número de registro',

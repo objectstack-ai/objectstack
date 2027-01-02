@@ -35,6 +35,7 @@ import {
 import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
+import { useCandidateOrder } from './useCandidateOrder.js';
 import { objectResolvesSearch } from './searchOffer.js';
 import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupPreviewFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
@@ -931,6 +932,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     return Object.keys(seed).length > 0 ? JSON.stringify(seed) : '';
   })();
 
+  const popoverOrder = useCandidateOrder(referenceTo, isOpen && hasDataSource, refObjectSchema);
   const popoverQuery = useRecordQuery({
     dataSource,
     objectName: referenceTo,
@@ -938,6 +940,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     pageSize: LOOKUP_PAGE_SIZE,
     filter: popoverFilter,
     expand: candidateExpand,
+    defaultSort: popoverOrder,
   });
 
   // Re-source the popover's fetch state from the kernel; all existing read sites

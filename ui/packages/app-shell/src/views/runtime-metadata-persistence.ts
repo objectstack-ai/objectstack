@@ -38,6 +38,7 @@
  * one ({@link announceDraftLedgerWrite}).
  */
 
+import { authoredPublished, type AuthoredLayers } from '@object-ui/data-objectstack';
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
 import {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
@@ -54,6 +55,7 @@ import {
   loadDraftPinSchemas,
   type DraftPinSchemas,
 } from './metadata-admin/draftVersionGuard.js';
+import { putTogether, refusedTogether, type AskClash } from './metadata-admin/liveMerge.js';
 import {
   customerPackageOf,
   ensureCustomizationPackage,
@@ -62,7 +64,7 @@ import {
 import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageSummary } from './studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { overrideDraftBody } from './studio-design/customizeOverride.js';
-import { takeBackOwnDraft } from './inPlacePublishPin.js';
+import { publishedPinAt, takeBackOwnDraft } from './inPlacePublishPin.js';
 
 /** The runtime-editable artifact types ADR-0034 unifies. `page` (a record
  *  `PageSchema`) joins the original three (#1541): a record page is edited in
@@ -182,6 +184,18 @@ export interface RuntimePersistCtx {
    * before.
    */
   publishPin?: DraftPin | null;
+  /**
+   * [ADR-0171 D5] The published item that {@link saveInPlace}'s body was made
+   * on, as `publishPin`'s read served it. With it, what somebody else
+   * published since is put into what is saved. `askClash` asks about a place
+   * that both changed: left undecided, it answers `'published-moved'`.
+   */
+  madeOn?: Record<string, unknown> | null;
+  askClash?: AskClash;
+  /** [ADR-0171 D5] More went live than `body`: `saved` holds what somebody else had published. `refused`: the server refused it with that in. */
+  cameIn?: (body: Record<string, unknown>, saved: Record<string, unknown>, refused?: boolean) => void;
+  /** [ADR-0171 D5] Writes what is stored beside {@link saveInPlace}'s item, such as a translated name: told what is saved, once that is settled and before any of it is written. */
+  beforeWrite?: (saved: Record<string, unknown>) => Promise<void>;
   /**
    * objectstack#40125 — this write is a CREATE: sent as `createOnly`, so a name
    * the package holds (published or draft) throws {@link RuntimeCreateTaken} and
@@ -954,6 +968,10 @@ export const dashboardSaveBody = inPlaceSaveBody;
  * publish-drafts. Over a draft already pending there nothing is written
  * (`'pending-draft'`), so a Studio draft is never published on its saver's
  * behalf.
+ *
+ * ADR-0171 D5 — given what the body was made on ({@link RuntimePersistCtx.madeOn}),
+ * what went live since is put into it first. An app's own item only: an
+ * installed app's customization is pinned, as before.
  */
 export async function saveInPlace(
   type: RuntimeArtifactType,
@@ -962,8 +980,35 @@ export async function saveInPlace(
   target: InPlaceSaveTarget,
   ctx: RuntimePersistCtx,
 ): Promise<SaveAndPublishOutcome> {
-  if (target.kind === 'unbound') return saveAndPublishRuntimeMetadata(type, name, body, ctx);
-  return saveAndPublishInPackage(type, name, body, target.packageId, ctx);
+  let sent = body;
+  let pinned = ctx;
+  if (ctx.madeOn && ctx.publishPin && target.kind !== 'customization') {
+    const bodyOf = async (doc: Record<string, unknown>) => (await inPlaceSaveBody(doc, target)) ?? {};
+    const put = await putTogether(
+      { body: await bodyOf(ctx.madeOn), pin: ctx.publishPin },
+      body,
+      async () => {
+        const at = target.kind === 'package' ? { packageId: target.packageId } : {};
+        const layers = (await ctx.metadataClient.layered(type, name, at)) as AuthoredLayers;
+        return { body: await bodyOf(authoredPublished(type, layers)), pin: publishedPinAt(await loadDraftPinSchemas(), layers) };
+      },
+      async (clash) => (await ctx.askClash?.({ ...clash, type, name })) ?? 'cancel',
+    );
+    if (!put) return 'published-moved';
+    sent = put.body;
+    pinned = { ...ctx, publishPin: put.live.pin };
+  }
+  await ctx.beforeWrite?.(sent);
+  const outcome = await (
+    target.kind === 'unbound'
+      ? saveAndPublishRuntimeMetadata(type, name, sent, pinned)
+      : saveAndPublishInPackage(type, name, sent, target.packageId, pinned)
+  ).catch((err: unknown) => {
+    refusedTogether(err, body, sent, ctx.cameIn);
+    throw err;
+  });
+  if (outcome === 'published' && sent !== body) ctx.cameIn?.(body, sent);
+  return outcome;
 }
 
 /** {@link saveInPlace} for a dashboard. */

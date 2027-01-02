@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Page component props predicates over the platform's CEL parse bounds (#24953).
+ * Page component props predicates the engine can never evaluate: over the
+ * platform's CEL parse bounds (#24953), or refused on every evaluation (#47847).
  *
  * ## What this closes
  *
@@ -45,11 +46,23 @@
  * bag is judged when the walk reaches it — descending here would report it
  * twice.
  *
- * ## The verdict is `validateExpression`'s
+ * ## Refused on every evaluation (`page-predicate-never-evaluates`, #47847)
+ *
+ * The same slots drew no finding for a source that does not parse
+ * (`record.a >`), calls an unregistered function (`nope(1) > 2`), or that the
+ * engine refuses for its types (`record.?a > 1`, `1 + "x" > 2`, `has(status)`).
+ * Those are facts of the source, as its size is, so they are judged here with
+ * the two oracles the component node's own condition has: `celRefusal` and
+ * `engineRefusal`. Left to their own rules: a `page:tabs` item
+ * (`validate-visibility-predicates.ts`) and a line grid's `columns`
+ * (`validate-page-grid-column-conditions.ts`). Not judged: a source holding
+ * `${`, which the console still reads with its older reader.
+ *
+ * ## The size verdict is `validateExpression`'s
  *
  * Each source is handed to `validateExpression` (ADR-0032) and only its bounds
- * refusal (`cel-too-large`, with the bound's key and value) is reported. The
- * other refusal classes are not this rule's: they depend on the binding
+ * refusal (`cel-too-large`, with the bound's key and value) is reported. Root
+ * and reference refusals are nobody's here: they depend on the binding
  * environment, and a `page:tabs` item, for one, is evaluated in a different
  * environment from the component node (its row is `data`, and its bare fields
  * are spread), so a root or reference verdict borrowed from another surface
@@ -76,13 +89,18 @@ import { ComponentPropsMap, pageComponentSlotPositions } from '@objectstack/spec
 
 import { walkPageComponents, type AnyRec } from './page-walk.js';
 import { recordsOf } from './object-graph.js';
+import { celRefusal, LEGACY_TEMPLATE_HOLE } from './validate-visibility-predicates.js';
+import { engineRefusal } from './visibility-engine-refusal.js';
 
 /** A CEL slot inside a page component's `properties` that overruns a platform parse bound. */
 export const PAGE_PREDICATE_OVER_BUDGET = 'page-predicate-over-budget';
 
+/** A CEL slot inside a page component's `properties` that the engine refuses on every evaluation. */
+export const PAGE_PREDICATE_NEVER_EVALUATES = 'page-predicate-never-evaluates';
+
 export interface PagePredicateBoundsFinding {
   severity: 'error';
-  rule: typeof PAGE_PREDICATE_OVER_BUDGET;
+  rule: typeof PAGE_PREDICATE_OVER_BUDGET | typeof PAGE_PREDICATE_NEVER_EVALUATES;
   /** e.g. `page "pipeline_home" · page:tabs`. */
   where: string;
   /** The slot itself, e.g. `pages[0].regions[0].components[0].properties.items[1].visibleWhen`. */
@@ -179,7 +197,46 @@ function boundsVerdict(source: string): { limit?: string; limitValue?: number } 
   return null;
 }
 
-/** Report every CEL slot in a page component's props that overruns a `DEFAULT_LIMITS` bound. */
+/** The slots whose source another rule judges, by component type (see the module header). */
+const JUDGED_ELSEWHERE: Readonly<Record<string, RegExp>> = {
+  'page:tabs': /^\.items\[\d+\]\.visibleWhen$/,
+  'record:line_items': /^\.columns\[\d+\]\.(?:visibleWhen|readonlyWhen|requiredWhen)$/,
+  'object-master-detail-form': /^\.details\[\d+\]\.columns\[\d+\]\.(?:visibleWhen|readonlyWhen|requiredWhen)$/,
+};
+
+/** Why no evaluation of `source` can answer, and the one edit that helps; `null` when one may. */
+function neverEvaluates(source: string): { detail: string; hint: string } | null {
+  if (source.includes(LEGACY_TEMPLATE_HOLE)) return null;
+  const refusal = celRefusal(source);
+  if (refusal) {
+    if (refusal.kind === 'bounds') return null;
+    return {
+      detail: `it is not valid CEL: ${refusal.detail}`,
+      hint: refusal.token
+        ? `Write \`${refusal.token.cel}\` in place of \`${refusal.token.wrote}\`, e.g. \`${refusal.token.example}\``
+        : "Write bare CEL, e.g. `record.status == 'open'`: fix the syntax error quoted",
+    };
+  }
+  const refused = engineRefusal(source);
+  if (!refused) return null;
+  const detail = `the engine refuses it: ${refused.detail}`;
+  switch (refused.kind) {
+    case 'unknown-function':
+      return { detail, hint: 'Call a function in `CEL_STDLIB_FUNCTIONS`, or precompute the value into a formula field and test that' };
+    case 'has-argument':
+      return { detail, hint: '`has()` takes a field after a dot, e.g. `has(record.total)`' };
+    case 'type':
+      return {
+        detail,
+        hint: refused.optional
+          ? '`a.?b` is an optional read, not a value: write a plain read behind a guard, e.g. '
+            + '`has(record.total) && record.total != null && record.total > 1`'
+          : "Compare and combine values of one type only, e.g. `record.status == 'open'`",
+      };
+  }
+}
+
+/** Report every CEL slot in a page component's props that the engine can never evaluate. */
 export function validatePagePredicateBounds(stack: AnyRec): PagePredicateBoundsFinding[] {
   const findings: PagePredicateBoundsFinding[] = [];
   if (!isRec(stack)) return findings;
@@ -199,16 +256,31 @@ export function validatePagePredicateBounds(stack: AnyRec): PagePredicateBoundsF
       if (!parsed.success || !isRec(parsed.data)) continue;
 
       for (const slot of celSlots(parsed.data)) {
+        const where = `page "${pageName}" · ${type}`;
+        const at = `${path}.properties${slot.rel}`;
         const verdict = boundsVerdict(slot.source);
-        if (!verdict) continue;
+        if (!verdict) {
+          const never = JUDGED_ELSEWHERE[type]?.test(slot.rel) ? null : neverEvaluates(slot.source);
+          if (never) {
+            findings.push({
+              severity: 'error',
+              rule: PAGE_PREDICATE_NEVER_EVALUATES,
+              where,
+              path: at,
+              message: `\`${slot.key}\` can never be evaluated (${never.detail}), so it never gates what it was written to gate`,
+              hint: never.hint,
+            });
+          }
+          continue;
+        }
         const bound = verdict.limit && verdict.limitValue !== undefined
           ? `the \`${verdict.limit}\` budget (platform limit ${verdict.limitValue})`
           : "one of the platform's CEL parse budgets";
         findings.push({
           severity: 'error',
           rule: PAGE_PREDICATE_OVER_BUDGET,
-          where: `page "${pageName}" · ${type}`,
-          path: `${path}.properties${slot.rel}`,
+          where,
+          path: at,
           message:
             `\`${slot.key}\` is valid CEL that exceeds ${bound}, so it does not parse anywhere on the ` +
             'platform: it faults on every evaluation and never gates what it was written to gate.',

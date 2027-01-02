@@ -38,17 +38,9 @@ export default withSharedTestLimits(defineConfig({
         replacement: path.resolve(__dirname, '../../types/src/index.ts'),
       },
       {
-        // [#18378] Same rule, same reason, for the record→organization
-        // resolver the time-relative sweep reads per-record ownership through.
-        // Unaliased this resolved `metadata-core/dist`, so the `group` pins —
-        // which assert that each run is stamped from its OWN swept record —
-        // were a verdict about a built artifact rather than about
-        // `resolveRecordWallOrganizationField`'s precedence as it stands in this
-        // checkout. That precedence (`tenancy.enabled: false` ⇒ nothing, then a
-        // declared `tenancy.tenantField`, then the kernel's `organization_id` —
-        // ⛔ the stamp key is NOT a limb of it) is exactly what those pins exist
-        // to hold, so reading it from `dist` is the passing-test failure
-        // `check:test-source-alias` was built to catch.
+        // Same rule, same reason: `failed-sweep-record-45602.test.ts` checks
+        // its engine double through this package, so it reads the source in
+        // this checkout rather than `metadata-core/dist`.
         //
         // ANCHORED regex for the reason the entry above states at length.
         find: /^@objectstack\/metadata-core$/,

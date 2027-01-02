@@ -106,6 +106,8 @@ export async function countPendingApprovals(
  * `toUserId`, as the caller. `onFailed` is told of each request the service
  * refused. Answers how many were tried and how many moved; a request that
  * stopped waiting on the person before its turn is neither moved nor failed.
+ * One that stops between the read at its turn and the call is refused by the
+ * service, and `onFailed` is told of it.
  */
 export async function reassignPendingApprovals(
   engine: UserReader,

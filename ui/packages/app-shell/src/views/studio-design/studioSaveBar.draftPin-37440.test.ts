@@ -11,6 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import '@objectstack/metadata-core';
 import { publishCreated, publishSavedItem } from './studioSaveBar';
 import { draftReceiptVersion, isDraftVersionConflict } from '../metadata-admin/DraftConflictDialog';
 import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
@@ -45,6 +46,18 @@ describe('publishSavedItem, unpinned door: the publish names the draft the Save 
     const live = await publishSavedItem(refusing, { ...ITEM, draftVersion }, false);
     expect(!live.ok && live.draftDiscarded).toBe(true);
     expect(door.calls.find(([c]) => c === 'reset')?.[3]).toEqual({ state: 'draft', packageId: PKG, ifMatch: draftVersion });
+    expect(door.draftOf(ITEM.type, ITEM.name, PKG)).toBeUndefined();
+  });
+
+  it('refused after its guard wrote the draft anew, with what had gone live meanwhile: that draft is taken back (ADR-0171 D5)', async () => {
+    const door = draftPublishDoor();
+    const draftVersion = await savedDraft(door, { label: 'mine' });
+    const live = await publishSavedItem(door.metadataClient, { ...ITEM, draftVersion }, false, async (_client, type, name, options, _takeBack, rewritten) => {
+      const anew = { mode: 'draft', packageId: options?.packageId, ifMatch: draftVersion };
+      rewritten?.(draftReceiptVersion(await door.client.save(type, name, { label: 'mine', more: true }, anew)));
+      throw Object.assign(new Error('rule'), { status: 422 });
+    });
+    expect(!live.ok && live.draftDiscarded).toBe(true);
     expect(door.draftOf(ITEM.type, ITEM.name, PKG)).toBeUndefined();
   });
 

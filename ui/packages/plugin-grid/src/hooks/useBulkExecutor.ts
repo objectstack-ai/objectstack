@@ -64,7 +64,9 @@ export interface BulkRowPause {
 /**
  * What a per-record dispatch ({@link BulkExecutorOptions.runAction}) resolves
  * with when the action answered a refusal, or started a run that paused at a
- * screen. Resolving with nothing means the record succeeded.
+ * screen. Resolving with nothing means the record succeeded. An aggregate
+ * dispatch ({@link BulkExecutorOptions.runAggregate}) hands over the same
+ * verdict for its one run.
  */
 export type BulkRecordVerdict =
   | { refusal: { message: string }; paused?: undefined }
@@ -93,6 +95,8 @@ export interface BulkResult {
    * They are counted neither as succeeded nor as failed, so
    * `succeeded + failed + refused.length + paused.length === total` on a
    * per-record run (see `paused`), and `errors` carries no entry for them.
+   * When an aggregate run was refused: every dispatched record, all with the
+   * one sentence.
    */
   refused?: BulkRowRefusal[];
   /**
@@ -101,7 +105,8 @@ export interface BulkResult {
    * failed record whose `retry()` pauses is appended last. They wait for
    * input, so they are counted neither as succeeded, nor as failed, nor as
    * refused: `succeeded + failed + refused.length + paused.length === total`
-   * on a per-record run, and `errors` carries no entry for them.
+   * on a per-record run, and `errors` carries no entry for them. When an
+   * aggregate run paused: every dispatched record, all at the one screen.
    */
   paused?: BulkRowPause[];
   /**
@@ -330,7 +335,9 @@ export interface BulkExecutorOptions {
    * (`{ succeeded, failed }`, `@objectstack/spec/ui`); a value with neither
    * member counts as covering the whole selection. When the action reported
    * its own success, the dispatcher hands that report to `reportSuccess`
-   * before it resolves (`BulkResult.aggregateReport`). MUST reject when the
+   * before it resolves (`BulkResult.aggregateReport`). When the one run was
+   * refused or paused at a screen, it hands that to `reportVerdict` instead,
+   * and every dispatched record takes the verdict. MUST reject when the
    * handler could not produce an outcome at all. A rejection is ONE outcome
    * for the whole selection (`BulkResult.aggregateRejection`), never N row
    * failures: the call cannot say which rows it wrote before it stopped.
@@ -350,6 +357,7 @@ export interface BulkExecutorOptions {
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
     reportSuccess: (report: AggregateSuccessReport) => void,
+    reportVerdict: (verdict: BulkRecordVerdict) => void,
   ) => Promise<unknown>;
 }
 
@@ -404,7 +412,8 @@ function isEveryPriorKnown(state: { prior: ReadonlyMap<string, unknown>; written
  * its value is read by `readAggregateResult`: a `BulkActionResult` reports
  * per row (succeeded, failed with the handler's message, or not confirmed);
  * a value that carries `succeeded` / `failed` but does not parse is one
- * `aggregateUnreadable` outcome; any other value covers every row.
+ * `aggregateUnreadable` outcome; any other value covers every row. A run that
+ * was refused or paused at a screen puts every row in `refused` or `paused`.
  */
 export function useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate }: BulkExecutorOptions) {
   const [progress, setProgress] = useState<BulkProgress>({
@@ -555,17 +564,27 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                 throw new Error(`Aggregate action ${def.name} has no dispatcher wired`);
               }
               let report: AggregateSuccessReport | undefined;
+              const verdicts: BulkRecordVerdict[] = [];
               const resolved = await runAggregate(
                 def,
                 validIds.map((id) => rowById.get(id) ?? { id }),
                 { ...params },
                 (answered) => { report = answered; },
+                (verdict) => { verdicts.push(verdict); },
               );
+              const refusal = verdicts.find((verdict) => verdict.refusal)?.refusal;
+              const waits = verdicts.some((verdict) => verdict.paused);
               const reading = await readAggregateResult(resolved, validIds);
               if (report && reading.kind !== 'unreadable') {
                 aggregateReport = { ...report, perRow: reading.kind === 'rows' };
               }
-              if (reading.kind === 'none') {
+              if (refusal) {
+                // One run, one answer: it covers every record it was given
+                // (objectstack#48192).
+                refused.push(...validIds.map((id) => ({ id, message: refusal.message })));
+              } else if (waits) {
+                paused.push(...validIds.map((id) => ({ id })));
+              } else if (reading.kind === 'none') {
                 succeeded += validIds.length;
               } else if (reading.kind === 'unreadable') {
                 failed += validIds.length;

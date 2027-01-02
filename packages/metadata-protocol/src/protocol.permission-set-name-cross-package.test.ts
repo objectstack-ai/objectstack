@@ -16,8 +16,8 @@
  * The owner a write is judged as is the binding it LANDS IN: a draft save that
  * names no package over package B's active set is B's draft (the repository's
  * #11087 inheritance), so it is B's own edit, not a foreign write. A
- * package-less row stored beside exactly one package's row is that package's
- * (#23165's rule, applied to ownership). The holders are the stored rows and
+ * package-less row is the environment's own, whatever packages have stored, and
+ * never stands against a package's edit of a set it has stored (#46475). The holders are the stored rows and
  * the registry's own package-held reading (ruling letter B, record
  * 6074838935), which this file's double answers from its install claims; the
  * objectql suite `protocol-permission-set-name-registry-reading.test.ts` drives
@@ -51,7 +51,11 @@ const OWNER_B = 'app.owner_b';
 const BASE = 'com.acme.crm';
 const PAIR = `${BASE}.custom`;
 const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([OWNER_A, OWNER_B, BASE, PAIR]);
-const installedPackage = (id: string) => (INSTALLED_PACKAGES.has(id) ? { manifest: { id } } : undefined);
+/** Three packages of three namespaces: none of them meets another over a name (ADR-0150 D2). */
+const NAMESPACES: ReadonlyMap<string, string> = new Map([['app.d', 'dd'], ['app.x', 'xx'], ['app.y', 'yy']]);
+const installedPackage = (id: string) => (NAMESPACES.has(id)
+    ? { manifest: { id, namespace: NAMESPACES.get(id) } }
+    : INSTALLED_PACKAGES.has(id) ? { manifest: { id } } : undefined);
 
 interface Row {
     id: string;
@@ -103,6 +107,7 @@ function makeStubEngine() {
     const registered = new Map<string, Map<string, unknown>>();
     /** Install claims: catalog name → the package whose install declared it, and as which type. */
     const claims = new Map<string, { packageId: string; catalogType: 'permission' | 'position' }>();
+    const disabled = new Set<string>();
     let nextId = 0;
     let commit: unknown = null;
 
@@ -208,7 +213,7 @@ function makeStubEngine() {
             getObject: () => undefined,
             getPackage: installedPackage,
             getArtifactItem: () => undefined,
-            isPackageDisabled: () => false,
+            isPackageDisabled: (id: string) => disabled.has(id),
             // The registry's own package-held reading — the member
             // `findPackageHeldSecurityCatalogNames` (`@objectstack/objectql`)
             // answers — over this double's install claims.
@@ -227,6 +232,7 @@ function makeStubEngine() {
             claims.set(name, { packageId, catalogType });
         },
         serveCommit: (c: unknown) => { commit = c; },
+        disable: (id: string) => { disabled.add(id); },
     };
 }
 
@@ -445,10 +451,11 @@ describe('the save door judges the binding the write lands in, not the request\'
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 3. A package-less row beside one package's row is that package's (#23165)
+// 3. A package-less row is the environment's own (#46475), and never stands
+//    against a package's edit of a set it has stored (#23165)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('a package-less row stored beside exactly one package\'s row is not a second owner', () => {
+describe('a package-less row stored beside a package\'s row does not stop that package\'s own edit', () => {
     /** The residue of the direct save before #23165: an environment-wide row of the name, then B's row beside it. */
     async function residueBesideB(h: Harness) {
         await seedLooseSet(h, SET);
@@ -483,7 +490,7 @@ describe('a package-less row stored beside exactly one package\'s row is not a s
         ]);
     });
 
-    it('a different package is still refused, and the refusal names the package alone — the residue row is not the environment\'s', async () => {
+    it('a different package is refused, naming the package and the environment: nothing stored tells the residue row from the environment\'s own set, and a grant naming no package reads it as that', async () => {
         const h = makeProtocol();
         await residueBesideB(h);
 
@@ -493,11 +500,109 @@ describe('a package-less row stored beside exactly one package\'s row is not a s
 
         expectConflict(error);
         expect(error.message).toContain(`package "${OWNER_B}"`);
-        expect(error.message).not.toContain('the environment catalog');
+        expect(error.message).toContain('the environment catalog');
+        // A delete naming no package would remove B's row first, so it is no step to offer for the environment's.
+        expect(error.message).toContain(`delete the set package "${OWNER_B}" stores first`);
+        expect(error.message).not.toContain('delete the environment catalog\'s set');
         expect(storedSets(h)).toEqual([
             { row: SET, state: 'active', binding: null },
             { row: SET, state: 'active', binding: OWNER_B },
         ]);
+    });
+});
+
+describe('#46475: a package\'s save beside the environment\'s own set has one answer, whatever other packages have stored', () => {
+    const seedSet = (h: Harness, packageId: string | null) => h.engine.insert('sys_metadata', {
+        type: 'permission', name: SET, organization_id: null, package_id: packageId, state: 'active',
+        metadata: JSON.stringify(perm(SET)), version: 1,
+    });
+    const save = (h: Harness, packageId: string, mode: 'draft' | 'publish' = 'publish') => attempt(() => h.protocol.saveMetaItem({
+        type: 'permission', name: SET, item: { ...perm(SET), label: 'Saved' }, packageId, mode,
+    }));
+
+    const stored: Array<[string, Array<string | null>]> = [
+        ['alone', [null]],
+        ['beside one other package\'s', [null, 'app.d']],
+        ['beside two other packages\'', [null, 'app.d', 'app.y']],
+    ];
+    for (const disabled of [false, true]) {
+        for (const mode of ['draft', 'publish'] as const) {
+            it.each(stored)(`${mode}, app.d ${disabled ? 'disabled' : 'enabled'}: app.x is refused a new set, the environment's row standing %s`, async (_where, bindings) => {
+                const h = makeProtocol();
+                for (const binding of bindings) await seedSet(h, binding);
+                if (disabled) h.disable('app.d');
+
+                const { error } = await save(h, 'app.x', mode);
+
+                expectConflict(error);
+                expect(error.message).toContain('it is already held by the environment catalog.');
+                // The one step that is the writer's; deleting the environment's is offered only where no package's row goes first.
+                expect(error.message).toContain('Rename this set');
+                expect(error.message.includes('delete the environment catalog\'s set')).toBe(bindings.length === 1);
+                expect(storedSets(h).map((r) => r.binding)).toEqual(bindings);
+            });
+        }
+    }
+
+    it.each(['app.d', 'app.x'])('%s edits the set it has stored, with a third package\'s row beside', async (packageId) => {
+        const h = makeProtocol();
+        for (const binding of [null, 'app.d', 'app.x', 'app.y']) await seedSet(h, binding);
+
+        const draft = await save(h, packageId, 'draft');
+        const publish = await save(h, packageId, 'publish');
+
+        expect(draft.error).toBeNull();
+        expect(publish.error).toBeNull();
+        expect(storedSets(h).filter((r) => r.state === 'active').map((r) => r.binding).sort()).toEqual(['app.d', 'app.x', 'app.y', null].sort());
+    });
+
+    it('a draft app.x saved there in an earlier release is refused at its publish and stops the publish of the package, and the draft stays', async () => {
+        const h = makeProtocol();
+        for (const binding of [null, 'app.d']) await seedSet(h, binding);
+        await stagedBeforeTheHardening(h, () => save(h, 'app.x', 'draft'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const { error } = await attempt(() => h.protocol.publishMetaItem({ type: 'permission', name: SET, packageId: 'app.x' }));
+        expectConflict(error);
+        expect(error.message).toContain('it is already held by the environment catalog.');
+
+        const batch = await h.protocol.publishPackageDrafts({ packageId: 'app.x' });
+        expect(batch).toMatchObject({ success: false, publishedCount: 0 });
+        expect(batch.failed.find((f: any) => f.name === SET)).toMatchObject({ type: 'permission', code: 'NAMESPACE_CONFLICT' });
+        expect(storedSets(h)).toContainEqual({ row: SET, state: 'draft', binding: 'app.x' });
+
+        // The way out: the set under another name, and the draft discarded.
+        const other = `${SET}_2`;
+        await h.protocol.saveMetaItem({ type: 'permission', name: other, item: perm(other), packageId: 'app.x', mode: 'draft' });
+        await h.protocol.deleteMetaItem({ type: 'permission', name: SET, packageId: 'app.x', state: 'draft' });
+        expect((await h.protocol.publishPackageDrafts({ packageId: 'app.x' })).success).toBe(true);
+        expect(storedSets(h).map((r) => `${r.row} ${r.state} ${r.binding}`).sort()).toEqual(
+            [`${SET} active app.d`, `${SET} active null`, `${other} active app.x`].sort(),
+        );
+    });
+
+    it('the revert of an app.x commit does not bring back a set app.x has deleted since', async () => {
+        const h = makeProtocol();
+        for (const binding of [null, 'app.d']) await seedSet(h, binding);
+        await stagedBeforeTheHardening(h, () => save(h, 'app.x'));
+        const version = h.historyRows.find((row) => row.name === SET && typeof row.metadata === 'string')!.version;
+        await h.protocol.deleteMetaItem({ type: 'permission', name: SET, packageId: 'app.x' });
+        h.serveCommit({
+            id: 'c_x', package_id: 'app.x', operation: 'apply', organization_id: null, item_count: 1,
+            items: JSON.stringify([{ type: 'permission', name: SET, existedBefore: true, prevVersion: version }]),
+        });
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const reverted = await h.protocol.revertCommit({ commitId: 'c_x' });
+
+        expect(reverted.failed).toEqual([expect.objectContaining({ type: 'permission', name: SET, code: 'NAMESPACE_CONFLICT' })]);
+        expect(storedSets(h).map((r) => r.binding)).toEqual([null, 'app.d']);
+    });
+
+    it('CONTROL: with no row of the environment\'s, app.x saves its own set beside the other packages\'', async () => {
+        const h = makeProtocol();
+        for (const binding of ['app.d', 'app.y']) await seedSet(h, binding);
+        expect((await save(h, 'app.x')).error).toBeNull();
     });
 });
 
