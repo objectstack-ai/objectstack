@@ -98,6 +98,7 @@ import {
 import { ObjectNotFoundState } from './objectViewChrome.js';
 import { useObjectViewLiveData } from './objectViewLiveData.js';
 import { useObjectViewIdentity } from './objectViewIdentity.js';
+import { useOrganizationRoleColumn } from './organizationRoleColumn.js';
 import { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
 import { useObjectViewToolbarAffordances } from './objectViewToolbarAffordances.js';
 import { useObjectViewHeaderToolbar } from './objectViewHeaderToolbar.js';
@@ -1256,6 +1257,10 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // `PersonalViewNameDialog`. A reader who cannot read the list's own object
     // is offered no create: there is no list to keep (`listReadable`, above).
     const [personalViewDialog, setPersonalViewDialog] = useState<{ mode: 'rename'; viewId: string } | { mode: 'saveAs' } | null>(null);
+    // objectstack#48186 — the Users list's "Organization role" goes with a copy the reader keeps.
+    const organizationRole = useOrganizationRoleColumn(objectDef.name);
+    const withOwnRoleColumn = (config: Record<string, unknown>) =>
+        organizationRole?.keepInOwnView(activeView?.id, config, listDraft.draft.hiddenFields) ?? config;
     const openPersonalView = (id: string) => {
         if (viewId) navigate(`../${id}`, { relative: 'path' });
         else navigate(`view/${id}`);
@@ -1341,7 +1346,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
             return false;
         }
         try {
-            const id = await personalViews.save(label, built.config);
+            const id = await personalViews.save(label, withOwnRoleColumn(built.config));
             clearSourceListState(String(activeView.id));
             toast.success(t('console.objectView.draft.saved'));
             openPersonalView(id);
@@ -1491,7 +1496,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
             }, newField.stagedFields?.added),
-            savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
+            savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, withOwnRoleColumn(config)), { opensView: true }),
             openPersonal: openPersonalView,
             createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
             clearSourceListState,
