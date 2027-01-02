@@ -45,6 +45,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// The plugin under test loads this on first use; paid here, at collection (`check:test-source-alias`).
+import '@objectstack/metadata-fs';
 import { isDevMetadataEndpointEnabled, registerMetadataHmrRoutes } from './hmr-routes.js';
 import { MetadataPlugin } from '../plugin.js';
 import type { MetadataManager } from '../metadata-manager.js';
@@ -190,6 +192,7 @@ describe('[#12140] MetadataPlugin.start() — the plugin honours the gate end to
         return {
             logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
             registerService: vi.fn(),
+            hook: vi.fn(),
             trigger: vi.fn(async () => {}),
             getService: (name: string) => {
                 if (name === 'http.server') return { getRawApp: () => app };
