@@ -358,7 +358,7 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
   const unreached = objectsUnreached(composition);
   if (unreached !== null) printWarning(`This answer is INCOMPLETE: ${unreached}. ${reachTheDatasources(composition)}`);
   const external = externalObjects(composition);
-  if (external !== null) printInfo(`Not examined, by design: ${external}.`);
+  if (external !== null) printInfo(`Not examined, by design: ${external}.${filesOfExternal(composition)}`);
   const outside = tablesOutside(composition);
   if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${waysOut(composition)}`);
 }
@@ -559,22 +559,32 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
  * Those of `datasources` that were made in Setup. Such a datasource lives in a
  * `sys_metadata` row alone, and only the server connects it, at its start
  * (`DatasourceAdminServicePlugin`): a boot here has no verdict on its connection.
- * A row that cannot be read names none.
+ * A row that cannot be read names none. Each comes with the `schemaMode` its
+ * stored definition declares.
  */
-async function datasourcesMadeInSetup(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<string[]> {
+async function datasourcesMadeInSetup(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<Map<string, unknown>> {
   const service = <T>(name: string): T | undefined => {
     try { return kernel.getService(name) as T; } catch { return undefined; }
   };
   const connection = service<{ getConnectionState?: (name: string) => unknown }>('datasource-connection');
   const untried = [...new Set(datasources)].filter((name) => connection?.getConnectionState?.(name) === undefined);
-  if (untried.length === 0) return [];
+  if (untried.length === 0) return new Map();
   try {
-    const rows = await service<{ find?: (object: string, options: object) => Promise<Array<{ name?: unknown }>> }>('objectql')
-      ?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['name'], context: { isSystem: true } });
-    const stored = new Set((rows ?? []).map(({ name }) => name));
-    return untried.filter((name) => stored.has(name)).sort();
+    const rows = await service<{ find?: (object: string, options: object) => Promise<Array<{ name?: unknown; metadata?: unknown }>> }>('objectql')
+      ?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['name', 'metadata'], context: { isSystem: true } });
+    const stored = new Map((rows ?? []).map(({ name, metadata }) => [name, schemaModeOf(metadata)]));
+    return new Map(untried.filter((name) => stored.has(name)).sort().map((name) => [name, stored.get(name)]));
   } catch {
-    return [];
+    return new Map();
+  }
+}
+
+/** The `schemaMode` in a stored datasource definition. One that does not parse declares none. */
+function schemaModeOf(metadata: unknown): unknown {
+  try {
+    return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata)?.schemaMode;
+  } catch {
+    return undefined;
   }
 }
 
@@ -599,10 +609,12 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
   }).sort((a, b) => (a.object < b.object ? -1 : 1));
   // What the datasource declares, and nothing else: a missing or mistyped mode is a datasource of this platform's,
   // and an object's own `external` block says nothing of who owns the database.
-  const externalDatasources = new Set((engine?.listDatasourceDefs?.() ?? [])
-    .filter(({ schemaMode }) => schemaMode === 'external' || schemaMode === 'validate-only').map(({ name }) => name));
+  // The definition of one made in Setup is its stored row.
+  const stored = outOfReach.length === 0 ? new Map<string, unknown>() : await datasourcesMadeInSetup(kernel, outOfReach.map(({ datasource }) => datasource));
+  const madeInSetup = [...stored.keys()];
+  const modes = new Map<string, unknown>([...stored, ...(engine?.listDatasourceDefs?.() ?? []).map(({ name, schemaMode }) => [name, schemaMode] as const)]);
+  const externalDatasources = new Set([...modes].filter(([, mode]) => mode === 'external' || mode === 'validate-only').map(([name]) => name));
   const onExternal = outOfReach.filter(({ datasource }) => externalDatasources.has(datasource)).map(({ object }) => object);
-  const madeInSetup = outOfReach.length === 0 ? [] : await datasourcesMadeInSetup(kernel, outOfReach.map(({ datasource }) => datasource));
   const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach, onExternal, madeInSetup });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
@@ -817,7 +829,7 @@ function coveredAlone(composition: ReadComposition): string {
  * says so and what to do, or `null` when there is none: the run does the rest,
  * its gate does not pass, and it ends with a failure. An object whose datasource
  * could not be connected is such data, where the command checks a field of it
- * and the remote does not own its schema ({@link withUnexaminedNamed}). Without a project so is an app that could
+ * and its datasource is not declared external ({@link withExternalApart}). Without a project so is an app that could
  * not be read and a table that nothing declares: that may be a project's own
  * data, seen from a wrong directory. With a project such a table is a leftover
  * ({@link verifiedRunRecordedOver}).
@@ -897,20 +909,28 @@ export function objectsUnreached(composition: ReadComposition, among?: readonly 
 }
 
 /**
- * The objects of {@link InstalledAppsAlone.external}, as an answer names them, or
- * `null` when there is none. For those with a file field it says what the recorded
- * run then allows: the sweep that deletes the bytes of released files reads the
- * flag and the recorded owners, and a file that only such a row names has none.
+ * What a recorded run allows for the objects of {@link InstalledAppsAlone.external}
+ * with a file field, or nothing when there is none. The sweep that deletes the
+ * bytes of released files reads the flag and the recorded owners. A row written
+ * through the server owns a file it names by its id; an id the other system wrote,
+ * or a value in an older form, has no owner, and no run here converts it. Said in
+ * the dry run too, so that it is read before anything is recorded.
  */
+function filesOfExternal({ installedAppsAlone: alone }: ReadComposition): string {
+  const names = alone?.externalWithFiles ?? [];
+  if (names.length === 0) return '';
+  return ` With a file field: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}. `
+    + 'A file of this platform that only such a row names, by an id the other system wrote or in an older form (a URL or inline metadata), '
+    + 'is not counted as in use: its bytes can be deleted once the last record of this platform lets it go. '
+    + 'Before --apply, write such a value again through the server as the id of a stored file, or keep a copy of the file.';
+}
+
+/** The objects of {@link InstalledAppsAlone.external}, as an answer names them, or `null` when there is none. */
 function externalObjects({ installedAppsAlone: alone }: ReadComposition, among?: readonly string[]): string | null {
   const objects = (alone?.external ?? []).filter(({ object }) => among === undefined || among.includes(object));
-  if (objects.length === 0) return null;
-  const files = objects.filter(({ object }) => alone?.externalWithFiles?.includes(object)).map(({ object }) => object);
-  return `${objects.length} object(s) are kept in an external datasource, which this command never connects (${shownOf(objects)})`
-    + (files.length === 0
-      ? ''
-      : `; of these, ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''} can name files: a file of `
-        + 'this platform that only a row written there by another system names is not seen, and its bytes can be deleted once it is released');
+  return objects.length === 0
+    ? null
+    : `${objects.length} object(s) are kept in an external datasource, which this command never connects (${shownOf(objects)})`;
 }
 
 /** The names of {@link InstalledAppsAlone.external}, for the details a verified run stores: it does not vouch for them. */

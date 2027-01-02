@@ -502,6 +502,28 @@ describe('value-shapes in a project, over what it does not examine', () => {
     }, CASE_TIMEOUT_MS);
   });
 
+  // [#47951] The stored row is the definition of a datasource made in Setup, and its mode counts as a declared one does.
+  it.each([
+    ['external, with a block on the object', 'external', true, true], ['external, without the block', 'external', false, true],
+    ['validate-only', 'validate-only', true, true], ['no schemaMode, with the block', undefined, true, false],
+  ] as const)('a datasource made in Setup that is %s', async (_case, schemaMode, block, passes) => {
+    await sql(db, 'DELETE FROM vsi_place');
+    const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
+      + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', ...(schemaMode ? { schemaMode, external: {} } : {}), config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { boss: { name: 'boss', label: 'Boss', type: 'lookup', reference: 'vsh_site' } }, ...(block ? { external: { remoteName: 'far' } } : {}) });
+    const applied = await run('--apply', '--yes', '--json');
+    const named = [{ object: 'studio_far', datasource: 'made_ds' }];
+    expect(applied.payload).toMatchObject(passes
+      ? { gatePassed: true, incomplete: null, externalObjects: named }
+      : { gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: named });
+    expect(applied.payload).not.toHaveProperty(passes ? 'objectsOutOfReach' : 'externalObjects');
+    expect(applied.exitCode).toBe(passes ? 0 : 1);
+    expect(await flagRows()).toEqual(passes ? [{ verified_at: expect.any(String), blocking: 0 }] : notVerified);
+    const [{ details }] = await sql(db, `SELECT details FROM sys_migration WHERE id = '${FLAG}'`);
+    expect(JSON.parse(details).externalObjects).toEqual(passes ? ['studio_far'] : undefined);
+  }, CASE_TIMEOUT_MS);
+
   // The server connects such a datasource at its start; no `os migrate` boot does.
   it('an object in a datasource made in Setup closes the gate, and the answer says why', async () => {
     await sql(db, 'DELETE FROM vsi_place');
@@ -567,6 +589,23 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
     expect(applied.exitCode).toBe(0);
     expect(await flagRows()).toEqual(verified);
     expect((await run('--apply', '--yes')).printed.split(said)).toHaveLength(2);
+  }, CASE_TIMEOUT_MS);
+
+  // Neither the object's block nor being down makes a datasource external: only what it declares does.
+  it.each([['no schemaMode', undefined], ['a mistyped schemaMode', 'externel']])('beside an object made in Studio, an external block on a datasource with %s that is down closes the gate', async (_case, mode) => {
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM vsh_site');
+    await sql(db, 'DELETE FROM vsi_place');
+    const app = inOwnDatasource('object', false);
+    install({ loads: true, manifest: {
+      ...app, datasources: app.datasources.map((ds) => ({ ...ds, ...(mode ? { schemaMode: mode } : {}) })),
+      objects: app.objects.map((object) => ({ ...object, external: { remoteName: 'remote_rows' } })),
+    } });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'vsi_place' }] });
+    expect(applied.payload).not.toHaveProperty('externalObjects');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(notVerified);
   }, CASE_TIMEOUT_MS);
 
   it('--apply is refused while a table that nothing here declares holds a row, and names the table', async () => {

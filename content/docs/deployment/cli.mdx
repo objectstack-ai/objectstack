@@ -1708,8 +1708,9 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   project's root, or install the app again for that run. Only if the data is no
   longer needed, back the tables up and remove them. A run narrowed with
   `--object` is not refused.
-- **Without a project, an app's own datasource has to be reachable.** Where it
-  cannot be connected, `value-shapes` and `files-to-references` do not read the
+- **Without a project, an app's own datasource has to be reachable.** An
+  [external one](#data-a-verified-run-did-not-see) is the exception: it stops
+  nothing. Where another cannot be connected, `value-shapes` and `files-to-references` do not read the
   app's objects there, and read no other database in their place. They name each
   one, the answer is incomplete, and a full `--apply` is refused. A run narrowed
   with `--object` says when the object it names is one of them.
@@ -1778,19 +1779,25 @@ text and under `--json`, except in the cases named below:
   `externalObjects`; the record lists the names too. The run goes on, exits `0` and
   records the flag when the rest is clean.
   An `external` block on the object does not count here. Where the datasource has no
-  `schemaMode`, or a mistyped one, the second row applies.
+  `schemaMode`, or a mistyped one, the second row applies. A mistyped one is never
+  connected, also when its database is up: correct the mode.
+  For a datasource made in Setup, the definition stored there counts in the same
+  way.
   A lookup to an external object is stored in your own table, and its value is
   checked there; whether the other system has that record is not.
-- **Files named in an external database.** A file that a record of an external object
-  took when it was written through the server has that record as its owner, and is
-  kept. Where the other system wrote a file id of this platform into its table
-  itself, no run sees it. With the flag recorded, the bytes of that file can be
-  deleted once it is released elsewhere. `files-to-references` names the objects
-  this can concern.
+- **Files named in an external database.** A record of an external object that was
+  written through the server owns a file it names by its id, and the file is kept.
+  A file of this platform that only such a row names, by an id the other system
+  wrote or in an older form (a URL or inline metadata), is not counted as in use:
+  its bytes can be deleted once the last record of this platform lets it go. Before
+  `--apply`, write such a value again through the server as the id of a stored
+  file, or keep a copy of the file. `files-to-references` says this, in the dry run
+  too, and names the objects with a file field.
 - **A datasource made in Setup** is connected by the server when it starts, never
   by these commands, even when its database is up. While an object that the command
   checks names it, the second row applies, the message says so, and no verified run
-  can be recorded. These commands do not notice yet when only an app's
+  can be recorded. One stored as external stops nothing, like any other external
+  datasource. These commands do not notice yet when only an app's
   `defaultDatasource` names it.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
@@ -1829,7 +1836,7 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
-| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
+| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource, other than an external one, cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
 | `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
 The switch changes a stored form when it moves the form, removes it, or folds
