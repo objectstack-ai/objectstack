@@ -38,7 +38,7 @@ import { resolveTenancyPosture } from '@objectstack/types';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
-import { eachIdOnce, fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
+import { eachIdOnce, fixedInnerReadPredicates, holdsJoinableLeaf, insideSubquery, isAskedPerRecord } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
 import { binaryUuidProjection, refuseUnreadMysqlKey } from './mysql-binary-uuid.js';
@@ -173,13 +173,57 @@ export class InternalHelpersFacet {
     return builder.where(tenantField, String(tenantId));
   }
 
-  /** The body of `SqlDriver#readableIdsSubquery`; the method's docblock there is its contract. */
-  static readableIdsSubquery(this: Pick<InternalHelpersHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'remoteColumn'>, leaf: ComposedReadableIds, options?: DriverOptions): Knex.QueryBuilder {
+  /**
+   * The body of `SqlDriver#readableIdsSubquery`; the method's docblock there is its contract.
+   *
+   * **PostgreSQL, where the leaf is asked of each record (#48569).** Beside
+   * another arm of an `$or`, or under `$not` (`askedPerRecord`), the subquery
+   * also carries `COALESCE(id, id) = id`: true for every key, so the ids are the
+   * same. It is there for the planner. PostgreSQL cannot make a join of
+   * `a OR field IN (SELECT id …)`. It tests the ids against a hash table only
+   * while it expects them to fit in `work_mem` times `hash_mem_multiplier`; past
+   * that it walks the whole list for every record, and a page does not come
+   * back. How many it expects follows from the caller's own condition: one
+   * letter, or a value most records hold, over some hundred thousand related
+   * records crossed that line. For a comparison of
+   * two expressions it has no statistics and takes a fixed guess (0.5 percent),
+   * so the line moves about 200 times further out. ⛔ Do not drop it as a
+   * tautology, and ⛔ do not write it as `id = id`, which PostgreSQL reads as
+   * `id IS NOT NULL`: `readable-ids-beside-another-arm-48569.test.ts` reads the
+   * plan. The hash table itself is built in memory whatever was expected.
+   *
+   * ⛔ Not where the leaf stands alone or under `AND`. There PostgreSQL runs it
+   * as a join, and a guess 200 times too low could choose the wrong one.
+   *
+   * The same holds inside the subquery, where its own condition holds another
+   * leaf that can be a join (the company of the contact). So there the subquery is closed first and
+   * the predicate stands outside it:
+   *
+   * ```sql
+   * SELECT id FROM (SELECT id FROM person WHERE … OFFSET 0) AS readable
+   *  WHERE COALESCE(id, id) = id
+   * ```
+   *
+   * `OFFSET 0` takes no row away. It keeps PostgreSQL from merging the two
+   * levels, so the inner joins are chosen by the real estimate. ⛔ Not for a
+   * condition without such a leaf (`holdsJoinableLeaf`): closing it costs the
+   * parallel scan.
+   */
+  static readableIdsSubquery(this: Pick<InternalHelpersHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'knex' | 'remoteColumn'>, leaf: ComposedReadableIds, options?: DriverOptions): Knex.QueryBuilder {
     // [ADR-0139 D3] The parent's storage name, as every other read of it is addressed (`readable-ids-leaf-object.ts`).
     const parent = readableIdsLeafObject(leaf);
-    const sub = this.getBuilder(parent).select(this.remoteColumn(parent, 'id', 'id'));
+    const key = this.remoteColumn(parent, 'id', 'id');
+    const sub = this.getBuilder(parent).select(key);
     this.applyTenantScope(sub, parent, options);
-    if (leaf.scope !== undefined) this.applyFilters(sub, leaf.scope, options);
+    if (leaf.scope !== undefined) this.applyFilters(sub, leaf.scope, insideSubquery(options));
+    // [#48569] True for every key: it keeps PostgreSQL's planner hashing the ids (docblock above).
+    if (isAskedPerRecord(options) && (this.knex.client as { dialect?: string }).dialect === 'postgresql') {
+      // Another leaf in there can be a join: close the subquery first, so the predicate does not move its estimate.
+      const guarded: Knex.QueryBuilder = holdsJoinableLeaf(leaf.scope)
+        ? this.knex.select(key).from(sub.offset(this.knex.raw('0') as unknown as number).as('readable'))
+        : sub;
+      return guarded.whereRaw('COALESCE(??, ??) = ??', [key, key, key]);
+    }
     return sub;
   }
 
