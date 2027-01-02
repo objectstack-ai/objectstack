@@ -5218,7 +5218,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 return {
                     handled: true,
                     response: deps.error(
-                        `Deleting ${id} left ${failedCount} item(s) behind.`,
+                        // [#48252] A failure carries no `advisories`: what the
+                        // items that did go left is said in the message.
+                        [`Deleting ${id} left ${failedCount} item(s) behind.`,
+                            ...(persisted?.advisories ?? []).map((finding) => finding.userMessage || finding.message),
+                        ].join(' '),
                         400,
                         {
                             code: 'PACKAGE_DELETE_PARTIAL',

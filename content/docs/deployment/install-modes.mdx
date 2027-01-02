@@ -111,22 +111,52 @@ the entry as it is, and the log reports it as `[metadata_spec_invalid]`.
 ### A service the package needs and the server does not run
 
 A server runs the services named in the `requires` list of the app it starts
-from. An app that is installed later brings its own `requires` list, and that
-list turns nothing on. The package is installed all the same, and the answer
-says what will not work: an entry of `advisories` with the rule
-`required-capability-not-running` names the services and how to turn them on. A
-dry run, an upgrade and an unmanaged copy answer the same. `os package install`
-prints the entry, the Console shows it where the install ends, and the server
-logs it at the install. At every start the server logs one line for each
-managed package that still lacks something.
+from. An app that is installed later brings its own `requires` list. The package
+is installed in any case, and the answer says what does not work yet: an entry of
+`advisories` with the rule `required-capability-not-running` names the services
+and what to do. A dry run, an upgrade and an unmanaged copy answer the same.
+`os package install` prints the entry, the Console shows it where the install
+ends, and the server logs it at the install.
 
-To turn a service on, add its name to the `requires` list and restart the
-server. Where that list is depends on how the server was started:
+**Flows, their triggers and approvals: restart the server.** At each start,
+`os serve`, `os start` and `os dev` read which apps are installed, and turn on
+`automation`, `triggers` and `approvals` if one of them requires it. In the
+answer these services carry `atRestart: true`.
+
+- The scheduled flows of all installed apps then run, also those of apps that
+  were installed before.
+- A module of an app that is switched off does not count. When you switch it on
+  again, restart the server.
+- A service that cannot be loaded is one warning in the log, with the app and the
+  service. The server starts without it. A service in the `requires` list of the
+  app the server starts from is different: if that one cannot be loaded, the
+  server does not start.
+- After the last app that needs a service is uninstalled, the next start leaves
+  the service off.
+- On a database server (PostgreSQL, MySQL, a remote libSQL database) the start
+  asks the database which apps are installed, so a server with a new disk runs
+  the same services. If the database does not answer within 5 seconds, this start
+  turns on none of the three for an installed app and logs one warning.
+- A project that connects such a database with a driver plugin of its own is
+  different: the start cannot ask the database first, and reads only the files
+  this server has. There the answer does not ask for a restart. Add the services
+  to the `requires` list, as for any other service.
+
+**Any other service: add its name to the `requires` list and restart the
+server.** The server never turns it on by itself. At every start it logs one line
+for each managed package that still lacks such a service. Where the list is
+depends on how the server was started:
 
 | The server starts from | The list |
 |:---|:---|
 | no app (`os start` in an empty directory) | in the file `dist/objectstack.json` under the ObjectStack home directory. The message gives the whole path |
 | an app | in that app's `objectstack.config.ts`. Build the app again before the restart |
+
+`push` needs more than its name on a server with no control plane: the app the
+server starts from also has to set up a push transport of its own.
+
+For an unmanaged copy you add all of them to the list, flows and approvals
+included: the server keeps no record of what a copy requires.
 
 A service that belongs to another edition of ObjectStack is named in an entry
 of its own, which says that it cannot be turned on on this server. In an
