@@ -43,7 +43,7 @@ const TIMEOUT = 60_000;
 const FILES: Record<string, string> = {
   'src/logic/note.ts': [
     'const price = (rates: { rate: number } | undefined, qty: number): number => {',
-    '  return qty * rates!.rate;',
+    "  return '😀😀😀😀😀😀'.length * qty * rates!.rate;",
     '};',
     '',
     'export async function keep(ctx: any): Promise<void> {',

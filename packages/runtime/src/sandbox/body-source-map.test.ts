@@ -40,8 +40,7 @@ const fields = (frames: Array<{ line: number; column: number }>, env = 'developm
 describe('the source map of a failed body', () => {
   it('names the file and line of each place it knows, and leaves out the text the build added', () => {
     keep(MAP);
-    // Column 16 in characters is column 17 in UTF-16 units.
-    expect(fields([{ line: 2, column: 16 }, { line: 2, column: 1 }, { line: 3, column: 1 }]).source)
+    expect(fields([{ line: 2, column: 17 }, { line: 2, column: 1 }, { line: 3, column: 1 }]).source)
       .toBe('src/logic/a.ts:7:3 (called from src/logic/a.ts:5:1)');
     expect(fields([{ line: 3, column: 1 }])).not.toHaveProperty('source');
   });

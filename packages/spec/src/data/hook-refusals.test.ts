@@ -17,6 +17,7 @@ import {
 import { hookRefusalMessageKey } from '../system/i18n-resolver';
 import { TranslationDataSchema } from '../system/translation.zod';
 import { hookForm } from './hook.metadata-form';
+import { ActionSchema } from '../ui/action.zod';
 
 // #26170 (maintainer ruling 6431311681, letter A): a hook declares its refusal
 // catalogue, `refusals: { <CODE>: { message, status? } }`, and its body refuses
@@ -690,5 +691,60 @@ describe('Hook.refusals — a literal code or reason closes its value; one built
     const r = HookSchema.safeParse({ ...base, refusals, body: body(source) });
     expect(r.success).toBe(false);
     expect(r.error!.issues.filter((i) => i.path.join('.') === 'body.source')).toHaveLength(1);
+  });
+});
+
+describe('a regular expression in the source opens no comment and no string (#48360)', () => {
+  const URL = String.raw`url.replace(/^https?:\/\//, '')`;
+
+  it('refuses an undeclared code and an undeclared reason that follow one on the line, in a hook and in an action', () => {
+    const refusals = { CREDIT_LIMIT: { message: 'Over.', reasons: { too_much: { message: 'Too much.' } } } };
+    const code = `throw Object.assign(new Error(${URL}), { code: 'NOT_DECLARED' });`;
+    const reason = `throw Object.assign(new Error(${URL}), { code: 'CREDIT_LIMIT', reason: 'not_declared' });`;
+    const action = { name: 'send', label: 'Send', type: 'script' as const, refusals };
+    for (const [source, word] of [[code, 'NOT_DECLARED'], [reason, 'not_declared']] as const) {
+      const body = { language: 'js' as const, source };
+      for (const r of [HookSchema.safeParse({ ...base, refusals, body }), ActionSchema.safeParse({ ...action, body })]) {
+        expect(r.success).toBe(false);
+        expect(r.error!.issues.find((i) => i.path.join('.') === 'body.source')?.message).toContain(`'${word}'`);
+      }
+    }
+  });
+
+  const THROWN = "throw Object.assign(new Error('x'), { code: 'A_B' });";
+  it.each([
+    ['a quote', `s.split(/['"]/); ${THROWN}`],
+    ['a backtick', `s.split(/\`/); ${THROWN}`],
+    ['a slash in a class', `s.split(/[/'"]/); ${THROWN}`],
+    ['a comment opener', `s.split(/[/*]/); ${THROWN}`],
+    ['a bracket', `throw Object.assign(new Error(s.replace(/[)}]/g, '')), { code: 'A_B' });`],
+    ['one after a word', `const f = (s) => { return /\\/\\//.test(s); }; ${THROWN}`],
+    ['one after a statement head', `if (s) /\\/\\//.exec(s); ${THROWN}`],
+    ['one after a block', `if (s) { go(); } /\\/\\//.exec(s); ${THROWN}`],
+    ['one after a spread', `const a = [.../\\/\\//.exec(s)]; ${THROWN}`],
+  ])('reads on after %s', (_, source) => {
+    expect(hookRefusalCodesThrownIn(source)).toEqual(['A_B']);
+  });
+
+  it.each([
+    ['after a name', `const q = a / b; // ' / "\n${THROWN}`],
+    ['after a parenthesis', `const q = (a + b) / 2 / c; // it's\n${THROWN}`],
+    ['after an index', `const q = a[0] / 2; // it's\n${THROWN}`],
+    ['after a number and a string', `const q = 1 / '2' / 3; // it's\n${THROWN}`],
+    ['after a step', `const q = i++ / 2; // it's\n${THROWN}`],
+    ['after a member named as a keyword', `const q = a.in / 2; // it's\n${THROWN}`],
+    ['after a name outside ASCII', `const q = 数量 / 2; // it's\n${THROWN}`],
+    ['around a string', `const q = a / f('/') / 2; ${THROWN}`],
+  ])('a division %s is no regular expression', (_, source) => {
+    expect(hookRefusalCodesThrownIn(source)).toEqual(['A_B']);
+  });
+
+  it.each([
+    "s.split(/a/); // throw { code: 'COMMENTED' }",
+    "const q = a / b; // throw { code: 'COMMENTED' }",
+    "const q = a / b; /* throw { code: 'COMMENTED' } */",
+    "s.split(/throw { code: 'IN_PATTERN' }/);",
+  ])('reads nothing in %j', (source) => {
+    expect(hookRefusalCodesThrownIn(source)).toEqual([]);
   });
 });

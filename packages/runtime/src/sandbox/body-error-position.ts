@@ -26,6 +26,7 @@ const MAX_FRAMES = 5;
 
 const MAX_SOURCE_LINE = 160;
 
+/** A place in a body's text, from 1, its column in UTF-16 units, as an editor and a source map count. */
 interface Frame {
   line: number;
   column: number;
@@ -54,7 +55,12 @@ export function placeBody(script: string, expressionOf: (source: string) => stri
 
 const FRAME = new RegExp(`(?:\\(|at )${BODY_FILENAME.replace('.', '\\.')}:(\\d+):(\\d+)\\)?$`);
 
-/** The frames of an engine stack that lie inside the body, in the body's own lines and columns. */
+/**
+ * The frames of an engine stack that lie inside the body, in the body's own
+ * lines and columns. The engine counts a column in characters. It is turned
+ * into UTF-16 units here, where the text is at hand: `os locate` reads the
+ * place out of a log and has the source map alone.
+ */
 export function framesInBody(stack: unknown, { lines, firstLine, firstColumn }: BodyPlacement): Frame[] {
   const frames: Frame[] = [];
   for (const text of typeof stack === 'string' ? stack.split('\n') : []) {
@@ -63,8 +69,9 @@ export function framesInBody(stack: unknown, { lines, firstLine, firstColumn }: 
     const line = Number(match[1]) - firstLine + 1;
     const column = Number(match[2]) - (line === 1 ? firstColumn - 1 : 0);
     // The wrapper closes and calls the body after its last line.
-    if (column < 1 || column > [...(lines[line - 1] ?? '')].length) continue;
-    frames.push({ line, column });
+    const characters = [...(lines[line - 1] ?? '')];
+    if (column < 1 || column > characters.length) continue;
+    frames.push({ line, column: characters.slice(0, column - 1).join('').length + 1 });
     if (frames.length === MAX_FRAMES) break;
   }
   return frames;
@@ -77,7 +84,7 @@ export function compileFrame(stack: unknown, placement: BodyPlacement): Frame[] 
   if (inside.length > 0) return inside.slice(0, 1);
   const last = lines.length;
   const stoppedAt = Number(FRAME.exec(String(stack).split('\n')[0])?.[1]) - firstLine + 1;
-  return stoppedAt >= last ? [{ line: last, column: [...lines[last - 1]].length + 1 }] : [];
+  return stoppedAt >= last ? [{ line: last, column: lines[last - 1].length + 1 }] : [];
 }
 
 const positions = new WeakMap<object, BodyErrorPosition>();

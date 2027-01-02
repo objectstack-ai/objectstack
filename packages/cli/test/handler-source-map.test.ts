@@ -85,7 +85,7 @@ const FILES: Record<string, string> = {
     '',
     'export function price(qty: number): number {',
     '  const rates = undefined as Rates;',
-    '  const 数量 = qty; return 数量 * rates!.rate;',
+    '  const 数量 = qty; return \'😀😀😀😀😀😀\'.length * 数量 * rates!.rate;',
     '}',
   ].join('\n'),
   'objectstack.config.ts': `import { defineStack } from '@objectstack/spec';
