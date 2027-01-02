@@ -854,7 +854,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     // its object got a new definition, say (objectstack#48074).
     const onScreen = loadedRecordRef.current;
     const inPlace = recordRefetch !== appliedRecordRefetchRef.current
-      || (onScreen?.objectName === schema.objectName && onScreen.recordId === String(schema.recordId));
+      || (!!onScreen && onScreen.objectName === schema.objectName && onScreen.recordId === String(schema.recordId));
     appliedRecordRefetchRef.current = recordRefetch;
     // objectui#10712 — a read a newer run has superseded (another `recordId`,
     // say, while it was in flight) commits nothing: not the values, not the

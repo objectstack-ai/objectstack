@@ -175,7 +175,8 @@ export function useSettledSchema<TDef = unknown>(
   useEffect(() => {
     let isMounted = true;
     const settleKey = key;
-    const readAgain = askedRef.current?.key === key && askedRef.current.dataSource === dataSource;
+    const asked = askedRef.current;
+    const readAgain = !!asked && asked.key === key && asked.dataSource === dataSource;
     askedRef.current = { key, dataSource };
 
     /**
