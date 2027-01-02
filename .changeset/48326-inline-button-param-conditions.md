@@ -1,5 +1,6 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': minor
 ---
 
 fix(lint)!: the conditions of an action's params are checked on a button written inline on a page
@@ -8,7 +9,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: follow-up #48236
 
-<!-- adr-0087: not-required (no-migration-prescription) the two keys judged, `visibleWhen` and `requiredWhen` of an action param, ship for the first time in this same release, so no released metadata holds one and there is nothing to migrate -->
+<!-- adr-0087: registered page-button-param-condition-unreadable-refused -->
 
 **BREAKING** `os validate`, `os build`, `os lint` and the save or publish of a page refuse a `visibleWhen` or `requiredWhen` of an action param that cannot be evaluated, where the action is written inline on a page (the `action` of an `element:button`). A declared action was checked for this already. On a button a misspelt name was published without a word, and the param was then always asked for.
 

@@ -605,9 +605,9 @@ function buildMultiValueFieldIndex(objects: AnyRec[]): Map<string, string[]> {
 
 /** [#48326] The field types the walk reads an action's params by, for a write whose passes run before it builds them. */
 function actionParamFieldTypesOf(stack: AnyRec): ActionParamFieldTypes {
-  const served = objectsAsServed(stack);
-  const typed = objectsWithoutTiedFields(served);
-  return { types: buildFieldTypeIndex(typed, served.objects), multiValued: buildMultiValueFieldIndex(typed) };
+  const { objects: servedObjects, tied } = objectsAsServed(stack);
+  const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
+  return { types: buildFieldTypeIndex(typedObjects, servedObjects), multiValued: buildMultiValueFieldIndex(typedObjects) };
 }
 
 /** The field list of an object, whichever of the two `fields` shapes it uses. */
