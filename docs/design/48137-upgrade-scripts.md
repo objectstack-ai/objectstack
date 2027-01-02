@@ -3,7 +3,7 @@
 **Status**: proposal for objectstack#48137; part 8 waits for the maintainer's word, and nothing here is built.
 **Readings**: taken on `main` `7196689e1`; paths are under `packages/`. **[ran]** = measured on SQLite with a scratch app, **[read]** = read in code only.
 
-**In short.** A package declares `upgradeScripts`. After an upgrade has committed, a new platform service runs each script once per organization, batch by batch, and keeps one row per package, script and organization. Three things do not exist today and carry most of the work: a stored record of the version a package had before, a lock that holds across servers without Redis, and a way to keep outbound webhooks quiet for these writes.
+**In short.** A package declares `upgradeScripts`. After an upgrade has committed, a new platform service runs each script once per organization, batch by batch, and keeps one row per package, script and organization. Three things do not exist today: a stored mark that a script is new to a deployment, a lock that holds across servers without Redis, and a way to keep outbound webhooks quiet for these writes. Part 9 has a small and a full cut.
 
 ## 1. What an author writes
 
@@ -77,33 +77,29 @@ It is a key of the package, not a metadata type: nothing to list, overlay or edi
 
 **A premise of the order to correct:** the unmanaged install is not a way of upgrading. Its key table (`spec/src/kernel/unmanaged-install.ts`) must list `upgradeScripts` as "left out, with a note", not as a refusal.
 
-**So the platform must store it.** `package-registry.zod.ts:156,182` declares `previousVersion` and `upgradeHistory`, but nothing writes them. New table `sys_package_version`: one row per package and deployment (`package_id` unique, `version`, `previous_version`, `since`). It is written in the **database**, by every way above, because that is the only store that hosted, self-run and several servers share.
+**The version before is not needed to decide what runs.** A run needs to know whether a script is *new to this deployment*, and the table of runs (part 3) can hold that. When a start first meets a script, it writes one **marker row** for it: no organization, state `seen`, `created_at`. The reconcile step is the same for every way above and runs after the schema is in step:
+1. *No marker yet, and no table of the package existed before this sync:* a fresh install. Write the marker and a `baseline` row for every organization.
+2. *No marker yet, and a table existed:* an upgrade, from whatever version. Write the marker and a `pending` row for every organization. On the first platform release with this feature that means every script the package carries; a script only touches rows that still need it, so this costs time and not data.
+3. *Marker there, an organization without a row:* it was created later. `created_at` of the organization after that of the marker: `baseline`, since its rows were made by a version that has the script. Otherwise `pending`.
 
-**One reconcile step, the same for every way.** It runs after the schema is in step:
-1. Package has a version row: rule 3 first, then every script without a *settled* row (done or baseline) in an organization is due there.
-2. No version row, which is every deployment on the first platform release with this feature. Three cases:
-   - the door has a `previousEntry`: baseline the scripts up to that version, the later ones are due;
-   - a start from an artifact whose own tables **existed before this start's sync**: an upgrade from an unknown version, so **all** scripts are due. This does no harm to data, because a script only touches rows that still need it;
-   - none of its tables existed: a fresh install, so baseline for all.
-3. An organization created later: baseline for every script whose version was already active when it was created (`created_at` against `since`). Its rows were made by the current version.
-4. Write the version row **last**. A stop before that repeats the step and decides the same, since the "tables existed" finding is saved first.
+So **an organization created later gets its baseline without a version table.** One created in the moments between the start and the marker gets a run that finds nothing to do. "Did a table exist" is read through the driver's `introspectSchema` before the sync; `engine.wasDatastoreCreatedFromEmpty()` (`objectql/src/engine.ts:3972`) is the precedent, but speaks for the whole database. Two cases run a script where a baseline was due, both without harm: a first start that dies between sync and marker, and a fresh install of a package that only extends objects of others.
 
-"Did the tables exist" is read through the driver's `introspectSchema` before the sync. `engine.wasDatastoreCreatedFromEmpty()` (`objectql/src/engine.ts:3972`) is the precedent, but speaks for the whole database, and a package can be new in an old one. A package whose objects all extend other packages has no table of its own: it counts as an upgrade.
+**What a version table adds** (full cut only): "was 7.1, is 7.3 since 2 January" for support, and the refusal of a too old version on `os start`. The install door can refuse without it, from `previousEntry`. Name: **`sys_installed_version`**, one row per package (`package_id` unique, `version`, `previous_version`, `since`). `sys_package_version`, `sys_package` and `sys_package_installation` are names of the cloud runtime (`spec/src/system/constants/platform-object-names.ts:192-198`); the new name, and `sys_upgrade_script_run`, are not in that list or in this repository. `package-registry.zod.ts:156,182` declares `previousVersion` and `upgradeHistory`, which nothing writes.
 
 **Order.** Packages in dependency order; in a package by version (`comparePackageVersions`), then declared order. A later script waits for an earlier one of its package, per organization. Another package's script waits only for packages it depends on. A script above the running version is not started.
 
-**Organizations.** One run per organization in every tenancy posture, so a script sees the same thing everywhere. A deployment without an organization gets one run with an empty organization key. Rows that name no organization, in a deployment that has some, are in no run: an author who needs them is not served by this design.
+**Organizations.** One run per organization in every tenancy posture, so a script sees the same thing everywhere. A deployment without an organization runs on the marker row. Rows that name no organization, in a deployment that has some, are in no run: an author who needs them is not served by this design.
 
 **Not through the job service.** `scheduleAppArtifactJobs` (`runtime/src/app-artifact-handlers.ts:1993`) sits behind `resolveScheduledWorkPolicy` (`types/src/env.ts:469`), which is the switch the card wants to be free of. The new runner uses the job's sandbox, not its schedule. A timer looks for due rows only while a row is unfinished, so an idle environment does no extra work.
 
 ## 3. The record of runs
 
-New table `sys_upgrade_script_run`, organization-owned, unique on `(package_id, script, organization_id)`:
+New table `sys_upgrade_script_run`, organization-owned, unique on `(package_id, script, organization_id)`. The marker row of part 2 uses an empty organization key, because a unique index does not hold for `null`:
 
 | Column | Use |
 |:--|:--|
 | `version`, `body_digest` | which release brought it, and which text ran |
-| `state` | `pending`, `running`, `retrying`, `failed`, `done`, `baseline` |
+| `state` | `seen` (marker), `pending`, `running`, `retrying`, `failed`, `done`, `baseline` |
 | `cursor`, `batches`, `changed`, `skipped` | saved after each batch |
 | `attempts`, `next_attempt_at`, `error` | part 6 |
 | `lease_owner`, `lease_until`, `lease_epoch` | below |
@@ -111,7 +107,7 @@ New table `sys_upgrade_script_run`, organization-owned, unique on `(package_id, 
 
 **What I read before proposing a table.**
 - *Seeds of #47863* (`sys_seed_landed_key`, with the purge mark row): remembers which seed landed. Its index is not unique and it has **no lock**; two purges can write two marks. Good for seeds, where a second write is a no-op. Not enough here.
-- *#48201* (`sys_installed_package`, `sys_package_enablement`): one row per installed package. It leaves a local file database on files, and hosted environments unchanged, on purpose, so its row cannot hold the version for every way in part 2. Hence `sys_package_version` is a table of its own.
+- *#48201* (`sys_installed_package`, `sys_package_enablement`): one row per installed package. It leaves a local file database on files, and hosted environments unchanged, on purpose, so its row cannot hold the version for every way in part 2, and a version table would be one of its own.
 - *`sys_migration`*: flags of the deployment, no organization, no cursor.
 - *`sys_job_run`*: a history of executions. A run here is one long-lived row.
 
@@ -188,26 +184,38 @@ On `os start` there is no page, so the count comes from `os package upgrade-scri
 ## 8. Proposed, waits for the maintainer's word
 
 1. **How long a package carries old scripts.** Proposal: they stay in the package, and a package may state the oldest version it can be upgraded from; an older one is refused before anything is written. *Why:* a script is a few KB, a missing one leaves wrong data unseen. *The other way* (drop after n releases) makes customers who skip versions upgrade in steps.
-2. **A script edited after its release.** Proposal: publishing is refused when a released script's text changed, unless it is given a new name; if one still arrives, a finished script is not run again and the administrator sees a warning. *Why:* only publishing knows what was released. *The other way* (run again on a change) repeats work in every organization for a corrected comment. One that failed may be corrected under its name through a new release, which the author states explicitly.
+2. **A script edited after its release.** Proposal: a finished script is never run again, whatever its text says now; new work gets a new name. *Why:* a run again on every change would repeat work in every organization for a corrected comment. Refusing the edit belongs to publishing, in cloud, because only it knows what was released. *The other way* is a second run that the author cannot see coming. A **failed** script may be corrected under its name and goes on from its cursor.
 3. **Confirmation and mail.** Proposal: an upgrade that brings a script must be ticked, on the page that shows the scripts, objects and counts, and from the command line with a flag; a script may not send mail. *Why:* it runs as the system and has no undo, and a mail sent twice by a repeated batch cannot be taken back. *The other way* saves one click, and a customer learns of the change afterwards. `os start` has no page, so starting the newer version counts as the yes.
 4. **`updated_at`.** Proposal: it moves, like any change, and audit names the script. *Why:* exports and syncs that read "changed since" would otherwise miss the new values. *The other way* keeps lists sorted by last change as people left them, but leaves connected systems with old data without a sign.
-5. **Reading a column the new version no longer has.** Proposal: out of scope; an author removes a field one release later than the script that copies it, or renames it with the existing `renamedFrom`. *Why:* reading it needs code that runs on the old version or a way round the field check. *The other way* means a second kind of script that runs before the upgrade and can block it. HotCRM's `backfill-owner-id.ts` stays such a case: with this rule the old field would have stayed for one release.
+5. **Reading a column the new version no longer has.** Proposal: out of scope; a field stays declared **as long as the package carries a script that names it**, and `os build` refuses otherwise. One release later is not enough: with the script in 7.3 and the field gone in 7.4, a customer going from 7.2 to 7.4 runs the script of 7.3 on a version without the field. To drop the field, drop the script too and raise the oldest version of answer 1, or use the existing `renamedFrom`. *The other way* is a second kind of script that runs before the upgrade and can block it.
+   *The check* needs no earlier release: it compares the fields a script names with the fields **this same package** declares, by parsing the body as the checks of hook and action bodies do (`lint/src/validate-hook-body-writes.ts`, `validate-body-unrunnable-reads.ts`). It sees literal object and field names only. It cannot know a computed name, a field of another package's object, or a script the author forgot to write; a missed name fails the run with the field's name, it does not pass in silence. That a script disappeared while the oldest version stayed can only be seen by `os diff` with the earlier release at hand.
 6. **The Free plan.** Proposal: upgrade scripts run on every plan; they are part of the upgrade and not scheduled work. *Why:* without them a Free customer has the new version with wrong data. *The other way* needs a page telling that customer how to fix the rows by hand, which is today's gap. The cost is computing time, which cloud can slow down but not refuse; the rule is in cloud and I have not read it.
 7. **Webhooks** (not on the card). Proposal: changes made by a script send no outbound webhooks; every other write keeps them. *Why:* one upgrade could send tens of thousands of calls. *The other way* keeps connected systems exactly in step but can flood them. Whoever syncs by webhook alone has to reload once, and the page says so.
 
 ## 9. Pull requests
 
-| PR | Useful alone because | Files | Size | Review |
-|:--|:--|:--|:--|:--|
-| 1. Version record | Support can see since when a package has its version and what it had before | new `sys_package_version` in `platform-objects`, install door, artifact start, `rehydrate` | 600 | Contract (new object) |
-| 2. Author key and build | An author can write a script and `os build` checks it; the door refuses it until PR 3, so none is dropped in silence | `spec/src/system/upgrade-script.zod.ts`, stack and manifest schema, unmanaged table, `cli` lowering, `os diff` digest check, skill and docs | 900 | Contract (new author keys) |
-| 3. Record and runner | Scripts run on every way of upgrade; the log and the table show them | `runtime/src/upgrade-scripts/*`, `body-runner.ts`, elevation in `core`, `sys_upgrade_script_run`, door and start hooks, the event mark in `spec`, `objectql` and `plugin-webhooks` | 1,600 | Contract and security (system writes), two-server and kill tests on Postgres |
-| 4. Dry run, confirmation, command line | The administrator decides knowing the count | counting API, door's dry-run answer and 409 with token (pattern of `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, `:4525`), `cli` command | 900 | Contract (answer keys) |
-| 5. Console | The same in the browser, with Resume | `ui/packages/app-shell/src/console/marketplace/*`, installed app page, translations | 700 | Browser check |
+Two cuts; the maintainer chooses. Sizes are estimates in lines with tests.
 
-Order: as numbered. Sizes are estimates in lines with tests. PRs 3 and 4 should be in **one release**: 3 alone runs scripts without the confirmation of answer 3. HotCRM adopts it after that release.
+| | Small | Full |
+|:--|:--|:--|
+| A. Author key and build: `spec/src/system/upgrade-script.zod.ts`, stack and manifest schema, unmanaged table, `cli` lowering, the field check of 8.5 in `lint`, docs and skill. The door refuses the key until B | 900 | 900 |
+| B. Runner: `runtime/src/upgrade-scripts/*`, `body-runner.ts`, elevation in `core`, `sys_upgrade_script_run` with marker and lease, reconcile, retry, hooks in door and start, webhook mark in `spec`, `objectql`, `plugin-webhooks` | 1,500 | 1,500 |
+| C. List and resume: an administrator's endpoint, `os package upgrade-scripts` in `cli` | 400 | 400 |
+| D. Count and confirmation: counting API, the door's dry-run answer, 409 with token (pattern of `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, `:4525`), command line flag | – | 800 |
+| E. Console: scripts and counts before the upgrade, state and Resume after it, translations | – | 700 |
+| F. `sys_installed_version`, and the oldest version on every way | – | 500 |
+| **Sum** | **2,800** in 3 | **4,800** in 6 |
 
-**Left to cloud (own card):** the Free plan's rule; the hosted upgrade page calling the dry run of the kernel and passing the confirmation on; keeping a container awake, or waking it, until its scripts are finished; refusing an edited script at publish; a view over all environments. The kernel needs no version from cloud, since its database holds the record.
+Reviews: A and D contract (author keys, answer keys); B contract and security (system writes), with a two-server and a kill test on Postgres; C contract (endpoint) and security (who may resume); E in a browser; F contract (new object). Order as listed; in the full cut B and D belong in one release.
+
+I see the small cut nearer 2,800 than 2,400: the field check and the endpoint for list and resume are in neither list otherwise.
+
+**What an administrator lacks with the small cut:**
+- No word before the upgrade that it brings a script, what it changes or how many rows; "Done when" 8 is not met, and answer 3 (the tick) has no place to stand. The card names the dry run and the confirmation as two of three protections; only the record of runs is left. A middle way is a confirmation that names scripts and objects without a count, about 300 lines in B.
+- On hosted, no view at all: the state is in a table and on a command line. A failed script is seen only by someone who looks for it.
+- No refusal of a too old version on `os start`.
+
+**Left to cloud (own card):** the Free plan's rule; the hosted upgrade page calling the dry run of the kernel and passing the confirmation on; keeping a container awake, or waking it, until its scripts are finished; refusing an edited script at publish; a view over all environments. In the small cut a hosted customer also needs a way to see and resume a failed script. The kernel needs no version from cloud, since its database holds the record.
 
 ## 10. Not measured
 
