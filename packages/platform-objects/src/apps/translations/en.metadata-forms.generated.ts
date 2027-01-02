@@ -963,7 +963,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "currencyConfig.maxDecimals": {
         label: "More decimals than the currency",
-        helpText: "What happens to an amount with more decimals than its currency has (2 for USD, 0 for JPY, 3 for KWD). Not declared: the server stores it as sent, and the Console asks for a shorter one.",
+        helpText: "What happens to an amount with more decimals than its currency has (2 for USD, 0 for JPY, 3 for KWD). Not declared: the server stores it as sent, and the Console asks for a shorter one. Refused on a formula and on a computed field.",
         options: {
           currency: "Refuse — by every write",
           any: "Allow — e.g. a unit price"

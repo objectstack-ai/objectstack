@@ -963,7 +963,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "currencyConfig.maxDecimals": {
         label: "통화보다 많은 소수 자릿수",
-        helpText: "금액의 소수 자릿수가 통화의 자릿수(USD 2, JPY 0, KWD 3)보다 많을 때의 처리입니다. 선언하지 않으면 서버는 보낸 값을 그대로 저장하고, 콘솔은 자릿수를 줄이도록 요청합니다.",
+        helpText: "금액의 소수 자릿수가 통화의 자릿수(USD 2, JPY 0, KWD 3)보다 많을 때의 처리입니다. 선언하지 않으면 서버는 보낸 값을 그대로 저장하고, 콘솔은 자릿수를 줄이도록 요청합니다. 수식 필드와 계산 필드에는 설정할 수 없습니다.",
         options: {
           currency: "거부 — 모든 쓰기",
           any: "허용 — 예: 단가"

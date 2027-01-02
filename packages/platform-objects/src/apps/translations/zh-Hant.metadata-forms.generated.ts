@@ -963,7 +963,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "currencyConfig.maxDecimals": {
         label: "超出幣種的小數位",
-        helpText: "當金額的小數位多於其幣種允許的位數時如何處理（USD 2 位，JPY 0 位，KWD 3 位）。未宣告時：伺服器按原樣儲存，主控台會要求改短。",
+        helpText: "當金額的小數位多於其幣種允許的位數時如何處理（USD 2 位，JPY 0 位，KWD 3 位）。未宣告時：伺服器按原樣儲存，主控台會要求改短。公式欄位和計算欄位不能設定。",
         options: {
           currency: "拒絕 — 對所有寫入",
           any: "允許 — 例如單價"

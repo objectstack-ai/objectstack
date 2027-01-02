@@ -963,7 +963,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "currencyConfig.maxDecimals": {
         label: "Mais casas decimais que a moeda",
-        helpText: "O que acontece com um valor que tem mais casas decimais que a sua moeda (2 em USD, 0 em JPY, 3 em KWD). Não declarado: o servidor o grava como foi enviado e o console pede um mais curto.",
+        helpText: "O que acontece com um valor que tem mais casas decimais que a sua moeda (2 em USD, 0 em JPY, 3 em KWD). Não declarado: o servidor o grava como foi enviado e o console pede um mais curto. Recusado em uma fórmula e em um campo calculado.",
         options: {
           currency: "Recusar — em toda gravação",
           any: "Permitir — por exemplo, um preço unitário"

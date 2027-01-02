@@ -963,7 +963,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "currencyConfig.maxDecimals": {
         label: "通貨より多い小数桁",
-        helpText: "金額の小数桁が通貨の桁数（USD は 2、JPY は 0、KWD は 3）より多い場合の扱い。宣言がない場合、サーバーは送られた値をそのまま保存し、コンソールは桁を減らすよう求めます。",
+        helpText: "金額の小数桁が通貨の桁数（USD は 2、JPY は 0、KWD は 3）より多い場合の扱い。宣言がない場合、サーバーは送られた値をそのまま保存し、コンソールは桁を減らすよう求めます。数式フィールドと計算フィールドには設定できません。",
         options: {
           currency: "拒否 — すべての書き込み",
           any: "許可 — 単価など"

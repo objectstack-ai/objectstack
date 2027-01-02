@@ -963,7 +963,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "currencyConfig.maxDecimals": {
         label: "超出币种的小数位",
-        helpText: "当金额的小数位多于其币种允许的位数时如何处理（USD 2 位，JPY 0 位，KWD 3 位）。未声明时：服务器按原样保存，控制台会要求改短。",
+        helpText: "当金额的小数位多于其币种允许的位数时如何处理（USD 2 位，JPY 0 位，KWD 3 位）。未声明时：服务器按原样保存，控制台会要求改短。公式字段和计算字段不能设置。",
         options: {
           currency: "拒绝 — 对所有写入",
           any: "允许 — 例如单价"

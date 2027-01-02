@@ -963,7 +963,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "currencyConfig.maxDecimals": {
         label: "Mehr Nachkommastellen als die Währung",
-        helpText: "Was mit einem Betrag geschieht, der mehr Nachkommastellen hat als seine Währung (2 bei USD, 0 bei JPY, 3 bei KWD). Nicht deklariert: Der Server speichert ihn wie gesendet, die Konsole verlangt einen kürzeren.",
+        helpText: "Was mit einem Betrag geschieht, der mehr Nachkommastellen hat als seine Währung (2 bei USD, 0 bei JPY, 3 bei KWD). Nicht deklariert: Der Server speichert ihn wie gesendet, die Konsole verlangt einen kürzeren. Abgelehnt bei einer Formel und einem berechneten Feld.",
         options: {
           currency: "Ablehnen – bei jedem Schreibvorgang",
           any: "Zulassen – z. B. ein Stückpreis"

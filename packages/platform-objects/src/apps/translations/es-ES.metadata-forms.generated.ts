@@ -963,7 +963,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "currencyConfig.maxDecimals": {
         label: "Más decimales que la moneda",
-        helpText: "Qué ocurre con un importe que tiene más decimales que su moneda (2 en USD, 0 en JPY, 3 en KWD). Sin declarar: el servidor lo guarda tal como llega y la consola pide uno más corto.",
+        helpText: "Qué ocurre con un importe que tiene más decimales que su moneda (2 en USD, 0 en JPY, 3 en KWD). Sin declarar: el servidor lo guarda tal como llega y la consola pide uno más corto. Se rechaza en una fórmula y en un campo calculado.",
         options: {
           currency: "Rechazar: en toda escritura",
           any: "Permitir: p. ej., un precio unitario"
