@@ -96,6 +96,7 @@ import {
 import { isFederatedObject } from './federated-object.js';
 import { LockRowsRefusedError } from './lock-rows-refusal-error.js';
 import { endsBeforeSave } from './short-unit.js';
+import { refuseAfterRollback } from './unit-rollback.js';
 import type { ObjectQL } from './engine.js';
 import type { DriverTenantScopeCheck } from './engine-top-level.js';
 
@@ -464,6 +465,9 @@ export function buildDriverOptions(
   base?: any,
   scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
 ): any {
+  // [#48296] "Runs unenrolled", below, is for a unit that committed. Of one that was
+  // rolled back nothing more is sent: every statement of a write passes here.
+  refuseAfterRollback(object);
   // The open transaction may arrive explicitly via the context, or ambiently
   // via txStore when an internal query runs during a transactional write
   // (ADR-0034). Explicit wins; ambient is the safety net. [#22855] A handle
