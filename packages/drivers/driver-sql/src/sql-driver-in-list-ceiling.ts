@@ -38,8 +38,8 @@
  * [ADR-0172 D3] Both limit the values of one STATEMENT, so a list longer than
  * `LONG_LIST_MEMBERS` is bound as one value there ({@link longListTest}); the
  * rule, the size and what keeps its form are `@objectstack/core`'s
- * `long-list-one-value.ts`. The one list left out is a `datetime` column's
- * (`sql-driver-instant-grain.ts`): its members are ranges, not values.
+ * `long-list-one-value.ts`. A `datetime` column's list is not compiled here: its
+ * members are ranges, not values (`instant-long-list.ts`).
  *
  * ## What stays as it was
  *

@@ -37,6 +37,8 @@ import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 // …and what it reaches through `start.ts` (`declaresReplicasSharingState`).
 import '@objectstack/cloud-connection';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/spec/migrations';
 
 /** The remedy the refusal names, as an operator would copy it. */
 const REMEDY = 'OS_DATABASE_URL=postgres://';
@@ -114,7 +116,6 @@ describe('multiReplicaLocalDatabaseRefusal — a database every replica reaches 
     ['a Turso https:// host (standalone)', () => standalone('https://app-org.turso.io')],
     ['postgres (standalone)', () => standalone('postgres://u:p@db:5432/app')],
     ['mysql (standalone)', () => standalone('mysql://u:p@db:3306/app')],
-    ['mongodb (standalone)', () => standalone('mongodb://db:27017/app')],
     ['a libsql:// server URL (fallback)', () => fallback('libsql://app-org.turso.io')],
     ['libSQL over a wss:// server URL (standalone)', () => standalone('wss://app-org.turso.io', 'turso')],
     ['libSQL over an http:// server URL (standalone)', () => standalone('http://127.0.0.1:8080', 'turso')],

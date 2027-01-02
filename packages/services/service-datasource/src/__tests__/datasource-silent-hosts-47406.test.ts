@@ -44,6 +44,7 @@ import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 import { outsideConnected } from './outside-connects.fixture.js';
 // Paid at collection, not inside a clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 const teardowns: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

@@ -209,6 +209,24 @@ export function phoneCardPartIsNumeric(
 }
 
 /**
+ * Whether a subtitle part draws a date: a `date` or `datetime` column, or a
+ * formula / summary whose value is one. Alone it does not say which of the
+ * record's dates it is, so every card draws it under its field's label
+ * (objectstack#48104).
+ */
+export function phoneCardPartIsDate(
+  col: PhoneCardColumnLike,
+  objectFields: Record<string, any> | undefined,
+): boolean {
+  if (col.type === 'date' || col.type === 'datetime') return true;
+  if (col.type !== 'formula' && col.type !== 'summary') return false;
+  const def = objectFields?.[col.accessorKey];
+  if (def?.type !== col.type) return false;
+  const valueType = resolveFormulaValueType(def, null);
+  return valueType === 'date' || valueType === 'datetime';
+}
+
+/**
  * Whether a subtitle part draws a checkbox or a switch: a `boolean` or
  * `toggle` column. Under its table header the control needs no other name; on
  * a card it says nothing without its field's label (objectstack#43428).
@@ -269,7 +287,7 @@ export interface PhoneCardSubtitlePart {
   label?: string;
   /**
    * The field label a spread card draws above the value in its wide column
-   * only, for a part the narrow line leaves unlabelled (a text, date, select
+   * only, for a part the narrow line leaves unlabelled (a text, select
    * or lookup part). Ignored when `label` is set, and on a card that does not
    * spread.
    */
@@ -284,6 +302,11 @@ export interface PhoneCardSubtitlePart {
    * label as the control's own name.
    */
   boolean?: boolean;
+  /**
+   * A date, or a date and time: never cut. Where the line is too narrow for
+   * `label` and value together, the value moves under the label.
+   */
+  date?: boolean;
   /**
    * A zero percent. On a spread card it is left out of the narrow line and
    * drawn as a grey dash in its wide column; a card that does not spread
@@ -462,6 +485,24 @@ export function PhoneCardSubtitle({
                 >
                   {label}
                   {value}
+                </span>
+              ) : part.date ? (
+                <span
+                  data-testid="grid-card-subtitle-part"
+                  data-part-kind="date"
+                  className={cn('flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1', spread && '@xl:block @xl:text-sm @xl:text-foreground')}
+                >
+                  {part.label !== undefined && (
+                    <span
+                      data-testid="grid-card-subtitle-label"
+                      className={cn('min-w-0 max-w-full truncate', spread && '@xl:block @xl:text-xs @xl:text-muted-foreground')}
+                    >
+                      {part.label}{' '}
+                    </span>
+                  )}
+                  {/* A date and time cell sets its own size and keeps one line; here it has
+                      the line's size, and the time goes under the date before either is cut. */}
+                  <span className="min-w-0 max-w-full **:text-[length:inherit] **:leading-[inherit] *:whitespace-normal [&>*>*]:ms-0 [&>*>*]:whitespace-nowrap">{value}</span>
                 </span>
               ) : part.boolean ? (
                 <span
