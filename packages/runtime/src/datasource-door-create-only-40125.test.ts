@@ -19,7 +19,10 @@
  * landing package is a writable package the engine's registry lists. The draft
  * is seeded through the real save in draft mode.
  */
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   assertEngineDeleteDispatch,
   assertEngineFindOnePredicate,
@@ -172,15 +175,16 @@ describe('[#40125] the Setup datasource create over the real kernel save: a pend
   });
 });
 
+const save = (b: Awaited<ReturnType<typeof boot>>, item: Row, over: Row = {}) => b.protocol.saveMetaItem({
+  type: 'datasource', name: item.name, item, packageId: LANDING, ...over,
+} as any);
+const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
+/** A row stored before this refusal: laid into the store, past every door. */
+const lay = (b: Awaited<ReturnType<typeof boot>>, item: Row, state = 'active') => b.engine.rows.push({
+  id: `laid_${state}_${item.name}`, type: 'datasource', name: item.name, state, package_id: LANDING, version: 1, metadata: JSON.stringify(item),
+});
+
 describe('the metadata door refuses a file the admin door refuses, over the real kernel save', () => {
-  const save = (b: Awaited<ReturnType<typeof boot>>, item: Row, over: Row = {}) => b.protocol.saveMetaItem({
-    type: 'datasource', name: item.name, item, packageId: LANDING, ...over,
-  } as any);
-  const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
-  /** A row stored before this refusal: laid into the store, past every door. */
-  const lay = (b: Awaited<ReturnType<typeof boot>>, item: Row, state = 'active') => b.engine.rows.push({
-    id: `laid_${state}_${item.name}`, type: 'datasource', name: item.name, state, package_id: LANDING, version: 1, metadata: JSON.stringify(item),
-  });
   const OLD = { name: 'old', label: 'Old', driver: 'sqlite', config: { filename: 'file:data/x.db' } };
 
   it.each([
@@ -223,5 +227,61 @@ describe('the metadata door refuses a file the admin door refuses, over the real
     expect(await thrown(save(b, { ...OLD, config: { filename: 'file:data/y.db' } }))).toMatchObject({ code: 'DATASOURCE_ADMIN_ERROR', status: 400 });
     await save(b, { ...OLD, config: { filename: 'data/x.db' } });
     expect(JSON.parse(b.rows('old')[0].metadata).config).toEqual({ filename: 'data/x.db' });
+  });
+});
+
+describe('the metadata door refuses a SQLite path the disk refuses, as the admin door does, over the real kernel save', () => {
+  let dir: string;
+  /** A path under a regular file: nothing can open or create it. */
+  let refused: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ds-disk-refuses-'));
+    writeFileSync(join(dir, 'plain-file'), '');
+    refused = join(dir, 'plain-file', 'x.db');
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const sqlite = (name: string, filename: string, over: Row = {}) => ({ name, label: name, driver: 'sqlite', config: { filename }, ...over });
+
+  it.each(['sqlite', 'sqlite3', 'sqlite-wasm'])('%s: the same answer from both doors, for a draft too, and nothing stored', async (driver) => {
+    const b = await boot();
+    await b.start();
+    const item = sqlite('wh', refused, { driver });
+    const admin = await thrown(b.door.createDatasource(item, undefined, { package: LANDING }));
+    expect({ code: admin?.code, status: admin?.status }).toEqual({ code: 'DATASOURCE_ADMIN_ERROR', status: 400 });
+    for (const mode of ['publish', 'draft']) {
+      const err = await thrown(save(b, structuredClone(item), { mode }));
+      expect(err, `the ${mode} save was taken`).not.toBeNull();
+      expect({ code: err.code, status: err.status, message: err.message, details: err.details })
+        .toEqual({ code: admin.code, status: admin.status, message: admin.message, details: admin.details });
+      expect(err.issues).toEqual([{ path: 'config.filename', message: expect.stringContaining(refused), code: 'custom' }]);
+    }
+    expect(b.rows('wh')).toEqual([]);
+  });
+
+  it('a file that is there, and one that can still be created, are saved, and the save creates nothing', async () => {
+    const b = await boot();
+    await b.start();
+    writeFileSync(join(dir, 'there.db'), '');
+    await save(b, sqlite('there', join(dir, 'there.db')));
+    await save(b, sqlite('later', join(dir, 'new', 'later.db')));
+    for (const name of ['there', 'later']) expect(b.rows(name).map((r: Row) => r.state)).toEqual(['active']);
+    // `mkdir` of a directory that is there would throw.
+    mkdirSync(join(dir, 'new'));
+  });
+
+  it('a stored datasource whose file cannot be opened any more is renamed, switched off and repaired, and never moved to another such file', async () => {
+    const b = await boot();
+    lay(b, sqlite('old', refused));
+    await b.start();
+    const stored = () => JSON.parse(b.rows('old')[0].metadata);
+
+    await save(b, sqlite('old', refused, { label: 'Renamed' }));
+    expect(stored()).toMatchObject({ label: 'Renamed', config: { filename: refused } });
+    await save(b, sqlite('old', refused, { label: 'Renamed', active: false }));
+    expect(stored()).toMatchObject({ active: false });
+    expect(await thrown(save(b, sqlite('old', join(dir, 'plain-file', 'y.db'))))).toMatchObject({ code: 'DATASOURCE_ADMIN_ERROR', status: 400 });
+    expect(stored()).toMatchObject({ active: false, config: { filename: refused } });
+    await save(b, sqlite('old', join(dir, 'repaired.db')));
+    expect(stored()).toMatchObject({ config: { filename: join(dir, 'repaired.db') } });
   });
 });
