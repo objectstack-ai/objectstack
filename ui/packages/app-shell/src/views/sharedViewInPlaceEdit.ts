@@ -106,7 +106,8 @@ export function sharedViewBody(
  * published in the same act. A view of a read-only package goes to that
  * package's customization, asked of its ensure door (which creates it on first
  * use), its body declaring the override of its base; any other view is saved
- * where it lives. Throws `noVersion` when there is no version to declare the
+ * where it lives, with what went live since it was read put in (ADR-0171 D5,
+ * `ctx.cameIn`). Throws `noVersion` when there is no version to declare the
  * override at, and the door's refusal as it came.
  */
 export async function saveSharedView(
@@ -119,5 +120,10 @@ export async function saveSharedView(
   const body = await inPlaceSaveBody(source.body, edited);
   if (!body) throw new Error(options.noVersion);
   const target = await ensureInPlaceSaveTarget(edited, options.doors);
-  return saveInPlace('view', viewId, body, target, { ...ctx, publishPin: inPlacePinFor(edited, target, source.pin) });
+  return saveInPlace('view', viewId, body, target, {
+    ...ctx,
+    publishPin: inPlacePinFor(edited, target, source.pin),
+    // A view stored flat is written as an envelope: nothing of the two can be put together.
+    madeOn: isRecord(source.stored.config) ? source.stored : null,
+  });
 }

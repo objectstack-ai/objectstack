@@ -113,6 +113,11 @@ const ja = {
       versions: "バージョン",
       noApprovedVersions: "承認済みバージョンがありません。",
       prerelease: "プレ",
+      notes: {
+        administrators: "管理者向け",
+        developers: "開発者向け",
+        onlyIn: "この説明の提供言語: {{languages}} のみ",
+      },
       notInstallableHosted: "ホスト環境ではインストール不可",
       notInstallableHostedReason: "コードプラグインです。ホスト環境ではコードプラグインを実行できません。セルフホストまたは Enterprise のランタイムにインストールしてください。",
       moreOptions: "その他のインストールオプション",
@@ -363,6 +368,15 @@ const ja = {
         reinstall: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、マーケットプレイスのこのアプリのページで「再インストール」を選択してください。',
         importAgain: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、同じファイルをもう一度インポートしてください。',
         saveCopy: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、App Studio でオブジェクトを開き、説明など任意の箇所を変更して保存してください。',
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "このアプリの一部は、このサーバーでは動作しません",
+        flows: "アプリのフローは実行されません。",
+        flowStarts: "アプリのフローは自動では開始されません。",
+        approvals: "アプリの承認は開始されません。",
+        turnOn: "サーバーで次のサービスが動いていません：{{names}}。サーバーの管理者が有効にする必要があります。方法はサーバーのログに記載されています。",
+        notInEdition: "このエディションには次のサービスが含まれていません：{{names}}。このサーバーでは有効にできません。",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

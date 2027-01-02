@@ -24,6 +24,12 @@
  *   once, and the refused token goes.
  *
  * With no token stored there is nothing to keep, and the first answer stands.
+ *
+ * What the wait has found is reported while it goes on (objectstack#48244):
+ * `offline` as soon as a try got no answer and the browser says it has no
+ * network, both, because either alone is also true of a page that works; and
+ * `notAnswering` once the budget is spent. The caller can end a wait between
+ * two tries ({@link askBootSessionNow}), which starts a fresh budget.
  */
 
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
@@ -55,11 +61,47 @@ export async function readSessionInTime(client: AuthClient): ReturnType<AuthClie
   }
 }
 
+/** Why the page load does not know yet whether the stored session is live. */
+export type SessionReadFailure =
+  /** The read got no answer, and the browser reports that it has no network. */
+  | { kind: 'offline' }
+  /** The browser is online, and the server gave no usable answer for `seconds`. */
+  | { kind: 'notAnswering'; seconds: number };
+
+/** One boot read's hold on its own wait: see {@link askBootSessionNow}. */
+export interface BootSessionWait {
+  askNow?: boolean;
+  wake?: () => void;
+}
+
+/** Ends the wait before the next try; a try that is running is followed by another at once. */
+export function askBootSessionNow(wait: BootSessionWait): void {
+  wait.askNow = true;
+  wait.wake?.();
+}
+
+function pause(ms: number, wait: BootSessionWait): Promise<void> {
+  if (wait.askNow) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      wait.wake = undefined;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    wait.wake = done;
+  });
+}
+
+const browserIsOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 export async function readBootSession(
   client: AuthClient,
   isCancelled: () => boolean,
+  onUnanswered: (failure: SessionReadFailure | null) => void = () => {},
+  wait: BootSessionWait = {},
 ): ReturnType<AuthClient['getSession']> {
-  const startedAt = Date.now();
+  let startedAt = Date.now();
   for (let tries = 0; ; tries++) {
     const result = await readSessionInTime(client);
     if (result || isCancelled() || !TokenStorage.get()) return result;
@@ -71,9 +113,20 @@ export async function readBootSession(
       }
       return null;
     }
+    const offline = browserIsOffline();
+    onUnanswered(offline ? { kind: 'offline' } : null);
     const delay = RETRY_DELAYS_MS[Math.min(tries, RETRY_DELAYS_MS.length - 1)];
-    if (Date.now() - startedAt + delay >= BOOT_SESSION_BUDGET_MS) return null;
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    const waited = Date.now() - startedAt;
+    if (!wait.askNow && waited + delay >= BOOT_SESSION_BUDGET_MS) {
+      if (!offline) onUnanswered({ kind: 'notAnswering', seconds: Math.round(waited / 1000) });
+      return null;
+    }
+    await pause(delay, wait);
     if (isCancelled()) return null;
+    if (wait.askNow) {
+      wait.askNow = false;
+      tries = -1;
+      startedAt = Date.now();
+    }
   }
 }

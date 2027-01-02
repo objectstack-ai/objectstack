@@ -75,6 +75,11 @@ const en = {
         versions: 'Versions',
         noApprovedVersions: 'No approved versions.',
         prerelease: 'pre',
+        notes: {
+          administrators: 'For administrators',
+          developers: 'For developers',
+          onlyIn: 'This note is only available in {{languages}}',
+        },
         notInstallableHosted: 'Not installable on hosted',
         notInstallableHostedReason: 'A code plugin: hosted environments do not run code plugins. Install it on a self-hosted or Enterprise runtime.',
         moreOptions: 'More install options',
@@ -334,6 +339,15 @@ const en = {
           reinstall: 'Repeated values can still be entered. Change or delete the repeated records, then choose “Reinstall” on this app’s Marketplace page.',
           importAgain: 'Repeated values can still be entered. Change or delete the repeated records, then import the same file again.',
           saveCopy: 'Repeated values can still be entered. Change or delete the repeated records, then open the object in App Studio, make any change, for example to its description, and save.',
+        },
+        // objectstack#48202 — the services an installed app requires that this server does not run.
+        missingServices: {
+          title: 'Parts of this app do not work on this server',
+          flows: 'Its flows do not run.',
+          flowStarts: 'Its flows do not start by themselves.',
+          approvals: 'Its approvals do not start.',
+          turnOn: 'The server does not run these services: {{names}}. Whoever runs the server has to turn them on. The server log says how.',
+          notInEdition: 'This edition does not have these services: {{names}}. They cannot be turned on on this server.',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

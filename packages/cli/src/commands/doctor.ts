@@ -403,9 +403,6 @@ export function scheduledWorkCheck(reading: DotenvReading): HealthCheckResult {
       ? `Set ${SCHEDULED_WORK_ENV}=false to turn it off. While it is on, what a\n`
         + '      time-triggered flow owes depends on the tenancy posture: under `isolated` it\n'
         + '      must declare config.organization on its start node or it is not armed; under\n'
-        + '      `group` the declaration is optional and an undeclared sweep acts as each\n'
-        + "      swept record's own organization (a record-less cron there carries none, and\n"
-        + '      its tenant-scoped writes are refused — declare one if it writes); under\n'
         + '      `single` it needs no declaration and its runs carry no organization.\n'
         + `      ${source}`
       : `Remove ${SCHEDULED_WORK_ENV}, or set it to true, to run package-authored scheduled work here.\n`

@@ -129,6 +129,11 @@ const ar = {
       versions: "الإصدارات",
       noApprovedVersions: "لا توجد إصدارات معتمدة.",
       prerelease: "ما قبل الإصدار",
+      notes: {
+        administrators: "للمسؤولين",
+        developers: "للمطورين",
+        onlyIn: "هذه الملاحظات متاحة فقط باللغات: {{languages}}",
+      },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
       moreOptions: "مزيد من خيارات التثبيت",
@@ -428,6 +433,15 @@ const ar = {
         reinstall: 'لا يزال من الممكن إدخال قيم مكررة. غيّر السجلات المكررة أو احذفها، ثم اختر «إعادة التثبيت» في صفحة هذا التطبيق في السوق.',
         importAgain: 'لا يزال من الممكن إدخال قيم مكررة. غيّر السجلات المكررة أو احذفها، ثم استورد الملف نفسه مرة أخرى.',
         saveCopy: 'لا يزال من الممكن إدخال قيم مكررة. غيّر السجلات المكررة أو احذفها، ثم افتح الكائن في App Studio وأجرِ أي تغيير، في الوصف مثلًا، واحفظ.',
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "أجزاء من هذا التطبيق لا تعمل على هذا الخادم",
+        flows: "تدفقاته لا تعمل.",
+        flowStarts: "تدفقاته لا تبدأ من تلقاء نفسها.",
+        approvals: "موافقاته لا تبدأ.",
+        turnOn: "لا يشغّل الخادم هذه الخدمات: {{names}}. يجب أن يفعّلها من يدير الخادم، وسجل الخادم يوضح الطريقة.",
+        notInEdition: "لا يتضمن هذا الإصدار هذه الخدمات: {{names}}. لا يمكن تفعيلها على هذا الخادم.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

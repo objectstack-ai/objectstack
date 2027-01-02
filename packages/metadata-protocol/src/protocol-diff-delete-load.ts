@@ -43,6 +43,7 @@ import {
     findUndeclarableFieldType,
     isObjectFieldTypeRefused,
     readLegacyOrganizationRows,
+    storedMetadataTypesWithheldFrom,
 } from '@objectstack/metadata-core';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -51,7 +52,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItem, isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import type { ServedOverrideRow } from './served-override.js';
-import { REFERENCE_SITES } from './reference-sites.js';
+import { CONNECTOR_REFERENCE_SITES, REFERENCE_SITES } from './reference-sites.js';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js';
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
@@ -70,7 +71,7 @@ import {
     carryDeclaredUserMessage,
     overlayDeleteFailureMessage,
 } from './protocol-client-failures.js';
-import { collectCompositeKeyHeadHits, collectReferenceHits } from './protocol-reference-hits.js';
+import { collectCompositeKeyHeadHits, collectConnectorReferenceHits, collectReferenceHits } from './protocol-reference-hits.js';
 import { diffShallow } from './protocol-write-face.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { DeleteMetaItemRequest } from './protocol-door-requests.js';
@@ -2202,6 +2203,7 @@ export class ProtocolDiffDeleteLoadFacet {
     static async findReferencesToMeta(host: Pick<ProtocolHost, 'getMetaItems'>, request: {
             type: string;
             name: string;
+            caller?: unknown;
         }): Promise<{
             references: Array<{
                 type: string;
@@ -2357,7 +2359,10 @@ export class ProtocolDiffDeleteLoadFacet {
         // set whose only rule for an object was a field rule was missing here,
         // and the "Used by" panel could clear that object for deletion.
         const compositeSites = REFERENCE_SITES.compositeKeyByTarget.get(singularTarget) ?? [];
-        if (sites.length === 0 && compositeSites.length === 0) {
+        // [#47900] `connector` is no declared type, so neither map above holds a
+        // site for it and its answer was `[]` while a flow called it.
+        const connectorSites = singularTarget === 'connector' ? CONNECTOR_REFERENCE_SITES : undefined;
+        if (sites.length === 0 && compositeSites.length === 0 && !connectorSites) {
             return { references: [] };
         }
 
@@ -2385,11 +2390,22 @@ export class ProtocolDiffDeleteLoadFacet {
             separators.set(site.property, site.separator);
             if (!propertiesByFromType.has(site.fromType)) propertiesByFromType.set(site.fromType, new Map());
         }
+        for (const fromType of connectorSites?.keys() ?? []) {
+            if (!propertiesByFromType.has(fromType)) propertiesByFromType.set(fromType, new Map());
+        }
         const matchers = [...propertiesByFromType].map(([fromType, properties]) => ({
             fromType,
             properties,
             separators: separatorsByFromType.get(fromType),
+            connectorSite: connectorSites?.get(fromType),
         }));
+
+        // The stored types this caller may not read (the `/meta` doors' own row,
+        // `STORED_METADATA_TYPE_READ_CAPABILITIES`). An item of one still counts
+        // as a use, so the answer is never empty for a target in use, but its
+        // row names no item: `name` is empty and there is no label. An absent
+        // caller holds nothing.
+        const withheldTypes = new Set(storedMetadataTypesWithheldFrom(request.caller));
 
         const seen = new Set<string>(); // dedup key: `${fromType}|${itemName}|${path}`
         const out: Array<{ type: string; name: string; label?: string; path: string; kind: string }> = [];
@@ -2428,6 +2444,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 const result = await host.getMetaItems({
                     type: matcher.fromType,
                 });
+                const withheld = withheldTypes.has(matcher.fromType);
                 const items = (result?.items ?? []) as unknown[];
                 for (const raw of items) {
                     if (!raw || typeof raw !== 'object') continue;
@@ -2438,6 +2455,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     const isSelfReference = matcher.fromType === singularTarget && sourceName === targetName;
                     const hits = collectReferenceHits(raw, matcher.properties, targetName);
                     if (matcher.separators) hits.push(...collectCompositeKeyHeadHits(raw, matcher.separators, targetName));
+                    if (matcher.connectorSite) hits.push(...collectConnectorReferenceHits(raw, matcher.connectorSite, targetName));
                     for (const { path, property } of hits) {
                         // An item naming ITSELF through a scalar property is
                         // the item, not a dependent. Collection-valued paths
@@ -2445,17 +2463,20 @@ export class ProtocolDiffDeleteLoadFacet {
                         // many (an object's own field pointing back at it) is
                         // a real edge an admin needs to see before a delete.
                         if (isSelfReference && !path.includes('[]') && !path.includes('{}')) continue;
-                        const key = `${matcher.fromType}|${sourceName}|${path}`;
+                        // One row per path for a withheld type, however many
+                        // items hold it: the count is not told either.
+                        const servedName = withheld ? '' : sourceName;
+                        const key = `${matcher.fromType}|${servedName}|${path}`;
                         if (seen.has(key)) continue;
                         seen.add(key);
-                        const label = (raw as any).label as string | undefined;
+                        const label = withheld ? undefined : (raw as any).label as string | undefined;
                         // `kind` is a human label for the edge, derived from the
                         // property that produced it rather than hand-written per
                         // row — a curated label is the same maintenance debt as
                         // a curated path, one field over.
                         out.push({
                             type: matcher.fromType,
-                            name: sourceName,
+                            name: servedName,
                             ...(label ? { label } : {}),
                             path,
                             kind: `${matcher.fromType} ${property}`,

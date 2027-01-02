@@ -1261,7 +1261,7 @@ const fr = {
         celOptionalRead: "« {{reference}} » est une lecture facultative, qui peut ne donner aucune valeur ; {{operator}} ne peut pas s’y appliquer directement.",
         celOptionalNullTest: "Écrivez {{nullTest}}.",
         celOptionalGuard: "Vous pouvez d’abord vérifier qu’il y a une valeur : {{guarded}}. Mettez l’expression d’origine entre les parenthèses, en y remplaçant {{reference}} par {{plain}}.",
-        celOptionalDefault: "Vous pouvez lui donner une valeur par défaut : {{defaulted}}. Elle ne sert que s’il n’y a pas de valeur, et non si le champ contient null.",
+        celOptionalDefault: "Vous pouvez lui donner une valeur par défaut : {{defaulted}}. Elle sert s’il n’y a pas de valeur, et aussi si le champ contient null.",
       },
     },
     sharingRule: {

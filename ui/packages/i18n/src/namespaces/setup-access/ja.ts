@@ -1183,7 +1183,7 @@ const ja = {
         celOptionalRead: "「{{reference}}」は値がない場合もある省略可能な読み取りなので、{{operator}} をそのまま使うことはできません。",
         celOptionalNullTest: "{{nullTest}} と書いてください。",
         celOptionalGuard: "先に値があるかを確かめることができます：{{guarded}}。括弧の中に元の式を入れ、その中の {{reference}} を {{plain}} に変えてください。",
-        celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値が使われるのは値がない場合だけで、項目に null が入っている場合は使われません。",
+        celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値は、値がない場合にも、項目に null が入っている場合にも使われます。",
       },
     },
     sharingRule: {

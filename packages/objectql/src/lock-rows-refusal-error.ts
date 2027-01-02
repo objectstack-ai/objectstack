@@ -1,6 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-type LockRowsRefusal = 'driver-cannot-lock' | 'no-transaction' | 'uncovered-datasource' | 'driver-cannot-skip' | 'engine-does-not-skip';
+type LockRowsRefusal =
+  | 'driver-cannot-lock' | 'no-transaction' | 'uncovered-datasource'
+  | 'no-short-transaction' | 'ends-before-save'
+  | 'driver-cannot-skip' | 'engine-does-not-skip';
 
 function messageFor(object: string, reason: LockRowsRefusal, driverName?: string): string {
   const driver = `its driver${driverName ? ` (${driverName})` : ''}`;
@@ -17,6 +20,15 @@ function messageFor(object: string, reason: LockRowsRefusal, driverName?: string
       return `Cannot lock the rows of "${object}": it is stored outside the default datasource` +
         `${driverName ? ` (${driverName})` : ''}, and a transaction covers the default datasource only. ` +
         'Drop lockRows, or keep this object on the default datasource.';
+    case 'no-short-transaction':
+      return `Cannot lock the rows of "${object}" here: ${driver} can hold rows only inside a short transaction, ` +
+        'and none is open for this read. Put the read and the writes that depend on it in one ' +
+        'ctx.api.transaction(), or save through an atomic batch. In a before* hook of a single save, a transaction ' +
+        'the hook opens itself ends before the record is written, so it does not protect that save.';
+    case 'ends-before-save':
+      return `Cannot lock the rows of "${object}" for this save: a before* hook opened the transaction itself, and ` +
+        'it ends before the record of the save is written, so the rows would be free again by then. Put the read ' +
+        'and the save in one ctx.api.transaction() of an action, or save through an atomic batch.';
     case 'driver-cannot-skip':
       return `Cannot skip the locked rows of "${object}": ${driver} does not declare supports.skipLockedRows, ` +
         'so it would wait for them. Drop skipLockedRows to wait for the lock.';
@@ -46,6 +58,18 @@ function messageFor(object: string, reason: LockRowsRefusal, driverName?: string
  * - the object lives on a datasource no engine transaction covers (any but the
  *   default one, or an external table): `NOT_IMPLEMENTED`, 501, with its own
  *   sentence. Not the 428: opening a transaction would not help.
+ * - [#48213] the driver has no row locks and holds rows only inside a short
+ *   transaction (`supports.lockRowsInShortTransaction`, ADR-0119 D4), and no
+ *   open one covers the read: `NOT_IMPLEMENTED`, 501, as on a driver that cannot
+ *   lock. Not the 428 either. On such a driver `engine.transaction()` opens
+ *   nothing, and no transaction can be given to the hook of a single save, so a
+ *   caller that opens one and repeats the call, as a 428 asks, would be refused
+ *   again. `ctx.api.transaction` and an atomic batch do open one, and the
+ *   sentence names them.
+ * - [#48213] the open short transaction is one that a `before*` write hook
+ *   opened itself: `NOT_IMPLEMENTED`, 501. It ends before the hook's save
+ *   writes its record (`endsBeforeSave`, `short-unit.ts`), so the lock would not
+ *   cover the one write it is meant for.
  * - the request says to skip locked rows (`skipLockedRows`):
  *   `NOT_IMPLEMENTED`, 501, on every driver — an engine write would take a
  *   skipped row for a missing one. The text says whether the object's driver

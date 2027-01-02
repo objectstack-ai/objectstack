@@ -80,6 +80,8 @@ import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
+import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
 import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
@@ -428,6 +430,8 @@ function MarketplacePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#48202 — the services the app requires that this server does not run.
+    missingCapabilities?: MissingCapabilities;
     // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
     advisories?: InstallAdvisories;
   } | null>(null);
@@ -663,6 +667,7 @@ function MarketplacePageBody() {
           ...(protocolNote ? { protocolNote } : {}),
           openAddresses: result.openAddresses,
           closedSets: closedSetsOf(result),
+          missingCapabilities: missingCapabilitiesOf(result),
           advisories: result.advisories,
         });
         await load();
@@ -888,6 +893,7 @@ function MarketplacePageBody() {
             <div role="status" className={`whitespace-pre-wrap rounded-md border p-3 text-sm ${orgMsg.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
               {orgMsg.refusal ? <InstallRefusalText refusal={orgMsg.refusal} /> : orgMsg.text}
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
+              <MissingCapabilitiesNote missing={orgMsg.missingCapabilities} />
               <ClosedSetsNote sets={orgMsg.closedSets} />
               <FlowAddressesNote advisories={orgMsg.advisories} />
               <UniqueRulesNote advisories={orgMsg.advisories} remedy="reinstall" />

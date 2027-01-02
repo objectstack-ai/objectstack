@@ -38,8 +38,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/components';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 
 const PKG = 'com.acme.app';
@@ -75,6 +79,10 @@ const server = vi.hoisted(() => ({
   publishes: [] as Array<{ name: string; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   // objectstack#36601 (contract review S2) — the draft discard fails.
   resetFails: false,
+  // Runs once, when a draft has been written: what goes live before that draft's publish.
+  whileSaving: null as (() => void) | null,
+  // The next layered read fails.
+  unread: false,
 }));
 
 /**
@@ -115,6 +123,10 @@ const mockClient = vi.hoisted(() => {
     get: vi.fn(async () => null),
     references: vi.fn(async () => []),
     layered: vi.fn(async (type: string, name: string) => {
+      if (server.unread) {
+        server.unread = false;
+        throw new Error('offline');
+      }
       const eff = server.active.get(k(type, name)) ?? null;
       // The stored draft row, as the layered read serves it (objectstack#29793).
       const stored = server.drafts.get(k(type, name));
@@ -142,6 +154,9 @@ const mockClient = vi.hoisted(() => {
       server.seq += 1;
       const version = `hmac-sha256:v${server.seq}`;
       server.drafts.set(k(type, name), { body, version });
+      const between = server.whileSaving;
+      server.whileSaving = null;
+      between?.();
       return { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${type} '${name}' [seq=${server.seq}]` };
     }),
     // The Save's own publish (objectstack#36511): the draft goes live, and none is left.
@@ -232,6 +247,9 @@ beforeEach(() => {
   server.servesPublishedVersion = false;
   server.publishes.length = 0;
   server.resetFails = false;
+  server.whileSaving = null;
+  server.unread = false;
+  vi.mocked(toast.info).mockClear();
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
   server.active.set(`object/${OBJECT.name}`, JSON.parse(JSON.stringify(OBJECT)));
 });
@@ -256,6 +274,12 @@ const fieldNames = (body: Record<string, unknown>) => readFields(body.fields).en
 const fieldCount = (editor: HTMLElement) =>
   within(within(editor).getByTestId('data-object-header')).getByText(/^\d+ fields?( \(\+\d+ system\))?$/).textContent;
 const liveFields = () => fieldNames(server.active.get(`object/${OBJECT.name}`)!);
+
+/** Another writer's version goes live with no draft of its own: an `os push`, or a Save in another tab. */
+function goesLive(change: Record<string, unknown>, version: string): void {
+  server.active.set(`object/${OBJECT.name}`, { ...(JSON.parse(JSON.stringify(OBJECT)) as Record<string, unknown>), ...change });
+  server.activeVersions.set(`object/${OBJECT.name}`, version);
+}
 
 /** Press this editor's own top-bar Save (objectstack#36511) and wait for its draft save to be sent. */
 async function saveIn(editor: HTMLElement): Promise<void> {
@@ -409,30 +433,33 @@ describe('Data pillar — two Saves over one published object are not last-write
   const LIVE = 'hmac-sha256:live0';
 
   /**
-   * The race the draft pin cannot see: no draft is pending when A and B open
-   * the object, so each Save asserts none and passes the draft door. A's
-   * publish lands; B's, pinned to the live row it opened at, is refused.
+   * The race that neither the draft pin nor the Save's look at the live row
+   * (rule 11, below) can see: no draft is pending, and A's change goes live
+   * while B's draft is being written. B's publish, pinned to the live row it
+   * opened at, is refused, and as the row cannot be read again then, the two
+   * cannot be put together.
    */
-  async function racePublished(): Promise<{ a: HTMLElement; b: HTMLElement }> {
+  async function racePublished(): Promise<{ b: HTMLElement }> {
     server.servesPublishedVersion = true;
     server.activeVersions.set(`object/${OBJECT.name}`, LIVE);
-    const a = openEditor();
-    await loaded(a, '2 fields');
     const b = openEditor();
     await loaded(b, '2 fields');
     fireEvent.click(await within(b).findByRole('button', { name: 'Reverse columns' }, { timeout: 8000 }));
-    await addFieldAndSave(a); // A: + new_field, live
-    expect(liveFields()).toEqual(['title', 'status', 'new_field']);
+    // A: + new_field, live
+    server.whileSaving = () => {
+      goesLive({ fields: [...OBJECT.fields, { name: 'new_field', label: 'New field', type: 'text' }] }, 'hmac-sha256:a');
+      server.unread = true;
+    };
     await saveIn(b); // B's stale copy, reordered: its draft passes, its publish is refused
     await screen.findByTestId('draft-conflict-dialog', undefined, { timeout: 8000 });
-    return { a, b };
+    return { b };
   }
 
   it('the second Save is refused at its publish, worded as a live change, and A\'s change stays live', async () => {
     const { b } = await racePublished();
-    // Both drafts asserted "no draft"; both publishes were pinned to the row each opened at.
-    expect(server.saves.map((s) => s.ifNoneMatch)).toEqual(['*', '*']);
-    expect(server.publishes.map((p) => p.ifMatch)).toEqual([LIVE, LIVE]);
+    // B's draft asserted "no draft"; its publish was pinned to the row it opened at.
+    expect(server.saves.map((s) => s.ifNoneMatch)).toEqual(['*']);
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([LIVE]);
     expect(liveFields()).toEqual(['title', 'status', 'new_field']);
     const dialog = screen.getByTestId('draft-conflict-dialog');
     expect(dialog).toHaveTextContent('This changed since you opened it');
@@ -480,6 +507,7 @@ describe('Data pillar — two Saves over one published object are not last-write
     // The published pin is the one the conflict was raised on: B's next Save
     // is refused and asked about again, never published over A.
     server.resetFails = false;
+    server.unread = true;
     const publishesBefore = server.publishes.length;
     await saveIn(b);
     await screen.findByTestId('draft-conflict-dialog', undefined, { timeout: 8000 });
@@ -521,6 +549,83 @@ describe('Data pillar — two Saves over one published object are not last-write
     await loaded(a, '2 fields');
     await addFieldAndSave(a);
     expect(server.publishes.map((p) => [p.ifMatch, p.ifNoneMatch])).toEqual([[undefined, undefined]]);
+  });
+});
+
+describe('Data pillar — a Save holds what went live since the object was opened (ADR-0171 D5)', () => {
+  const LIVE = 'hmac-sha256:live0';
+  const PUSHED = 'hmac-sha256:pushed';
+  /** The fields as a server stores them: under their names. */
+  const FIELDS = Object.fromEntries(OBJECT.fields.map(({ name, ...def }) => [name, def]));
+
+  async function openAtLive(): Promise<HTMLElement> {
+    server.servesPublishedVersion = true;
+    goesLive({ fields: FIELDS }, LIVE);
+    const editor = openEditor();
+    await loaded(editor, '2 fields');
+    return editor;
+  }
+
+  it('two editors changed different places: both changes are live, nobody is asked, and the second is told what came in', async () => {
+    const a = await openAtLive();
+    const b = await openAtLive();
+    fireEvent.click(await within(b).findByRole('button', { name: 'Reverse columns' }, { timeout: 8000 }));
+    await addFieldAndSave(a); // A: + new_field, live
+    const aLive = server.activeVersions.get(`object/${OBJECT.name}`)!;
+    await saveIn(b);
+    // B's order, and A's field after the one it followed.
+    await waitFor(() => expect(liveFields()).toEqual(['status', 'new_field', 'title']), { timeout: 8000 });
+    // B's publish is pinned to the version its Save looked at, and no draft is left.
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([LIVE, aLive]);
+    expect(server.drafts.size).toBe(0);
+    expect(screen.queryByTestId('live-clash-dialog')).toBeNull();
+    expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull();
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith('Saved together with changes made elsewhere', { description: 'Fields · New field (added)' });
+    // The page then shows what came in.
+    await loaded(b, '3 fields');
+  });
+
+  it('a field that the AI added is not taken back by a Save of a page opened before it', async () => {
+    const b = await openAtLive();
+    goesLive({ fields: { ...FIELDS, due: { label: 'Due', type: 'date' } } }, PUSHED);
+    await addFieldAndSave(b);
+    expect(new Set(liveFields())).toEqual(new Set(['title', 'status', 'due', 'new_field']));
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([PUSHED]);
+  });
+
+  it('what both changed is asked about before anything is written: going on editing leaves nothing behind', async () => {
+    const b = await openAtLive();
+    goesLive({ fields: { ...FIELDS, new_field: { label: 'New field', type: 'number' } } }, PUSHED);
+    await addFieldFromGrid(b);
+    fireEvent.click(await within(b).findByTestId('studio-save', undefined, { timeout: 4000 }));
+    const dialog = await screen.findByTestId('live-clash-dialog', undefined, { timeout: 8000 });
+    expect(dialog).toHaveTextContent('acme_task');
+    expect(within(dialog).getByTestId('live-clash-places')).toHaveTextContent('New field');
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    expect(await within(b).findByText(/^Not saved:/, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(server.saves).toEqual([]);
+    expect(server.publishes).toEqual([]);
+    expect(server.drafts.size).toBe(0);
+    // The edit stays on the page, unsaved.
+    expect(within(b).getByTestId('studio-save')).toBeInTheDocument();
+    expect(fieldCount(b)).toBe('3 fields');
+  });
+
+  it.each([
+    ['ours', 'text'],
+    ['theirs', 'number'],
+  ])('the answer "%s" goes live, with everything else put together', async (answer, type) => {
+    const b = await openAtLive();
+    goesLive({ label: 'Task (AI)', fields: { ...FIELDS, new_field: { label: 'New field', type: 'number' } } }, PUSHED);
+    await addFieldFromGrid(b);
+    fireEvent.click(await within(b).findByTestId('studio-save', undefined, { timeout: 4000 }));
+    fireEvent.click(await screen.findByTestId(`live-clash-${answer}`, undefined, { timeout: 8000 }));
+    await waitFor(() => expect(server.publishes.map((p) => p.ifMatch)).toEqual([PUSHED]), { timeout: 8000 });
+    const live = server.active.get(`object/${OBJECT.name}`)!;
+    expect(live.label).toBe('Task (AI)');
+    expect(readFields(live.fields).entries.find((e) => e.name === 'new_field')!.def).toMatchObject({ type });
+    expect(server.drafts.size).toBe(0);
   });
 });
 

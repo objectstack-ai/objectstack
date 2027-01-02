@@ -73,7 +73,7 @@ interface SourceCopy {
   /** One measure with the currency of its amounts; `null`: the organization has set none. */
   readonly measureCurrency: (measure: string, currency: string | null) => string;
   readonly measureFilter: (measure: string, filter: string) => string;
-  /** The currency of a page's amounts, all of them when no `fields` are named. */
+  /** The currency of a read's amounts, all of them when no `fields` are named. */
   readonly amounts: (currency: string | null, fields: string | undefined) => string;
   readonly granular: (field: string, granularity: Granularity) => string;
   readonly groupedBy: (keys: string) => string;
@@ -306,22 +306,43 @@ function filterText(filter: unknown): string {
   }
 }
 
+/** The fewest characters a part of the line is cut to; below it the parts are cut as one text. */
+const SHORTEST_PART = 12;
+
+/** `parts` joined in at most `max` characters: the longest are cut first, each to one length, so the short ones stay whole. */
+function fitParts(parts: readonly string[], gap: string, max: number): string {
+  const whole = parts.join(gap);
+  if (lengthOf(whole) <= max) return whole;
+  const lengths = parts.map(lengthOf);
+  const room = max - lengthOf(gap) * (parts.length - 1);
+  let longest = Math.max(...lengths);
+  while (longest >= SHORTEST_PART && lengths.reduce((sum, n) => sum + Math.min(n, longest), 0) > room) longest -= 1;
+  return longest >= SHORTEST_PART ? parts.map((p) => cut(p, longest)).join(gap) : cut(whole, max);
+}
+
 /**
- * The finished line, at most {@link SOURCE_LINE_MAX} characters: when the
- * parts run long, the filter's JSON is shortened first (the block carries it
- * whole in `filter`), then the line itself is cut.
+ * The finished line, at most {@link SOURCE_LINE_MAX} characters: the object,
+ * the `middle` parts, then `scope`. [#48112] `scope` is never cut: without it
+ * everybody's sum reads as the caller's own. When the parts run long, the
+ * filter's JSON is shortened first (the block carries it whole in `filter`),
+ * then the other middle parts ({@link fitParts}), and the object only when its
+ * own name leaves them no room.
  */
-function composeLine(copy: SourceCopy, parts: readonly string[], filterAt: number, filterJson: string): string {
-  const join = (filter: string) => {
-    const all = parts.map((p, i) => (i === filterAt ? copy.filter(filter) : p));
-    return `${copy.lead}${all.join(copy.gap)}${copy.end}`;
-  };
-  let line = join(filterJson);
-  if (filterAt >= 0 && lengthOf(line) > SOURCE_LINE_MAX) {
-    const room = SOURCE_LINE_MAX - lengthOf(join(''));
-    line = join(room >= 2 ? cut(filterJson, room) : '…');
+function composeLine(copy: SourceCopy, object: string, middle: readonly string[], filterAt: number, filterJson: string): string {
+  const close = `${copy.gap}${copy.scope}${copy.end}`;
+  const join = (parts: readonly string[]) => `${copy.lead}${[object, ...parts].join(copy.gap)}${close}`;
+  const withFilter = (filter: string) => middle.map((p, i) => (i === filterAt ? copy.filter(filter) : p));
+  let parts = withFilter(filterJson);
+  if (filterAt >= 0 && lengthOf(join(parts)) > SOURCE_LINE_MAX) {
+    const room = SOURCE_LINE_MAX - lengthOf(join(withFilter('')));
+    parts = withFilter(room >= 2 ? cut(filterJson, room) : '…');
   }
-  return cut(line, SOURCE_LINE_MAX);
+  const line = join(parts);
+  if (lengthOf(line) <= SOURCE_LINE_MAX) return line;
+  const room = SOURCE_LINE_MAX - lengthOf(join(['']));
+  if (parts.length > 0 && room >= 1) return join([fitParts(parts, copy.gap, room)]);
+  const rest = `${parts.length > 0 ? `${copy.gap}…` : ''}${close}`;
+  return `${copy.lead}${cut(object, SOURCE_LINE_MAX - lengthOf(copy.lead + rest))}${rest}`;
 }
 
 /**
@@ -355,17 +376,28 @@ export function composeObjectQuerySource(
     ? read.limit
     : undefined;
 
-  const parts: string[] = [
-    labels.object !== undefined && labels.object !== read.object ? copy.object(labels.object, read.object) : read.object,
-  ];
+  const object = labels.object !== undefined && labels.object !== read.object
+    ? copy.object(labels.object, read.object)
+    : read.object;
+  const parts: string[] = [];
   if (aggregations.length > 0) {
+    // [#48112] "None set" is said once for several amounts, beside their
+    // fields when the line also states a measure it does not hold for.
+    const currencyOf = (alias: string) => (
+      read.currencies !== undefined && Object.prototype.hasOwnProperty.call(read.currencies, alias) ? read.currencies[alias] : undefined
+    );
+    const unset = aggregations.filter((a) => currencyOf(a.alias) === null);
+    const once = unset.length > 1;
     parts.push(join(aggregations.map((a) => {
       const plain = copy.measure(a.function, a.field !== undefined && a.field !== '' ? named(a.field) : undefined);
-      const measure = read.currencies !== undefined && Object.prototype.hasOwnProperty.call(read.currencies, a.alias)
-        ? copy.measureCurrency(plain, read.currencies[a.alias])
-        : plain;
+      const currency = currencyOf(a.alias);
+      const measure = currency === undefined || (once && currency === null) ? plain : copy.measureCurrency(plain, currency);
       return a.filter !== undefined ? copy.measureFilter(measure, filterText(a.filter)) : measure;
     })));
+    if (once) {
+      const fields = [...new Set(unset.flatMap((a) => (a.field !== undefined && a.field !== '' ? [named(a.field)] : [])))];
+      parts.push(copy.amounts(null, unset.length === aggregations.length ? undefined : join(fields)));
+    }
   }
   for (const { currency, fields } of read.amounts ?? []) {
     parts.push(copy.amounts(currency, fields && join(fields.map(named))));
@@ -385,7 +417,6 @@ export function composeObjectQuerySource(
   if (limit !== undefined) parts.push(copy.first(limit));
   if (related.length > 0) parts.push(copy.related(join(related.map(named))));
   if (records !== undefined) parts.push(copy.records(records));
-  parts.push(copy.scope);
 
   const block: ObjectQuerySource = {
     object: read.object,
@@ -407,7 +438,7 @@ export function composeObjectQuerySource(
       ? { latestPer: { groupBy: read.latestPer.by[0], orderField: read.latestPer.orderBy[0].field } }
       : {}),
     ...(records !== undefined ? { records } : {}),
-    line: composeLine(copy, parts, filterAt, filterJson),
+    line: composeLine(copy, object, parts, filterAt, filterJson),
   };
   return ObjectQuerySourceSchema.safeParse(block).success ? block : undefined;
 }

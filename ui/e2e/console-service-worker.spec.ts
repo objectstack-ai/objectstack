@@ -23,6 +23,9 @@ import { CONSOLE_BASE, waitForReactMount } from './helpers';
  * there is no `<base>`, the router's basename is `/`, and the app moves to
  * `/login`, outside the scope, where no worker of the Console can answer.
  *
+ * 3. Signed in, an offline reload names the missing network in place and the
+ *    page opens by itself once it is back (objectstack#48244).
+ *
  * Chromium only: the CI lane runs `--project=chromium`.
  */
 
@@ -38,7 +41,8 @@ interface ConsoleServer {
   close(): Promise<void>;
 }
 
-async function serveConsole(): Promise<ConsoleServer> {
+/** `session`: what `get-session` answers; without one the server has no API at all. */
+async function serveConsole(session?: unknown): Promise<ConsoleServer> {
   const index = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
   const worker = fs.readFileSync(path.join(DIST, 'service-worker.js'), 'utf8');
   const build = /const BUILD = "([^"]+)";/.exec(worker)?.[1] ?? '';
@@ -46,6 +50,15 @@ async function serveConsole(): Promise<ConsoleServer> {
 
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (session && pathname.startsWith('/api/')) {
+      const body = pathname.endsWith('/get-session')
+        ? session
+        : pathname.endsWith('/discovery')
+          ? { success: true, data: { version: 'v1', services: {} } }
+          : undefined;
+      res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(body ?? {}));
+      return;
+    }
     if (!pathname.startsWith(`${CONSOLE_BASE}/`)) {
       res.writeHead(404).end();
       return;
@@ -186,6 +199,36 @@ test.describe('Console service worker', () => {
     expect(cachedApi, 'the worker cached an API response').toEqual([]);
 
     await context.setOffline(false);
+  });
+
+  test('signed in, an offline reload says there is no network, in place, and recovers by itself', async ({
+    page,
+    context,
+  }) => {
+    const signedIn = await serveConsole({
+      user: { id: 'u_1', name: 'Ada', email: 'ada@example.com' },
+      session: { id: 's_1', userId: 'u_1', token: 'tok', expiresAt: '2099-01-01T00:00:00.000Z' },
+    });
+    try {
+      const files = recordConsoleFiles(page);
+      await page.addInitScript(() => localStorage.setItem('auth-session-token', 'tok'));
+      const home = `${signedIn.origin}${CONSOLE_BASE}/home`;
+      await page.goto(home);
+      await waitForReactMount(page);
+      await waitForShellCached(page, files);
+
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.getByText('No network connection')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+      await expect(page).toHaveURL(home);
+
+      await context.setOffline(false);
+      await expect(page.getByText('No network connection')).toBeHidden({ timeout: 10_000 });
+      await expect(page).toHaveURL(home);
+    } finally {
+      await signedIn.close();
+    }
   });
 
   test('a new build is picked up within one navigation, and its worker drops the old cache', async ({ page }) => {

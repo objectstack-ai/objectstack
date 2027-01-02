@@ -103,6 +103,15 @@ const es = {
   navUnknownName: {
     reason: "Este elemento del menú no se puede abrir: su configuración usa «{{name}}», que no existe. Pida a un administrador que lo corrija.",
   },
+  delegationSaveQuestion: {
+    title: "¿Guardar sin fecha de fin?",
+    now: "Desde ahora, cada aprobación nueva asignada personalmente a {{delegator}} pasa a {{delegate}}, hasta que finalice esta delegación.",
+    from: "Desde {{start}}, cada aprobación nueva asignada personalmente a {{delegator}} pasa a {{delegate}}, hasta que finalice esta delegación.",
+    nowUnnamed: "Desde ahora, cada aprobación nueva asignada personalmente a usted pasa al delegado que eligió, hasta que finalice esta delegación.",
+    fromUnnamed: "Desde {{start}}, cada aprobación nueva asignada personalmente a usted pasa al delegado que eligió, hasta que finalice esta delegación.",
+    save: "Guardar sin fecha de fin",
+    setEnd: "Definir fecha de fin",
+  },
 };
 
 export default es;

@@ -315,10 +315,16 @@ measures: [
 
 Group the balance by its own date with a bucket size, and it is taken at that end
 of every bucket: the stock at the end of each month, a bank balance by week. The
-measure stays as it is. The widget or the query sets `dateGranularity`:
+measure stays as it is. A dashboard widget sets the bucket size under `options`:
 
 ```ts
-{ dataset: 'stock', dimensions: ['posted_on'], values: ['closing_qty'], dateGranularity: 'month' }
+{ id: 'stock_by_month', type: 'line', dataset: 'stock', dimensions: ['posted_on'], values: ['closing_qty'], options: { dateGranularity: 'month' } }
+```
+
+A dataset query sets it in its selection, beside the dimensions and measures:
+
+```ts
+{ dimensions: ['posted_on'], measures: ['closing_qty'], dateGranularity: 'month' }
 ```
 
 - Every bucket of the period has its balance, and so does every item with a

@@ -79,10 +79,10 @@ describe('brandingSettingsManifest', () => {
       expect(name().required).toBe(false);
     });
 
-    it('is labelled the product name, and its help points at the organization record for the organization\'s name', () => {
+    it('is labelled the product name, and its help points at Company Information for the organization\'s name', () => {
       expect(name().label).toBe('Product name');
       expect(name().description).toMatch(/not the organization's own name/);
-      expect(name().description).toMatch(/the Name on the Organization record/);
+      expect(name().description).toMatch(/changed at the top of Company Settings → Company Information/);
       expect(name().description).toMatch(/Leave empty/);
     });
   });

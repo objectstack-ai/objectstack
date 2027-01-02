@@ -32,12 +32,13 @@
  *      (the run's `head_sha` is the pull's CURRENT head, never the copy the
  *      run embeds; a run naming no pull is refused by name). A run that fails
  *      one is REFUSED here (exit 2) with every failing fence named and nothing
- *      sent. It also reads attempt 1's job list, and on each cancelled job's
- *      check run why it was cancelled. A run that reads `cancelled` passes only
- *      when every cancelled job met its own time limit and no later run of the
- *      workflow stands on its head; the refusal says which kind it saw: a limit,
- *      a newer run, a person, or no reason on record. A person's cancel that
- *      left no mark on any job is not seen. The
+ *      sent. Once the other four hold, it reads what the failed fence needs:
+ *      attempt 1's job list, on each cancelled job's check run why it was
+ *      cancelled, and the runs of the workflow on its head. A run passes only
+ *      when no later one stands there, and one that reads `cancelled` only
+ *      when every cancelled job met its own time limit; the refusal says which
+ *      kind it saw: a limit, a newer run, a person, or no reason on record. A
+ *      person's cancel that left no mark on any job is not seen. The
  *      jobs that failed or met their limit are what the relay's read-back looks
  *      for. A list with none is refused the same way. ⛔ This check is ADVISORY:
  *      an early refusal with its reason. The executor judges the five fences again on
@@ -95,10 +96,11 @@ import { EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, sendFleetWr
 import {
   RELAY_EVENT_TYPE,
   RELAY_REPO,
-  RERUN_CANCELLED_CONCLUSION,
   RERUN_FAILED_ATTEMPT,
   RERUN_FAILED_RERUN_STATES,
+  RERUN_FAILED_STATUS,
   RERUN_FAILED_WORKFLOWS_BY_REPO,
+  RERUN_JUDGED_CONCLUSIONS,
   TARGET_REPO_SHAPE,
   failedJobNames,
   rerunCancelReading,
@@ -231,8 +233,9 @@ async function readBaseline(call, repo, run) {
 /**
  * The fences' two reads, the executor's order: the run, then the pull it names by the pull's OWN GET (never the
  * copy the run embeds) — `{ run, pull, failures }`, `pull` null when the run names none (the head fence then
- * fails by name), or `{ fail }` for a read that did not answer. Only a run that reads `cancelled` needs `baseline`
- * (attempt 1's jobs, their causes and the later runs) to be judged, so it is read here for that run alone. Never throws.
+ * fails by name), or `{ fail }` for a read that did not answer. The failed fence needs `baseline` (attempt 1's jobs,
+ * their causes and the later runs on the head) for a run that failed or was cancelled. It is read once the other four
+ * hold: where one of them fails, the refusal is sure, and it names those. Never throws.
  */
 async function readFences(call, repo, runId) {
   const read = await readRun(call, repo, runId);
@@ -244,8 +247,11 @@ async function readFences(call, repo, runId) {
     if (p.status !== 200 || !isObject(p.json)) return { run: read.run, fail: `${p.call} -> HTTP ${p.status}${p.detail ? ` (${p.detail})` : ''}: pull #${number}, the run's pull request, could not be read, so the head fence was not judged` };
     pull = p.json;
   }
-  const baseline = read.run.conclusion === RERUN_CANCELLED_CONCLUSION ? await readBaseline(call, repo, read.run) : null;
-  if (baseline?.fail) return { run: read.run, fail: `${baseline.fail}, so the failed fence was not judged` };
+  const owed = read.run.status === RERUN_FAILED_STATUS && RERUN_JUDGED_CONCLUSIONS.includes(read.run.conclusion);
+  const early = rerunFailedFenceFailures(read.run, pull, repo).filter((f) => !(owed && f.fence === 'failed'));
+  if (early.length) return { run: read.run, pull, failures: early };
+  const baseline = await readBaseline(call, repo, read.run);
+  if (baseline.fail) return { run: read.run, fail: `${baseline.fail}, so the failed fence was not judged` };
   return { run: read.run, pull, baseline, failures: rerunFailedFenceFailures(read.run, pull, repo, baseline) };
 }
 
@@ -278,11 +284,7 @@ export async function runRerunFailed(options, deps = {}) {
     log(`rerun-failed: REFUSED before the dispatch — ${rerunFailedFenceText(failures)}. The relay judges the same fences on the run again and would refuse it too. ⛔ Nothing sent.`);
     return { ...out, fences: failures, exit: EXIT_USAGE };
   }
-  const baseline = read.baseline ?? (await readBaseline(call, repo, read.run));
-  if (baseline.fail) {
-    log(`rerun-failed: PREREQUISITE NOT MET — ${baseline.fail}, so the jobs the re-run would confirm are unknown. ⛔ Nothing sent.`);
-    return { ...out, exit: EXIT_PREREQUISITE };
-  }
+  const { baseline } = read;
   const failed = failedJobNames(baseline.jobs, baseline.causes);
   if (!failed.length) {
     log(`rerun-failed: REFUSED before the dispatch — attempt ${RERUN_FAILED_ATTEMPT} lists ${baseline.jobs.length} job(s) and none concluded failure or ended at its time limit, so the relay's read-back would have nothing to confirm and the relay refuses it. ⛔ Nothing sent.`);
@@ -421,7 +423,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the command line: --run a positive integer, --repo in the one organization, the board repo by default, anything else refused': 6,
   // 8 → 11 with the head fence: a stale head, a run naming no pull, a pull that cannot be read; 12 with a run of each listed workflow.
   "the fences at the seat, advisory: the measured run passes all five, its head the pull's current head by the pull's own answer; each failing fence refused by name with nothing sent — a stale head and a run naming no pull among them; a run, pull or job list that cannot be read, or one with no failed job, sends nothing": 12,
-  'a run that reads cancelled: accepted where every cancelled job met its own time limit, by its check run; any other cancel refused by its kind, and a later run on its head; an annotation or a run list that cannot be read sends nothing': 8,
+  'a run that reads cancelled: accepted where every cancelled job met its own time limit, by its check run; any other cancel refused by its kind, and a later run on its head; an annotation or a run list that cannot be read sends nothing': 9,
   'relay-only: a direct route, or a route that errs, refuses with zero writes and no dispatch; the dispatch route packs ONE action, run_id alone; --dry-run prints it and sends nothing': 5,
   "the outcomes: a success run is read back at the seat naming attempt 2's re-run job ids; a failed run re-reads the run and names what the fences say now, exit 5; no run or none completed is UNCONFIRMED, exit 6; never a second dispatch": 6,
   'the wiring: this file issues no write of its own, imports the fences rather than restating them, and declares itself relay-only': 3,
@@ -468,6 +470,7 @@ export async function selfTest() {
   const PULL_PATH = `GET /repos/${RELAY_REPO}/pulls/${PROBE_PULL}`;
   const MOVED = '9f0e1d2c3b4a59687766554433221100ffeeddcc';
   const A1_PATH = `GET /repos/${RELAY_REPO}/actions/runs/${PROBE_RUN}/attempts/1/jobs`;
+  const LATER_PATH = `GET /repos/${RELAY_REPO}/actions/workflows/77/runs`;
   const A2_PATH = `GET /repos/${RELAY_REPO}/actions/runs/${PROBE_RUN}/attempts/2/jobs`;
 
   // ── the command line ──────────────────────────────────────────────────────
@@ -485,7 +488,7 @@ export async function selfTest() {
   battery("the fences at the seat, advisory: the measured run passes all five, its head the pull's current head by the pull's own answer; each failing fence refused by name with nothing sent — a stale head and a run naming no pull among them; a run, pull or job list that cannot be read, or one with no failed job, sends nothing");
   {
     const ok = await drive({});
-    t('accepted: the measured run passes the five fences — the run read, then its pull by the pull\'s own GET, then attempt 1\'s jobs — and the line names the failed jobs, the pull request head and that it is the pull\'s current head', [ok.exit, ok.calls.slice(0, 3), ok.text.includes('attempt 1 failed `Test Core (3/6)`, `Test Core`'), ok.text.includes('head 25b3a6c · pull #25155'), ok.text.includes("the run's head is pull #25155's current head")], [EXIT_OK, [RUN_PATH, PULL_PATH, A1_PATH], true, true, true], ok.text);
+    t('accepted: the measured run passes the five fences — the run read, then its pull by the pull\'s own GET, then attempt 1\'s jobs and the runs on its head — and the line names the failed jobs, the pull request head and that it is the pull\'s current head', [ok.exit, ok.calls.slice(0, 4), ok.text.includes('attempt 1 failed `Test Core (3/6)`, `Test Core`'), ok.text.includes('head 25b3a6c · pull #25155'), ok.text.includes("the run's head is pull #25155's current head")], [EXIT_OK, [RUN_PATH, PULL_PATH, A1_PATH, LATER_PATH], true, true, true], ok.text);
     const fenced = async (run, fence, board = {}) => {
       const r = await drive({}, { board: { run, ...board } });
       return [r.exit, r.sent.length, r.calls.length, r.text.includes(`fence \`${fence}\``) && r.text.includes('Nothing sent')];
@@ -523,7 +526,6 @@ export async function selfTest() {
   {
     // The shape of run 53187290245: one shard ended at its limit, the aggregate that needs it failed.
     const CUT = 164710927415;
-    const LATER = `GET /repos/${RELAY_REPO}/actions/workflows/77/runs`;
     const NOTES = (id) => `GET /repos/${RELAY_REPO}/check-runs/${id}/annotations`;
     const LIMIT = 'The job has exceeded the maximum execution time of 30m0s';
     const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-pull_request-47463 exists';
@@ -531,7 +533,7 @@ export async function selfTest() {
     const jobs = [job(CUT, 'Test UI (10/16)', 'cancelled'), job(5, 'Test UI', 'failure'), job(6, 'Lint UI', 'success')];
     const cancelled = (annotations, board = {}) => drive({}, { board: { run: { conclusion: 'cancelled' }, attempt1: jobs, annotations, ...board } });
     const ok = await cancelled({ [CUT]: [LIMIT] });
-    t('accepted: the run, its pull, attempt 1\'s jobs, the one cancelled job\'s check run and the runs on its head are read, once each, then ONE dispatch; the line names both jobs and the limit', [ok.exit, ok.sent.length, ok.calls.slice(0, 5), ok.failed, ok.text.includes('1 job(s) ended by its own time limit (Test UI (10/16))')], [EXIT_OK, 1, [RUN_PATH, PULL_PATH, A1_PATH, NOTES(CUT), LATER], ['Test UI (10/16)', 'Test UI'], true], ok.text);
+    t('accepted: the run, its pull, attempt 1\'s jobs, the one cancelled job\'s check run and the runs on its head are read, once each, then ONE dispatch; the line names both jobs and the limit', [ok.exit, ok.sent.length, ok.calls.slice(0, 5), ok.failed, ok.text.includes('1 job(s) ended by its own time limit (Test UI (10/16))')], [EXIT_OK, 1, [RUN_PATH, PULL_PATH, A1_PATH, NOTES(CUT), LATER_PATH], ['Test UI (10/16)', 'Test UI'], true], ok.text);
     const refusedFor = async (annotations, kind, board) => {
       const r = await cancelled(annotations, board);
       return [r.exit, r.sent.length, r.text.includes('fence `failed`') && r.text.includes(kind) && r.text.includes('Nothing sent')];
@@ -541,6 +543,8 @@ export async function selfTest() {
     t('⛔ refused: a later run of the workflow on the same head, named, though the one cancelled job was at its limit', await refusedFor({ [CUT]: [LIMIT] }, 'and a later run on its head (8)', { onHead: [{ id: 8, run_started_at: '2027-01-01T19:40:00Z' }] }), [EXIT_USAGE, 0, true]);
     const blind = await cancelled({ [CUT]: [LIMIT] }, { onHead: 'unread' });
     t('⛔ …and where the runs on its head cannot be read: exit 3, no dispatch, the read named', [blind.exit, blind.sent.length, blind.text.includes('whether a later run stands on head 25b3a6c4bf could not be read')], [EXIT_PREREQUISITE, 0, true]);
+    const red = [await drive({}, { board: { onHead: [{ id: 8, run_started_at: '2027-01-01T19:40:00Z' }] } }), await drive({}, { board: { onHead: 'unread' } }), await drive({}, { board: { onHead: [{ id: 7, run_started_at: '2027-01-01T18:00:00Z' }] } })];
+    t('⛔ …both hold for a run that reads failure too; an earlier run on its head changes nothing', red.map((r) => [r.exit, r.sent.length, r.text.includes('conclusion failure, and a later run on its head (8)'), r.text.includes('whether a later run stands on head 25b3a6c4bf could not be read')]), [[EXIT_USAGE, 0, true, false], [EXIT_PREREQUISITE, 0, false, true], [EXIT_OK, 1, false, false]]);
     const stale = await cancelled({ [CUT]: [LIMIT] }, { pull: { head: { sha: MOVED } } });
     t('⛔ a job at its limit opens no other fence: a stale head is refused by the head fence alone', [stale.exit, stale.sent.length, stale.fences.map((f) => f.fence)], [EXIT_USAGE, 0, ['head']]);
     const unread = [await cancelled({}), await cancelled({}, { run: {} })];
@@ -553,7 +557,7 @@ export async function selfTest() {
   battery('relay-only: a direct route, or a route that errs, refuses with zero writes and no dispatch; the dispatch route packs ONE action, run_id alone; --dry-run prints it and sends nothing');
   {
     const direct = await drive({}, { route: DIRECT_ROUTE });
-    t('⛔ a direct route is a PREREQUISITE refusal: exit 3, no dispatch, the reads only, the line saying RELAY-ONLY and never a direct write', [direct.exit, direct.sent.length, direct.calls, direct.text.includes('RELAY-ONLY') && direct.text.includes('Not falling back')], [EXIT_PREREQUISITE, 0, [RUN_PATH, PULL_PATH, A1_PATH], true]);
+    t('⛔ a direct route is a PREREQUISITE refusal: exit 3, no dispatch, the reads only, the line saying RELAY-ONLY and never a direct write', [direct.exit, direct.sent.length, direct.calls, direct.text.includes('RELAY-ONLY') && direct.text.includes('Not falling back')], [EXIT_PREREQUISITE, 0, [RUN_PATH, PULL_PATH, A1_PATH, LATER_PATH], true]);
     const erring = await drive({}, { route: { requested: 'dispatch', transport: 'dispatch', reason: 'x', error: 'OS_FLEET_TRANSPORT=dispatch but the relay is not live.', session: SESSION } });
     t('⛔ a route that errs is a PREREQUISITE refusal, its error printed, no dispatch', [erring.exit, erring.sent.length, erring.text.includes('the relay is not live')], [EXIT_PREREQUISITE, 0, true]);
     const sent = await drive({});
@@ -568,7 +572,7 @@ export async function selfTest() {
   battery("the outcomes: a success run is read back at the seat naming attempt 2's re-run job ids; a failed run re-reads the run and names what the fences say now, exit 5; no run or none completed is UNCONFIRMED, exit 6; never a second dispatch");
   {
     const landed = await drive({}, { board: { after: { run_attempt: 2, status: 'queued', conclusion: null } } });
-    t('⭐ success: exit 0 after ONE dispatch, the run and attempt 2\'s jobs read back, the line naming the re-run job id', [landed.exit, landed.sent.length, landed.calls.slice(3), landed.text.includes('attempt 2 · `Test Core (3/6)` job 119642047246 queued'), landed.reading?.jobs], [EXIT_OK, 1, [RUN_PATH, A2_PATH], true, [{ name: 'Test Core (3/6)', id: 119642047246, status: 'queued' }]], landed.text);
+    t('⭐ success: exit 0 after ONE dispatch, the run and attempt 2\'s jobs read back, the line naming the re-run job id', [landed.exit, landed.sent.length, landed.calls.slice(4), landed.text.includes('attempt 2 · `Test Core (3/6)` job 119642047246 queued'), landed.reading?.jobs], [EXIT_OK, 1, [RUN_PATH, A2_PATH], true, [{ name: 'Test Core (3/6)', id: 119642047246, status: 'queued' }]], landed.text);
     const unreadAfter = await drive({}, { board: { after: { run_attempt: 1 } } });
     t('…a reading that does not see attempt 2 at the seat is SAID, and the exit stays 0 — the executor\'s read-back is the verdict, this is a reading', [unreadAfter.exit, unreadAfter.text.includes('a reading, not a verdict')], [EXIT_OK, true]);
     const failed = await drive({}, { outcome: 'failure', board: { after: { run_attempt: 2, status: 'in_progress', conclusion: null } } });

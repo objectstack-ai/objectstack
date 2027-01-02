@@ -409,6 +409,13 @@ const pt = {
       connect: "Conectar",
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "Organização",
+    nameHelp: "Aparece nos e-mails de convite e na página do convite. Quando há várias organizações, o console também o exibe.",
+    logoHelp: "O logotipo próprio da organização. O logotipo da página de login e do cabeçalho inicial é outra configuração.",
+    noLogo: "Sem logotipo",
+  },
 };
 
 export default pt;

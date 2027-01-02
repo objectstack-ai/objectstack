@@ -21,7 +21,6 @@
 //   not on the helper.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,10 +30,10 @@ import { ALL_CONVERSIONS, CONVERSIONS_BY_MAJOR } from '../src/conversions/regist
 import { MIGRATION_SUPPORT_FLOOR, MIGRATIONS_BY_MAJOR } from '../src/migrations/registry';
 import type { SemanticMigration } from '../src/migrations/types';
 import { codeSpan, readCodeSpan } from './lib/markdown-code-span';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 const SPAWN_TIMEOUT_MS = 120_000;
 
 /** Every semantic entry with the major its hop arrives at. */
@@ -170,11 +169,9 @@ describe('the generated guide — read back span by span, every entry’s surfac
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-guide-surface-'));
     const file = path.join(tmp, 'guide.md');
-    const r = spawnSync(TSX, [path.join(HERE, 'build-upgrade-guide.ts'), '--out', file], {
+    const r = spawnScript(path.join(HERE, 'build-upgrade-guide.ts'), ['--out', file], {
       cwd: PKG,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
     });
     expect(r.status, `${r.stdout ?? ''}${r.stderr ?? ''}`).toBe(0);
     const text = fs.readFileSync(file, 'utf8');

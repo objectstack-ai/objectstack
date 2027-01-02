@@ -24,7 +24,6 @@
  * the same name in two namespaces is two published schemas and must stay legal.
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +37,7 @@ import {
   type EmittedDef,
 } from './lib/def-key-collisions';
 import { schemaNameFromExportKey } from './lib/schema-name';
+import { spawnScript } from './lib/spawn-with-limit';
 
 /** An entry as `build-schemas.ts` builds it — schema name via the real strip. */
 const emitted = (category: string, exportKey: string, schema: unknown): EmittedDef => ({
@@ -322,10 +322,9 @@ describe('build-schemas.ts refuses a second write of one def key (#5832)', () =>
       expect(mutated, 'mutation must actually change the source').not.toBe(original);
       fs.writeFileSync(httpZod, mutated);
 
-      const res = spawnSync('npx', ['tsx', path.join(dir, 'scripts', 'build-schemas.ts')], {
+      const res = spawnScript(path.join(dir, 'scripts', 'build-schemas.ts'), [], {
         cwd: dir,
-        encoding: 'utf-8',
-        timeout: SPAWN_TIMEOUT_MS,
+        limitMs: SPAWN_TIMEOUT_MS,
         env: { ...process.env, OS_EAGER_SCHEMAS: '1', NODE_OPTIONS: '--max-old-space-size=4096' },
       });
       const output = `${res.stdout ?? ''}${res.stderr ?? ''}`;

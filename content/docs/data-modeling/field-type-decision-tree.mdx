@@ -171,7 +171,7 @@ flowchart TD
 
 | Type | Use When | Example |
 |:---|:---|:---|
-| `lookup` | Reference another object (soft link) | `assigned_to → user` |
+| `lookup` | Reference another object (soft link) | `assigned_to → sys_user` |
 | `master_detail` | Parent-child with cascade delete | `line_item → order` |
 | `tree` | Self-referencing hierarchy | `category → category` |
 
@@ -226,7 +226,7 @@ Can't find your use case above? Check this table:
 | User's full name | `text` | Short, single-line, no validation needed |
 | Blog post body | `richtext` | Needs formatting (bold, links, images) |
 | Product price | `currency` | Money needs currency code and decimal handling |
-| Task assignee | `lookup` | References a `user` record |
+| Task assignee | `lookup` | References a `sys_user` record |
 | Invoice line items | `master_detail` | Lines should cascade-delete with the invoice |
 | Department hierarchy | `tree` | Self-referencing parent → child |
 | Feature flags | `json` | Arbitrary key-value configuration |

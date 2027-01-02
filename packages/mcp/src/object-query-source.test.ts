@@ -669,3 +669,104 @@ describe('query_records / aggregate_records — the organization\'s currency (#4
     expect(mixed.source.line).not.toContain('Billed');
   });
 });
+
+/**
+ * [#48112] The line closes with whose records the figures cover, and its
+ * budget never costs those words: without them everybody's sum reads as the
+ * caller's own. Neither the closing words nor the ones for "none set" are
+ * pinned here; both are read out of a short line of the same language.
+ */
+describe('composeObjectQuerySource — a long line keeps its closing words (#48112)', () => {
+  const DEAL = 'crm_opportunity';
+  const LABEL = 'Opportunities';
+  const MONEY = ['Deal Value', 'Net Amount', 'Booked Amount', 'Discount', 'Tax Amount', 'Shipping', 'Margin', 'Commission'];
+  const nameOf = (label: string) => label.toLowerCase().replace(' ', '_');
+  const served = { object: LABEL, fields: new Map([...MONEY, 'Fee', 'Stage', 'Region'].map((l) => [nameOf(l), l])) };
+  const lengthOf = (line: string) => Array.from(line).length;
+  type Read = Parameters<typeof composeObjectQuerySource>[0];
+
+  const sum = (label: string) => ({ function: 'sum' as const, field: nameOf(label), alias: nameOf(label) });
+  const readOf = (amounts: number, extra: Partial<Read> = {}, mixed = false): Read => ({
+    object: DEAL,
+    aggregations: [
+      ...(mixed ? [{ function: 'count' as const, alias: 'n' }, sum('Fee')] : []),
+      ...MONEY.slice(0, amounts).map(sum),
+    ],
+    currencies: { ...(mixed ? { fee: 'USD' } : {}), ...Object.fromEntries(MONEY.slice(0, amounts).map((l) => [nameOf(l), null])) },
+    ...extra,
+  });
+  const LONG_FILTER = { stage: { $in: Array.from({ length: 60 }, (_, i) => `stage-${i}`) } };
+  const SHAPES: Record<string, Partial<Read>> = {
+    plain: {},
+    grouped: { groupBy: ['stage', { field: 'region' }] },
+    filtered: { where: LONG_FILTER },
+    everything: { where: LONG_FILTER, groupBy: ['stage', 'region'], orderBy: [{ field: 'deal_value', order: 'desc' }], limit: 5, records: 1200 },
+  };
+
+  for (const locale of ['en', 'zh-CN', 'zh-TW', 'ja-JP']) {
+    const line = (read: Read, labels: Parameters<typeof composeObjectQuerySource>[1] = served) => {
+      const block = composeObjectQuerySource(read, labels, [locale])!;
+      expect(ObjectQuerySourceSchema.safeParse(block).success).toBe(true);
+      return block.line;
+    };
+    const bare = line({ object: DEAL }, { fields: new Map() });
+    const [lead, closing] = bare.split(DEAL) as [string, string];
+    const notSet = line({ object: DEAL, amounts: [{ currency: null }] }, { fields: new Map() })
+      .slice((lead + DEAL).length, -closing.length).replace(/^[;；、]\s*/, '');
+    const opening = line({ object: DEAL }).slice(0, -closing.length);
+    const timesNotSet = (text: string) => text.split(notSet).length - 1;
+
+    for (const amounts of [4, 5, 8]) {
+      for (const mixed of [false, true]) {
+        for (const [shape, extra] of Object.entries(SHAPES)) {
+          it(`${locale}: ${amounts} amounts${mixed ? ', a count and a USD amount' : ''}, ${shape}`, () => {
+            const text = line(readOf(amounts, extra, mixed));
+            expect(text.startsWith(opening)).toBe(true);
+            expect(text.endsWith(closing)).toBe(true);
+            expect(lengthOf(text)).toBeLessThanOrEqual(SOURCE_LINE_MAX);
+            expect(timesNotSet(text)).toBe(1);
+            // Anything left out is marked.
+            if (mixed === false && !MONEY.slice(0, amounts).every((l) => text.includes(l))) expect(text).toContain('…');
+          });
+        }
+      }
+    }
+
+    it(`${locale}: "none set" names its amounts only beside a measure it does not hold for`, () => {
+      const all = line(readOf(4));
+      for (const label of MONEY.slice(0, 4)) expect(all.split(label)).toHaveLength(2);
+      const mixed = line(readOf(2, {}, true));
+      const said = mixed.slice(mixed.indexOf(notSet), -closing.length);
+      for (const label of ['Deal Value', 'Net Amount']) expect(said).toContain(label);
+      expect(said).not.toContain('Fee');
+      expect(mixed).toMatch(/Fee.{0,6}USD/);
+      // One unset amount says it beside itself.
+      const one = line({ ...readOf(1), aggregations: [sum('Deal Value'), { function: 'count', alias: 'n' }] });
+      expect(one.indexOf(notSet)).toBeGreaterThan(one.indexOf('Deal Value'));
+      expect(one.split('Deal Value')).toHaveLength(2);
+    });
+
+    it(`${locale}: the amounts of two functions on one field name that field once`, () => {
+      const text = line({
+        object: DEAL,
+        aggregations: [{ function: 'count', alias: 'n' }, sum('Deal Value'), { function: 'avg', field: 'deal_value', alias: 'mean' }],
+        currencies: { deal_value: null, mean: null },
+      });
+      expect(text.slice(text.indexOf(notSet)).split('Deal Value')).toHaveLength(2);
+    });
+
+    it(`${locale}: a label longer than the line costs the object, never the closing words`, () => {
+      const many = { object: LABEL, fields: new Map(MONEY.map((l) => [nameOf(l), `${l} ${'x'.repeat(300)}`])) };
+      const fields = line(readOf(8, SHAPES.everything), many);
+      const object = line(readOf(8, SHAPES.everything), { object: '\u{1F4B0}'.repeat(400), fields: served.fields });
+      const alone = line({ object: DEAL }, { object: 'y'.repeat(400), fields: new Map() });
+      expect(fields.startsWith(opening)).toBe(true);
+      for (const text of [fields, object, alone]) {
+        expect(text.startsWith(lead)).toBe(true);
+        expect(text.endsWith(closing)).toBe(true);
+        expect(text).toContain('…');
+        expect(lengthOf(text)).toBeLessThanOrEqual(SOURCE_LINE_MAX);
+      }
+    });
+  }
+});

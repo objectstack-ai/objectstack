@@ -161,3 +161,4 @@ export type {
 } from './types.js';
 
 export type { AuthContextValue } from './AuthContext.js';
+export type { SessionReadFailure } from './bootSession.js';

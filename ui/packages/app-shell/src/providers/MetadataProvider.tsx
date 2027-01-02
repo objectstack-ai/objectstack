@@ -23,6 +23,7 @@ import {
   type ObjectStackAdapter,
 } from '@object-ui/data-objectstack';
 import { applyOwningCompanyOffer, isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys, subscribeSeveralCompanies } from '@object-ui/core';
+import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
 import { errorCodeIs } from '@object-ui/types';
 import { resolveInlineMode } from '@object-ui/plugin-form/core';
 import {
@@ -2251,8 +2252,19 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   // the new live world without a manual page reload (the chat-card "Publish"
   // and Browse-page install paths do not reload, unlike the DraftPreviewBar).
   // NOT gated to preview-drafts mode: the live world every tree reads changed.
+  //
+  // objectstack#48305 — so did the app's translations, which are read once per
+  // language. What only they hold (a form's section headings) stays in the
+  // authored language until they are read again.
+  const { language } = useObjectTranslation();
+  const reloadAppTranslations = useReloadAppTranslations();
+  const rereadTranslationsRef = useRef(() => {});
+  useLayoutEffect(() => {
+    rereadTranslationsRef.current = () => void reloadAppTranslations(language);
+  });
   useEffect(() => {
     return subscribeMetadataRefresh(() => {
+      rereadTranslationsRef.current();
       // The adapter keeps its OWN object-schema cache (getObjectSchema) that the
       // context refresh below does not touch. A publish/install just changed the
       // live schema, so drop it too — otherwise create/edit forms (which read

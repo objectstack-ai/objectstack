@@ -426,7 +426,7 @@ export const SysOrganization = ObjectSchema.create({
       searchable: true,
       maxLength: 255,
       description:
-        'The organization\'s own name. Change it with Rename Organization at the top of this record. ' +
+        'The organization\'s own name. Change it with Rename Organization. ' +
         'The product name the console shows is a different setting, set in Setup → Company Settings → Branding.',
       group: 'identity',
     }),

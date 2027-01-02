@@ -26,6 +26,13 @@ import {
   type SchemaMigrationComposition,
 } from './schema-migration-plugins.js';
 
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD:
+// the composition reaches them through dynamic `import()`s, which vitest clocks
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/metadata-protocol';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/system';
+
 /**
  * Unit half of #12938 — the composition's own decisions, without a database.
  *
@@ -991,6 +998,22 @@ describe('servedPlatform (#22506)', () => {
       if (savedCloud === undefined) delete process.env.OS_CLOUD_URL;
       else process.env.OS_CLOUD_URL = savedCloud;
     }
+  }, 60_000);
+
+  it('[#48201] composes the package-state store `serve` mounts, for its declarations (`sys_package_record`); a host\'s own store wins', async () => {
+    const stores = (out: { plugins: unknown[] }) => out.plugins.filter((p: any) => p?.name === 'com.objectstack.package-state-store');
+    const out = await buildSchemaMigrationPlugins({ basePlugins: [], cwd: project(APP), servedPlatform: {} });
+    expect(stores(out).map((p: any) => p?.constructor?.name)).toEqual(['SharedPackageStatePlugin']);
+    expect(out.notes.join(' ')).toContain('SharedPackageStatePlugin');
+
+    const dir = project([
+      "class OwnStore { name = 'com.objectstack.package-state-store'; async init() {} }",
+      'export default { plugins: [new OwnStore()] };',
+      '',
+    ].join('\n'));
+    const host = await buildSchemaMigrationPlugins({ basePlugins: [], cwd: dir, servedPlatform: {} });
+    expect(stores(host)).toHaveLength(1);
+    expect(host.plugins.some((p: any) => p?.constructor?.name === 'SharedPackageStatePlugin')).toBe(false);
   }, 60_000);
 
   it('no secret and not a development boot: no auth family, and the note names the command that composes it', async () => {

@@ -113,6 +113,11 @@ const de = {
       versions: "Versionen",
       noApprovedVersions: "Keine genehmigten Versionen.",
       prerelease: "Vorab",
+      notes: {
+        administrators: "Für Administratoren",
+        developers: "Für Entwickler",
+        onlyIn: "Dieser Hinweis ist nur verfügbar auf: {{languages}}",
+      },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
       moreOptions: "Weitere Installationsoptionen",
@@ -363,6 +368,15 @@ const de = {
         reinstall: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und wählen Sie dann auf der Marktplatz-Seite dieser App „Neu installieren“.',
         importAgain: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und importieren Sie dann dieselbe Datei erneut.',
         saveCopy: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze, öffnen Sie dann das Objekt in App Studio, ändern Sie etwas, zum Beispiel die Beschreibung, und speichern Sie.',
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Teile dieser App funktionieren auf diesem Server nicht",
+        flows: "Ihre Flows laufen nicht.",
+        flowStarts: "Ihre Flows starten nicht von selbst.",
+        approvals: "Ihre Genehmigungen starten nicht.",
+        turnOn: "Der Server führt diese Dienste nicht aus: {{names}}. Wer den Server betreibt, muss sie einschalten. Wie das geht, steht im Serverprotokoll.",
+        notInEdition: "Diese Edition enthält diese Dienste nicht: {{names}}. Auf diesem Server lassen sie sich nicht einschalten.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

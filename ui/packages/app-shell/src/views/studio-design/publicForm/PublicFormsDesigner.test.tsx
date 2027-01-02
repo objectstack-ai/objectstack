@@ -40,6 +40,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
@@ -80,13 +81,14 @@ vi.mock('../../../assistant/assistantBus.js', () => ({
     return () => pulse.delete(listener);
   },
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 /** The package list the editor reads (id → entry); empty unless a test serves one. */
 const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
 vi.mock('../packageSummaryRead.js', () => ({
   fetchListedPackageSummaries: async () => servedPackages.list,
 }));
 
+import { toast } from 'sonner';
 import { FormSchema } from '@objectstack/spec/ui';
 import { I18nProvider } from '@object-ui/i18n';
 import { FormItemEditor } from './PublicFormsDesigner';
@@ -1018,5 +1020,173 @@ describe('what is published past the editor shows on the pulse (objectstack#4807
     await sendPulse();
     expect(await title()).toBe(input);
     expect(screen.queryByTestId('public-form-notice')).toBeNull();
+  });
+});
+
+/**
+ * ADR-0171 D5 — a form of the workspace's own package: what went live since the
+ * editor read it is put into the draft at 「Save」, and into what goes live at
+ * 「Publish」. Only what both changed is asked about, before anything is written.
+ */
+describe('a form holds what went live since it was opened (ADR-0171 D5)', () => {
+  const PKG = OWN.packageId;
+  const NAME = 'crm_lead.web_to_lead';
+
+  /** The form's own package, as the server keeps it: one published row with its version, and one draft. */
+  function ownClient() {
+    const client = clientDouble({ owner: PKG, appDoc: { ...contactUs(), title: 'Contact us' } });
+    let version = 'v1';
+    const read = client.layered.getMockImplementation()!;
+    client.layered.mockImplementation(async (...args) => ({ ...(await read(...args)), overlayVersion: version }));
+    client.publish.mockImplementation((async (_t: string, _n: string, options: { ifMatch?: string }) => {
+      if (options.ifMatch !== undefined && options.ifMatch !== version) {
+        throw Object.assign(new Error('moved'), { status: 409, code: 'METADATA_CONFLICT', body: { code: 'METADATA_CONFLICT', currentVersion: version } });
+      }
+      client.stored.served = { ...client.stored.drafts.get(NAME)!, _packageId: PKG };
+      client.stored.drafts.delete(NAME);
+      version = `${version}+`;
+      return { version };
+    }) as never);
+    const push = (change: Record<string, unknown>) => {
+      client.stored.served = { ...client.stored.served, ...change };
+      version = `${version}'`;
+      return version;
+    };
+    return { client, push, version: () => version, live: () => client.stored.served, draft: () => client.stored.drafts.get(NAME) };
+  }
+
+  const typeTitle = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    const input = await screen.findByTestId('public-form-title');
+    await user.clear(input);
+    await user.type(input, title);
+  };
+  const saveDraft = async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByTestId('public-form-save'));
+  const publish = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByTestId('public-form-publish'));
+  const AFTER = { submitBehavior: { kind: 'thank-you', title: 'Thanks', message: 'We call you back' } };
+
+  afterEach(() => void vi.mocked(toast.info).mockClear());
+
+  it('another place changed before 「Save」: the draft holds both, and so does what goes live', async () => {
+    const user = userEvent.setup();
+    const { client, push, live, draft } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    const pushed = push(AFTER);
+    await saveDraft(user);
+    await waitFor(() => expect(draft()).toMatchObject({ title: 'Talk to us', ...AFTER }));
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    // The editor shows what came in, and its publish is pinned to the version it holds.
+    expect(await screen.findByDisplayValue('We call you back')).toBeInTheDocument();
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to us', ...AFTER }));
+    expect(client.publish.mock.calls.map((call) => (call as unknown[])[2])).toEqual([{ packageId: PKG, ifMatch: pushed }]);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('what came in at 「Save」 and is changed in the editor next is no clash', async () => {
+    const user = userEvent.setup();
+    const { client, push, live } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    push(AFTER);
+    await saveDraft(user);
+    const message = await screen.findByDisplayValue('We call you back');
+    await user.clear(message);
+    await user.type(message, 'We write back');
+    await saveDraft(user);
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to us', submitBehavior: { message: 'We write back' } }));
+    expect(screen.queryByTestId('live-clash-dialog')).toBeNull();
+  });
+
+  it('another place changed between 「Save」 and 「Publish」: both are live', async () => {
+    const user = userEvent.setup();
+    const { client, push, live } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    await saveDraft(user);
+    await screen.findByTestId('public-form-publish');
+    const pushed = push(AFTER);
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to us', ...AFTER }));
+    expect(client.publish.mock.calls.map((call) => (call as unknown[])[2])).toEqual([{ packageId: PKG, ifMatch: pushed }]);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('the server refuses the two together: a line says what came in, at 「Save」 and at 「Publish」', async () => {
+    const user = userEvent.setup();
+    const { client, push } = ownClient();
+    const rule = Object.assign(new Error('sections[0]: no such field'), { status: 422 });
+    const said = () => vi.mocked(toast.info).mock.calls.map(([line]) => line);
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    push(AFTER);
+    client.save.mockRejectedValueOnce(rule);
+    await saveDraft(user);
+    await waitFor(() => expect(screen.getByTestId('public-form-notice')).toHaveTextContent('sections[0]: no such field'));
+    expect(said()).toEqual(['What was refused also held changes made elsewhere']);
+
+    await saveDraft(user);
+    await waitFor(() => expect(said()).toEqual([expect.any(String), 'Saved together with changes made elsewhere']));
+    push({ description: 'For the web site' });
+    client.publish.mockRejectedValueOnce(rule);
+    await publish(user);
+    await waitFor(() => expect(screen.getByTestId('public-form-notice')).toHaveTextContent('sections[0]: no such field'));
+    expect(said().slice(2)).toEqual(['What was refused also held changes made elsewhere']);
+  });
+
+  it('both changed the title: asked before anything is written, and going on editing leaves nothing behind', async () => {
+    const user = userEvent.setup();
+    const { client, push, draft } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    push({ title: 'Ask the AI', label: 'Ask the AI' });
+    await saveDraft(user);
+    const places = within(await screen.findByTestId('live-clash-dialog')).getByTestId('live-clash-places');
+    expect(places).toHaveTextContent('Yours: Talk to us');
+    expect(places).toHaveTextContent('Theirs: Ask the AI');
+    await user.click(screen.getByTestId('live-clash-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('live-clash-dialog')).toBeNull());
+    expect(client.save).not.toHaveBeenCalled();
+    expect(screen.getByTestId('public-form-title')).toHaveValue('Talk to us');
+
+    await saveDraft(user);
+    await user.click(await screen.findByTestId('live-clash-theirs'));
+    await waitFor(() => expect(draft()).toMatchObject({ title: 'Ask the AI' }));
+    expect(screen.getByTestId('public-form-title')).toHaveValue('Ask the AI');
+  });
+
+  it('something goes live while 「Publish」 runs: nothing of it is overwritten, and the next 「Publish」 holds it', async () => {
+    const user = userEvent.setup();
+    const { client, push, live } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    await saveDraft(user);
+    const door = client.publish.getMockImplementation()!;
+    client.publish.mockImplementationOnce((async (...args: Parameters<typeof door>) => {
+      push(AFTER);
+      return door(...args);
+    }) as never);
+    await publish(user);
+    await waitFor(() => expect(screen.getByTestId('public-form-notice')).toHaveTextContent(/^Not saved:/));
+    expect(live()).toMatchObject({ title: 'Contact us', ...AFTER });
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to us', ...AFTER }));
+  });
+
+  it('after its own publish the editor goes on from what is live: the next change is no clash', async () => {
+    const user = userEvent.setup();
+    const { client, push, live } = ownClient();
+    renderEditor(client, OWN);
+    await typeTitle(user, 'Talk to us');
+    await saveDraft(user);
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to us' }));
+    push(AFTER);
+    await typeTitle(user, 'Talk to sales');
+    await saveDraft(user);
+    await publish(user);
+    await waitFor(() => expect(live()).toMatchObject({ title: 'Talk to sales', ...AFTER }));
+    expect(screen.queryByTestId('live-clash-dialog')).toBeNull();
   });
 });

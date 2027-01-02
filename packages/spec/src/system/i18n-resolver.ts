@@ -97,6 +97,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 // The slot positions come through their zod-free twin (pinned equal to
 // `pageComponentSlotPositions()` by test), which keeps this whole module
 // zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
+import { DATASET_MEMBER_DESCRIPTION_MAX_LENGTH } from '../ui/dataset-member-description-limit.js';
 import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { localeChain } from './locale-chain.js';
@@ -2867,6 +2868,12 @@ function lookupDatasetAttr(
  * member's `label`, and since ADR-0149 D1 its `description` (a business
  * definition, display text like the label; its `synonyms` are match input and
  * have no key).
+ *
+ * A translated `description` over the limit `DatasetSchema` holds a member
+ * description to is read as no entry: the next locale of the chain answers,
+ * else the description as written. The served dataset is parsed again before a
+ * query runs, so the long text would take every number of the dataset away from
+ * the readers of that one language.
  */
 function lookupDatasetMemberAttr(
   bundle: TranslationBundle | undefined,
@@ -2880,7 +2887,9 @@ function lookupDatasetMemberAttr(
   for (const code of localeChain(opts)) {
     const candidate =
       pickData(bundle, code)?.datasets?.[datasetName]?.[group]?.[memberName]?.[attr];
-    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+    if (typeof candidate !== 'string' || candidate.length === 0) continue;
+    if (attr === 'description' && candidate.length > DATASET_MEMBER_DESCRIPTION_MAX_LENGTH) continue;
+    return candidate;
   }
   return undefined;
 }
@@ -4620,6 +4629,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.placeholder` — shown in the empty input, and as the example of an import template; `''` reads as absent. */
+  placeholder?: string;
   /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
   nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
@@ -4645,7 +4656,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description' | 'nullLabel',
+  attr: 'label' | 'help' | 'description' | 'placeholder' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -5791,7 +5802,7 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * translate its `label`, its authored `inlineHelpText` or else its
  * `description` (from the bundle's field `help` entry — see below, else the
  * built-in one of a platform-injected column), its
- * authored `nullLabel`, and per-option `label`s, walks any
+ * authored `placeholder` and `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -6023,6 +6034,14 @@ export function translateObject<T extends ObjectLike>(
         ? undefined
         : builtinSystemFieldDescription(name, def.description, opts));
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The text in the empty input. Only an authored one is translated, as
+    // `nullLabel` below.
+    if (typeof def.placeholder === 'string' && def.placeholder.length > 0) {
+      const translatedPlaceholder = lookupObjectFieldAttr(
+        slotCatalog('placeholder', def.placeholder), objectName, name, 'placeholder', opts,
+      );
+      if (translatedPlaceholder) next.placeholder = translatedPlaceholder;
     }
     // The word an empty value reads. Only an authored one is translated: a
     // catalog entry alone never gives a field a word its author did not.

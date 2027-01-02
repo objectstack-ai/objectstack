@@ -740,6 +740,9 @@ describe('RelatedList — a body table in the record preview drawer settles its 
   const ACTIONS_PX = 66;
   const NATURAL_PX: Record<string, number> = { product: 104, tier: 156, quantity: 112, total: 120 };
   let boxPx = 326;
+  // The width a cell with no text yet (a lookup's loading placeholder) draws
+  // at; `null` lays no cell out, and the table estimates from text lengths.
+  let placeholderPx: number | null = null;
   const proto = HTMLElement.prototype;
   const saved = {
     scrollWidth: Object.getOwnPropertyDescriptor(proto, 'scrollWidth'),
@@ -771,8 +774,12 @@ describe('RelatedList — a body table in the record preview drawer settles its 
     Object.defineProperty(proto, 'getBoundingClientRect', {
       configurable: true,
       value(this: HTMLElement) {
+        // A header's full-width row spans its cell, so the cell keeps no room around it.
+        if (placeholderPx !== null && this.parentElement?.tagName === 'TH') return this.parentElement.getBoundingClientRect();
         const box = this.tagName === 'TH' ? this.closest<HTMLElement>('[data-table-scroll-box]') : null;
-        const width = !box ? 0 : this.hasAttribute('data-column-key') ? dataCellPx(this) : tableOf(box).actionsPx;
+        const text = (this.textContent ?? '').replace(/\u200b/g, '').trim();
+        const cellPx = placeholderPx !== null && this.hasAttribute('data-auto-width-key') ? text.length * 8 || placeholderPx : 0;
+        const width = cellPx ? cellPx : !box ? 0 : this.hasAttribute('data-column-key') ? dataCellPx(this) : tableOf(box).actionsPx;
         return { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: width, width, height: 0, toJSON() {} } as DOMRect;
       },
     });
@@ -785,6 +792,7 @@ describe('RelatedList — a body table in the record preview drawer settles its 
   });
   afterEach(() => {
     boxPx = 326;
+    placeholderPx = null;
     vi.restoreAllMocks();
   });
 
@@ -851,6 +859,112 @@ describe('RelatedList — a body table in the record preview drawer settles its 
     const keys = Object.keys(lineFields);
     expect(headerKeys()).toEqual(keys.slice(0, keys.length - omitted));
     expect(screen.getAllByText('License').length).toBeGreaterThan(0);
+  });
+
+  // objectstack#47778 — the columns below ask for less than the box once their
+  // cells are drawn; the last one's stored value, or its placeholder, does not.
+  function renderPlans(field: Record<string, unknown>, rows: Record<string, unknown>[], answers: Record<string, () => Promise<unknown>> = {}) {
+    const planFields = { tier: { type: 'text', label: 'Tier level' }, plan: { label: 'Plan', ...field } };
+    const headerRuns: string[] = [];
+    const seen = new MutationObserver(() => {
+      const run = headerKeys().join();
+      if (run && run !== headerRuns[headerRuns.length - 1]) headerRuns.push(run);
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+    render(
+      <RecordBodyTablesContext.Provider value={new Set(['opportunity_line_item.opportunity'])}>
+        <RelatedEnlargeContext.Provider value={vi.fn()}>
+          <RelatedList
+            title="Line items"
+            type="table"
+            api="opportunity_line_item"
+            objectName="opportunity_line_item"
+            referenceField="opportunity"
+            parentId="o1"
+            columns={[{ field: 'tier', label: 'Tier level' }, { field: 'plan', label: 'Plan' }]}
+            dataSource={{
+              find: vi.fn(async (resource: string) => (answers[resource] ? answers[resource]() : rows)),
+              getObjectSchema: vi.fn(async (name: string) => ({
+                name,
+                fields: name === 'opportunity_line_item' ? planFields : { name: { type: 'text', label: 'Name' } },
+              })),
+            } as any}
+          />
+        </RelatedEnlargeContext.Provider>
+      </RecordBodyTablesContext.Provider>,
+    );
+    return { headerRuns, stop: () => seen.disconnect() };
+  }
+
+  it('a column whose stored value is longer than what its cells draw is not left out on first load (objectstack#47778)', async () => {
+    const { headerRuns, stop } = renderPlans(
+      { type: 'select', options: [{ value: 'enterprise_license_annual_plan', label: 'License' }] },
+      [{ id: 'l1', tier: 'ent', plan: 'enterprise_license_annual_plan' }],
+    );
+    await waitFor(() => {
+      expect(screen.getByText('License')).toBeInTheDocument();
+      expect(headerKeys()).toEqual(['tier', 'plan']);
+    });
+    stop();
+    expect(document.querySelector('[data-body-table-columns-omitted]')).toBeNull();
+    expect(headerRuns).toEqual(['tier,plan']);
+  });
+
+  it('a lookup column left out around its loading placeholder comes back once the names arrive and it fits (objectstack#47778)', async () => {
+    placeholderPx = 300;
+    let arrive = () => {};
+    const names = new Promise<void>((resolve) => { arrive = resolve; });
+    const { stop } = renderPlans(
+      { type: 'lookup', reference: 'plan' },
+      [{ id: 'l1', tier: 'ent', plan: 'p1' }],
+      { plan: () => names.then(() => [{ id: 'p1', name: 'Gold' }]) },
+    );
+    await waitFor(() => expect(headerKeys()).toEqual(['tier']));
+    await act(async () => { arrive(); });
+    await waitFor(() => {
+      expect(screen.getByText('Gold')).toBeInTheDocument();
+      expect(headerKeys()).toEqual(['tier', 'plan']);
+    });
+    stop();
+  });
+
+  it('CONTROL — a lookup column whose names do not fit either stays left out', async () => {
+    placeholderPx = 300;
+    let arrive = () => {};
+    const names = new Promise<void>((resolve) => { arrive = resolve; });
+    const { headerRuns, stop } = renderPlans(
+      { type: 'lookup', reference: 'plan' },
+      [{ id: 'l1', tier: 'ent', plan: 'p1' }],
+      { plan: () => names.then(() => [{ id: 'p1', name: 'Enterprise license, annual, all regions' }]) },
+    );
+    await waitFor(() => expect(headerKeys()).toEqual(['tier']));
+    const settled = headerRuns.length;
+    await act(async () => { arrive(); });
+    // Drawn once more to be measured by its names, and left out again.
+    await waitFor(() => expect(headerRuns.slice(settled)).toEqual(['tier,plan', 'tier']));
+    stop();
+  });
+
+  it('columns left out in a narrow box come back at the width they fit, whatever the row actions stretched to (objectstack#47778)', async () => {
+    boxPx = 1052;
+    renderLines();
+    const keys = Object.keys(lineFields);
+    await waitFor(() => expect(screen.getAllByText('License').length).toBeGreaterThan(0));
+    const heads = Array.from(document.querySelectorAll<HTMLElement>('thead th[data-column-key]'));
+    expect(headerKeys()).toEqual(keys);
+    const fits = heads.reduce((sum, th) => sum + dataCellPx(th), 0) + ACTIONS_PX;
+    const box = document.querySelector('[data-table-scroll-box]') as HTMLElement;
+    // jsdom reports no resize; a change of the box's content asks for a read.
+    const resizeTo = (px: number) => act(() => {
+      boxPx = px;
+      box.appendChild(document.createElement('span'));
+    });
+    resizeTo(326);
+    await waitFor(() => expect(headerKeys().length).toBeLessThan(keys.length));
+    resizeTo(fits);
+    await waitFor(() => expect(headerKeys()).toEqual(keys));
+    resizeTo(fits - 1);
+    await waitFor(() => expect(headerKeys()).toEqual(keys.slice(0, -1)));
   });
 
   it('a column hidden from the header menu is the table\'s own choice: a later narrowing is still read (cap and overflow cue)', async () => {

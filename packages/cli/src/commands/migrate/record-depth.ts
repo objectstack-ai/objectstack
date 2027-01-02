@@ -254,7 +254,7 @@ export default class MigrateRecordDepth extends Command {
     // An installed package this boot could not load is named, never passed over:
     // the list is without the permission sets it brings.
     const installed = stack.composition.installedPackages?.reading ?? null;
-    const unread = installed === null ? [] : installed.notRead.map((pkg) => describeInstalledPackageNotRead(pkg, installed.ledger));
+    const unread = installed === null ? [] : installed.notRead.map((pkg) => describeInstalledPackageNotRead(pkg, installed.readFrom ?? installed.ledger));
     const notCovered = [...unread.map((line) => `${line} The permission sets it brings are not in this list.`), ...report.notCovered];
 
     if (json) {
