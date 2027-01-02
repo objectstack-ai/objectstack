@@ -82,6 +82,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { ErrorCode } from '../api/error-code-ledger.zod';
 import { strictObject } from '../shared/strict-object';
 import { FlowNodeSchema, FlowEdgeSchema } from './flow.zod';
 import type { FlowNodeParsed, FlowEdgeParsed } from './flow.zod';
@@ -339,7 +340,7 @@ export const TryCatchConfigSchema = lazySchema(() => strictObject(
      * any other `$` name is the engine's, and a text slot could not read it
      * (#22502).
      */
-    errorVariable: flowBoundVariableNameSchema('errorVariable').default(ENGINE_ERROR_VARIABLE).describe('Variable holding the caught error in the catch region — `$error` (the default), or a name without a leading `$` read as `{{ name.message }}`; any other `$` name is the flow engine\'s own and refused. It carries the id of this Try / Catch node (`nodeId`), the failure message, which normally names the step that failed (`message`), the platform-classified error code when that step reported one (`code`, ADR-0112 — branch on `$error.code` to tell "the row is already there" from "the store is down"), and, when the failure happened inside a loop body, the zero-based pass number (`iteration`) and the item being processed (`item`)'),
+    errorVariable: flowBoundVariableNameSchema('errorVariable').default(ENGINE_ERROR_VARIABLE).describe('Variable holding the caught error in the catch region — `$error` (the default), or a name without a leading `$` read as `{{ name.message }}`; any other `$` name is the flow engine\'s own and refused. It carries the id of this Try / Catch node (`nodeId`), the failure message, which normally names the step that failed (`message`), the platform-classified error code when that step reported one (`code`, ADR-0112 — branch on `$error.code` to tell "the row is already there" from "the store is down"), when the step was refused, the sentence its producer marked for an end user (`userMessage`) and the refusal itself without the step prefixes (`innerRefusal`, its `code` and `message`), and, when the failure happened inside a loop body, the zero-based pass number (`iteration`) and the item being processed (`item`)'),
     retry: RetryPolicySchema.optional().describe('Optional retry policy for the try region'),
   },
 ));
@@ -376,6 +377,17 @@ export type TryCatchConfigParsed = z.infer<typeof TryCatchConfigSchema>;
  * door; this value never crosses one — it is bound in-process, before any
  * demotion to `declaredCode` could apply.
  *
+ * `userMessage` and `innerRefusal` are the two members a FAILED run answers
+ * (`AutomationResult`, `contracts/automation-service.ts`), under the same
+ * names and with the same meaning: the text the refusal's producer marked for
+ * an end user, and the refusal itself as `{ code, message }`, without the node
+ * and operation prefixes `message` carries. A validation rule, a state machine
+ * and a hook that throws its own sentence mark nothing, so their sentence is
+ * `innerRefusal.message`. Both are absent when the failure met no refusal (a
+ * crash, an unreachable store) and are ⛔ never made up from `message`. The
+ * pair is declared here and not by reference to `FlowInnerRefusalSchema`
+ * (`api/automation-api.zod.ts`), which imports this domain.
+ *
  * A plain `z.object`, closed by convention rather than `strictObject`: this is
  * a value the engine assembles, not a surface an author writes, so the
  * unknown-key prescription an authoring surface owes has nobody to address.
@@ -387,6 +399,13 @@ export const TryCatchErrorValueSchema = lazySchema(() => z.object({
   message: z.string().describe('Message of the error that ended the try region, after any retries'),
   code: z.string().optional()
     .describe('Platform-classified error code (ADR-0112) of the failure that ended the try region, e.g. `create_record`\'s `DUPLICATE_RECORD`; present only when the failing node\'s own result carried one, so a catch region branching on `$error.code` treats "unset" as "no classified code", never as "nothing failed". An open `string`, not a closed enum: the vocabulary is `StandardErrorCode` plus registered ledger codes plus tenant-authored codes, and third-party node executors bind their own'),
+  userMessage: z.string().optional()
+    .describe('The sentence the refusal\'s producer marked for an end user, verbatim; absent when it marked none (a validation rule, a state machine and a hook\'s plain `throw` mark none: read `innerRefusal.message`) and when the failure was not a refusal'),
+  innerRefusal: z.object({
+    code: ErrorCode.describe('The refusal\'s code in its wire spelling, the one a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`, where `$error.code` reads `DUPLICATE_RECORD`)'),
+    message: z.string().describe('The refusal\'s own text, verbatim, without the step and operation prefixes `$error.message` carries'),
+  }).optional()
+    .describe('The refusal that ended the try region: the write was refused by a rule, a state machine, a hook, a permission or a duplicate. Absent when the failure was not a refusal, such as a crash; never made up from `message`'),
   iteration: z.number().int().min(0).optional()
     .describe('Zero-based iteration of the enclosing loop when the failure happened inside a loop body; absent outside a loop'),
   item: z.unknown().optional()
