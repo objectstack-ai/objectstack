@@ -299,7 +299,8 @@ describe('files-to-references over a datasource made in Setup', () => {
     await run(MigrateFilesToReferences);
     expect((await sql(made, `SELECT scan FROM ${OWN}`))[0].scan).toBe('/api/v1/storage/files/file_sd_1');
     await run(MigrateFilesToReferences, '--apply', '--yes');
-    expect((await sql(made, `SELECT scan FROM ${OWN}`))[0].scan).toBe('file_sd_1');
+    // A file column that was not moved yet holds JSON.
+    expect((await sql(made, `SELECT scan FROM ${OWN}`))[0].scan).toBe('"file_sd_1"');
   }, CASE_TIMEOUT_MS);
 
   it.each(PLACED)('%s: its file values are examined, and the run is recorded', async (_case, object, put) => {

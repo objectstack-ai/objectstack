@@ -620,7 +620,7 @@ async function storedDatasources(kernel: MeasuredBoot['kernel'], datasources: re
     }
   } catch { /* unanswered: no stored mode counts, and what is out of reach closes the check */ }
   const tried = service<SetupDatasourcesNotConnected>(SETUP_DATASOURCES_SERVICE);
-  if (tried === undefined) return { madeInSetup, modes };
+  if (!(tried instanceof Map)) return { madeInSetup, modes };
   // A row with no verdict is one this boot did not take up: the server restores none of those.
   const setupNotConnected = new Map([...tried].filter(([name]) => asked.has(name)));
   for (const name of madeInSetup) if (!tried.has(name)) setupNotConnected.set(name, 'its stored definition is one that the server does not restore');
