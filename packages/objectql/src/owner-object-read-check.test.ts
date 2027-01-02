@@ -84,7 +84,7 @@ describe('[#48372] an owner who may not read the object, at the engine', () => {
     const hand = (owner_id: string, options: any) => engine.update('ocr_deal', { id: row.id, owner_id }, options);
     expect(await codeOf(hand('u_blind', ALICE))).toBe('reference_owner_cannot_read');
     expect(await codeOf(engine.transaction((trx: any) => hand('u_blind', { context: { ...ALICE.context, ...trx } }), ALICE.context))).toBe('reference_owner_cannot_read');
-    expect((await engine.findOne('ocr_deal', { where: { id: 'd1' }, ...SYS })).owner_id).toBe('u_alice');
+    expect((await engine.findOne('ocr_deal', { where: { id: 'd1' }, ...SYS }))?.owner_id).toBe('u_alice');
   });
 
   it('a list of rows in one insert, and the writes of one door, ask about a person once', async () => {
