@@ -107,6 +107,7 @@ const de = {
     from: "Ab {{start}} geht jede neue Genehmigung, die {{delegator}} persönlich zugewiesen ist, an {{delegate}}, bis Sie diese Vertretung beenden.",
     nowUnnamed: "Ab jetzt geht jede neue Genehmigung, die Ihnen persönlich zugewiesen ist, an die gewählte Vertretung, bis Sie diese Vertretung beenden.",
     fromUnnamed: "Ab {{start}} geht jede neue Genehmigung, die Ihnen persönlich zugewiesen ist, an die gewählte Vertretung, bis Sie diese Vertretung beenden.",
+    several: "Diese Vertretungen haben dann kein Enddatum. Neue Genehmigungen, die Ihnen persönlich zugewiesen sind, gehen an die gewählten Vertretungen, bis Sie diese beenden.",
     save: "Ohne Enddatum speichern",
     setEnd: "Enddatum festlegen",
   },
