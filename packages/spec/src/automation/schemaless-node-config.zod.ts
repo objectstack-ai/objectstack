@@ -190,6 +190,9 @@ const FLOW_STEP_INSTEAD: Readonly<Record<string, string>> = {
   'api.transaction': 'Return the values, and write them with `create_record` or `update_record` steps.',
   'email.send': 'Send the message with a `notify` step.',
   'activity.append': 'Return the text, and store or send it with a step of the flow.',
+  'calendar.read':
+    'For one date, give the record a field whose formula calls `addWorkingDays` or `workingDaysBetween`, and pass its '
+    + 'value in `inputs`. To plan many dates, read the working days in an action or a job.',
 };
 
 /** The refusal for a capability that a `script` step's `body` may not name. */
