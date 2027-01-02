@@ -31,6 +31,11 @@
  * full builtin now, but it additionally needs an optional package installed next
  * to the server, which is not a thing a dropdown can arrange.
  *
+ * `mongodb` and `memory` are absent because the platform no longer opens either
+ * (`retired-database-driver.ts`): the form must offer no driver the factory
+ * refuses, and `__tests__/driver-catalog.test.ts` holds that against the
+ * factory itself. A datasource stored on one is still listed and read.
+ *
  * ## Federation-only drivers are offered, and say so
  *
  * `oracle` and `mssql` are the drivers an admin points at an existing
@@ -96,12 +101,6 @@ const CURATED: ReadonlyArray<{
   icon: string;
 }> = [
   {
-    id: 'memory',
-    label: 'In-Memory',
-    description: 'Ephemeral in-memory driver for dev, tests, and prototyping. No connection settings.',
-    icon: 'memory-stick',
-  },
-  {
     id: 'sqlite',
     label: 'SQLite',
     description: 'File-backed (or in-memory) SQL database. Great for local dev and small deployments.',
@@ -117,19 +116,6 @@ const CURATED: ReadonlyArray<{
     id: 'mysql',
     label: 'MySQL / MariaDB',
     description: 'MySQL or MariaDB connection.',
-    icon: 'database',
-  },
-  {
-    // `mongodb` since commit e2798fab7 — the canonical driver id was renamed to the
-    // spelling both boot hosts and `@objectstack/driver-mongodb` already used.
-    // This `id` is what Studio writes into `datasource.driver`, so rows written
-    // before the rename carry `mongo`; the ADR-0087 conversion
-    // `datasource-driver-mongo-to-mongodb` converges them at rehydration. Since
-    // 18 an authored `mongo` is refused; the spelling stays on the spec's
-    // contract face only, so a stored row keeps its contract and its redaction.
-    id: 'mongodb',
-    label: 'MongoDB',
-    description: 'MongoDB connection via a connection URI.',
     icon: 'database',
   },
   {

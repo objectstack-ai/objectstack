@@ -443,6 +443,22 @@ describe('dryRun — unarmed, unregistered, and its own answers', () => {
             payload: { url: 'https://example.test/deals/d1', method: 'POST', body: { amount: 7 } },
         });
     });
+
+    it('an approval_reassign node reports whom it would hand the approval to, and hands nothing over (#47724)', async () => {
+        const h = harness();
+        let moved = 0;
+        h.engine.registerNodeExecutor({ type: 'approval_reassign', async execute() { moved++; return { success: true }; } });
+        const result = await h.engine.dryRun(flow([
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'hand', type: 'approval_reassign', label: 'Hand over', config: { to: { dialect: 'cel', source: 'record.approver' }, from: 'usr_ann' } },
+            { id: 'end', type: 'end', label: 'End' },
+        ], chain('start', 'hand', 'end')), { userId: 'usr_maker', record: { id: 'd1', approver: 'usr_bob' } });
+        expect(result.status).toBe('completed');
+        expect(moved).toBe(0);
+        expect(result.steps.find((s) => s.nodeId === 'hand')).toEqual({
+            nodeId: 'hand', nodeType: 'approval_reassign', kind: 'outbound', payload: { to: 'usr_bob', from: 'usr_ann' },
+        });
+    });
 });
 
 describe('dryRun — text slots render as the live executor renders them, in options.locale', () => {

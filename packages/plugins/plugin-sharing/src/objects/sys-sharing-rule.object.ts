@@ -219,7 +219,9 @@ export const SysSharingRule = ObjectSchema.create({
         widget: 'recipient-kind',
         // The engine detail this used to spell out (which tree is walked, which
         // expansion is flat, the ADRs behind each) lives in the class doc above.
-        description: 'Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. "Business unit and subordinates" also covers every unit below the one you pick. "User on the record" shares each record with the user or users held in one of its own fields — name that field as the recipient.',
+        // The record-unit pair's names are the console's (`setupAccess.sharingRule.record_unit`
+        // and `record_unit_and_below` of `@object-ui/i18n`): change the two together.
+        description: 'Who receives access. "User" gives it to one person. "Team", "Business unit", "Position" and "Queue" give it to everyone in the one you pick, and "Business unit and subordinates" also covers every unit below it. "User on the record" shares each record with the user or users held in one of its own fields — name that field as the recipient. Where they are offered, "Business unit on the record" shares each record with everyone in the business unit held in one of its own fields, and "Business unit on the record and subordinates" also covers every unit below that one.',
         group: 'Recipient',
       },
     ),

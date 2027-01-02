@@ -35,6 +35,22 @@
  * direct caller's to ask, and field-level security on that object the direct
  * caller's to apply (the REST door does both, `recycle-bin-routes.ts`).
  *
+ * ## The name of an entry whose name field is a formula (#48102)
+ *
+ * A snapshot holds stored columns, and a formula is not stored. So for an
+ * object whose `nameField` is a formula the listing computes that one field
+ * over the entry's own record and answers it in that row's `values`, under the
+ * field's name ({@link withComputedNames}). It is computed when the bin is
+ * listed: nothing is stored, and an entry older than this has its name too.
+ *
+ * It is the value a read of the record would serve this caller, because the
+ * engine's own formula read computes it, under the caller's context: a related
+ * record is read as the caller. Where that record is gone (deleted too) or the
+ * caller may not read it, the formula has no value and the row carries no name
+ * field, as before. As a key of `values` it is under the same field-level
+ * security as the rest of the row, and a formula over a field the caller may
+ * not read is itself a field the caller may not read.
+ *
  * ## The tenant wall
  *
  * As at the removal side (`purge.ts`, {@link recycleBinWallDenies}): a caller
@@ -60,6 +76,8 @@ import { objectPermissionGrants, type EffectiveObjectPermission } from '@objects
 import { callerRecycleBinManagement, RECYCLE_BIN_MANAGEMENT_QUESTIONS, parseSnapshot, type RecycleBinRestoreHost } from './restore.js';
 import { recycleBinCallRefusal, recycleBinPlatformObjectRefusal, recycleBinWallDenies } from './purge.js';
 import { recycleBinTakesObject } from './capture.js';
+import { titleFieldOf } from '../record-title.js';
+import { SecurityResolversFacet, type FormulaFieldHost } from '../engine-security-resolvers.js';
 
 /** What {@link listRecycleBin} reads off the engine. */
 export type RecycleBinListHost = Pick<
@@ -107,7 +125,7 @@ export interface RecycleBinListedEntry {
   readonly object: string;
   readonly recordId: string;
   readonly recordCount: number;
-  /** The rows the delete removed and the references it cleared; `undefined` when the stored snapshot does not parse. */
+  /** The rows the delete removed, the entry's own with its formula name computed, and the references it cleared; `undefined` when the stored snapshot does not parse. */
   readonly snapshot: RecycleBinSnapshot | undefined;
   readonly deletedBy: string | undefined;
   readonly deletedAt: string | undefined;
@@ -205,18 +223,65 @@ function listedEntry(row: Record<string, unknown>, object: string): RecycleBinLi
 }
 
 /**
+ * [#48102] `entries` with the name of each entry's own record added to its
+ * row's `values`, where the object's name field is a formula. One computation
+ * per object over the whole page, so a related record the names read costs one
+ * read per object, not one per entry. A name that cannot be computed is left
+ * out, and never fails the listing.
+ */
+async function withComputedNames(
+  this: Pick<RecycleBinListHost, '_registry' | 'logger'>,
+  entries: readonly RecycleBinListedEntry[],
+  context: ExecutionContext | undefined,
+  formulas: FormulaFieldHost,
+): Promise<RecycleBinListedEntry[]> {
+  const named = [...entries];
+  const byObject = new Map<string, Array<{ index: number; row: number; record: Record<string, unknown> }>>();
+  entries.forEach((entry, index) => {
+    const row = entry.snapshot?.rows.findIndex((r) => r.object === entry.object && r.id === entry.recordId) ?? -1;
+    if (row < 0) return;
+    const own = { index, row, record: { ...entry.snapshot!.rows[row]!.values, id: entry.recordId } };
+    const seen = byObject.get(entry.object);
+    if (seen) seen.push(own);
+    else byObject.set(entry.object, [own]);
+  });
+  for (const [object, owns] of byObject) {
+    const field = titleFieldOf(this._registry.getObject(object));
+    if (!field) continue;
+    let names: unknown[] | undefined;
+    try {
+      names = await SecurityResolversFacet.serveFormulaFieldOver.call(formulas, object, owns.map(({ record }) => record), field, context);
+    } catch (error) {
+      this.logger.warn('[recycle-bin] the name field could not be computed, so the entries are listed without it', { object, field, error });
+      continue;
+    }
+    if (!names) continue;
+    owns.forEach(({ index, row }, i) => {
+      const name = names[i];
+      if (name === null || name === undefined) return;
+      const entry = named[index]!;
+      const rows = entry.snapshot!.rows.map((r, at) => (at === row ? { ...r, values: { ...r.values, [field]: name } } : r));
+      named[index] = { ...entry, snapshot: { ...entry.snapshot!, rows } };
+    });
+  }
+  return named;
+}
+
+/**
  * The body of `ObjectQL.listRecycleBin`: one page of the entries of `object`
  * that the caller's organization holds, newest first. An empty page when the
  * composition registers no bin, or the tenant wall denies the caller. A
  * platform object (`sys_`, `cloud_`, `ai_`) is refused `400`: the bin never
  * takes one. `object` may name an object that is no longer registered (its
  * package was uninstalled): its entries are still listed, as `empty` still
- * removes them.
+ * removes them. `formulas` computes the names of the entries
+ * ({@link withComputedNames}).
  */
 export async function listRecycleBin(
   this: RecycleBinListHost,
   object: string,
-  options?: RecycleBinListOptions,
+  options: RecycleBinListOptions | undefined,
+  formulas: FormulaFieldHost,
 ): Promise<RecycleBinListResult> {
   if (typeof object !== 'string' || object === '') {
     throw recycleBinCallRefusal(
@@ -249,7 +314,7 @@ export async function listRecycleBin(
     if (row?.id == null || row.object_name !== object) continue;
     entries.push(listedEntry(row, object));
   }
-  return { object, entries, hasMore: rows.length > limit };
+  return { object, entries: await withComputedNames.call(this, entries, context, formulas), hasMore: rows.length > limit };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -454,7 +519,8 @@ async function countEntries(
  */
 export async function listRecycleBinOverview(
   this: RecycleBinOverviewHost,
-  options?: RecycleBinOverviewOptions,
+  options: RecycleBinOverviewOptions | undefined,
+  formulas: FormulaFieldHost,
 ): Promise<RecycleBinOverviewResult> {
   const filter = options?.object;
   if (filter !== undefined && (typeof filter !== 'string' || filter === '')) {
@@ -497,5 +563,5 @@ export async function listRecycleBinOverview(
     if (row?.id == null || typeof object !== 'string' || !listed.includes(object)) continue;
     entries.push(listedEntry(row, object));
   }
-  return { counts, entries, hasMore: rows.length > limit };
+  return { counts, entries: await withComputedNames.call(this, entries, context, formulas), hasMore: rows.length > limit };
 }

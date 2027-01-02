@@ -31,20 +31,40 @@
  * as a selection. Offering them here would widen the flag on no ruling, and would
  * be a behaviour change wearing a refactor's clothes.
  *
- * Every id in the derived set IS offered, and the one driver withheld from the
- * flag is withheld exactly the way this note always said it would have to be:
+ * Every id in the derived set IS offered, and the two drivers withheld from the
+ * flag are withheld exactly the way this note always said they would have to be:
  * on the table's ROW, never subtracted here. The in-memory (mingo) engine was
  * retired as a boot store, and its row in `@objectstack/spec`'s driver table
  * moved `memory`, `mingo` and `in-memory` from its selection aliases to its
  * contract-only ones, so `memory` left `DATABASE_DRIVER_SELECTION_IDS` — and
  * this allowlist and `--help` with it — by derivation, with no line in this
- * file. `--database-driver memory` is therefore refused by oclif at parse time,
- * in oclif's words (the legal kinds, sqlite among them); the boot doors that
- * still see the spelling name the SQLite replacements.
+ * file. `mongodb` left the same way.
+ *
+ * ## A withdrawn spelling is refused in the platform's words
+ *
+ * oclif's own refusal lists the legal kinds and nothing else, so the operator
+ * whose server ran on MongoDB would read that the word is unknown, not that the
+ * driver is gone, what replaces it and how the data moves. Those spellings are
+ * let past the allowlist and refused in {@link databaseDriverFlag}'s `parse`,
+ * with the sentence `OS_DATABASE_DRIVER` gets. They are still refused at parse
+ * time and never offered.
  */
 
-import { Flags } from '@oclif/core';
-import { DATABASE_DRIVER_SELECTION_IDS } from '@objectstack/spec/data';
+import { Errors, Flags } from '@oclif/core';
+import { DATABASE_DRIVER_SELECTION_IDS, resolveDriverId } from '@objectstack/spec/data';
+
+/** Does this spelling name a driver the platform has withdrawn, whose refusal says more than the list? */
+function namesRetiredDriver(input: string): boolean {
+  const id = resolveDriverId(input);
+  return id === 'mongodb' || id === 'memory';
+}
+
+/** The sentence `OS_DATABASE_DRIVER` gets for the same spelling. Loads the runtime only to refuse. */
+async function retiredDriverRefusal(input: string): Promise<string> {
+  const { namesRetiredMongodbDriver, retiredMemoryEngineMessage, retiredMongodbDriverMessage } = await import('@objectstack/runtime');
+  const message = namesRetiredMongodbDriver(input) ? retiredMongodbDriverMessage : retiredMemoryEngineMessage;
+  return message(`--database-driver "${input}"`);
+}
 
 /**
  * The enforced `options:` allowlist for `--database-driver`, in the shared
@@ -77,8 +97,19 @@ export function databaseDriverFlagOptions(): string[] {
  */
 export function databaseDriverFlag(summary: string) {
   const options = databaseDriverFlagOptions();
+  const description = `${summary}: ${options.join(' | ')} (overrides $OS_DATABASE_DRIVER)`;
+  // oclif asks `options.includes(input)` and only then calls `parse`, so a
+  // spelling `parse` refuses better has to get past that one question. The
+  // array's contents, which `--help` prints, hold the offered kinds alone.
+  Object.defineProperty(options, 'includes', {
+    value: (input: string) => databaseDriverFlagOptions().includes(input) || namesRetiredDriver(input),
+  });
   return Flags.string({
-    description: `${summary}: ${options.join(' | ')} (overrides $OS_DATABASE_DRIVER)`,
+    description,
     options,
+    parse: async (input) => {
+      if (namesRetiredDriver(input)) throw new Errors.CLIError(await retiredDriverRefusal(input), { exit: 2 });
+      return input;
+    },
   });
 }

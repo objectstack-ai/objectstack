@@ -19,7 +19,7 @@ import { describe, it, expect } from 'vitest';
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
 import type { StoredDatasource } from '../datasource-admin-service.js';
-import { mongoResolved, mountDoor, mysqlResolved } from './admin-door.fixture.js';
+import { mountDoor, mysqlResolved } from './admin-door.fixture.js';
 
 const BASE = 'mysql://app@db.internal:3306/app';
 const IN_URL = 'secret-in-the-url';
@@ -113,22 +113,5 @@ describe('what the mysql client reads from the query, on each value the factory 
     const config = { url: `${BASE}?passwordSha1=${IN_URL}` };
     expect((await mysqlResolved({ config })).passwordSha1).toBe(IN_URL);
     expect((await mysqlResolved({ config, ssl: { enabled: true } })).passwordSha1).toBe(IN_URL);
-  });
-});
-
-describe('what the mongodb client reads from the query beside the login', () => {
-  it.each([
-    ['proxyHost=p&proxyUsername=u&proxyPassword', 'proxyPassword'],
-    ['tls=true&tlsCertificateKeyFilePassword', 'passphrase'],
-    ['key', 'key'],
-    ['passphrase', 'passphrase'],
-    ['pfx', 'pfx'],
-  ])('`?%s=` becomes `%s`', async (query, option) => {
-    expect((await mongoResolved(`mongodb://app@db.internal:27017/app?${query}=${IN_URL}`))[option]).toBe(IN_URL);
-  });
-
-  it('`authMechanismProperties` keeps the session token on the credentials', async () => {
-    const options = await mongoResolved(`mongodb://app@db.internal:27017/app?authMechanismProperties=AWS_SESSION_TOKEN:${IN_URL}`);
-    expect(options.credentials.mechanismProperties.AWS_SESSION_TOKEN).toBe(IN_URL);
   });
 });

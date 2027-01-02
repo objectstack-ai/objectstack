@@ -427,7 +427,7 @@ export default class Dev extends Command {
     }),
     database: Flags.string({
       char: 'd',
-      description: 'Database URL: file:./db.sqlite | :memory: | libsql://... | postgres://... | mongodb://... (overrides $OS_DATABASE_URL)',
+      description: 'Database URL: file:./db.sqlite | :memory: | libsql://... | postgres://... | mysql://... (overrides $OS_DATABASE_URL)',
     }),
     // Enforced allowlist, not a help string — see `utils/database-driver-flag.ts`.
     // Both the choices and the enumerated list in the description come from the

@@ -1762,6 +1762,12 @@ export const ERROR_CODE_LEDGER = {
     // names each item. The code the publish doors answer the same item with,
     // registered under `@objectstack/metadata-protocol`: provenance, not identity.
     'NOT_OVERRIDABLE',
+    // [#47976] `POST /marketplace/install-local` over the door's own bound of
+    // 32 MiB (or the operator's higher limit): refused with size and bound, with
+    // nothing installed (`marketplace-install-local-plugin.ts`). Fourth EMITTER of
+    // the code `@objectstack/rest` registers; the same condition. Provenance, not
+    // identity (see above).
+    'PAYLOAD_TOO_LARGE',
     'PLUGIN_INSTALL_FAILED',
     'PLUGIN_MANIFEST_INVALID',
     'PLUGIN_REGISTER_FAILED',

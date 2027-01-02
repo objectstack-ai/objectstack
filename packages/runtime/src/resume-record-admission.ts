@@ -43,20 +43,31 @@ export interface ResumeRecordDoor {
     automation: object;
     /** The registry a called flow's name is resolved over (`flowWalkReads`). */
     registry: Parameters<typeof flowWalkReads>[1];
-    executionContext: { isSystem?: boolean } | null | undefined;
+    executionContext: { isSystem?: boolean; locale?: string } | null | undefined;
     /** The `callData('get', …)` read the door's record loads make, in the caller's scope. */
     readRecord: (objectName: string, recordId: string) => Promise<unknown>;
 }
 
 /**
+ * `signal` as the caller's own request sends it: with the session that admitted
+ * them, for the hooks of the resumed run's writes (`admitted-session.ts`,
+ * `@objectstack/core`), and with the language they read, which the steps the
+ * resume runs answer in (`ResumeSignal.locale`).
+ */
+export function sentByCaller(executionContext: ResumeRecordDoor['executionContext'], signal: ResumeSignal): ResumeSignal {
+    const carried = carryAdmittedSession(executionContext, signal);
+    const locale = executionContext?.locale;
+    return typeof locale === 'string' && locale.length > 0 ? { ...carried, locale } : carried;
+}
+
+/**
  * `signal` with the record check on it, left out when it supplies no variable
- * and no output: there is then nothing to judge. Either way it carries the
- * session that admitted the caller, for the hooks of the resumed run's writes
- * (`admitted-session.ts`, `@objectstack/core`), and a signal that supplies
+ * and no output: there is then nothing to judge. Either way it is the caller's
+ * own ({@link sentByCaller}), and a signal that supplies
  * values says that the caller supplied them (`value-suppliers.ts`, there too).
  */
 export function withSuppliedRecordAdmission(signal: ResumeSignal, door: ResumeRecordDoor): ResumeSignal {
-    const carried = carryAdmittedSession(door.executionContext, signal);
+    const carried = sentByCaller(door.executionContext, signal);
     if ([signal.variables, signal.output].every((bag) => Object.keys(bag ?? {}).length === 0)) return carried;
     return {
         // The run keeps who sent these values, for a step that makes a record of one.

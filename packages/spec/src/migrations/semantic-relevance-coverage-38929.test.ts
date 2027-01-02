@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
   },
+  '19:datasource-mongodb-and-memory-drivers-refused': {
+    class: 'deployment',
+    why: 'the database is named by an environment variable or a flag, or stored by Setup, and no stack shows either',
+  },
   '19:datasource-ssl-pem-text-only': {
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',

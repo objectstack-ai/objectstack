@@ -378,11 +378,12 @@ describe('MCP resumeRun — (a) a paused screen flow is completed', () => {
         expect(h.engine.tasks).toEqual([{ flow: 'schedule_followup', lead: 'lead_1', by: 'u1', values }]);
     });
 
-    it('the resume carries the session that admitted the caller', async () => {
+    it('the resume carries the session that admitted the caller, and the language they read', async () => {
         const h = makeHarness();
         const runId = await startPaused(h);
-        await h.bridgeAs(bySession('ses_1')).resumeRun(runId, { values: { subject: 'Call back' } });
+        await h.bridgeAs({ ...bySession('ses_1'), locale: 'zh-CN' } as any).resumeRun(runId, { values: { subject: 'Call back' } });
         expect(admittedSessionOf(h.engine.resume.mock.calls[0]![1])?.sessionId).toBe('ses_1');
+        expect(h.engine.resume.mock.calls[0]![1]).toMatchObject({ locale: 'zh-CN' });
     });
 
     it('a two-screen wizard pauses again on its next screen, and a second resumeRun finishes it', async () => {
