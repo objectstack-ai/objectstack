@@ -51,7 +51,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItem, isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import type { ServedOverrideRow } from './served-override.js';
-import { REFERENCE_SITES } from './reference-sites.js';
+import { CONNECTOR_REFERENCE_SITES, REFERENCE_SITES } from './reference-sites.js';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js';
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
@@ -70,7 +70,7 @@ import {
     carryDeclaredUserMessage,
     overlayDeleteFailureMessage,
 } from './protocol-client-failures.js';
-import { collectCompositeKeyHeadHits, collectReferenceHits } from './protocol-reference-hits.js';
+import { collectCompositeKeyHeadHits, collectConnectorReferenceHits, collectReferenceHits } from './protocol-reference-hits.js';
 import { diffShallow } from './protocol-write-face.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { DeleteMetaItemRequest } from './protocol-door-requests.js';
@@ -2311,7 +2311,10 @@ export class ProtocolDiffDeleteLoadFacet {
         // set whose only rule for an object was a field rule was missing here,
         // and the "Used by" panel could clear that object for deletion.
         const compositeSites = REFERENCE_SITES.compositeKeyByTarget.get(singularTarget) ?? [];
-        if (sites.length === 0 && compositeSites.length === 0) {
+        // [#47900] `connector` is no declared type, so neither map above holds a
+        // site for it and its answer was `[]` while a flow called it.
+        const connectorSites = singularTarget === 'connector' ? CONNECTOR_REFERENCE_SITES : undefined;
+        if (sites.length === 0 && compositeSites.length === 0 && !connectorSites) {
             return { references: [] };
         }
 
@@ -2339,10 +2342,14 @@ export class ProtocolDiffDeleteLoadFacet {
             separators.set(site.property, site.separator);
             if (!propertiesByFromType.has(site.fromType)) propertiesByFromType.set(site.fromType, new Map());
         }
+        for (const fromType of connectorSites?.keys() ?? []) {
+            if (!propertiesByFromType.has(fromType)) propertiesByFromType.set(fromType, new Map());
+        }
         const matchers = [...propertiesByFromType].map(([fromType, properties]) => ({
             fromType,
             properties,
             separators: separatorsByFromType.get(fromType),
+            connectorSite: connectorSites?.get(fromType),
         }));
 
         const seen = new Set<string>(); // dedup key: `${fromType}|${itemName}|${path}`
@@ -2392,6 +2399,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     const isSelfReference = matcher.fromType === singularTarget && sourceName === targetName;
                     const hits = collectReferenceHits(raw, matcher.properties, targetName);
                     if (matcher.separators) hits.push(...collectCompositeKeyHeadHits(raw, matcher.separators, targetName));
+                    if (matcher.connectorSite) hits.push(...collectConnectorReferenceHits(raw, matcher.connectorSite, targetName));
                     for (const { path, property } of hits) {
                         // An item naming ITSELF through a scalar property is
                         // the item, not a dependent. Collection-valued paths
