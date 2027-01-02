@@ -64,6 +64,25 @@ describe('the condition fields of a list', () => {
     expect(onChange.mock.calls[0][0].value).toEqual(['DE', 'FR']);
   });
 
+  it('a saved text search keeps its text box, and its text is no country on a list operator', () => {
+    const onChange = vi.fn();
+    const panel = (value: string) =>
+      inChinese(<FilterValuePanel field={candidate('zh-Hans')} row={{ id: 'r', field: 'country', operator: 'contains', value }} onChange={onChange} />);
+    const toList = () => {
+      fireEvent.keyDown(screen.getByTestId('filter-values-operator'), { key: 'ArrowDown' });
+      fireEvent.click(screen.getByRole('option', { name: '是其中之一' }));
+    };
+    panel('F');
+    expect(screen.getByTestId('filter-values-text')).toHaveValue('F');
+    expect(screen.queryByTestId('filter-values-option-FR')).toBeNull();
+    toList();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ operator: 'in', value: [] }));
+    cleanup();
+    panel('FR');
+    toList();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ operator: 'in', value: ['FR'] }));
+  });
+
   it('a held condition reads by the names on its chip', () => {
     const filters: FilterBuilderRowGroup = {
       id: 'root',

@@ -48,6 +48,14 @@ const FACES: Record<string, React.ReactElement> = {
   ),
 };
 
+it('a currency code reads as the currency field of a form reads it', async () => {
+  const fields = { currency: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } };
+  const { container } = render(
+    <DetailSection section={{ title: 'S', fields: [{ name: 'currency' }] } as never} data={{ id: 'r1', currency: 'EUR' }} objectSchema={{ fields }} />,
+  );
+  await waitFor(() => expect(container.textContent).toContain('EUR — Euro'));
+});
+
 describe('a country code on the record page', () => {
   it.each(Object.keys(FACES))('%s shows the name', async (face) => {
     const { container } = render(

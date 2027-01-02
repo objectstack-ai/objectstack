@@ -72,6 +72,7 @@ import {
   isValuelessOperator,
   newConditionId,
   quickFilterFamily,
+  quickRowFamily,
   readViewConditions,
   placeCondition,
   relationPathOf,
@@ -138,7 +139,7 @@ export function describeConditionValue(
   // The operator is always named here: 「equals Billing City」, never a bare label that reads as a value.
   if (isViewFilterFieldReference(value)) return `${opLabel} ${comparedFieldLabel(field, value.$field, fields)}`;
   if (isValuelessOperator(operator)) return opLabel;
-  const family = quickFilterFamily(field);
+  const family = quickRowFamily(field, { operator });
   const joiner = t('listConditions.chips.listJoiner');
   const list = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
   let text: string;

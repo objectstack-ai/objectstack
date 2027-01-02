@@ -42,9 +42,10 @@ import {
   comparedFieldLabel,
   isValuelessOperator,
   leavesOutEmptyLookup,
-  quickFilterFamily,
+  quickRowFamily,
   quickOperatorsForRow,
   seedValueFor,
+  valueForOperator,
   type ConditionField,
 } from './conditionModel';
 import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation } from './conditionTranslations';
@@ -94,7 +95,7 @@ function useDebounced(callback: (value: string) => void, delay: number) {
 
 export function FilterValuePanel({ field, fields = [], row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
   const { t } = useListConditionTranslation();
-  const family = quickFilterFamily(field);
+  const family = quickRowFamily(field, row);
   const operators = quickOperatorsForRow(field, row);
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
 
@@ -109,7 +110,7 @@ export function FilterValuePanel({ field, fields = [], row, onChange, onBack, te
   }
 
   const setOperator = (operator: string) =>
-    onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
+    onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: valueForOperator(field, row, operator) });
   const setValue = (value: FilterBuilderRow['value']) => onChange({ ...row, value });
 
   return (
@@ -199,7 +200,7 @@ function ValueBody({
   setValue,
   testId,
 }: {
-  family: ReturnType<typeof quickFilterFamily>;
+  family: ReturnType<typeof quickRowFamily>;
   field: ConditionField;
   row: FilterBuilderRow;
   setValue: (value: FilterBuilderRow['value']) => void;
