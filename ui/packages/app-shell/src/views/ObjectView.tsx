@@ -36,7 +36,6 @@ import type { ListToolbarTrailingState } from '@object-ui/plugin-list';
 import { usePublishPhonePageBar } from '../layout/PhonePageBar.js';
 import { useObjectListFavorite } from '../layout/SidebarItemMenu.js';
 import { useMetaItemRefusal } from '../hooks/useMetaItemRefusal.js';
-import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useServedViewItems } from '../hooks/useServedViewItems.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { DataSource } from '@object-ui/types';
@@ -298,9 +297,6 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     const servedViews = useServedViewItems();
     // label + confirmText + successMessage through ONE call (objectui#4265).
     const localizeActionTexts = useActionTextLocalizer();
-    // ADR-0105: under group posture default list columns get a trailing
-    // organization_id attribution column (reads span all the user's orgs).
-    const orgAttribution = useTenancyPosture() === 'group';
     // ADR-0034: runtime view edits persist via the metadata draft/publish
     // model (the `sys_view` table is retired).
     const metadataClient = useMetadataClient();
@@ -664,7 +660,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         // by the shared classifier. #2702 applied this to ObjectGrid /
         // InterfaceListPage; this view resolves its columns here (#2777).
         const resolveDefaultColumns = (): string[] =>
-            defaultListColumnsFromObject(objectDef, 5, { orgAttribution });
+            defaultListColumnsFromObject(objectDef, 5);
 
         const viewList = buildViewTabs({
             definedViews: objectDef.listViews || objectDef.list_views || {},
@@ -745,7 +741,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         });
 
         return { list: viewList, derivedColumnViewIds: derived };
-    }, [objectDef, savedViews, viewOverrides, t, orgAttribution, prefViewOrderKey, personalViews.views]);
+    }, [objectDef, savedViews, viewOverrides, t, prefViewOrderKey, personalViews.views]);
 
     // Active View State — merge saved draft if available for this view.
     // Resolution priority: URL viewId → ?view= → the reader's pinned view →

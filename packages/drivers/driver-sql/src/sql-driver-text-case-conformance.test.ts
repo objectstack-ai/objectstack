@@ -53,7 +53,8 @@
  *   - Revert the sqlite arm to `LIKE`. Predicted: the five case-sensitivity
  *     rows go red on the sqlite cell and nothing goes red on postgres.
  *     Measured: exactly that.
- *   - Revert the postgres fold from `translate()` to `LOWER()`. Predicted: the
+ *   - Revert the postgres fold (then `translate()`, `lower()` under the `"C"`
+ *     collation since #48410) to a bare `LOWER()`. Predicted: the
  *     two ASCII-only rows go red on the LIVE POSTGRES cell and nothing goes red
  *     on sqlite. Measured: exactly that — `$icontains: 'café'` answered
  *     `['3','4']` where the case-set demands `['4']`, and its `'CAFÉ'` mirror
@@ -73,6 +74,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Knex } from 'knex';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import { FILTER_TEXT_CASES, FILTER_TEXT_ROWS, lowerFilterCondition, markFilterSubtreeProvenance } from '@objectstack/spec/data';
+import { postgresAsciiLowerSql } from '@objectstack/core';
 import { SqlDriver, type SqlDriverConfig } from './sql-driver.js';
 import {
   DIALECT_CELLS,
@@ -173,6 +175,30 @@ function declareTextCaseSweep(cell: DialectCell): void {
       );
     });
 
+    if (cell.id === 'pg') {
+      /**
+       * [#48410] The fold's whole domain, on the server: every character the
+       * database can hold is folded exactly as the ASCII map folds it. The
+       * control proves the sweep can see an over-fold.
+       */
+      it('the fold moves the 26 ASCII capitals and no other character', async () => {
+        const sweep = async (fold: string): Promise<string> => {
+          const { rows } = await knexInstance.raw(
+            `SELECT coalesce(string_agg(c, '' ORDER BY i), '') AS moved FROM
+               (SELECT i, chr(i) AS c FROM generate_series(1, 1114111) AS i WHERE i NOT BETWEEN 55296 AND 57343) AS chars
+             WHERE ${fold} <> c COLLATE "C"`,
+          );
+          return String(rows[0].moved);
+        };
+        expect(await sweep(postgresAsciiLowerSql('c'))).toBe('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+        expect(await sweep(`replace(c, 'É', 'é') COLLATE "C"`)).toBe('É');
+        const { rows } = await knexInstance.raw(
+          `SELECT ${postgresAsciiLowerSql("'AÉ' || 'BÉ'")} AS folded`,
+        );
+        expect(rows[0].folded).toBe('aÉbÉ');
+      }, 30_000);
+    }
+
     for (const testCase of FILTER_TEXT_CASES) {
       it(testCase.name, async () => {
         if (testCase.expectRejection) {
@@ -241,7 +267,7 @@ describe('[#6518] the per-dialect construct, compiled', () => {
     expect(startsWith).not.toMatch(/LIKE|ESCAPE|lower\(/);
   });
 
-  it('postgres: LIKE unchanged, and the fold is translate() — never LOWER()', () => {
+  it('postgres: LIKE unchanged, and the fold is lower() under the "C" collation — never a bare LOWER()', () => {
     const d = probe({ client: 'pg', connection: { host: '127.0.0.1' } });
     const contains = d.compileWhere({ name: { $contains: 'acme' } });
     expect(contains).toMatch(/LIKE/);
@@ -251,12 +277,13 @@ describe('[#6518] the per-dialect construct, compiled', () => {
     const icontains = d.compileWhere({ name: { $icontains: 'acme' } });
     // BOTH operands folded — folding only the comparand compares a folded
     // needle against a raw column and silently matches only the already-lower
-    // rows. And `LOWER()` must not reappear: on Postgres it folds `É`, which is
-    // the exact over-fold #4706 Q1 = A rules out.
-    expect(icontains.match(/translate\(/g) ?? []).toHaveLength(2);
-    expect(icontains).not.toMatch(/LOWER\(/);
-    expect(icontains).toContain('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-    expect(icontains).toContain('abcdefghijklmnopqrstuvwxyz');
+    // rows. And each `lower()` must carry `COLLATE "C"`: bare, it follows the
+    // column's collation and folds `É`, the exact over-fold #4706 Q1 = A rules out.
+    expect(icontains).toContain(`lower(("name") COLLATE "C") LIKE lower(('%acme%') COLLATE "C") ESCAPE`);
+    expect(icontains.match(/lower\(/gi) ?? []).toHaveLength(2);
+    // `$ilike` is a second emitter in this package; it must fold the same way.
+    expect(d.compileWhere({ name: { $ilike: 'ac%' } }))
+      .toContain(`lower(("name") COLLATE "C") LIKE lower(('ac%') COLLATE "C") ESCAPE`);
   });
 
   it('mysql: the comparison is BINARY, so no collation decides the case', () => {

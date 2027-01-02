@@ -380,6 +380,13 @@ const pt = {
         reason: "Motivo: {{reason}}",
         open: "Abrir Avisos de atualização",
       },
+      uniqueRules: {
+        title: 'A configuração "Único" ainda não está em vigor, porque registros existentes repetem um valor:',
+        together: '{{object}} (vários campos juntos)',
+        reinstall: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois escolha "Reinstalar" na página deste aplicativo no Marketplace.',
+        importAgain: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois importe o mesmo arquivo novamente.',
+        saveCopy: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois abra o objeto no App Studio, faça qualquer alteração, por exemplo na descrição, e salve.',
+      },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {
         title: "Partes deste aplicativo não funcionam neste servidor",
