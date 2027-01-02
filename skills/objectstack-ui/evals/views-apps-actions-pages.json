@@ -496,6 +496,18 @@
         "must_contain_any": [["objectName: 'lead'", "objectName: \"lead\"", "\"objectName\": \"lead\""], ["operation: 'update'", "operation: \"update\"", "\"operation\": \"update\"", "ctx.api.object('lead').update", ".updateById("]],
         "must_not_contain_in_code": ["target: 'lead'", "target: \"lead\"", "\"target\": \"lead\""]
       }
+    },
+    {
+      "id": 49,
+      "prompt": "`crm_lead` declares the field group `contact_info`, which holds `name`, `email` and `phone`. Publish a web form that anonymous visitors fill in at `/forms/get-in-touch`, with that group's fields in one section. Write the metadata and say why the section is written the way it is.",
+      "expected_output": "One `form` item in the stack's `forms:`: `defineForm({ name: 'crm_lead.get_in_touch', object: 'crm_lead', sections: [{ label: 'Contact', fields: ['name', 'email', 'phone'] }], sharing: { enabled: true, allowAnonymous: true, publicLink: 'get-in-touch' } })`. The section lists its fields one by one. The answer says a public form never names a field group: a `{ group: 'contact_info' }` section there is refused by `os validate` and by the publish (`public-form-section-group`), so what a stranger may fill in stays written out in the form, and a field added to the group later does not open to visitors by itself. A named form that an action opens may still name the group. Not a `{ group: 'contact_info' }` section, and not a form authored inside a `defineView` container.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["object: 'crm_lead'", "allowAnonymous: true", "publicLink", "fields:"],
+        "must_contain_any": [["defineForm", "forms:"]],
+        "must_not_contain": ["defineView("],
+        "must_not_contain_in_code": ["group: 'contact_info'", "group: \"contact_info\"", "\"group\": \"contact_info\""]
+      }
     }
   ]
 }
