@@ -650,6 +650,43 @@ does evaluate:
 
 </Callout>
 
+#### Notify a position within the record's company [#notify-within-record-company]
+
+In a [group of companies](/docs/permissions/group-of-companies), `position:NAME` reaches
+the holders of the position in every company. `withinRecordCompany: true` keeps the
+message to the company of the record, as the option of the same name does on a
+[sharing rule](/docs/permissions/sharing-rules#share-each-record-only-within-its-company):
+
+```typescript
+{
+  id: 'tell_managers', type: 'notify', label: 'Tell the sales managers',
+  config: {
+    recipients: 'position:sales_manager',
+    withinRecordCompany: true,
+    title: 'New deal: {{ record.name }}',
+  },
+}
+```
+
+- **Who is told.** The holders whose post is in that company, in one of its departments, or
+  above it, the top of the group included. Somebody with two such posts gets one message. A
+  record marked with no company tells the holders at the top of the group, and nobody
+  where no unit stands above the companies. One marked with the top of a group tells the
+  holders at that unit alone. With fewer than two companies the key
+  changes nothing.
+- **Which record.** The one `sourceObject` and `sourceId` name, else the one that started
+  the run. Its company is read as it is stored when the step runs. The step fails and sends
+  nothing when there is no record (a schedule, for example), when the record is gone (after
+  a delete) or cannot be read: name another record with `sourceObject` and `sourceId`.
+- **Beside a position alone.** The step is refused when it names any other recipient, and
+  fails when an expression evaluates to one. Notify the others from a step of their own.
+- **Nobody found is no failure.** The step succeeds and its output says `delivered: 0` and
+  `enqueued: 0`. Without `@objectstack/plugin-sharing`, which reads who holds a position in
+  which company, or when that reading fails, such a step reaches nobody, and the server
+  log says so.
+
+In the flow designer it is **Only within the record's company**.
+
 ### Text slots read double-brace holes
 
 A flow's **text** slots — a `notify` node's `title`, `message`, `dedupKey` and `actionUrl`

@@ -194,6 +194,11 @@ const READERS: Record<string, Row> = {
   },
   // [#46524] The reference check's second look, left out where the caller's read
   // door shows the referenced row in the caller's own organization.
+  // [#48252] Which table a delete of the object drops.
+  'engine-compatibility-section.ts#objectStorageOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "says the table is the remote's, so a delete of the object never drops it; it reads no row",
+  },
   'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: isFederatedObject()': {
     disposition: 'exempt',
     why: 'a federated reference target keeps the second look, so its tenant column is never asked for and never judged',

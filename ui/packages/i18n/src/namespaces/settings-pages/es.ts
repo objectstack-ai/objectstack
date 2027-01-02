@@ -415,6 +415,11 @@ const es = {
     nameHelp: "Se muestra en los correos de invitación y en la página de invitación. Cuando hay varias organizaciones, también se muestra en la consola.",
     logoHelp: "El logotipo propio de la organización. El logotipo de la página de inicio de sesión y del encabezado de inicio es otro ajuste.",
     noLogo: "Sin logotipo",
+    openRecord: "Abrir el registro de la organización",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "Rol en la organización",
   },
 };
 

@@ -314,8 +314,11 @@ has the key has no sample data to purge.
   sample row, a load after a purge and a load without the sample data leave an
   optional link empty, which is no error, and refuse a row whose link is required.
   With `mode: 'ignore'`, the default, the link stays empty when the sample data
-  loads later. `os validate` warns about such a link. A sample row may name a
-  needed one.
+  loads later; a link that is part of the row's own `externalId` is written by that
+  later load in both modes. Where `env` or `locale` keeps the sample dataset out,
+  the empty link is no error only on a load without the sample data: a load with it,
+  and a load after a purge, report the link as an error.
+  `os validate` warns about such a link. A sample row may name a needed one.
 - **Only for the package's own objects.** A package marks as needed only data of
   its own objects. On a dataset of a platform object, of another package's object,
   or of one the package only extends, `os validate`, `os lint`, `os build` and the

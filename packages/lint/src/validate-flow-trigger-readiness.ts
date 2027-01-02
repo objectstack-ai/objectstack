@@ -228,6 +228,7 @@ import {
   closureDependencyRemedy,
   indexServedObjectGraph,
   objectsAsServed,
+  ownDraftObjectWords,
   packagesOf,
   recordsOf,
   suggestName,
@@ -978,7 +979,14 @@ function startNodeOf(flow: AnyRec): { node: AnyRec; index: number } | undefined 
  */
 export function validateFlowTriggerReadiness(
   stack: AnyRec,
-  options: { packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] } } = {},
+  options: {
+    packageScope?: {
+      readonly packageId: string;
+      readonly dependencies: readonly string[];
+      /** [#48266] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+      readonly ownDraftObjects?: readonly string[];
+    };
+  } = {},
 ): FlowTriggerReadinessFinding[] {
   const findings: FlowTriggerReadinessFinding[] = [];
   const flows = recordsOf(stack.flows);
@@ -1038,6 +1046,18 @@ export function validateFlowTriggerReadiness(
       };
     }
     const pkg = closure.packageId;
+    // [#48266] The package's own object, still a draft: publish it, and no dependency is missing.
+    const draft = ownDraftObjectWords(objectName, closure, 'flow');
+    if (draft) {
+      return {
+        severity: 'error',
+        rule: position.rule,
+        where: `flow "${flowName}" › ${position.where}`,
+        path,
+        message: `${at.verb} object '${objectName}', ${draft.is}, so the flow may not be bound to it yet.`,
+        hint: draft.hint,
+      };
+    }
     return {
       severity: 'error',
       rule: position.rule,

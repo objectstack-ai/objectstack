@@ -25,7 +25,7 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import { publishSavedItem, useStudioSaveEntry, type StudioSaveEntry } from './studioSaveBar';
+import { publishSavedItem, renamedTo, useStudioSaveEntry, type StudioSaveEntry } from './studioSaveBar';
 import { DRAFT_ADVISORY, raiseDraftAdvisory } from './__tests__/draftAdvisory-43060';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { tFormat } from '../metadata-admin/i18n';
@@ -79,6 +79,18 @@ describe('a draft write\'s advisory findings wait for the item\'s publish (objec
       'Published — the authoring check raised 1 advisory finding(s)',
     ]);
     expect(vi.mocked(toast.warning).mock.calls[0]![1]?.description).toContain(DRAFT_ADVISORY.message);
+  });
+});
+
+describe('the name a Save gave its item (objectstack#48358)', () => {
+  it.each([
+    ['another name', { label: 'Request' }, { label: 'Leave request' }, 'Leave request'],
+    ['the same name, so a page that shows a translation of it keeps that one', { label: 'Request' }, { label: 'Request' }, undefined],
+    ['a name taken off: the machine name', { label: 'Request' }, { name: 'leave_request', label: ' ' }, 'leave_request'],
+    ['one language of an inline map', { label: 'Request' }, { label: { en: 'Request', 'zh-CN': '请假申请' } }, '请假申请'],
+    ['nothing made live', { label: 'Request' }, null, undefined],
+  ] as const)('%s', (_case, opened, saved, name) => {
+    expect(renamedTo(opened, saved, 'zh-CN')).toBe(name);
   });
 });
 
@@ -136,6 +148,34 @@ describe('the top bar Save over every buffer of the page (objectstack#36511)', (
       tFormat('engine.studio.save.savedLine', 'en', { items: 'Customer, Hooks' }),
     ]);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('an item its Save renamed is told by the new name; a refused one keeps the name it has (objectstack#48358)', async () => {
+    const renamed = <Buffer label="Request" order={0} save={async () => ({ kind: 'saved', label: 'Leave request' })} />;
+    // The same object's translations, saved after it: one item, named once.
+    const beside = <Buffer label="Request" order={2} save={async () => ({ kind: 'saved', label: 'Leave request' })} />;
+    render(<StudioSaveHarness>{renamed}{beside}</StudioSaveHarness>);
+    await pressStudioSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith('Saved, live now: Leave request', { id: 'studio-save' });
+    cleanup();
+    render(
+      <StudioSaveHarness>
+        {renamed}
+        <Buffer label="Hooks" order={1} save={async () => ({ kind: 'refused', reason: 'No.' })} />
+      </StudioSaveHarness>,
+    );
+    await pressStudioSave();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0]).toEqual([
+      tFormat('engine.studio.save.refused', 'en', { items: 'Hooks' }),
+      {
+        description: [
+          tFormat('engine.studio.save.refusedLine', 'en', { item: 'Hooks', reason: 'No.' }),
+          tFormat('engine.studio.save.savedLine', 'en', { items: 'Leave request' }),
+        ].join('\n'),
+      },
+    ]);
   });
 
   it('an item saved switched off is told apart from the live ones, beside them and beside a refusal (objectstack#47388)', async () => {

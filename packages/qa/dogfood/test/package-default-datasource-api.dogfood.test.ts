@@ -8,7 +8,8 @@
 //  - a package without records: what both organizations save is in its datasource;
 //  - a package in which one organization has a record: nothing moves, and the
 //    package's answer says so to the deployment administrator, and not to an
-//    organization administrator who reads the same package.
+//    organization administrator who reads the same package;
+//  - an uninstall drops the table in that datasource, and names one it cannot reach.
 //
 // Which cases the judge tells apart is pinned with the real plugins in
 // `packages/runtime/src/package-default-datasource-api-48003.test.ts`.
@@ -158,4 +159,26 @@ describe('the default datasource of a package created over HTTP, organizations k
       expect(text, path).not.toContain('defaultDatasourceNotFollowed');
     }
   }, 120_000);
+
+  it('[#48252] an uninstall drops the table in the package\'s datasource, and names one it cannot reach', async () => {
+    const own = [{ id: 'app.gone', object: 'gone_note' }, { id: 'app.left', object: 'left_note' }] as const;
+    await inOrganization('plc-a');
+    for (const each of own) {
+      await create(each);
+      await call('POST', `/data/${each.object}`, { title: 'old' });
+      expect(await stored(each.object, true)).toEqual(['old']);
+    }
+    const ql: any = await stack.kernel.getServiceAsync('objectql');
+    const { data: dropped } = await call('DELETE', `/packages/${own[0].id}`);
+    expect(dropped).not.toHaveProperty('advisories');
+    expect(await ql.getDriverByName(DATASOURCE).listPhysicalColumns(own[0].object)).toEqual([]);
+
+    await call('PATCH', `/datasources/${DATASOURCE}`, { active: false });
+    const { data: left } = await call('DELETE', `/packages/${own[1].id}`);
+    expect(left.advisories).toEqual([expect.objectContaining({
+      rule: 'object-storage-left', severity: 'warning', userMessage: expect.stringMatching(/left_note.*packages_own_db/),
+    })]);
+    await call('PATCH', `/datasources/${DATASOURCE}`, { active: true });
+    expect(await stored(own[1].object, true)).toEqual(['old']);
+  }, 240_000);
 });

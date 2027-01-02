@@ -412,6 +412,11 @@ const zh = {
     nameHelp: "邀请邮件和邀请页上显示这个名称。系统里有多个组织时，控制台也显示它。",
     logoHelp: "组织自己的徽标。登录页和首页顶部的徽标是另一项设置。",
     noLogo: "没有徽标",
+    openRecord: "打开组织记录",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "组织角色",
   },
 };
 
