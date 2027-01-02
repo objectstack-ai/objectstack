@@ -193,6 +193,8 @@ RUN npx os build              # → dist/objectstack.json
 # ── Runtime: the official ObjectStack runtime image ──────────────────
 FROM ghcr.io/objectstack-ai/objectstack:19.1.0
 COPY --from=build --chown=node:node /app/dist/objectstack.json /srv/app/objectstack.json
+# The image's user must own the directory a volume for uploads is mounted on.
+RUN mkdir -p /srv/app/.objectstack
 ```
 
 ```bash
@@ -238,6 +240,54 @@ filesystem and dies with it.
 ## Docker Compose with Postgres
 
 See [Docker → Compose with PostgreSQL](https://docs.objectos.ai/docs/deploy/docker#compose-with-postgresql) in the ObjectOS docs.
+
+The `docker-compose.yml` of a new project (`npm create objectstack`) asks for
+`OS_BASE_URL` in `.env`, the address people open, and refuses to start without
+it: signing in at any other address is refused. It keeps uploaded files in the
+`appdata` volume, mounted on `/srv/app/.objectstack`.
+
+### A project created before its compose file had both
+
+Until you change it, such a deployment lets people sign in only at
+`http://localhost:8080`, and **loses every uploaded file when the container is
+replaced**, which an update does. Copy the files out before anything else:
+
+```bash
+docker compose stop app
+docker compose cp app:/srv/app/.objectstack ./appdata-copy   # "not found": nothing was uploaded
+```
+
+Then make these changes:
+
+1. In `Dockerfile`, after the last `COPY` line, add
+   `RUN mkdir -p /srv/app/.objectstack`. Without it the new volume belongs to
+   root and uploads fail.
+2. In `docker-compose.yml`, add to the `app` service and to the volume list:
+
+   ```yaml
+   services:
+     app:
+       environment:
+         OS_BASE_URL: ${OS_BASE_URL:?set it in .env}
+       volumes:
+         - appdata:/srv/app/.objectstack
+
+   volumes:
+     appdata:
+   ```
+
+3. In `.env`, set `OS_BASE_URL` to the address people open, for example
+   `https://crm.example.com`.
+
+Start the new container and put the files back:
+
+```bash
+docker compose up -d --build
+docker compose cp ./appdata-copy/. app:/srv/app/.objectstack
+docker compose exec -u root app chown -R node:node /srv/app/.objectstack
+```
+
+Open one old attachment before you delete `appdata-copy`.
 
 ## File preview (Word, Excel, PowerPoint)
 
