@@ -38,12 +38,6 @@
 
   "otherDeclarations": [
     {
-      "file": "packages/services/service-datasource/src/default-datasource-driver-factory.ts",
-      "kind": "dynamic-import",
-      "axis": "product-consumer",
-      "why": "the `memory` arm of the datasource driver factory — the registry face that turns a declared datasource `driver: 'memory'` into a driver instance. #5704 excluded the factory registry面 from the migration surface (批次 1)."
-    },
-    {
       "file": "packages/services/service-datasource/src/__tests__/datasource-update-kept-pool-stores-nothing.test.ts",
       "kind": "mock",
       "axis": "mock-replacement",

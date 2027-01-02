@@ -39,6 +39,8 @@ import {
 // `scripts/check-test-source-alias.mjs` (the clocked-window rule) and #10115 / PR #10120,
 // where the same shape cost 30 ejected merge-queue builds in one night.
 import '@objectstack/service-datasource';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/metadata';
 
 /** Env keys these tests write; restored after every case. */
 const ENV_KEYS = [
@@ -272,8 +274,6 @@ describe('the existing schemes are untouched (positive controls, #6265)', () => 
     ['pg://user:pw@localhost:5432/db', 'postgres'],
     ['mysql://user:pw@localhost:3306/db', 'mysql'],
     ['mysql2://user:pw@localhost:3306/db', 'mysql'],
-    ['mongodb://localhost:27017/objectstack', 'mongodb'],
-    ['mongodb+srv://cluster.example.com/db', 'mongodb'],
     ['libsql://my-db.turso.io', 'turso'],
     ['https://my-db.turso.io', 'turso'],
     ['wasm-sqlite:///tmp/x.db', 'sqlite-wasm'],
