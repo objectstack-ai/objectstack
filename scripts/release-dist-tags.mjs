@@ -84,7 +84,8 @@
  * whatever npm is already configured with: by hand, the maintainer's own
  * `npm login`; in release.yml, the identity GitHub gives the job, which npm takes
  * for the package's trusted publisher (npm 11.21 or later). That works only where
- * the registration allows dist-tags, a choice of its own on the package's page
+ * the registration allows dist-tags (the one for `release` alone may, never the
+ * one for `npm-next`, whose job nobody approves), a choice on the package's page
  * that npm leaves off and its command line cannot set (github.blog/changelog,
  * 2026-09-30). Where it is off, npm refuses every write and ONE warning says so:
  * the daily `next` snapshot moves `next` by publishing, so what is left behind is
@@ -515,7 +516,7 @@ export async function main({
       `::warning::npm does not let this run write dist-tags: ${refused.length} write(s) on ${packages.length} package(s) refused, the first on ${packages[0]} (${refused[0].reason}). `
         + 'The release itself is complete. A `next` left below `latest` moves with the next `next` snapshot. '
         + 'To move the tags now, the person who holds the npm account runs `node scripts/release-dist-tags.mjs --apply` from a checkout of main, signed in with `npm login`. '
-        + "To let this step do it, allow dist-tags for the trusted publisher on each package's npm page.",
+        + "To let this step do it, allow dist-tags on each package's npm page, for the trusted publisher with the environment `release` alone, never for `npm-next`, whose job nobody approves.",
     );
   }
   const done = apply

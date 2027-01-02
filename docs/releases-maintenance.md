@@ -195,7 +195,7 @@ publishers and two version shapes:
 
 | dist-tag | Carries | Published by |
 |---|---|---|
-| `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only path that writes `latest` |
+| `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only lane that writes `latest`; the placeholder of a new package takes it too, once (*A new package* below) |
 | `next` | the pre-release (`X.Y.Z-next.N`) during a release-candidate cycle | `release.yml` in pre mode: `.changeset/pre.json` says `mode: pre`, `tag: next`, and `changeset publish` publishes under that tag |
 | `next` | a snapshot of `main` (`X.Y.Z-next.YYYYMMDD.N`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule, and published on approval or, while the automatic publish is on, by itself** (see *The automatic `next` publish* below): a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — in that mode nothing publishes without the click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`; see *A new package* below), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member is on npm; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05, 2026-11-06 and 2026-12-28 |
 
@@ -266,8 +266,9 @@ refuses, and nothing is published.
    and leaves `latest` alone, and it shows that the stable release will be let in. If it
    refuses because `next` already carries that commit, run it again after the next green
    `CI` run on a newer one.
-4. After the first stable release published this way: delete the repository secret
-   `NPM_TOKEN`, and revoke the token on npmjs.com.
+4. After the first stable release published this way: delete the secret
+   `NPM_TOKEN` wherever it is kept (the repository's secrets, the organization's or the
+   `release` environment's), and revoke the token on npmjs.com.
 
 **When npm refuses a package.** The job asks npm about every package right after the
 install. If npm refuses one, the job fails there, names each package, and nothing is published. The
@@ -298,8 +299,9 @@ start and approve a `next` snapshot as in step 3; the day's automatic one does t
 `npm-next`. The placeholder holds `latest` until the next stable release, and has no code in it.
 
 **Dist-tags.** After a stable publish, a step moves a stale `next` up to `latest`. npm takes
-that from the job only where the package's registration also allows dist-tags, a choice npm
-leaves off and its command line cannot set. With it off, the step gives one warning and the
+that from the job only where the package's `release` registration also allows dist-tags, a
+choice npm leaves off and its command line cannot set. ⛔ Never allow it for `npm-next`, whose
+job nobody approves. With it off, the step gives one warning and the
 release stands: the next snapshot moves `next` by publishing. To move the tags at once, the
 person who holds the npm account runs `node scripts/release-dist-tags.mjs --apply`.
 
