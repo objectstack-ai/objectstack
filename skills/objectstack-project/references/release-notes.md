@@ -6,8 +6,8 @@ part for each reader, in every language you support:
 
 - `administrators`: decides on the update and carries it out, in the Console.
 - `developers`: extends the app and runs commands. Every step with a command
-  (the backfill, `os migrate`) goes here: under `administrators` it is a
-  warning.
+  (the backfill, `os migrate`) goes here: under `administrators` the check
+  warns about a code block and about `os`, `npx`, `npm` or `pnpm` in backticks.
 
 ```md
 <!-- notes:administrators en -->

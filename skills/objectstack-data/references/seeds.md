@@ -37,7 +37,7 @@ export const SeedData = [statusSeed];
 | `env` | `['prod','dev','test']` | Environments where the seed loads |
 | `locale` | — (every locale) | BCP-47 tags it loads for; a locale no set of the object names gets none |
 | `fallback` | — | `true` on ONE `locale` set per object: also loads for a locale no set names |
-| `sample` | — | `false`: rows the app needs, not sample data (below) |
+| `sample` | — | `false`, the only value: rows the app needs (below). Omit for sample data |
 | `dependsOn` | — | Objects it loads after (below) |
 | `records` | — | `Partial<Record<keyof object.fields, unknown>>[]` |
 
@@ -65,9 +65,9 @@ also sets on that key: set it in one only, or (not `secret` / `password`) to one
 value in both, else the load refuses the later record where it compares them
 (`seed-record-key-repeated`).
 
-A seed replays on each boot, install and re-publish. AppPlugin's boot and organization
-replays (not a publish or package install) do not re-insert a keyed row a
-person deleted; `seed-replayer` with `{ reseed: true }` restores it.
+A seed replays on each boot, install and re-publish. Only a publish re-inserts
+a keyed row a person deleted; `seed-replayer` with `{ reseed: true }` restores
+it.
 
 ### Rows the app needs — `sample: false`
 
@@ -81,11 +81,13 @@ installed app's sample data, and no upgrade then inserts a sample row,
 `upsert` included, until the sample data is loaded again. Rows with the key
 stay, and load on that upgrade and on an install without sample data.
 
-- Only on an object the set's own package defines: `os validate` / `os build`
-  and the install refuse another.
-- Link a needed row only to needed rows: `os validate` warns.
-- A server older than the key loads no seed data of the package: declare
-  `engines.platform` with the first version that has it.
+- The dataset's object must be one its own package defines: `os validate` /
+  `os build` and the install refuse the key on any other object.
+- Link a needed row only to needed rows: `os validate` warns about a link to a
+  sample row.
+- A server older than the key loads no seed data of the package and ignores
+  `engines.platform`. Declare the needed release as a range
+  (`engines: { platform: '>=X.Y.Z' }`) and name it in the release notes too.
 
 ### Columns the app owns — `columns.FIELD.applyOn`
 

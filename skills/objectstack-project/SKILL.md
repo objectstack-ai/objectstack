@@ -142,9 +142,9 @@ await stack.stop();
   `engines.protocol`, or one in `packages[]`, admits neither the current major
   nor the prior. Two behind, installs are disabled after notices: republish
   each major.
-- Release notes (`releaseNotesPath`, checked by `os validate`): parts
-  `administrators` (Console steps) and `developers` (commands). ⛔ Never write
-  `-->` inside a hidden block: [form](./references/release-notes.md).
+- Write release notes (`releaseNotesPath`, checked by `os validate`): Console
+  steps under `administrators`, commands under `developers`. ⛔ Never write
+  `-->` in a hidden block: [form](./references/release-notes.md).
 
 ## 5 · Bumping the platform, and customer data on upgrade
 
