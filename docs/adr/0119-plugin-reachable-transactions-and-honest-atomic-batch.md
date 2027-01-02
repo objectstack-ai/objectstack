@@ -1,6 +1,6 @@
 # ADR-0119: Multi-write atomicity is reachable through the contract, `atomic` means atomic or refuses, and migrations too big for one transaction get a journal runner
 
-**Status**: Accepted (2026-08-02) · **Amended** (2026-08-06, #5351/#5696 — D1's two caveats decided; see "Amendment (2026-08-06)" at the end) · **Amended** (2026-12-23, #44242 — D4-R1 to D4-R7: short write transactions on remote Turso, for three callers, not implemented; see "Amendment (2026-12-23)" at the end) · **Amended** (2027-01-02, #48423 — D4-R2: the save of one record whose `before*` hook holds a record is a fourth caller, not implemented; see "Amendment (2027-01-02)" at the end) — D1/D4 implemented in [#4623](https://github.com/objectstack-ai/objectstack/pull/4623): D1 in `packages/spec/src/contracts/objectql-engine.ts` (test `packages/objectql/src/protocol-batch-atomic.test.ts`), D4 in `packages/metadata-protocol/src/protocol.ts` (test `packages/metadata-protocol/src/protocol.batch-atomic.test.ts`). D2 tracked in [#4617](https://github.com/objectstack-ai/objectstack/issues/4617); D3 tracked in [#4618](https://github.com/objectstack-ai/objectstack/issues/4618) — neither is implemented, so this record is *not* wholly "implemented".
+**Status**: Accepted (2026-08-02) · **Amended** (2026-08-06, #5351/#5696 — D1's two caveats decided; see "Amendment (2026-08-06)" at the end) · **Amended** (2026-12-23, #44242 — D4-R1 to D4-R7: short write transactions on remote Turso, for three callers, not implemented; see "Amendment (2026-12-23)" at the end) · **Amended** (2027-01-02, #48423 — D4-R2: the save of one record whose metadata `before*` hook holds a record is a fourth caller, not implemented; see "Amendment (2027-01-02)" at the end) — D1/D4 implemented in [#4623](https://github.com/objectstack-ai/objectstack/pull/4623): D1 in `packages/spec/src/contracts/objectql-engine.ts` (test `packages/objectql/src/protocol-batch-atomic.test.ts`), D4 in `packages/metadata-protocol/src/protocol.ts` (test `packages/metadata-protocol/src/protocol.batch-atomic.test.ts`). D2 tracked in [#4617](https://github.com/objectstack-ai/objectstack/issues/4617); D3 tracked in [#4618](https://github.com/objectstack-ai/objectstack/issues/4618) — neither is implemented, so this record is *not* wholly "implemented".
 **Renumbered**: published for one day as ADR-0118. Renumbered to 0119 because [ADR-0118 (非用户 actor 的平台契约)](./0118-non-user-actor-contract.md) merged first (10:37 vs 12:11 on 2026-08-02) and holds the number. Citations of "ADR-0118 D1/D2/D3/D4" written before 2026-08-03 mean this record.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0034](./0034-transactional-writes-and-ambient-transaction.md) (the ambient `AsyncLocalStorage` transaction D1 declares — this ADR adds no mechanism to it), [ADR-0067](./0067-commit-history-and-rollback-for-ai-authoring.md) (D2 — the join-don't-nest rule that makes an outer transaction the sole owner of commit/rollback), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove — the disposition method applied to `batch?` in D3 and to the `atomic` flag in D4), [ADR-0087](./0087-metadata-protocol-upgrade-contract.md) (D3's replayable migration chain — the metadata-side analogue of the data-side runner D2 specifies), [ADR-0008](./0008-metadata-repository-and-change-log.md) (the JSONL change log — the journal shape D2 deliberately does *not* reuse), [ADR-0060](./0060-conformance-ledger-platform-pattern.md) (framework-owned ledger pattern — the precedent for `sys_migration_journal`), [ADR-0117](./0117-owning-business-unit-record-stamp.md) (D8 — backfill plus a fail-closed enable gate, the migration posture D2 and D4 both inherit), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert declarations — why D2 rejects a pluggable journal store)
@@ -379,7 +379,7 @@ one short write transaction, under the rules D4-R1 to D4-R7. Nothing else may
 open one. A driver that can already open an ordinary transaction is untouched:
 these callers keep it, with no cap.
 
-> **Amended (2027-01-02, #48423):** "Nothing else may open one" is superseded. The write door opens one too, for the save of one record whose `before*` hook holds a record. See "Amendment (2027-01-02)" at the end.
+> **Amended (2027-01-02, #48423):** "Nothing else may open one" is superseded. The write door opens one too, for the save of one record whose metadata `before*` hook holds a record. See "Amendment (2027-01-02)" at the end.
 
 Nothing here is implemented yet; it is the rule the work under #32500 is built
 to. Each reading says where it was taken; those behind D4-R4 and D4-R6 are from
@@ -403,7 +403,7 @@ refused.
 Only those three may open a unit. `ctx.api.transaction` counts on both its
 faces, sandboxed and in process.
 
-> **Amended (2027-01-02, #48423):** "Only those three may open a unit" and, in the next paragraph, "Nothing else reads it" are superseded. The write door is a fourth caller, and reads the capability, for the save of one record whose `before*` hook holds a record. See "Amendment (2027-01-02)" at the end.
+> **Amended (2027-01-02, #48423):** "Only those three may open a unit" and, in the next paragraph, "Nothing else reads it" are superseded. The write door is a fourth caller, and reads the capability, for the save of one record whose metadata `before*` hook holds a record. See "Amendment (2027-01-02)" at the end.
 
 They read a separate capability (working name `supports.shortTransactions`).
 Nothing else reads it. Where it is on, each opens a unit where it would have
@@ -515,7 +515,7 @@ the maintainer's word. Switched off, an environment behaves as it does today.
 - A plain single-record save whose hooks write other records is still not one
   unit on remote Turso. Work that must be all or nothing goes through one of the
   three callers.
-  > **Amended (2027-01-02, #48423):** superseded where a `before*` hook of the save's object and verb holds a record: that save is one unit. The bullet as it now reads is in "Amendment (2027-01-02)" at the end.
+  > **Amended (2027-01-02, #48423):** superseded where a metadata `before*` hook of the save's object and verb holds a record: that save is one unit. The bullet as it now reads is in "Amendment (2027-01-02)" at the end.
 
 ### What this does not decide
 
@@ -560,23 +560,35 @@ saves one record it opens a short unit when a metadata `before*` hook of that
 object and verb holds a record, as read from the hook's body when the hook is
 bound. One record is an insert that carries one, alone or as an array of one, or
 an update or delete by one id (the `by-id` answer of
-`resolveEngineUpdateDispatch` and of its delete twin). The unit covers what the
-door's unit covers on a driver with ordinary transactions (`inAfterAbortUnit`):
-the hooks' own writes, the record, a delete's cascade and the blocking `after*`
-hooks. The rule counts the records of the call, not that work: the cap bounds
-the work, and a save that reaches it is refused whole. D4-R1 and D4-R3 to D4-R7
-apply as they stand, D4-R6's receipt included.
+`resolveEngineUpdateDispatch` and of its delete twin). An update or delete with
+`multi: true` whose `where` names one id and adds conditions counts too: the id
+is the primary key, so it writes one record or none. The id must be one truthy
+scalar at the top level of `where`, as the engine reads it once the array form
+is lowered, so that every other key is joined to it by AND. When the condition
+does not hold, nothing is written, no hook runs, and one short unit was still
+spent. The unit covers what the door's unit covers on a driver with ordinary
+transactions (`inAfterAbortUnit`): the hooks' own writes, the record, a delete's
+cascade and the blocking `after*` hooks. The rule counts the records of the
+call, not that work: the cap bounds the work, and a save that reaches it is
+refused whole. D4-R1 and D4-R3 to D4-R7 apply as they stand, D4-R6's receipt
+included.
 
 Any other call opens none: an insert of several records, and an update or delete
-by a condition, however many rows it matches. A held read in such a call keeps
-its `501` when the hook reaches it, and no lock is taken. One unit for such an
-insert held the lock for the full 5 seconds and stored nothing, with 50 records
-and with 200 (local libSQL server, 25 ms added per request, a parent per record,
-one run each). A caller that saves record by record gets a unit for each: a
-batch, a bulk update or a bulk delete that is not atomic, and an import once its
-insert of several was refused. None of them asked for one unit, so D4-R3 does
-not rule it out. Records that must be held together go through one of the three
-callers.
+by a condition, however many rows it matches. So it is with an `id` that is a
+set or another operator, an id inside `$or` or `$and`, a condition with no id,
+and every entry of `updateEach`, a list of one included: its entries are judged
+as a list, and a unit there is the call's, never an entry's. The call opens none
+on remote Turso, so the build hands its entries a host that opens none there
+too, as `inTheUnitOfTheCall` does where the call has a unit. Two conditions in
+the array form lower to `$and`, so they are not served. A held read in such a
+call keeps its `501` when the hook reaches it, and no lock is taken. One unit
+for an insert held the lock for the full 5 seconds and stored nothing, with 50
+records and with 200 (local libSQL server, 25 ms added per request, a parent per
+record, one run each). A caller that saves record by record gets a unit for
+each: a batch, a bulk update or a bulk delete that is not atomic, and an import
+once its insert of several was refused. None of them asked for one unit, so
+D4-R3 does not rule it out. Records that must be held together go through one of
+the three callers.
 
 Every other save stays as it is and sends no extra statement: an object without
 such a hook, a hook registered in code, a hook whose body cannot be read, a
@@ -585,21 +597,21 @@ safety check: a held read it misses is refused as before, and one it finds in
 vain costs one short unit.
 
 The fourth bullet of "What this does not change" now reads: a plain
-single-record save is still not one unit on remote Turso, unless a `before*`
-hook of its object and verb holds a record. Not decided here, so each stays as
-it is: an `after*` hook that holds, a restore, a hook in code that asks with
-`requireTransaction`, the unit rows of ADR-0172 (#46279), and one unit for every
-save with a hook once the database has more than one write lock.
+single-record save is still not one unit on remote Turso, unless a metadata
+`before*` hook of its object and verb holds a record. Not decided here, so each
+stays as it is: an `after*` hook that holds, a restore, a hook in code that asks
+with `requireTransaction`, the unit rows of ADR-0172 (#46279), and one unit for
+every save with a hook once the database has more than one write lock.
 
 None of this is implemented. Today the write door opens no unit on remote Turso
 (`packages/objectql/src/hook-write-unit.ts#canOpenUnitFor` asks for ordinary
 transactions), so `buildDriverOptions` refuses a held read in a plain save. The
 readings are local only: sqld 0.24.32, 25 ms added per request, a prototype that
 matched the body by a bare word. The lock was held 159 to 164 ms for an insert
-and 99 to 102 ms for an update (medians of 3 and of 8 runs, as an administrator
-with no sharing rules). Of two saves at once under a rule that allows one, one
-was stored, 10 times of 10. A refused save left nothing. Not run: a delete and
-its cascade, a call by a condition, an ordinary user.
+and 99 to 102 ms for an update, as an administrator with no sharing rules; the
+figures are medians of 3 and 8 runs. Of two saves at once under a rule that
+allows one, one was stored, 10 times of 10. A refused save left nothing. Not
+run: a delete and its cascade, any call with `multi: true`, an ordinary user.
 
 None of it is measured on Turso Cloud. Two premises are checked before the build
 merges. On Turso Cloud, a unit whose first statement is a read holds the lock
@@ -611,3 +623,5 @@ stays off under D4-R7: this ruling does not switch it on.
 **Decided by**: the maintainer, 2027-01-02, on #48423, in his words
 「只给需要锁记录的对象开」: option A of the analysis in comment `8308666078`
 (ruling record `8309094580`). Options B, P and C of that analysis are not built.
+The case of an update or delete with one id and added conditions was added by
+PR #48596, and is decided by his approval of it.
