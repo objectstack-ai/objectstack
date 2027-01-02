@@ -20,15 +20,28 @@
  *   3. `<cwd>/dist/objectstack.json`
  *
  * The returned object is shaped like the result of `defineStack()` —
- * `{ plugins, api, requires, objects, manifest, server }` — so the CLI can use
- * it interchangeably with a user-authored stack config.
+ * `{ plugins, api, requires, objects, manifest, server, email, … }` — so the
+ * CLI can use it interchangeably with a user-authored stack config.
  */
 
 import { resolve as resolvePath } from 'node:path';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import type { Cube } from '@objectstack/spec/data';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
-import type { StackServerConfig } from '@objectstack/spec/system';
-import { assembleStandaloneStack, resolveObjectStackHome, type StandaloneStackConfig, type StandaloneStackResult } from './standalone-stack.js';
+import {
+    StackEmailConfigSchema,
+    StackSmsConfigSchema,
+    type PushServiceConfig,
+    type StackEmailConfig,
+    type StackServerConfig,
+    type StackSmsConfig,
+} from '@objectstack/spec/system';
+import {
+    assembleStandaloneStack,
+    resolveObjectStackHome,
+    type StandaloneStackConfig,
+    type StandaloneStackResult,
+} from './standalone-stack.js';
 import { isHttpUrl } from './load-artifact-bundle.js';
 import { makeDirectorySync } from './make-directory.js';
 
@@ -44,16 +57,87 @@ export interface DefaultHostConfigOptions extends StandaloneStackConfig {
     requireArtifact?: boolean;
 }
 
-export interface DefaultHostConfigResult extends StandaloneStackResult {
-    /**
-     * The artifact's `server` block, as compiled. On this boot the artifact is
-     * the whole deployment, so nobody else can state it: the caller hands
-     * `server.trustProxy` to the auth plugin and the block's inbound budget to
-     * the dispatcher, exactly as it does for a config it loaded itself.
-     * Absent when the artifact declares none.
-     */
+/**
+ * What a served boot reads off its stack to build the platform's own services,
+ * as the compiled artifact carries it. The provider loop's half is what
+ * `resolveCapabilityArgument` (`@objectstack/core`) reads: a key added there is
+ * added here too, and `default-host-service-settings.test.ts` names a missing
+ * one. `server` and `appName` are also read for the auth plugin.
+ */
+export interface ArtifactHostSettings {
+    /** `server.trustProxy` for the auth plugin, the whole block for the dispatcher. */
     server?: StackServerConfig;
+    /** The product name of the auth plugin and of the mail templates. */
+    appName?: string;
+    email?: StackEmailConfig;
+    sms?: StackSmsConfig;
+    push?: PushServiceConfig;
+    /** The cubes the analytics service is built with, every package's included. */
+    analyticsCubes?: Cube[];
 }
+
+/**
+ * The stack schema's own verdict on a block, which `defineStack` gave when the
+ * app was authored and a compiled artifact reaches this boot without. Throws
+ * naming each path and the schema's guidance, never a value.
+ */
+function assertStackBlock(
+    key: 'email' | 'sms',
+    schema: typeof StackEmailConfigSchema | typeof StackSmsConfigSchema,
+    block: unknown,
+): void {
+    const verdict = schema.safeParse(block);
+    if (verdict.success) return;
+    const issues = verdict.error.issues.map((issue) => `${[key, ...issue.path].map(String).join('.')}: ${issue.message}`);
+    throw new Error(`the artifact's \`${key}\` block is refused, so the server is not started: ${issues.join('; ')}`);
+}
+
+/**
+ * The artifact's `email` block without the connection settings that belong to
+ * another server than the operator's. The reader lays `OS_EMAIL_SMTP_*` over
+ * `options` key by key, so a key the operator left unset would otherwise come
+ * from the artifact: `secure` for a user or password the operator supplied, and
+ * `port` for a host they named. Unset, both take the transport's default, which
+ * requires TLS; `OS_EMAIL_SMTP_SECURE` and `OS_EMAIL_SMTP_PORT` still decide.
+ */
+function emailForThisDeployment(email: StackEmailConfig, env: NodeJS.ProcessEnv): StackEmailConfig {
+    const host = env.OS_EMAIL_SMTP_HOST?.trim();
+    if (!email.options || !(host || env.OS_EMAIL_SMTP_USER || env.OS_EMAIL_SMTP_PASSWORD)) return email;
+    const { secure: _secure, port, ...options } = email.options;
+    return { ...email, options: { ...options, ...(!host && port !== undefined ? { port } : {}) } };
+}
+
+function readArtifactHostSettings(bundle: any, resolvedStack: any): ArtifactHostSettings {
+    const settings: ArtifactHostSettings = {};
+    // Stack-level, like `manifest` and `i18n`: a `packages[]` body never
+    // carries them, so they are read off the bundle itself. `server` and `push`
+    // are handed over as compiled: their own readers judge them.
+    if (bundle?.server && typeof bundle.server === 'object') settings.server = bundle.server;
+    if (bundle?.push && typeof bundle.push === 'object') settings.push = bundle.push;
+    if (bundle?.email != null) {
+        assertStackBlock('email', StackEmailConfigSchema, bundle.email);
+        settings.email = emailForThisDeployment(bundle.email, process.env);
+    }
+    if (bundle?.sms != null) {
+        assertStackBlock('sms', StackSmsConfigSchema, bundle.sms);
+        settings.sms = bundle.sms;
+    }
+    if (typeof bundle?.appName === 'string') settings.appName = bundle.appName;
+    // A collection, so off the resolved stack: a multi-package artifact may
+    // carry a package's cubes in that package's body alone.
+    if (Array.isArray(resolvedStack?.analyticsCubes)) settings.analyticsCubes = resolvedStack.analyticsCubes;
+    return settings;
+}
+
+/**
+ * The standalone stack plus the artifact's {@link ArtifactHostSettings}. On this
+ * boot the artifact is the whole deployment, so nobody else can state them: the
+ * caller builds the auth plugin, the dispatcher and the mail, SMS, push and
+ * analytics services from them, as it does from a config it loaded itself. A key
+ * the artifact does not declare is absent; an `email` or `sms` block the stack
+ * schema refuses stops the boot.
+ */
+export interface DefaultHostConfigResult extends StandaloneStackResult, ArtifactHostSettings {}
 
 /**
  * Resolve the artifact source for a default-host boot.
@@ -162,11 +246,11 @@ export async function createDefaultHostConfig(
         ensureEmptyBootStub(stubPath);
     }
 
-    const { stack, artifactServer } = await assembleStandaloneStack({
+    const { stack, artifact } = await assembleStandaloneStack({
         ...standaloneOpts,
         artifactPath: resolvedArtifact,
     });
-    return artifactServer ? { ...stack, server: artifactServer } : stack;
+    return artifact ? { ...stack, ...readArtifactHostSettings(artifact.bundle, artifact.resolved) } : stack;
 }
 
 /** The manifest id of the stub {@link ensureEmptyBootStub} writes. */

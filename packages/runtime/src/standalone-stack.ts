@@ -80,7 +80,6 @@ import {
     resolveDatabaseDriverId,
 } from '@objectstack/spec/data';
 import { PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
-import type { StackServerConfig } from '@objectstack/spec/system';
 import {
     namesRetiredMongodbDriver,
     retiredMongodbDriverMessage,
@@ -1038,22 +1037,23 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
 }
 
 /**
- * {@link createStandaloneStack}, plus the `server` block of the artifact it
- * loaded (`undefined` when there is no artifact or it declares none).
+ * {@link createStandaloneStack}, plus the artifact it loaded (`undefined`
+ * when there is none): the bundle, and the same artifact with every package's
+ * collections resolved.
  *
- * The block is handed back BESIDE the stack, never on it, because only one
- * kind of boot may apply it: the artifact-only one (`createDefaultHostConfig`),
- * where the artifact is the whole deployment. A config boot spreads this
- * stack over its own authored config, and its compiled artifact can be older
- * than that config. `server` on the result would let such an artifact replace
- * the trusted proxies and the inbound budget the config states, or bring back
- * ones it dropped.
+ * The artifact's host settings (`server`, `email`, …) are handed back BESIDE the
+ * stack, never on it, because only one kind of boot may apply them: the
+ * artifact-only one (`createDefaultHostConfig`), where the artifact is the whole
+ * deployment. A config boot spreads this stack over its own authored config, and
+ * its compiled artifact can be older than that config. On the result they would
+ * let such an artifact replace the trusted proxies, the inbound budget or the
+ * mail sender the config states, or bring back ones it dropped.
  *
  * ⛔ Module-level, not on the package barrel: `default-host.ts` is the caller.
  */
 export async function assembleStandaloneStack(
     config?: StandaloneStackConfig,
-): Promise<{ stack: StandaloneStackResult; artifactServer?: StackServerConfig }> {
+): Promise<{ stack: StandaloneStackResult; artifact?: { bundle: any; resolved: any } }> {
     const cfg = StandaloneStackConfigSchema.parse(config ?? {});
 
     const { ObjectQLPlugin } = await import('@objectstack/objectql');
@@ -1418,13 +1418,5 @@ export async function assembleStandaloneStack(
         ...(i18n ? { i18n } : {}),
         ...itemCollections,
     };
-    // Stack-level, like `manifest` and `i18n` above: a `packages[]` body never
-    // carries `server`, so it is read off the bundle itself.
-    const artifactServer: unknown = artifactBundle?.server;
-    return {
-        stack,
-        ...(artifactServer && typeof artifactServer === 'object'
-            ? { artifactServer: artifactServer as StackServerConfig }
-            : {}),
-    };
+    return { stack, ...(artifactBundle ? { artifact: { bundle: artifactBundle, resolved: artifactStack } } : {}) };
 }
