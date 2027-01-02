@@ -14,6 +14,7 @@ import type {
   JobRunAgainTarget,
 } from '@objectstack/spec/contracts';
 import { IntervalJobAdapter } from './interval-job-adapter.js';
+import { followsOrganizationZone, OrganizationZones } from './organization-zone.js';
 import { runWithPolicy } from './run-with-policy.js';
 import { abandonReplay, runJobAgain, type StartedRun } from './run-again.js';
 import type { RunHoldAnswer, TimerOptions } from './scheduled-fire.js';
@@ -197,7 +198,11 @@ export type ReplayGuardDecision =
  * replayed run past its own idempotency gate. When the run then does not start,
  * this adapter calls the answer's `abandon()`, so nothing stays armed.
  */
-export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
+export type ReplayGuard = (options: {
+  readonly force: boolean;
+  /** The schedule as armed, for a job that follows its organization's time zone. */
+  readonly schedule?: JobSchedule;
+}) => Promise<ReplayGuardDecision>;
 
 /**
  * The ADR-0112 envelope `replay()` refuses a delivered window with.
@@ -342,6 +347,8 @@ export class DbJobAdapter implements IJobService {
   private readonly ownContext = new AsyncResource('DbJobAdapter');
   /** Scheduled runs, and those {@link runAgain} started, whose row may still need settling — see {@link DbJobAdapter.destroy}. */
   private readonly openScheduledRuns = new Set<OpenScheduledRun>();
+  /** The jobs whose schedule follows their organization's time zone. */
+  private readonly zones: OrganizationZones;
   /** Set when `destroy()` begins: no scheduled run starts another attempt after it. */
   private shuttingDown = false;
 
@@ -351,8 +358,15 @@ export class DbJobAdapter implements IJobService {
     options?: DbJobAdapterOptions;
     cron?: IJobService;
     onRunFailed?: FailedRunListener;
+    /** The settings service, for a schedule that follows its organization's time zone. */
+    settings?: () => unknown;
   }) {
     this.engine = args.engine;
+    this.zones = new OrganizationZones({
+      ql: () => args.engine,
+      settings: () => args.settings?.(),
+      logger: args.logger,
+    });
     this.onRunFailed = args.onRunFailed;
     this.logger = args.logger;
     this.recordRuns = args.options?.recordRuns ?? true;
@@ -439,6 +453,8 @@ export class DbJobAdapter implements IJobService {
     const armedHere = this.armings.get(name)?.recorded === true;
     const arming = { recorded: false };
     this.armings.set(name, arming);
+    this.zones.forget(name);
+    if (followsOrganizationZone(schedule)) return this.scheduleInOrganizationZone(name, schedule, handler, options, armedHere, arming);
     const wrapped = this.wrap(name, handler, options);
     // The wrapper OWNS `retryPolicy`/`timeoutMs` from here down — see withoutPolicy.
     const downstream = withoutPolicy(options);
@@ -461,6 +477,76 @@ export class DbJobAdapter implements IJobService {
     }
 
     arming.recorded = await this.upsertJobRow(name, schedule, armedHere);
+  }
+
+  /**
+   * {@link schedule} for a cron that follows its organization's time zone: the
+   * same routing, with the real zone in the timer and on the row, and again each
+   * time that zone changes. The handler is told the schedule its timer has.
+   */
+  private async scheduleInOrganizationZone(
+    name: string,
+    schedule: JobSchedule,
+    handler: JobHandler,
+    options: JobScheduleOptions | undefined,
+    armedHere: boolean,
+    arming: { recorded: boolean },
+  ): Promise<void> {
+    const current = (): boolean => this.armings.get(name) === arming && !this.shuttingDown;
+    const zoned = await this.zones.resolve(name, schedule);
+    const { armed } = zoned;
+    // Cancelled, scheduled again or shut down meanwhile: no timer is owed.
+    if (!current()) return;
+
+    const wrapped = this.wrap(
+      name,
+      (ctx) => handler({ ...ctx, schedule: ctx.schedule ?? this.zones.armed(name) ?? armed }),
+      options,
+    );
+    const downstream = withoutPolicy(options);
+    const arm = async (now: JobSchedule): Promise<void> => {
+      await this.cron?.schedule(name, now, async (ctx) => {
+        try {
+          return await wrapped({ ...ctx, schedule: now });
+        } finally {
+          void this.zones.refresh();
+        }
+      }, downstream);
+    };
+    await arm(armed);
+    if (!this.cron) {
+      this.logger?.warn?.(
+        `DbJobAdapter: cron schedule registered for "${name}" without CronJobAdapter — job will only run via manual trigger`,
+      );
+    }
+    await this.inner.register(name, armed, wrapped, downstream);
+    arming.recorded = await this.upsertJobRow(name, armed, armedHere);
+    if (!current()) return;
+    this.zones.follow(name, schedule, zoned, async (now) => {
+      await arm(now);
+      if (current()) await this.recordZone(name, now);
+    });
+  }
+
+  /** The row's zone alone: whether the job is active is not this write's to say. */
+  private async recordZone(name: string, zoned: JobSchedule): Promise<void> {
+    try {
+      const rows = await this.engine.find(JOB_TABLE, { where: { name }, limit: 1, context: SYSTEM_CTX });
+      const row = rows?.[0];
+      if (!row || (row.timezone ?? null) === zoned.timezone) return;
+      await this.engine.update(JOB_TABLE, {
+        id: row.id,
+        timezone: zoned.timezone,
+        updated_at: new Date().toISOString(),
+      }, { context: SYSTEM_CTX });
+    } catch (err) {
+      this.logger?.warn?.(`DbJobAdapter: the new time zone of job "${name}" could not be written to sys_job`, err as any);
+    }
+  }
+
+  /** Ask again for the time zones that schedules follow: see `organization-zone.ts`. */
+  refreshOrganizationZones(): Promise<void> {
+    return this.zones.refresh();
   }
 
   /**
@@ -550,6 +636,7 @@ export class DbJobAdapter implements IJobService {
    */
   async disarmHere(name: string): Promise<void> {
     this.armings.delete(name);
+    this.zones.forget(name);
     this.replayGuards.delete(name);
     await this.inner.cancel(name);
     if (this.cron && typeof this.cron.cancel === 'function') {
@@ -682,7 +769,7 @@ export class DbJobAdapter implements IJobService {
   /** What the job's {@link ReplayGuard} says; `undefined` with none, or with one that threw. */
   private async replayDecision(name: string, force: boolean): Promise<ReplayGuardDecision | undefined> {
     try {
-      return await this.replayGuards.get(name)?.({ force });
+      return await this.replayGuards.get(name)?.({ force, schedule: this.zones.armed(name) });
     } catch (err) {
       this.logger?.warn(
         `DbJobAdapter: replay pre-flight for job "${name}" failed — replaying anyway ` +
@@ -787,6 +874,7 @@ export class DbJobAdapter implements IJobService {
    */
   async destroy(): Promise<void> {
     this.shuttingDown = true;
+    await this.zones.close();
     await this.inner.destroy();
     await this.destroyCron();
     await this.settleInterruptedRuns();

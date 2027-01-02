@@ -10,6 +10,7 @@ import type { TimeRelativeTrigger as TimeRelativeDescriptor } from '@objectstack
 import {
     armJob,
     normalizeSchedule,
+    scheduleForOrganization,
     reportBindFailure,
     describeScheduleRunOwnership,
     refuseMissingOrganization,
@@ -616,7 +617,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         void armJob(
             this.logger, 'time-relative', binding.flowName, this.bootSeedSettled(),
             () => this.turns.get(binding.flowName) === turn,
-            () => jobService.schedule(jobName, schedule, handler),
+            () => jobService.schedule(jobName, scheduleForOrganization(schedule, organization), handler),
         )
             .then((armed) => {
                 if (!armed) return;

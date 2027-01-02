@@ -4388,6 +4388,11 @@ A schedule can also be an interval, `{ type: 'interval', intervalMs: 3600000 }`.
 Its runs count from the moment the flow's job was first registered, and a restart
 does not start them over: see [Schedule forms](/docs/automation/jobs#schedule-forms).
 
+To run at a time of the customer's day, write `timezone: 'organization'` in a cron
+schedule. The flow then runs on the clock of the organization it runs as, and
+follows that organization's Localization setting when it changes: see
+[Running at a time of the organization's day](/docs/automation/jobs#running-at-a-time-of-the-organizations-day).
+
 ### Time-relative flow (declarative date sweep)
 
 Instead of hand-writing the "find records, then act" query above — and far more
