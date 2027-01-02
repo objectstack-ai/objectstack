@@ -999,7 +999,7 @@ describe('the lint advice for a metadata-editing form is a spelling this evaluat
     [LONG, { f: 'a' }, { f: 'c' }],
   ];
 
-  it.each(CASES)('%.40s', (wrote, shown, hidden) => {
+  it.each(CASES.map(([wrote, ...drafts]) => [wrote.slice(0, 40), wrote, ...drafts] as const))('%s', (_label, wrote, shown, hidden) => {
     const conditions = advised(hintFor(wrote));
     expect(conditions.length, 'the fix line quotes a condition').toBeGreaterThan(0);
     for (const condition of conditions) {
