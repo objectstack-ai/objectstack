@@ -485,10 +485,10 @@ async function bundleFunction(
 
   const output = (ending: string): string => result.outputFiles.find((f) => f.path.endsWith(ending))?.text ?? '';
   const parsedMap = JSON.parse(output('.map')) as { mappings: string };
-  const bundle = inLines(output('.js'), parsedMap.mappings);
-  const source = `let __handler;\n${bundle.code}return await __handler(${PARAMETERS[slot]});`;
+  const { code, mappings } = inLines(output('.js'), parsedMap.mappings);
+  const source = `let __handler;\n${code}return await __handler(${PARAMETERS[slot]});`;
   // One line stands before the bundle.
-  parsedMap.mappings = `;${bundle.mappings}`;
+  parsedMap.mappings = `;${mappings}`;
 
   const problems = judge(source, parsedMap, slot, capabilities);
   const bytes = Buffer.byteLength(source, 'utf8');
