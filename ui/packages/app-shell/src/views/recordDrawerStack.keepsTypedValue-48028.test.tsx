@@ -16,6 +16,8 @@ import '@testing-library/jest-dom';
 // Reached through a dynamic import: pay its load at collection, never inside a
 // case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 
 import { RecordPageDrawerHost } from './recordDrawerStack';
 import { RecordDrawerContext } from './recordDrawerContext';
