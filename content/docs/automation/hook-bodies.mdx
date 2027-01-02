@@ -113,7 +113,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.log.{info,warn,error}` | Structured logging. | `log` |
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
-| `ctx.notification.send({ recipients, title, message })` | Sends one notification to people of the caller's organization, to the same audiences a flow's `notify` step has: a user id, `position:NAME` (whoever holds the position now), `role:NAME`, `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or `queue_of:OBJECT:ID`. Answers `{ id, delivered, enqueued, failed }`. Hook, action and job bodies. It commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. See [Telling people](#telling-people--ctxnotificationsend). | `notification.send` |
+| `ctx.notification.send({ recipients, title, message })` | Sends one notification to people of the caller's organization, to the same audiences a flow's `notify` step has: a user id, `position:NAME` (whoever holds the position now), `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or `queue_of:OBJECT:ID`. Answers `{ id, delivered, enqueued, failed }`. Hook, action and job bodies. It commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. See [Telling people](#telling-people--ctxnotificationsend). | `notification.send` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
 
 ### A restore from the recycle bin — `beforeRestore` and `afterRestore`
@@ -311,7 +311,6 @@ if (sent.delivered + sent.enqueued === 0) ctx.log.warn('nobody holds finance_app
 | Recipient | Who is told |
 |---|---|
 | `position:NAME` | The people who hold that position now. |
-| `role:NAME` | The members with that organization membership level. |
 | `org:members` | Every member of the organization. |
 | `team:ID` | The members of that team. |
 | `owner_of:OBJECT:ID` | The owner of that record. |
