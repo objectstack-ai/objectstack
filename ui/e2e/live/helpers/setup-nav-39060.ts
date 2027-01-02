@@ -140,15 +140,14 @@ export interface RoleExpectation {
   overview: boolean;
 }
 
-/** The ten groups, in the ruled order (epic ruling D1, `setup.app.ts`). */
+/** The nine groups, in the ruled order (epic ruling D1, regrouped by objectstack#47926, `setup.app.ts`). */
 export const ALL_GROUPS = [
   'Users & Organization',
+  'Company Settings',
   'Access & Sharing',
   'Apps & AI',
   'Routing & Approvals',
   'Audit & Data',
-  'Company Settings',
-  'Currency & Units',
   'Notifications',
   'Login & Security',
   'Integrations & Developer',
@@ -167,20 +166,23 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'Approval Requests',
   'Assignment Rules',
   'Work Queues',
-  // group_access_sharing: plugin-sharing's entries.
+  // group_access_sharing: plugin-sharing's entry.
   'Sharing Rules',
+  // group_audit_data: no group gate; these carry it on the entry.
   'Sharing Details',
+  'Delivery Log',
   // group_notifications
   'Email Channel',
   'SMS Channel',
-  'Delivery Log',
   // group_login_security
   'Sign-in Methods',
   'Sessions',
-  // group_integrations_dev: the group's own gate.
+  // group_integrations_dev: no group gate (objectstack#47926); these carry it on the entry.
   'API Keys',
   'OAuth Applications',
   'Datasources',
+  'Webhooks',
+  'HTTP Deliveries',
   'Public Forms',
   'Data Retention',
   'File Storage',
@@ -195,58 +197,60 @@ export const ROLES = {
     overview: true,
     groups: ALL_GROUPS,
     sees: {
-      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
+      'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
+      'Company Settings': ['Company Information', 'Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure'],
       // The access overview, the upgrade notices (objectstack#41804), then the
       // positions and permission-set lists the access directory opens, each
       // behind `studio.access` (`setup-nav.contributions.ts`), then
-      // plugin-sharing's two entries.
+      // plugin-sharing's Sharing Rules.
       // Position Members, Permission Set Grants and the directory hub are
       // retired from the menu (objectstack#41584): their old addresses
       // redirect.
-      'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
+      'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues', 'Queue Members'],
-      'Audit & Data': ['Audit Log', 'Recycle Bin'],
-      'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
-      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
-      Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
+      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin', 'Job Runs', 'Sharing Details', 'Delivery Log', 'Notification Events'],
+      Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences'],
       'Login & Security': ['Sign-in Methods', 'Access policy', 'Sessions'],
-      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
+      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Calendar subscriptions', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
     },
     exact: ['Access & Sharing'],
     // Retired from Setup by the epic: the All Settings hub (the command palette
-    // finds every settings page) and the Approvals Inbox (ruling D2).
-    notShown: ['All Settings', 'Approvals Inbox'],
+    // finds every settings page) and the Approvals Inbox (ruling D2); and the
+    // three pages their lists open (objectstack#47925).
+    notShown: ['All Settings', 'Approvals Inbox', 'Queue Members', 'Failing Jobs', 'Standard Unit Decimals'],
   },
   /**
    * The auditor (`setup.access` + `view_all_audit_log`): the Audit Log, which
    * is gated on its own read capability, and the entries no capability gates;
    * nothing gated on `manage_platform_settings` (alone or by its group) and
-   * nothing gated on `studio.access`. Apps & AI, Routing & Approvals and
-   * Integrations & Developer are not shown at all: every entry of the first,
-   * and the whole of the other two, carry that gate. Access & Sharing is not
-   * shown either: its access entries carry `studio.access` and its sharing
-   * entries `manage_platform_settings` (objectstack#41584). Currency &
-   * Units and Notifications are shown for the object entries the member
-   * baseline reads (`member_default`).
+   * nothing gated on `studio.access`. Apps & AI and Routing & Approvals are not
+   * shown at all: every entry of the first, and the whole of the second, carry
+   * that gate. Access & Sharing is not shown either: its access entries carry
+   * `studio.access` and its sharing entry `manage_platform_settings`
+   * (objectstack#41584). Integrations & Developer is shown for Calendar
+   * subscriptions, the one entry there that asks for nothing
+   * (objectstack#47926). Notifications is shown for the object entries the
+   * member baseline reads (`member_default`).
    */
   auditor: {
     overview: false,
     groups: [
       'Users & Organization',
-      'Audit & Data',
       'Company Settings',
-      'Currency & Units',
+      'Audit & Data',
       'Notifications',
       'Login & Security',
+      'Integrations & Developer',
     ],
     sees: {
-      'Users & Organization': ['Company Information', 'Users'],
+      'Users & Organization': ['Users'],
+      'Company Settings': ['Company Information', 'Language & Region'],
       'Audit & Data': ['Audit Log', 'Recycle Bin'],
-      'Company Settings': ['Language & Region'],
       'Login & Security': ['Access policy'],
+      'Integrations & Developer': ['Calendar subscriptions'],
     },
-    exact: ['Audit & Data'],
+    exact: ['Audit & Data', 'Integrations & Developer'],
     notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', ...PLATFORM_SETTINGS_ENTRIES],
   },
   /**
@@ -255,30 +259,32 @@ export const ROLES = {
    * `manage_connector_connections`, and read on every object): every entry no
    * capability gates, the object entries included, since the set reads every
    * object. Nothing gated on `manage_platform_settings` (alone or by its
-   * group), so the same four groups as the auditor's are not shown (Access &
+   * group), so the same three groups as the auditor's are not shown (Access &
    * Sharing among them: nothing there it may open, `studio.access` or
    * `manage_platform_settings`); and not the Audit Log, whose
    * entry is gated on `view_all_audit_log`, which the set does not carry (a
    * platform administrator holds it by default, every other position only by
-   * explicit grant). No entry is gated on the capabilities it adds.
+   * explicit grant). Two entries are gated on the capabilities it adds:
+   * Notification Events (`setup.write`) and Connector Connections
+   * (`manage_connector_connections`).
    */
   deptAdmin: {
     overview: false,
     groups: [
       'Users & Organization',
-      'Audit & Data',
       'Company Settings',
-      'Currency & Units',
+      'Audit & Data',
       'Notifications',
       'Login & Security',
+      'Integrations & Developer',
     ],
     sees: {
-      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      'Audit & Data': ['Recycle Bin'],
-      'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
-      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
+      'Company Settings': ['Company Information', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure'],
+      'Audit & Data': ['Recycle Bin', 'Notification Events'],
       Notifications: ['Notification Templates', 'Notification Preferences'],
       'Login & Security': ['Access policy'],
+      'Integrations & Developer': ['Calendar subscriptions', 'Connector Connections'],
     },
     exact: ['Audit & Data'],
     notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
@@ -381,6 +387,51 @@ export const OLD_NAME_SEARCHES = [
 /** An old name only the administrator's entry answers (`manage_platform_settings`). */
 export const ADMIN_ONLY_OLD_NAME = { query: 'Mail Delivery', finds: 'Email Channel', group: 'Notifications' } as const;
 
+/**
+ * The pages that open from the toolbar of a list instead of the menu
+ * (objectstack#47925), and the roles the button is drawn for. An address a
+ * role may not read still shows no button.
+ */
+export const LIST_BUTTONS: ReadonlyArray<{ list: string; button: string; opens: RegExp; roles: readonly string[] }> = [
+  { list: `${SETUP}/sys_queue`, button: 'All Members', opens: /\/sys_queue_member(?:[/?#]|$)/, roles: ['admin'] },
+  { list: `${SETUP}/sys_job_run/view/recent`, button: 'Failing Jobs', opens: /\/settings\/failing_jobs(?:[?#]|$)/, roles: ['admin'] },
+  { list: `${SETUP}/sys_unit`, button: 'Standard Unit Decimals', opens: /\/sys_standard_unit_setting(?:[/?#]|$)/, roles: ['admin', 'auditor', 'deptAdmin'] },
+];
+
+/** A queue an installed app declares: it has no record page, so its members are reached from the members list alone. */
+const DECLARED_QUEUE = { name: 'e2e_declared_queue', label: 'E2E Declared Queue' };
+
+/** Install an app that declares the queue, and give the queue a member, unless an earlier test did. */
+async function installStaffedQueue(admin: APIRequestContext): Promise<void> {
+  const declared = async () => (await admin.get(`${API}/api/v1/meta/queue/${DECLARED_QUEUE.name}`)).ok();
+  if (!(await declared())) {
+    const installed = await admin.post(`${API}/api/v1/marketplace/install-local`, {
+      data: {
+        manifest: {
+          id: 'com.e2e.declaredqueue',
+          namespace: 'e2eq',
+          name: 'E2E Declared Queue',
+          version: '1.0.0',
+          type: 'app',
+          queues: [{ ...DECLARED_QUEUE, members: [{ type: 'position', value: 'org_member' }] }],
+        },
+      },
+    });
+    // A parallel test may have installed it first; the queue being served is all this needs.
+    expect(await declared(), `installing the declared queue: ${await installed.text()}`).toBe(true);
+  }
+  const filter = encodeURIComponent(JSON.stringify({ queue: DECLARED_QUEUE.name }));
+  const held = await (await admin.get(`${API}/api/v1/data/sys_queue_member?$filter=${filter}`)).json();
+  if (held.records?.length) return;
+  const added = await admin.post(`${API}/api/v1/data/sys_queue_member`, {
+    data: { queue: DECLARED_QUEUE.name, recipient_type: 'position', recipient_id: 'org_member' },
+  });
+  expect(added.ok(), `adding a member: ${await added.text()}`).toBe(true);
+}
+
+/** The ⋯ menu that holds a list's buttons on a phone. */
+const listMenu = (page: Page): Locator => page.getByRole('button', { name: 'More actions', exact: true });
+
 /** The two viewports the card names. */
 export type Viewport = 'desktop' | 'phone';
 
@@ -447,11 +498,39 @@ export function defineSetupNavSuite(kind: Viewport): void {
         await page.context().close();
       });
 
+      test('a page that left the menu opens from its list, for a role that may open it', async ({ browser, request }) => {
+        test.slow(); // Three lists and the pages they open, each a full load.
+        await installStaffedQueue(request);
+        const page = await openSetupAs(kind, role, browser, request);
+        await menuDrawn(setupMenu(page, kind), expected.groups[0]);
+        for (const { list, button, opens, roles } of LIST_BUTTONS) {
+          await page.goto(list);
+          const named = page.getByRole(kind === 'desktop' ? 'button' : 'menuitem', { name: button, exact: true });
+          if (!roles.includes(role)) {
+            // The list has answered this role, so its toolbar is the final one.
+            await expect(page.getByText(/^(?:No queues yet|You don.t have permission to view these records\.)/)).toBeVisible();
+            if (kind === 'phone') {
+              await listMenu(page).tap();
+              await expect(page.getByRole('menuitem').first()).toBeVisible();
+            }
+            await expect(named, `${button} is not offered to the ${role}`).toHaveCount(0);
+            continue;
+          }
+          if (kind === 'phone') await listMenu(page).tap();
+          await named.click();
+          await expect(page).toHaveURL(opens);
+          if (button === 'All Members') {
+            await expect(page.getByText(DECLARED_QUEUE.label, { exact: true }).first()).toBeVisible();
+          }
+        }
+        await page.context().close();
+      });
+
       test('a group it closes stays closed after a reload, and one it opens stays open', async ({ browser, request }) => {
         const page = await openSetupAs(kind, role, browser, request);
         const menu = setupMenu(page, kind);
         await menuDrawn(menu, expected.groups[0]);
-        // Audit & Data opens by default (ruling: the first five groups) and holds
+        // Audit & Data opens by default (as the other day-to-day groups) and holds
         // no role's landing page; Company Settings starts closed.
         const opened = groupButton(menu, 'Audit & Data');
         const closed = groupButton(menu, 'Company Settings');

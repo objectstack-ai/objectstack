@@ -102,8 +102,9 @@ import {
   type MarketplaceInstall,
   type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
-import { updateTarget } from '../../console/marketplace/installState.js';
+import { offerOf } from '../../console/marketplace/installState.js';
 import { UpdateAvailableBadge } from '../../console/marketplace/UpdateAvailableBadge.js';
+import { VersionUnfitBadge } from '../../console/marketplace/InstallRefusalNote.js';
 import { useMarketplaceNamespace } from '@object-ui/i18n/namespaces/marketplace';
 import { MarketplaceNotLoaded, MarketplaceRowActions } from '../../console/marketplace/MarketplaceRowActions.js';
 import { useDependencyMissingText } from '../../console/marketplace/dependencyMissing.js';
@@ -454,14 +455,21 @@ function rowMatches(row: PackageListRow, q: string, shownName: (row: PackageList
  *
  * - `reading` — the catalog reads are in flight;
  * - `read` — `targets` holds, per row id, the version the row can update to
- *   (`updateTarget`, the marketplace's own rule) and the app's marketplace
- *   page; a row missing from it has no newer listed version. `unavailable`
+ *   and the app's marketplace page; `unfit`, the newer version this system
+ *   cannot run, which is no update to offer (objectstack#47392). Which of the
+ *   two is `offerOf`, the marketplace list's own rule; a row missing from both
+ *   has no newer listed version. `unavailable`
  *   is true when the catalog could not be read for at least one app: the
  *   page then says so instead of reading the silence as "up to date".
  */
 type UpdateRead =
   | { state: 'reading' }
-  | { state: 'read'; targets: ReadonlyMap<string, { version: string; href: string }>; unavailable: boolean };
+  | {
+      state: 'read';
+      targets: ReadonlyMap<string, { version: string; href: string }>;
+      unfit: ReadonlyMap<string, string>;
+      unavailable: boolean;
+    };
 
 /** An installed app the catalog is asked about: an app row with a loaded marketplace install. */
 interface UpdateCandidate {
@@ -481,8 +489,9 @@ interface UpdateCandidate {
  */
 async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase: string): Promise<UpdateRead> {
   const targets = new Map<string, { version: string; href: string }>();
-  if (candidates.length === 0) return { state: 'read', targets, unavailable: false };
-  if (!isMarketplaceEnabled()) return { state: 'read', targets, unavailable: true };
+  const unfit = new Map<string, string>();
+  if (candidates.length === 0) return { state: 'read', targets, unfit, unavailable: false };
+  if (!isMarketplaceEnabled()) return { state: 'read', targets, unfit, unavailable: true };
   let unavailable = false;
   const answers = await Promise.allSettled(candidates.map((c) => getMarketplacePackage(c.install.packageId)));
   answers.forEach((answer, i) => {
@@ -491,13 +500,19 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
       if ((answer.reason as { status?: unknown } | null)?.status !== 404) unavailable = true;
       return;
     }
-    const latest = answer.value?.package?.latest_version?.version ?? answer.value?.versions?.[0]?.version ?? null;
-    const version = updateTarget(install.version, latest);
-    if (version) {
-      targets.set(id, { version, href: `${appBase}/system/marketplace/${encodeURIComponent(install.packageId)}` });
+    const listed = answer.value?.package?.latest_version;
+    const latest = listed?.version ? listed : answer.value?.versions?.[0];
+    const offer = offerOf(install, latest);
+    if (offer.updateTo) {
+      targets.set(id, {
+        version: offer.updateTo,
+        href: `${appBase}/system/marketplace/${encodeURIComponent(install.packageId)}`,
+      });
+    } else if (offer.unfit && latest?.version) {
+      unfit.set(id, latest.version);
     }
   });
-  return { state: 'read', targets, unavailable };
+  return { state: 'read', targets, unfit, unavailable };
 }
 
 /**
@@ -521,7 +536,9 @@ function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[]
 
 /**
  * An installed app's Update cell: the marketplace's own "Update available → vX"
- * badge and the way to its marketplace page, where the upgrade itself runs.
+ * badge and the way to its marketplace page, where the upgrade itself runs. A
+ * newer version this system cannot run is named with the marketplace list's
+ * mark instead, and with no way to upgrade (objectstack#47392).
  *
  * The badge's words are the lazy `marketplace` namespace's
  * (`marketplace.detail.updateAvailable`), so the cell draws only once that
@@ -536,6 +553,15 @@ function InstalledAppUpdateCell({ rowId, read }: { rowId: string; read: UpdateRe
   const namespace = useMarketplaceNamespace();
   if (read.state === 'reading' || namespace.status === 'loading') {
     return <Skeleton className="h-5 w-24" data-testid={`pkg-update-reading-${rowId}`} />;
+  }
+  const unfitVersion = read.unfit.get(rowId);
+  if (unfitVersion) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2 text-sm" data-testid={`pkg-update-unfit-${rowId}`}>
+        <span>v{unfitVersion}</span>
+        {namespace.status === 'ready' && <VersionUnfitBadge />}
+      </span>
+    );
   }
   const target = read.targets.get(rowId);
   if (!target) return null;

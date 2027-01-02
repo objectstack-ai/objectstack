@@ -123,6 +123,7 @@ import { navEntryAreaState, navEntryId, navEntryPath, useShownNavEntries, type S
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 import { recycleBinOfApp } from '../hooks/useRecycleBinLink.js';
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 
 /** A recent row names its object by name (objectstack#29121). */
 const RECENT_ROW_LABELS: NavTargetLabelOptions = { byName: true };
@@ -385,8 +386,8 @@ function CommandPaletteBody(
   const { user, activeOrganization } = useAuth();
   const entryData = gates?.entryData;
   const templateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
-    [user?.id, activeOrganization?.id, entryData],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, contextSelectorIds: declaredSelectorIds(activeApp), entryData }),
+    [user?.id, activeOrganization?.id, activeApp, entryData],
   );
 
   // Close, then run. A plain function, not a memo: it must call THIS render's
@@ -435,7 +436,11 @@ function CommandPaletteBody(
   // nothing (objectui#11863).
   const { entries: navLeaves, objectNames: searchableObjectNames, searchesRecords } = useShownNavEntries(apps, activeApp, gates, open);
   const areaLabel = useAreaLabel();
-  const navItems = navLeaves.map((leaf) => leaf.item);
+  // One that names a value which does not exist opens nothing, and is left out
+  // (objectstack#47788); the sidebar says why.
+  const navItems = navLeaves
+    .map((leaf) => leaf.item)
+    .filter((item) => resolveHref(item, baseUrl, templateContext).unknownName === undefined);
   const navLeafOf = new Map(navLeaves.map((leaf) => [leaf.item, leaf]));
   const leafOf = (item: NavigationItem): ShownNavEntry => navLeafOf.get(item) ?? { item, groups: [] };
   /** What an entry sits in, outermost first: its area, then its groups. */

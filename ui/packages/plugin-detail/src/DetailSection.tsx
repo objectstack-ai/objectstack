@@ -1008,6 +1008,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
               // A business date reads as the date, as the list writes it, with
               // the relative phrase as its tooltip (objectstack#35745).
               absoluteDate
+              // A widget's own face over a long text wraps here, as the
+              // `textarea` branch above does for a field without one.
+              wholeText
             />
           );
         }

@@ -22,6 +22,7 @@ import {
   translatePermissionSet,
   translateQueue,
   translateCapability,
+  translateSharingRule,
   translateKnowledgeSource,
   TRANSLATABLE_METADATA_TYPES,
 } from './i18n-resolver';
@@ -217,6 +218,44 @@ describe('capabilities', () => {
     const doc = capability();
     expect(translateCapability(doc, { en: { permissions: { 'billing.refund': { label: 'A set' } } } }, { locale: 'en' })).toBe(doc);
     expect(translateCapability(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
+  });
+});
+
+describe('sharingRules', () => {
+  const rule = () => ({
+    name: 'crm_hot_leads', label: 'Hot leads', description: 'Shares hot leads with managers', object: 'crm_lead',
+    type: 'criteria', condition: 'record.hot == true', sharedWith: { type: 'position', value: 'manager' }, accessLevel: 'read',
+  });
+  const data = { sharingRules: { crm_hot_leads: { label: '热门线索', description: '把热门线索共享给经理' } } };
+  const zh: TranslationBundle = { 'zh-CN': data };
+
+  it('opens at all three doors — bundle entry, platform bundle and registered item', () => {
+    expect(TranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(PlatformTranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(TranslationItemSchema.safeParse({ locale: 'zh-CN', ...data }).success).toBe(true);
+  });
+
+  it('closes the face at `label` and `description`', () => {
+    const result = TranslationDataSchema.safeParse({ sharingRules: { x: { accessLevel: 'edit' } } });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.code)).toContain('unrecognized_keys');
+  });
+
+  it('renames the singular group and the `title` spelling', () => {
+    expect(() => TranslationDataSchema.parse({ sharingRule: { r: { label: 'x' } } })).toThrow(/sharingRules/);
+    expect(() => TranslationDataSchema.parse({ sharingRules: { r: { title: 'x' } } })).toThrow(/label/);
+  });
+
+  it('is registered in the dispatch table, and only the two strings change', () => {
+    expect(TRANSLATABLE_METADATA_TYPES.has('sharing_rule')).toBe(true);
+    const out = translateMetadataDocument('sharing_rule', rule(), zh, { locale: 'zh-Hans' });
+    expect(out).toEqual({ ...rule(), label: '热门线索', description: '把热门线索共享给经理' });
+  });
+
+  it('returns the same document when its own group has nothing for it', () => {
+    const doc = rule();
+    expect(translateSharingRule(doc, { en: { permissions: { crm_hot_leads: { label: 'A set' } } } }, { locale: 'en' })).toBe(doc);
+    expect(translateSharingRule(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
   });
 });
 

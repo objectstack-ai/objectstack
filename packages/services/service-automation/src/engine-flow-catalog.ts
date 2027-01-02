@@ -48,6 +48,7 @@ import type { FlowRegistration, FlowRegistrationRefusal } from '@objectstack/spe
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { flowContentChecksum } from './flow-identity.js';
 import { noteFlowBodyOwner } from './flow-body-owner.js';
+import { parseObjectFieldSchema } from './object-field-schema.js';
 import {
     registrationChecks,
     registrationCheckRefusals,
@@ -85,6 +86,11 @@ import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
+
+/** [#47696] What a check reads of the deployment for a flow whose package is not registered yet: see {@link FlowCatalogModule.judgePackagedFlow}. */
+interface IncomingPackagedFlow {
+    readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
+}
 
 /** The flow catalogue of one `AutomationEngine`. */
 export class FlowCatalogModule {
@@ -312,8 +318,12 @@ export class FlowCatalogModule {
      * flow. Shared by {@link registerFlow} and {@link dryRun} ("a definition
      * registerFlow would refuse … throws what registerFlow throws for it"),
      * so the two cannot disagree about what registers.
+     *
+     * `incoming` is for a package's flow judged BEFORE its package registers
+     * ({@link judgePackagedFlow}): what a check reads of the deployment, as the
+     * install will leave it. Absent, the checks read the deployment as it is.
      */
-    judgeFlowRegistration(name: string, definition: unknown, posture: ParsePosture): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
+    judgeFlowRegistration(name: string, definition: unknown, posture: ParsePosture, incoming?: IncomingPackagedFlow): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
         // One canonicalization policy, shared with the stored-row migration so
         // the two can never disagree about what "canonical" means (#4454).
         // Execution takes the parsed shape (schema defaults materialized).
@@ -332,7 +342,7 @@ export class FlowCatalogModule {
         // refusal is thrown, so a flow is refused exactly as before; a check
         // belongs in that list, never as a second call here, or the stored
         // pass would read a flow this method refuses as on protocol.
-        for (const check of this.registrationChecks({ advisory: true })) {
+        for (const check of this.registrationChecks({ advisory: incoming === undefined, incoming })) {
             const refusal = check(name, parsed);
             if (refusal) throw new Error(refusal.message);
         }
@@ -409,6 +419,43 @@ export class FlowCatalogModule {
         const slotRefusal = this.flowSlotPlacementRefusal(name, arm);
         if (slotRefusal) throw slotRefusal;
         return parsed;
+    }
+
+    /**
+     * [#47696] The body of `AutomationEngine#judgePackagedFlow`, and its
+     * contract: would {@link registerFlow} take `definition` under `name` once
+     * the package that ships it is installed? Returns the parsed flow, or throws
+     * what the registration would throw. REGISTERS NOTHING, also when it throws:
+     * no held body, no history row, no trigger, no recorded refusal. A body in
+     * a retired spelling logs its conversion notice, as at its registration;
+     * the advisory findings are left to the registration.
+     *
+     * For the install door, which must hear the verdict before it writes. It is
+     * {@link judgeFlowRegistration}, the registration's own judge, read as the
+     * plugin arms a package's flow and ⛔ never as a write door's body
+     * ({@link judgeFlowWrite}), which differs in three answers:
+     *
+     *  - the posture is `at-rest`: a body arms past `AT_REST_TOLERATED_RULES`;
+     *  - the flow is a package's, so it may declare `defaultActive`, although
+     *    the loader's set does not hold it yet; and it is placed in its
+     *    package's own slot, where no name is refused;
+     *  - a value envelope is typed with the object the install will leave.
+     *    `objectFields` answers the `fields` of an object the install changes,
+     *    `null` for one it takes away, and `undefined` for one it leaves as it
+     *    is, which is then read from the deployment.
+     *
+     * A node type without an executor, a connector without credentials and a
+     * subflow that is not there yet refuse no registration, so none is refused
+     * here. `engine-judge-packaged-flow.test.ts` pins the parity.
+     */
+    judgePackagedFlow(name: string, definition: unknown, objectFields?: (objectName: string) => unknown): FlowParsed {
+        const live = this.objectSchemaResolver;
+        // Without a resolver the registration types nothing, so neither does this.
+        const objectSchemaResolver: EngineCollaborators['objectSchemaResolver'] = live && ((objectName) => {
+            const fields = objectFields?.(objectName);
+            return fields === undefined ? live(objectName) : parseObjectFieldSchema(fields);
+        });
+        return this.judgeFlowRegistration(name, definition, 'at-rest', { objectSchemaResolver }).parsed;
     }
 
     /**
@@ -774,17 +821,21 @@ export class FlowCatalogModule {
      * `advisory` turns on the schema-aware expression pass, which logs and
      * never refuses: registration runs it, the stored pass does not, so the
      * doors that canonicalize without registering log nothing new.
+     *
+     * `incoming` ({@link judgePackagedFlow}): the same list over a package's flow
+     * that is not registered yet, with the objects as its install leaves them.
      */
     registrationChecks(
-        { advisory }: { advisory: boolean },
+        { advisory, incoming }: { advisory: boolean; incoming?: IncomingPackagedFlow },
     ): ReadonlyArray<(flowName: string, flow: FlowParsed) => RegistrationCheckRefusal | undefined> {
         // The body lives in ./flow-registration-checks.ts (#25222).
         const host: ThisParameterType<typeof registrationChecks> = {
             validateNodeConfigKeys: (...a) => this.validateNodeConfigKeys(...a),
             validateDecisionModes: (...a) => this.validateDecisionModes(...a),
-            validateFlowExpressions: (...a) => this.validateFlowExpressions(...a),
+            validateFlowExpressions: (name, flow, options) => this.validateFlowExpressions(name, flow, incoming ? { ...options, incoming } : options),
             validateApiTriggerSecret: (...a) => this.validateApiTriggerSecret(...a),
-            refuseUnpackagedDefaultActive: (...a) => this.refuseUnpackagedDefaultActive(...a),
+            // A flow its package is about to ship is packaged, though no loader's set holds it yet.
+            refuseUnpackagedDefaultActive: (...a) => (incoming ? undefined : this.refuseUnpackagedDefaultActive(...a)),
         };
         return registrationChecks.call(host, { advisory });
     }
@@ -844,12 +895,12 @@ export class FlowCatalogModule {
     validateFlowExpressions(
         flowName: string,
         flow: FlowParsed,
-        { advisory }: { advisory: boolean },
+        { advisory, incoming }: { advisory: boolean; incoming?: IncomingPackagedFlow },
     ): RegistrationCheckRefusal | undefined {
         // The body lives in ./flow-registration-checks.ts (#25222).
         const host: ThisParameterType<typeof validateFlowExpressions> = {
             logger: this.logger,
-            objectSchemaResolver: this.objectSchemaResolver,
+            objectSchemaResolver: incoming ? incoming.objectSchemaResolver : this.objectSchemaResolver,
             valueEnvelopeRefusals: (...a) => this.valueEnvelopeRefusals(...a),
             deriveTriggerBinding: (...a) => this.deriveTriggerBinding(...a),
         };

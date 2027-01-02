@@ -198,6 +198,18 @@ function memberItemsOf(raw: unknown): CommitMemberItem[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/**
+ * objectstack#46635 — the commit's message as a person wrote or was given it.
+ * The server names a revert after the message of the commit it undid, and after
+ * that commit's id where it has none (`Revert: cmt_…`). Such a message says
+ * nothing a reader can use, so it is no message: each list then shows its own
+ * words for an undone change.
+ */
+function commitMessageOf(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  return /^Revert: cmt_\S+$/.test(raw) ? undefined : raw;
+}
+
 /** Read the commits, newest first; a starting system is waited for (objectstack#44574). */
 export async function fetchCommits(
   packageId: string,
@@ -229,7 +241,7 @@ export async function fetchCommits(
     return {
       id: String(c.id),
       operation: c.operation === 'revert' ? 'revert' : 'apply',
-      message: typeof c.message === 'string' ? c.message : undefined,
+      message: commitMessageOf(c.message),
       actor: typeof c.actor === 'string' ? c.actor : undefined,
       aiModel: typeof c.aiModel === 'string' ? c.aiModel : undefined,
       itemCount: typeof c.itemCount === 'number' ? c.itemCount : 0,

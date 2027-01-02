@@ -24,7 +24,7 @@ import {
   type McpCallerExecutionContext,
 } from './tool-call-interceptor.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, currentUserToolServed, grantsAuthoringTools, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope, PACKAGE_DOC_QUESTION_SCOPE } from './mcp-http-tools.js';
+import { wireBridgeTools, datasetToolsServed, packageDocToolsServed, currentUserToolServed, grantsAuthoringTools, VISIBLE_ONLY_SENTENCE, thrownRefusalEnvelope, dataDoorAnswerOf, dataDoorRefusalEnvelope, PACKAGE_DOC_QUESTION_SCOPE } from './mcp-http-tools.js';
 import { FLOW_RUNTIME_STATE_KEY, isServerFault, logServerFault } from '@objectstack/types';
 import type {
   McpDataBridge,
@@ -1559,7 +1559,7 @@ export async function buildObjectSchemaResource(
     contents: [{
       uri,
       mimeType: 'application/json',
-      text: JSON.stringify(describeServedObject(objectDef as ServedObjectDef, declared as ServedObjectDef), null, 2),
+      text: JSON.stringify(describeServedObject(objectDef as ServedObjectDef, declared as ServedObjectDef)),
     }],
   };
 }
@@ -1654,7 +1654,7 @@ export async function buildObjectListResource(
     contents: [{
       uri: 'objectstack://objects',
       mimeType: 'application/json',
-      text: JSON.stringify(body, null, 2),
+      text: JSON.stringify(body),
     }],
   };
 }
@@ -1917,8 +1917,9 @@ function hostInstructions(
  * The stdio default names no URL: a stdio server has no HTTP endpoint.
  */
 const DEFAULT_HTTP_INSTRUCTIONS =
-  'ObjectStack MCP Server. The tools this connection lists depend on what its credential was granted. '
-  + 'Usage guide (SKILL.md): GET this endpoint\'s path plus /skill (by default /api/v1/mcp/skill).';
+  'ObjectStack MCP Server. Its tools depend on what the credential was granted. '
+  + 'Usage guide (SKILL.md): GET this endpoint\'s path plus /skill (by default /api/v1/mcp/skill). '
+  + VISIBLE_ONLY_SENTENCE;
 
 /**
  * [#34774] The authoring contract line (#34659 ruling D4 = A): the
@@ -1936,6 +1937,17 @@ const AUTHORING_CONTRACT_LINE: string | undefined = (() => {
     return undefined;
   }
 })();
+
+/**
+ * [#47771] What the selection rule says of a question about the asker's own
+ * records: the sum over everything a caller may see answered "my" questions of
+ * whoever sees other people's records too. Carried here as well as in the
+ * tools' descriptions, because a client reads those only after it has chosen
+ * the tool.
+ */
+const OWN_RECORDS_SENTENCE =
+  '"My" or "me" needs a filter, "{current_user_id}" on the field that holds the person as a user '
+  + '(selection.runtimeFilter or where): you may read other people\'s records too.';
 
 /**
  * [#34686] The selection rule between a governed metric and an object query
@@ -1971,12 +1983,13 @@ const AUTHORING_CONTRACT_LINE: string | undefined = (() => {
  * Sent only where both dataset tools register ({@link datasetToolsServed}).
  */
 const DATASET_SELECTION_RULE =
-  'For a question about a business number, look for a governed metric first: call list_datasets with the '
+  'For a business number, look for a governed metric first: call list_datasets with the '
   + 'question\'s business words, each phrase whole as the user wrote it. A word matches only when it equals a measure\'s or dimension\'s name, label or '
-  + 'synonym, never a similar word. Each word that matches exactly one measure: answer with query_dataset; two '
-  + 'such words are two metrics, so compute both. One word matching several measures: ask the user which one '
-  + 'they mean; do not pick. A word with no match and a measure among its candidates in the answer: ask the same '
-  + 'way, listing each candidate\'s label, dataset label and description; do not pick one or treat it as a match. '
+  + 'synonym, never a similar word. Each word matching exactly one measure: answer with query_dataset; two '
+  + 'such words are two metrics: compute both. '
+  + OWN_RECORDS_SENTENCE + ' One word matching several measures: ask the user which one; '
+  + 'do not pick. A word with no match and a measure among its candidates in the answer: ask the same '
+  + 'way, listing each one\'s label, dataset label and description; do not pick one or treat it as a match. '
   + 'Only the user\'s own word is asked about: one you cut out of a longer phrase of the question, or reworded, '
   + 'is sent to list_datasets once more as the user wrote it instead, never the whole question. '
   + 'A word with a measure among its candidates is not asked about when the question breaks the number down or '
@@ -1988,9 +2001,8 @@ const DATASET_SELECTION_RULE =
   + 'A word that names the field a filtered candidate measure aggregates (it equals or is inside that field\'s '
   + 'label or name) is not asked about for that measure: the field answers it through the object query tools, '
   + 'labelled as not from a governed metric, and the measure is mentioned as a narrower declared metric. No match '
-  + 'and no candidates: fall back to query_records / aggregate_records and say the answer is not from a governed '
-  + 'metric. The list_datasets answer states which of these cases your words are in as nextStep: follow its note, '
-  + 'which reports the first of several_measures, one_measure, candidates_only, no_measure when words differ. Cite '
+  + 'and no candidates: use query_records / aggregate_records and say that no governed metric was used. The answer\'s nextStep states your words\' case: follow its note '
+  + '(the first of several_measures, one_measure, candidates_only, no_measure when words differ). Cite '
   + 'query_dataset\'s sourceLine as the answer\'s source.';
 
 /**
@@ -2003,9 +2015,9 @@ const DATASET_SELECTION_RULE =
  * ({@link authoringToolsServed}).
  */
 const AUTHORING_DRAFTS_LINE =
-  'This connection also lists authoring tools, which change the app\'s metadata. They save drafts only: nothing '
-  + 'they write is published until a person reviews and publishes it in Studio. Read each tool\'s reply before '
-  + 'the next step; a refused authoring call means you may not author that here.';
+  'This connection also lists authoring tools. They save drafts only: nothing is published until a '
+  + 'person reviews and publishes it in Studio. Read each reply before the next step; a refused call means you may '
+  + 'not author that here.';
 
 /**
  * [#34766] Does this request register host-injected authoring tools? The gate
@@ -2032,9 +2044,8 @@ function authoringToolsServed(authoring: McpAuthoringInjection | undefined, gran
  */
 function skillsInstallLine(version: string | undefined): string | undefined {
   if (!version) return undefined;
-  return `Published skills: @objectstack/skills ${version}. To give a coding agent the ObjectStack procedures, `
-    + `install that version into the agent's skills directory with the ObjectStack CLI, with or without a project: `
-    + `os skills install --version ${version} (where the CLI is not installed: `
+  return `Published skills: @objectstack/skills ${version}, for a coding agent. `
+    + `Install, project or not: os skills install --version ${version} (without the CLI: `
     + `npx -p @objectstack/cli@${version} os skills install --version ${version}).`;
 }
 
@@ -2570,7 +2581,7 @@ export class MCPServerRuntime {
               contents: [{
                 uri: `objectstack://objects/${objectName}/records/${recordId}`,
                 mimeType: 'application/json',
-                text: JSON.stringify(record, null, 2),
+                text: JSON.stringify(record),
               }],
             };
           } catch (err) {
@@ -2660,7 +2671,7 @@ export class MCPServerRuntime {
             contents: [{
               uri: 'objectstack://metadata/types',
               mimeType: 'application/json',
-              text: JSON.stringify({ types, totalCount: types.length }, null, 2),
+              text: JSON.stringify({ types, totalCount: types.length }),
             }],
           };
         },

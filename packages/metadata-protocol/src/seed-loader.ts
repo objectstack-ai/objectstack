@@ -441,7 +441,7 @@ function perOrganizationSeedRowId(authoredId: string, organizationId: string): s
  * organization (`@objectstack/platform-objects`' `SysSeedLandedKey`). Spelled
  * here rather than imported: this package does not depend on that one.
  */
-const SEED_LANDED_KEY_OBJECT = 'sys_seed_landed_key';
+export const SEED_LANDED_KEY_OBJECT = 'sys_seed_landed_key';
 
 /**
  * [#34613] The `SeedMode` values retired by ruling 6942780880 that a stored
@@ -462,7 +462,7 @@ const RETIRED_SEED_MODES: ReadonlySet<string> = new Set(RETIRED_SEED_MODE_VALUES
  * in-memory `\u0000` joiner because the key is STORED, and a NUL byte is a
  * value Postgres refuses in a text column.
  */
-function seedLandedKey(record: Record<string, unknown>, externalId: string | string[]): string {
+export function seedLandedKey(record: Record<string, unknown>, externalId: string | string[]): string {
   const fields = Array.isArray(externalId) ? externalId : [externalId];
   const pairs: Array<[string, string]> = [];
   for (const field of fields) {
@@ -552,6 +552,19 @@ function seedDeferredKeyRowId(objectName: string, rowOrganization: string, autho
 }
 
 /**
+ * [#47862] The keys recorded for one object, each with the id of its
+ * {@link SEED_LANDED_KEY_OBJECT} row, which a load that creates the seed row
+ * again writes the new row's id to. No id for a key this load recorded itself.
+ */
+type RecordedLandedKeys = Map<string, string | undefined>;
+
+/** [#47862] One key to record, with the id of the row this load CREATED for it, if it created one. */
+interface LandedKey {
+  readonly seedKey: string;
+  readonly recordId?: string;
+}
+
+/**
  * [#31021] What a load does with the record of landed seed rows — see
  * {@link SeedLoaderServiceOptions.landedKeys}. Set once per load.
  */
@@ -561,7 +574,7 @@ interface LandedKeyLedger {
   /** `false` on a deliberate re-seed: record, but insert every missing row. */
   readonly honour: boolean;
   /** Per object, the keys recorded so far: read once, grown as this load records. */
-  readonly recorded: Map<string, Set<string>>;
+  readonly recorded: Map<string, RecordedLandedKeys>;
   /** Per object, the rows this load did not insert again because the record names them. */
   readonly withdrawnRows: Map<string, number>;
   /** References to such rows this load left as they are. */
@@ -875,6 +888,125 @@ interface ReplayComparands {
    * itself applies): a seed value is compared in that stored form.
    */
   readonly blankAsNull: ReadonlyMap<string, BlankAsNullReach>;
+}
+
+/** How a compare of seed values against stored ones reads `definition`'s fields: {@link ReplayComparands}. */
+function replayComparandsOf(definition: unknown): ReplayComparands {
+  return {
+    temporal: temporalFieldKinds(definition),
+    masked: maskedOnReadFields(definition),
+    blankAsNull: blankAsNullColumns(definition as Parameters<typeof blankAsNullColumns>[0]),
+  };
+}
+
+/**
+ * Loose equality across driver round-trip representations (see isNoOpReplay).
+ *
+ * `kind` is the field's declared temporal kind, when it has one: both sides
+ * are then compared in the storage form of that kind, and equal only when
+ * that form is the same TEXT. `temporalStorageForm` hands a value it cannot
+ * read back unchanged (it never invents one), so an unparseable value keeps
+ * reading as changed against anything but its own identical spelling — the
+ * "any doubt reads as changed" rule — and a non-text result (an Invalid
+ * Date, a structure) is never equal.
+ */
+function seedValueEquals(a: unknown, b: unknown, kind?: TemporalComparandKind): boolean {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (kind) {
+    const stored = temporalStorageForm(a, kind);
+    return typeof stored === 'string' && stored === temporalStorageForm(b, kind);
+  }
+  // Booleans come back as 0/1 from SQLite.
+  if (typeof a === 'boolean' || typeof b === 'boolean') {
+    const toNum = (v: unknown) => (typeof v === 'boolean' ? Number(v) : Number(String(v)));
+    return toNum(a) === toNum(b);
+  }
+  // Dates come back as driver-formatted strings or epoch numbers.
+  if (a instanceof Date || b instanceof Date) {
+    const toTime = (v: unknown) =>
+      v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(String(v));
+    const ta = toTime(a);
+    const tb = toTime(b);
+    return Number.isFinite(ta) && Number.isFinite(tb) && ta === tb;
+  }
+  if (typeof a === 'object' || typeof b === 'object') {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
+    }
+  }
+  // number 5 vs '5' after a driver round-trip.
+  return String(a) === String(b);
+}
+
+/**
+ * [#47862] Was the row whose values at its creation are `created` written from
+ * the seed record `record`? Asked about a row whose id no load recorded, of the
+ * values the audit log kept.
+ *
+ * A yes needs every field that can be compared to be equal, by the replay's own
+ * compare ({@link seedValueEquals}), and at least one of them to say something:
+ * a field that is not part of the key, holds a value, and does not hold what the
+ * field is filled with when nobody sets it (its default, `false` on a boolean).
+ * ⛔ A field that cannot be compared never counts as equal:
+ *   - one the audit log did not keep, or kept as the mask;
+ *   - a seed value computed when it loads (an expression);
+ *   - a roll-up, which a seed never stores;
+ *   - a reference whose target `referencedId` does not name, or that was still
+ *     empty when the row was created (a later pass of the load fills it).
+ */
+export function isSeedRecordAsCreated(input: {
+  record: Record<string, unknown>;
+  created: Record<string, unknown>;
+  /** The object's definition, as the engine serves it. */
+  definition: unknown;
+  keyFields: readonly string[];
+  /** The fields that reference a record, by name. */
+  references: ReadonlySet<string>;
+  /** The id of the record a reference names by its natural key, when it is known. */
+  referencedId: (field: string, naturalKey: string) => string | undefined;
+}): boolean {
+  const { record, created, definition, keyFields, references, referencedId } = input;
+  const comparands = replayComparandsOf(definition);
+  const summaries = new Set(summaryFieldNames(definition));
+  const fields = (definition as { fields?: Record<string, SeededFieldDefault | undefined> } | null | undefined)?.fields ?? {};
+  let told = false;
+  for (const [name, authored] of Object.entries(record)) {
+    if (name === 'id' || keyFields.includes(name) || summaries.has(name) || comparands.masked.has(name)) continue;
+    if (!(name in created) || isComputedSeedValue(authored)) continue;
+    let value = blankStorageForm(authored, comparands.blankAsNull.get(name));
+    const stored = created[name];
+    if (references.has(name) && value !== null && value !== undefined) {
+      const id = typeof value === 'string' ? referencedId(name, value) : undefined;
+      if (stored === null || (id === undefined && stored !== value)) continue;
+      value = id ?? value;
+    }
+    if (!seedValueEquals(value, stored, comparands.temporal.get(name))) return false;
+    if (isMissing(value) || value === false || isFieldDefault(fields[name], value)) continue;
+    told = true;
+  }
+  return told;
+}
+
+interface SeededFieldDefault {
+  defaultValue?: unknown;
+  options?: unknown;
+}
+
+/** An expression envelope (`{ dialect, source }`), resolved only while a seed loads. */
+function isComputedSeedValue(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'dialect' in value && 'source' in value;
+}
+
+/** Is `value` what the field holds when nobody sets it? A default that is computed may be any value. */
+function isFieldDefault(field: SeededFieldDefault | undefined, value: unknown): boolean {
+  if (field?.defaultValue !== undefined && field.defaultValue !== null) {
+    return isComputedSeedValue(field.defaultValue) || seedValueEquals(field.defaultValue, value);
+  }
+  return Array.isArray(field?.options)
+    && field.options.some((option: any) => option?.default === true && seedValueEquals(option.value, value));
 }
 
 /**
@@ -2383,11 +2515,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     // field in its stored form, [#24624] a field the read path masks never by
     // its set value, [#29277] a seed blank the write door stores as `null` as
     // that `null`.
-    const comparands: ReplayComparands = {
-      temporal: temporalFieldKinds(objectDefinition),
-      masked: maskedOnReadFields(objectDefinition),
-      blankAsNull: blankAsNullColumns(objectDefinition),
-    };
+    const comparands = replayComparandsOf(objectDefinition);
     // [#25779] The dataset's file fields: seed files stored and kept, and an
     // id-shaped file value that names no file refused (`seed-files.ts`).
     // `null` for an object with no file-class field — the common case.
@@ -2485,7 +2613,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     }
     /** [#41986] Whether two values of a column leave the row changed on a replay: the replay's own compare. */
     const crossDatasetDiffers = (column: string, first: unknown, later: unknown): boolean =>
-      !this.seedValueEquals(
+      !seedValueEquals(
         blankStorageForm(first, comparands.blankAsNull.get(column)),
         blankStorageForm(later, comparands.blankAsNull.get(column)),
         comparands.temporal.get(column),
@@ -3663,12 +3791,19 @@ export class SeedLoaderService implements ISeedLoaderService {
     // updated, or matched and left alone — in the same pass that wrote them,
     // before the next dataset loads. A matched row is recorded too: that is
     // what lets a row an earlier release seeded count as landed here.
+    // [#47862] With the id of the row when THIS load created it, also for a key
+    // recorded before: that id is what tells the seed's row from a row a person
+    // entered under the same key. A matched row gets none, because nothing here
+    // knows who created it.
     if (recordedKeys) {
-      const fresh = new Set<string>();
-      for (const [recordIndex, landedKey] of landedKeyByRecordIndex) {
-        if (internalIdByRecordIndex.has(recordIndex) && !recordedKeys.has(landedKey)) fresh.add(landedKey);
+      const landed = new Map<string, LandedKey>();
+      for (const [recordIndex, seedKey] of landedKeyByRecordIndex) {
+        const id = internalIdByRecordIndex.get(recordIndex);
+        if (id === undefined) continue;
+        if (insertedRecordIndexes.has(recordIndex)) landed.set(seedKey, { seedKey, recordId: id });
+        else if (!recordedKeys.has(seedKey) && !landed.has(seedKey)) landed.set(seedKey, { seedKey });
       }
-      await this.recordLandedKeys(objectName, [...fresh], recordedKeys);
+      await this.recordLandedKeys(objectName, [...landed.values()], recordedKeys);
     }
 
     // [#23354] The same map, published: the rows this dataset landed on. Every
@@ -5070,7 +5205,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       if (key === 'id') continue;
       if (SeedLoaderService.isUncomparableCredential(key, value, existing[key], comparands)) continue;
       const seedStored = blankStorageForm(value, comparands.blankAsNull.get(key));
-      if (!this.seedValueEquals(seedStored, existing[key], comparands.temporal.get(key))) return false;
+      if (!seedValueEquals(seedStored, existing[key], comparands.temporal.get(key))) return false;
     }
     return true;
   }
@@ -5105,48 +5240,6 @@ export class SeedLoaderService implements ISeedLoaderService {
     comparands: ReplayComparands,
   ): boolean {
     return comparands.masked.has(key) && stored === SECRET_MASK && seedValue != null;
-  }
-
-  /**
-   * Loose equality across driver round-trip representations (see isNoOpReplay).
-   *
-   * `kind` is the field's declared temporal kind, when it has one: both sides
-   * are then compared in the storage form of that kind, and equal only when
-   * that form is the same TEXT. `temporalStorageForm` hands a value it cannot
-   * read back unchanged (it never invents one), so an unparseable value keeps
-   * reading as changed against anything but its own identical spelling — the
-   * "any doubt reads as changed" rule — and a non-text result (an Invalid
-   * Date, a structure) is never equal.
-   */
-  private seedValueEquals(a: unknown, b: unknown, kind?: TemporalComparandKind): boolean {
-    if (a === b) return true;
-    if (a == null || b == null) return a == null && b == null;
-    if (kind) {
-      const stored = temporalStorageForm(a, kind);
-      return typeof stored === 'string' && stored === temporalStorageForm(b, kind);
-    }
-    // Booleans come back as 0/1 from SQLite.
-    if (typeof a === 'boolean' || typeof b === 'boolean') {
-      const toNum = (v: unknown) => (typeof v === 'boolean' ? Number(v) : Number(String(v)));
-      return toNum(a) === toNum(b);
-    }
-    // Dates come back as driver-formatted strings or epoch numbers.
-    if (a instanceof Date || b instanceof Date) {
-      const toTime = (v: unknown) =>
-        v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(String(v));
-      const ta = toTime(a);
-      const tb = toTime(b);
-      return Number.isFinite(ta) && Number.isFinite(tb) && ta === tb;
-    }
-    if (typeof a === 'object' || typeof b === 'object') {
-      try {
-        return JSON.stringify(a) === JSON.stringify(b);
-      } catch {
-        return false;
-      }
-    }
-    // number 5 vs '5' after a driver round-trip.
-    return String(a) === String(b);
   }
 
   /**
@@ -6053,21 +6146,21 @@ export class SeedLoaderService implements ISeedLoaderService {
    * organization: read once per load and object, then grown in place as the
    * load records more.
    */
-  private async landedKeysOf(objectName: string): Promise<Set<string>> {
+  private async landedKeysOf(objectName: string): Promise<RecordedLandedKeys> {
     const ledger = this.landedKeyLedger!;
     const cached = ledger.recorded.get(objectName);
     if (cached) return cached;
-    const keys = new Set<string>();
+    const keys: RecordedLandedKeys = new Map();
     try {
       const query: EngineQueryOptions = {
         where: { organization_id: ledger.organizationId, object_name: objectName },
-        fields: ['seed_key'],
+        fields: ['id', 'seed_key'],
         context: { isSystem: true },
       };
       const rows = await this.engine.find(SEED_LANDED_KEY_OBJECT, query);
       for (const row of rows || []) {
         const key = (row as { seed_key?: unknown } | null | undefined)?.seed_key;
-        if (typeof key === 'string' && key !== '') keys.add(key);
+        if (typeof key === 'string' && key !== '') keys.set(key, this.extractId(row));
       }
     } catch (error) {
       // Discriminated by error TYPE, as `loadExistingRecords` is: a table not
@@ -6091,8 +6184,10 @@ export class SeedLoaderService implements ISeedLoaderService {
   }
 
   /**
-   * [#31021] Record `keys` as landed for `objectName` in this load's
-   * organization, in batches; `recordedKeys` grows by what was written.
+   * [#31021] Record `landed` for `objectName` in this load's organization, new
+   * keys in batches; `recordedKeys` grows by what was written. [#47862] A key
+   * recorded before whose row this load created again keeps its one row, which
+   * gets the new row's id.
    *
    * A failed write is `error`, said once per load: the rows landed and look
    * seeded, while the record that keeps a person's removal from being undone
@@ -6100,14 +6195,35 @@ export class SeedLoaderService implements ISeedLoaderService {
    * row and no load — the rows are there — and it heals on its own: the next
    * load records every row still present.
    */
-  private async recordLandedKeys(objectName: string, keys: readonly string[], recordedKeys: Set<string>): Promise<void> {
+  private async recordLandedKeys(objectName: string, landed: readonly LandedKey[], recordedKeys: RecordedLandedKeys): Promise<void> {
     const ledger = this.landedKeyLedger;
-    if (!ledger || keys.length === 0) return;
+    if (!ledger || landed.length === 0) return;
+    const again = landed.filter(({ seedKey }) => recordedKeys.has(seedKey));
+    const keys = landed.filter(({ seedKey }) => !recordedKeys.has(seedKey));
+    try {
+      for (const { seedKey, recordId } of again) await this.writeLandedRecordId(recordedKeys.get(seedKey), recordId);
+    } catch (err) {
+      if (!ledger.writeFailureReported) {
+        ledger.writeFailureReported = true;
+        this.logger.error(
+          `[SeedLoader] Recording the new ids of ${objectName} seed rows FAILED in organization ` +
+            `${ledger.organizationId}: the rows WERE seeded again, but ${SEED_LANDED_KEY_OBJECT} still names the rows ` +
+            `they replace, so a sample-data purge cannot tell them from records people entered and leaves them in place. ` +
+            `Nothing retries this write: fix the cause below, delete those rows and load the sample data again. ` +
+            `Cause: ${seedFailureCause(err)}`,
+          err instanceof Error ? err : undefined,
+          { object: objectName, organizationId: ledger.organizationId },
+        );
+      }
+    }
     for (let start = 0; start < keys.length; start += SeedLoaderService.BULK_BATCH_SIZE) {
       const batch = keys.slice(start, start + SeedLoaderService.BULK_BATCH_SIZE);
       try {
         await this.writeLandedKeys(
-          batch.map((seedKey) => ({ organization_id: ledger.organizationId, object_name: objectName, seed_key: seedKey })),
+          batch.map(({ seedKey, recordId }) => ({
+            organization_id: ledger.organizationId, object_name: objectName, seed_key: seedKey,
+            ...(recordId === undefined ? {} : { record_id: recordId }),
+          })),
         );
       } catch (err) {
         if (!ledger.writeFailureReported) {
@@ -6125,7 +6241,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         }
         return;
       }
-      for (const key of batch) recordedKeys.add(key);
+      for (const { seedKey } of batch) recordedKeys.set(seedKey, undefined);
     }
   }
 
@@ -6137,6 +6253,20 @@ export class SeedLoaderService implements ISeedLoaderService {
    */
   private async writeLandedKeys(rows: Array<Record<string, string>>): Promise<void> {
     await withTransientRetry(() => this.engine.insert(SEED_LANDED_KEY_OBJECT, rows, this.seedOptions as any));
+  }
+
+  /**
+   * [#47862] Write the id of the row a load created again onto its key's
+   * {@link SEED_LANDED_KEY_OBJECT} row. A key this same load recorded has no
+   * row id here and is left: no dataset creates one key's row twice.
+   *
+   * One update per row: each sets another value, and the engine's `updateEach`
+   * runs the entries of a platform object one by one as well. Only a deliberate load of rows that were deleted pays it. A first
+   * load records its keys in batches, and a load that finds its rows writes none.
+   */
+  private async writeLandedRecordId(rowId: string | undefined, recordId: string | undefined): Promise<void> {
+    if (rowId === undefined || recordId === undefined) return;
+    await withTransientRetry(() => this.engine.update(SEED_LANDED_KEY_OBJECT, { id: rowId, record_id: recordId }, this.seedOptions as any));
   }
 
   /**

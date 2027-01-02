@@ -17,6 +17,10 @@
  * `HomePage.recentlyAccessed-12604` (what the rows print is pinned there).
  */
 
+// Loaded at collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -259,7 +263,7 @@ describe('Home’s recent rows read the objects they name, by name (objectstack#
     ];
     const calls = renderPage();
     await waitFor(() =>
-      expect(rows().map((row) => row.querySelector('span.truncate')?.textContent)).toEqual(['Accounts', 'Open Leads']),
+      expect(rows().map((row) => row.querySelector('span.truncate')?.textContent)).toEqual(['Accounts', 'Leads · Open Leads']),
     );
     await settle();
     // Served by the presence read, each object is not read again by name (objectstack#35306).

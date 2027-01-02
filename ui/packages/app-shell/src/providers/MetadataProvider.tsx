@@ -2671,8 +2671,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
             if (whole.status === 'ready') {
               const item = whole.byName.get(name);
               entry.names.set(name, 'answered');
-              if (item) entry.items = [...entry.items, item];
-              else entry.missing = [...entry.missing, name];
+              if (item) {
+                entry.items = [...entry.items, item];
+                // objectstack#47919 — a component below the route asks here
+                // for an object the route's page must hold: nothing else
+                // renders the route again once no request is sent.
+                if (!batched) answeredFromPresence = true;
+              } else entry.missing = [...entry.missing, name];
               continue;
             }
             // objectstack#34211 — a presence read (the batched names scope)

@@ -121,9 +121,12 @@ const start = async (engine: AutomationEngine, name: string) => {
     expect(started).toMatchObject({ success: true, status: 'paused' });
     return started.runId!;
 };
+/** The one showing of the first form, in the run {@link restored} put back last. */
+let firstShowing: string | undefined;
 /** Starts `name`, answers both forms of the called flow, loses the step after them, and restores the run. */
 async function restored(engine: AutomationEngine, name: string): Promise<string> {
     const runId = await start(engine, name);
+    firstShowing = (await engine.getSuspendedScreen(runId))?.visitId;
     await engine.resume(runId, { variables: { one: '1' } });
     failNext = true;
     expect(await engine.resume(runId, { variables: { two: '2' } })).toMatchObject({ success: false, status: 'stranded' });
@@ -144,6 +147,11 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         // Asked with a screen: the one the call first showed, and no other.
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(true);
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'second')).toBe(false);
+        // And with the one showing of it, where an earlier form had the same node id.
+        expect(firstShowing).toEqual(expect.any(String));
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first', firstShowing)).toBe(true);
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first', 'another showing')).toBe(false);
+        expect(await engine.isSuspendedRunReadyToContinue(runId, undefined, 'another showing')).toBe(false);
     });
 
     it('goes on with nothing sent, and has nothing to say of an answer', async () => {
@@ -203,6 +211,7 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         expect(await engine.getSuspendedScreen(runId)).toBeNull();
         expect(await engine.isSuspendedRunReadyToContinue(runId)).toBe(true);
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(false);
+        expect(await engine.isSuspendedRunReadyToContinue(runId, undefined, 'any showing')).toBe(false);
         // It shows no form, so an answer that names one is for a form it has left.
         expect(await engine.resume(runId, { variables: { one: 'changed' }, screenNodeId: 'first' }))
             .toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
@@ -274,6 +283,21 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
     it('that does not exist, is not ready to continue', async () => {
         expect(await engine.isSuspendedRunReadyToContinue('run_none')).toBe(false);
     });
+});
+
+it('a run stored before a showing had an id is judged by the node id alone', async () => {
+    const { engine, store } = await overDatabase();
+    const runId = await restored(engine, 'caller');
+    const load = store.load.bind(store);
+    store.load = async (id) => {
+        const run = await load(id);
+        if (run?.screen) delete run.screen.visitId;
+        return run;
+    };
+    // A second process, which holds no copy of the run.
+    const other = engineOver(store);
+    expect(await other.isSuspendedRunReadyToContinue(runId, 'first', 'some showing')).toBe(true);
+    expect(await other.isSuspendedRunReadyToContinue(runId, 'second', 'some showing')).toBe(false);
 });
 
 it('a store that cannot be read is no "not ready": the read throws', async () => {

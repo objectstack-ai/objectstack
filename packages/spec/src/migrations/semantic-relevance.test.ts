@@ -98,6 +98,9 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
   '19:book-include-question-mark-refused': ['books'],
   '19:book-public-reaches-own-docs-or-names': ['books'],
+  '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
+  '19:cel-decimal-beside-text-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -113,6 +116,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
+  '19:defaulted-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:external-member-record-without-owner-needs-row-rule': ['objects', 'permissions'],

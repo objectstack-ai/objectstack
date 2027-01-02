@@ -154,8 +154,10 @@ describe('a dataset table tile takes layout.h as its height (objectstack#46818)'
     );
   });
 
-  it('a chart keeps its own width on paper', async () => {
+  it('a chart keeps its own width on paper, and its card does not break over two sheets (objectstack#47737)', async () => {
     await draw({ ...table, type: 'bar' });
-    expect(classesOf(cardOf(await screen.findByText('Sales by region')))).not.toContain('print:col-span-full!');
+    const classes = classesOf(cardOf(await screen.findByText('Sales by region')));
+    expect(classes).not.toContain('print:col-span-full!');
+    expect(classes).toContain('print:has-data-[slot=chart]:break-inside-avoid');
   });
 });

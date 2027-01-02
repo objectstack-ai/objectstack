@@ -71,6 +71,11 @@ import {
   formatDependencyRangeDiagnostic,
   type DependencyRangeDiagnostic,
 } from '../utils/dependency-range-check.js';
+import {
+  checkPlatformRanges,
+  formatPlatformRangeDiagnostic,
+  type PlatformRangeDiagnostic,
+} from '../utils/platform-range-check.js';
 // [#14553] The compile-time half of the navigation-contribution group ruling.
 // Reports; never refuses — the runtime still relocates, deliberately.
 import { findNavGroupDiagnostics } from '../utils/nav-contribution-groups.js';
@@ -260,6 +265,9 @@ export default class Compile extends Command {
     // for the reasons the lists above record: it reports without refusing, and
     // `os validate` computes the identical records. Appended LAST.
     let dependencyRangeWarnings: DependencyRangeDiagnostic[] = [];
+    // `engines.platform` ranges no install can read (#47767). A member of
+    // `warningsSoFar()`: it reports, never refuses.
+    let platformRangeWarnings: PlatformRangeDiagnostic[] = [];
     // [#42788] The extension settings that MAY stop a sign-up and are not
     // refused: a missing value the package's own hook may fill, and a condition
     // only a running server can evaluate. A member of `warningsSoFar()`: it
@@ -282,6 +290,7 @@ export default class Compile extends Command {
       ...jsxGateNotices,
       ...picklistReferenceNotices,
       ...dependencyRangeWarnings,
+      ...platformRangeWarnings,
       ...extensionSignUpWarnings,
       ...unloadedMetadataFiles,
       ...handlerBundlingWarnings,
@@ -1210,6 +1219,12 @@ export default class Compile extends Command {
         );
         printBulletList(dependencyRangeWarnings.map(formatDependencyRangeDiagnostic), { noun: 'dependency-range diagnostic' });
       }
+      platformRangeWarnings = checkPlatformRanges(result.data);
+      if (platformRangeWarnings.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Platform ranges no install can read (${platformRangeWarnings.length})`);
+        printBulletList(platformRangeWarnings.map(formatPlatformRangeDiagnostic), { noun: 'platform-range diagnostic' });
+      }
 
       // 3c. [#3366] Installable-provider preflight. Every capability the app
       //     DECLARES in `requires: [...]` must have a provider resolvable in the
@@ -1674,7 +1689,7 @@ export default class Compile extends Command {
         }
       }
 
-      const jsonContent = JSON.stringify(finalBundle, null, 2);
+      const jsonContent = JSON.stringify(finalBundle);
       fs.writeFileSync(artifactPath, jsonContent);
       writeBodyMaps(artifactPath, loaded.handlerBundling.bundled);
 

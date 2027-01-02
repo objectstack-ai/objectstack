@@ -70,16 +70,24 @@
  * item first while judging something else; the first-id rule and the not-run
  * veto keep that narrow, and the self-test pins both.
  *
- * Per-item ids are read in their bare `area.item` form only — the one locator
- * §5 prescribes for record tables, extraction cards and the resolver alike. A
- * record that wrote area-local short ids is invisible to rule 3.
+ * Ids are read in their bare `area.item` form, the one locator §5 prescribes,
+ * with one exception. Sweep records also write tables that leave the area out
+ * (`| item | P | revision | verdict | last record |`), so in a table whose first
+ * column is headed `item` and which has a `verdict` column, a first cell that is
+ * an item's short name counts as that item when exactly one checklist item has
+ * that name. Only the `verdict` cell is read there, and it must START with the
+ * verdict word: `last record` and the other columns repeat older verdicts. A
+ * short name anywhere else, or one that two areas share, names nothing.
  *
  * ## The post-publish npm smoke
  *
  * A `QA-source:` line whose locator is `smoke:npm-VERSION` names a cell of a
  * published-package smoke, not a checklist item. Its retest is the NEXT such
  * smoke, so it is re-judged by any `smoke:npm-*` record whose subject postdates
- * the fix. Any other non-item locator is listed under "not read", never dropped.
+ * the fix. Any other non-item locator is listed under "not read", never dropped,
+ * and so is an item-shaped locator whose area the checklist does not have
+ * (`scenarios.run-scenarios`, a scenario-card round): no `qa-run` record can
+ * judge it, so as an owed row it could never clear.
  *
  * ## Time is three-valued, because a sha cannot always be resolved
  *
@@ -123,9 +131,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'QA-source lines are read in their one shape': 9,
   'locator kinds': 5,
   'a record judges an item only on a verdict line': 12,
+  'a short id is read in a verdict table only': 10,
   'owed, re-judged and unknown are decided on subject time': 9,
   'npm smoke cells are re-judged by the next smoke': 3,
-  'nothing read is dropped': 6,
+  'nothing read is dropped': 8,
   'as-of replays the past': 3,
   'the render names every section': 8,
   'a listing stays on the repository path': 2,
@@ -133,7 +142,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 10;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference.
@@ -209,6 +218,9 @@ const JUDGED_WORD = /\b(pass|passes|passed|partial|fail|fails|failed)\b/i;
 /** A line that also speaks of not running: never read as a judgment. */
 const NOT_RUN_WORD = /\bnot[- ]run\b/i;
 
+/** The same verdicts, opening a table's `verdict` cell. */
+const JUDGED_CELL = /^(pass|passes|passed|partial|fail|fails|failed)\b/i;
+
 /** §5's machine lines, and the RUNNER carry-forward: they cite verdicts, they do not make them. */
 const PROTOCOL_LINE = /^\s*(?:[-*>]\s*)?(?:QA-source|Carried-forward|Extracted|Parked-on|Superseded-by):/i;
 
@@ -270,20 +282,40 @@ export function locatorKind(locator) {
   return 'unrecognized';
 }
 
+/** The cells of one markdown table row, marks stripped; null when the line is not a row. */
+function tableCells(raw) {
+  const line = raw.trim();
+  if (!line.startsWith('|')) return null;
+  return line.replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.replace(/[`*]/g, '').trim());
+}
+
+/** Short name → the one checklist item that has it, or null when two areas share it. */
+function shortIdIndex(itemIds) {
+  const index = new Map();
+  for (const id of itemIds) {
+    const short = id.slice(id.indexOf('.') + 1);
+    index.set(short, index.has(short) ? null : id);
+  }
+  return index;
+}
+
 /**
  * Which checklist items one record judged, and with which verdict words —
  * facts 2 and 3 of the header (fact 1 comes from the cards, not the record).
  *
  * `areas` is the checklist's area vocabulary: an id-shaped token whose area is
  * not a checklist area (a hostname, a dotted config key) is not an item.
+ * `itemIds` is every item the checklist has; a short name in a verdict table is
+ * looked up there, so without it only full ids are read.
  *
  * Pure.
  *
  * @param {{title: string, body?: string|null}} record
  * @param {Set<string>} areas
+ * @param {Iterable<string>} [itemIds]
  * @returns {{judged: Map<string, Set<string>>, mentioned: Set<string>}}
  */
-export function readRecordItems(record, areas) {
+export function readRecordItems(record, areas, itemIds = []) {
   const judged = new Map();
   const mentioned = new Set();
   const mark = (id, word) => {
@@ -302,12 +334,29 @@ export function readRecordItems(record, areas) {
     }
   }
 
+  const byShortId = shortIdIndex(itemIds);
+  let inTable = false;
+  let verdictColumn = -1; // of the table being read; -1 when it judges no short name
   for (const raw of String(record.body ?? '').split(/\r?\n/)) {
+    const cells = tableCells(raw);
+    if (cells && !inTable) {
+      const header = cells.map((c) => c.toLowerCase());
+      verdictColumn = header[0] === 'item' ? header.indexOf('verdict') : -1;
+    }
+    inTable = cells !== null;
     if (PROTOCOL_LINE.test(raw)) continue;
     const line = raw.replace(/[`*]/g, '');
     const ids = (line.match(ITEM_ID_IN_TEXT) ?? []).filter((id) => areas.has(id.split('.')[0]));
-    if (ids.length === 0) continue;
     for (const id of ids) mentioned.add(id);
+    const shortNamed = cells && verdictColumn > 0 ? byShortId.get(cells[0]) : null;
+    if (shortNamed) {
+      mentioned.add(shortNamed);
+      const cell = cells[verdictColumn] ?? '';
+      const verdict = JUDGED_CELL.exec(cell);
+      if (verdict && !NOT_RUN_WORD.test(cell)) mark(shortNamed, normaliseVerdict(verdict[1]));
+      continue;
+    }
+    if (ids.length === 0) continue;
     if (NOT_RUN_WORD.test(line)) continue;
     const word = JUDGED_WORD.exec(line);
     if (!word) continue;
@@ -365,7 +414,7 @@ export function computeRetestOwed({ cards, records, subjectTimes, areas, itemSta
     .filter((r) => before(r.created_at))
     .map((r) => {
       const parsed = parseRunTitle(r.title);
-      const items = readRecordItems(r, areas);
+      const items = readRecordItems(r, areas, itemStatus.keys());
       const sha = parsed.ok ? parsed.sha : null;
       return {
         number: r.number,
@@ -401,6 +450,14 @@ export function computeRetestOwed({ cards, records, subjectTimes, areas, itemSta
           card: card.number,
           line: entry.line,
           reason: `locator ${JSON.stringify(entry.locator)} is neither a checklist item id (area.item) nor smoke:npm-VERSION`,
+        });
+        continue;
+      }
+      if (entry.kind === 'item' && !areas.has(entry.locator.split('.')[0])) {
+        notRead.push({
+          card: card.number,
+          line: entry.line,
+          reason: `locator ${JSON.stringify(entry.locator)} names no checklist area, so no qa-run record can judge it`,
         });
         continue;
       }
@@ -589,7 +646,8 @@ export function renderMarkdown(model) {
   L.push('');
   L.push('It is the record a fix card\'s `QA-source:` line names; or its title selector is the item id');
   L.push('with a PASS, PARTIAL or FAIL count; or one of its body lines names the item first and carries');
-  L.push('a pass / partial / fail verdict with no not-run on the same line. A re-judgment written in any');
+  L.push('a pass / partial / fail verdict with no not-run on the same line. A table headed `item` with a');
+  L.push('`verdict` column may leave the area out of the id. A re-judgment written in any');
   L.push('other shape leaves the row owed — the safe side — and "unconfirmed" points at it.');
   return L.join('\n');
 }
@@ -810,6 +868,42 @@ function selfTest() {
   const single = readRecordItems({ title: 'QA run · cli.flag-command-error-ux (1/1) · bbbbbbbb · 2026-10-19 · 1 PASS', body: 'prose only' }, AREAS);
   check(single.judged.get('cli.flag-command-error-ux')?.has('pass'), 'a record whose selector IS the item judged it, from the title');
 
+  // --- a short id is read in a verdict table only ---------------------------
+  battery('a short id is read in a verdict table only');
+  const KNOWN = ['i18n.surface-matrix', 'i18n.twin-name', 'cli.twin-name', 'cli.flag-errors', 'records-forms.list-views', 'records-forms.undo', 'records-forms.guard', 'records-forms.history', 'records-forms.prose-only', 'records-forms.partly-run', 'approvals.keyboard'];
+  const shortBody = [
+    '| item | P | revision | verdict | last record | not-pass clauses |',
+    '|---|---|---|---|---|---|',
+    '| `list-views` | P0 | 24 | **PASS** | #1 FAIL | none |',
+    '| undo | P1 | 9 | BLOCKED | #1 PASS | a3 |',
+    '| history | P1 | 9 | NOT-RUN (PASS carried) | #1 PASS | a3 |',
+    '| partly-run | P1 | 9 | PASS (two clauses not-run) | #1 PASS | none |',
+    '| twin-name | P1 | 3 | PASS | #1 PASS | none |',
+    '| no-such-item | P1 | 3 | PASS | #1 PASS | none |',
+    '| keyboard | P1 | 3 | FAIL (4/5) | #1 PASS | a \\| b, see cli.flag-errors |',
+    '',
+    '| item | last record | not-pass clauses |',
+    '|---|---|---|',
+    '| guard | #1 PASS | none |',
+    '',
+    '| clause | verdict |',
+    '|---|---|',
+    '| surface-matrix | PASS |',
+    '',
+    'prose-only: PASS',
+  ].join('\n');
+  const short = readRecordItems({ title: 'QA run · release-x (1/6) · aaaaaaaa · 2026-12-27 · 1 PASS', body: shortBody }, AREAS, KNOWN);
+  check([...(short.judged.get('records-forms.list-views') ?? [])].join() === 'pass', 'a short id in the item column is judged by the verdict column, not by `last record`');
+  check([...(short.judged.get('approvals.keyboard') ?? [])].join() === 'fail', 'a FAIL row judges its short id, and an escaped pipe splits no cell');
+  check(!short.judged.has('cli.flag-errors') && short.mentioned.has('cli.flag-errors'), 'a full id in a later cell of a short-id row is a mention, never a judgment');
+  check(!short.judged.has('records-forms.undo') && short.mentioned.has('records-forms.undo'), 'a BLOCKED row is a mention, whatever its last record said');
+  check(!short.judged.has('records-forms.history'), 'a NOT-RUN verdict cell is no judgment, whatever it carries');
+  check(!short.judged.has('records-forms.partly-run') && short.mentioned.has('records-forms.partly-run'), 'a PASS verdict cell that names clauses not-run is a mention, not a pass');
+  check(!short.judged.has('i18n.twin-name') && !short.judged.has('cli.twin-name') && !short.mentioned.has('cli.twin-name'), 'a short id two areas share names neither item');
+  check(![...short.mentioned].some((id) => id.includes('no-such-item')), 'a short id the checklist does not have names nothing');
+  check(!short.judged.has('records-forms.guard'), 'a table with no verdict column judges no short id');
+  check(!short.judged.has('i18n.surface-matrix') && !short.judged.has('records-forms.prose-only'), 'a short id outside an item column, or in prose, is not read');
+
   // --- owed, re-judged and unknown are decided on subject time --------------
   battery('owed, re-judged and unknown are decided on subject time');
   const rec = (number, sha, created, extra = '') => ({ number, title: `QA run · release-x (1/1) · ${sha} · ${created.slice(0, 10)} · 1 PASS`, body: extra, created_at: created });
@@ -868,6 +962,7 @@ function selfTest() {
       card(303, '2026-10-27T15:00:00Z', 'QA-source: other/repo#5 · i18n.surface-matrix · n1'),
       card(304, '2026-10-27T15:00:00Z', 'QA-source: #10 · i18n.surface-matrix · n1', 'not_planned'),
       card(305, '2026-10-27T15:00:00Z', 'QA-source: #10 · i18n.gone-item · n1'),
+      card(307, '2026-10-27T15:00:00Z', 'QA-source: #10 · scenarios.run-scenarios · c07'),
       { number: 306, state: 'open', state_reason: null, closed_at: null, body: 'QA-source: #10 · i18n.surface-matrix · n1' },
     ],
     records: RECORDS,
@@ -882,6 +977,8 @@ function selfTest() {
   check(odd.notLanded.some((n) => n.card === 304 && n.stateReason === 'not_planned'), 'a card closed as not planned is listed as no landing');
   check(row(odd.owed, 'i18n.gone-item')?.itemStatus === 'absent', 'an item the checklist no longer has is still listed, marked absent');
   check(![...odd.owed, ...odd.rejudged, ...odd.unknown].some((r) => r.fixCards.some((c) => c.number === 306)), 'an open card has landed nothing');
+  check(!odd.owed.some((r) => r.item === 'scenarios.run-scenarios'), 'a locator in no checklist area owes no retest no record could ever clear');
+  check(odd.notRead.some((n) => n.card === 307 && /no checklist area/.test(n.reason)), 'a locator in no checklist area is listed with its reason');
 
   // --- as-of replays the past ---------------------------------------------------
   battery('as-of replays the past');

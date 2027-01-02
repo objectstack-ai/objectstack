@@ -34,7 +34,7 @@ export const SETUP_GO_LIVE_DOC: Doc = {
 
 Each step is used by the one after it.
 
-1. **Company and region.** Fill in **Setup → Users & Organization → Company
+1. **Company and region.** Fill in **Setup → Company Settings → Company
    Information**, then **Setup → Company Settings → Language & Region**. The
    default timezone there decides what "today" means in formulas, how reports
    group dates, and how dates and times are shown, so set it before people
@@ -127,7 +127,7 @@ That is the baseline working, not a fault.
 
 每一步都会被后面的步骤用到。
 
-1. **公司与区域。** 填写**系统设置 → 用户与组织 → 公司信息**，然后填写**系统设置 → 公司设置 → 语言与区域**。
+1. **公司与区域。** 填写**系统设置 → 公司设置 → 公司信息**，然后填写**系统设置 → 公司设置 → 语言与区域**。
    那里的默认时区决定公式中「今天」的含义、报表如何按日期分组，以及日期和时间如何显示，所以请在大家录入数据之前设置好。
 2. **业务单元。** 在**系统设置 → 用户与组织 → 业务单元**中建立树状结构。
    共享规则可以把记录共享给某个单元，或某个单元及其下级单元：其成员获得这些访问权限，离开该单元时即失去。

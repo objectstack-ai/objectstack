@@ -331,7 +331,8 @@ export class ApprovalNotifier {
    *    (`outcomeNotice`, #45520; {@link flowTellsOutcome}): the flow's own
    *    `notify` step tells them, and the platform does not check that it did.
    *    The DECIDED step's setting counts, because its edge is the one that
-   *    leads there;
+   *    leads there. The rejection at the revision limit has its own notice,
+   *    sent by `ApprovalService.sendBack`, which asks the same;
    *  - anyone, for the SLA sweep's auto-decision (`ApprovalService.decideAndResume`).
    *
    * Best-effort like every `notify()`: the decision is durable before this runs,

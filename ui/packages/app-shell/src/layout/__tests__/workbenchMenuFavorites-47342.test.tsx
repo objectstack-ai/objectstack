@@ -372,3 +372,18 @@ function OpenDrawer() {
   React.useEffect(() => { if (isMobile) setOpenMobile(true); }, [isMobile, setOpenMobile]);
   return null;
 }
+
+describe('a starred entry that names a value which does not exist (objectstack#47788)', () => {
+  const today = (filters: object) => object('nav_today', 'crm_lead', 'Due today', { filters });
+
+  it('is in neither list and stays stored; once the entry is corrected it is back', async () => {
+    seed([pin('com.acme.crm', 'nav_orders'), pin('com.acme.crm', 'nav_today')]);
+    const broken = await open('workbench', [workbench, crm([...CRM_MENU, today({ due_date: '{today}' })])]);
+    expect(labels()).toEqual(['客户订单']);
+    expect((await fullList()).groups).toEqual([['客户管理', [expect.stringContaining('客户订单')]]]);
+    expect(stored().map((f) => f.navId)).toEqual(['nav_orders', 'nav_today']);
+    broken.unmount();
+    await open('workbench', [workbench, crm([...CRM_MENU, today({ status: 'open' })])]);
+    expect(labels()).toEqual(['客户订单', 'Due today']);
+  });
+});

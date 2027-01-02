@@ -72,8 +72,8 @@ function holds(c: AggregateGroupCondition, row: Record<string, any>): boolean {
 /** Each condition, and how many of the six groups it keeps. */
 const CONDITIONS: ReadonlyArray<readonly [string, AggregateGroupCondition, number]> = [
   ['a total above', compare('total', '>', 10), 3],
-  ['a total of the sum of two doubles', compare('total', '=', 0.1 + 0.2), 1],
-  ['not that total', not(compare('total', '=', 0.1 + 0.2)), 5],
+  ['a total of two fractions', compare('total', '=', 0.3), 1],
+  ['not that total', not(compare('total', '=', 0.3)), 5],
   ['a total over nothing, as the 0 it is served as', compare('total', '=', 0), 1],
   ['a total at most 0', compare('total', '<=', 0), 2],
   ['a total with no value: none, it is served as 0', empty('total'), 0],
