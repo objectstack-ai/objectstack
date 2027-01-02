@@ -10,7 +10,7 @@
  * Since objectstack W2 (objectstack#22935, merge `4806b18aea`, carried by
  * `@objectstack/*` `18.0.0-next.0`), `@objectstack/cloud-connection`'s
  * install-local door refuses, below the platform-operator rung under the
- * `group` / `isolated` tenancy postures, an install or upgrade of a package that
+ * `isolated` tenancy posture, an install or upgrade of a package that
  * declares a security catalog item, and the uninstall of such a package
  * (ADR-0131 D3: "tenant admins cannot create or edit catalog items; the
  * operator defines the catalog for every tenant"). The answer is
@@ -85,7 +85,7 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtim
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
 import { MarketplacePage } from '../MarketplacePage';
 
-type Posture = 'group' | 'isolated';
+type Posture = 'isolated';
 type Verb = 'Installing' | 'Uninstalling';
 
 const PKG = 'com.example.crm';
@@ -249,7 +249,7 @@ afterEach(() => {
   resetRuntimeConfigForTesting();
 });
 
-describe.each<Posture>(['group', 'isolated'])(
+describe.each<Posture>(['isolated'])(
   'a walled catalog-package refusal reaches the operator with its reason, under `%s` (objectui#7611)',
   (posture) => {
     it('install: the package page\'s Install shows the door\'s `Installing` refusal', async () => {

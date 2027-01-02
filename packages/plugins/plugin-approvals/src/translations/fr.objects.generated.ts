@@ -244,6 +244,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Rappeler",
         description: "Rappeler cette demande ? Les approbateurs ne peuvent plus agir dessus et l’enregistrement est déverrouillé. L’enregistrement peut reprendre les valeurs qu’il avait avant la demande.",
         successMessage: "« {{ result.request.record_title }} » rappelée",
+        outcomeMessages: {
+          continuation_failed: "« {{ result.request.record_title }} » rappelée, mais les étapes suivantes n'ont pas toutes été exécutées. Vérifiez l'enregistrement et prévenez votre administrateur s'il affiche encore l'ancien statut."
+        },
         params: {
           comment: {
             label: "Commentaire"

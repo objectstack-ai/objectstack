@@ -8,7 +8,7 @@
  * context and no organization: a datasource is deployment-level. `sys_secret`
  * declares no organization column (`systemFields: { tenant: false }`, the
  * steps 5+6 flip; epic ruling record 6270035914 on #15194, item 2), so under
- * `group` / `isolated` that organization-less system insert lands on the
+ * `isolated` that organization-less system insert lands on the
  * engine's own rule: with no tenant field, `Engine.resolveSystemInsertOrganization`
  * has nothing to stamp or refuse. If the table took an organization column
  * back, the admin door's credential bind would be a 500
@@ -48,7 +48,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'isolated' | 'group'): Promise<ObjectQL> {
+async function boot(posture: 'isolated'): Promise<ObjectQL> {
   const ql = new ObjectQL();
   engines.push(ql);
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -62,7 +62,7 @@ async function boot(posture: 'isolated' | 'group'): Promise<ObjectQL> {
 }
 
 describe('[C8 stage 8b] a datasource credential bind under a wall, on a real engine', () => {
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s: the organization-less sys_secret row lands, and the credential resolves back',
     async (posture) => {
       const ql = await boot(posture);

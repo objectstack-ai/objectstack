@@ -1538,6 +1538,17 @@ export interface ApprovalRecallResult {
    */
   resumeFailure?: ResumeFailureReport;
   /**
+   * [#48354] `continuation_failed` where the request is recalled and what the
+   * flow does after a recall did not all run: on every {@link resumeError}
+   * except a tolerated duplicate, whose other caller is moving the run on. The
+   * Recall action picks the sentence and tone it shows the person by it
+   * (`outcomeMessages`), so the answer does not read as a plain success.
+   *
+   * Absent otherwise, and from a producer that predates it: as with
+   * {@link resumeFailure}, absence says that nothing was told.
+   */
+  outcome?: 'continuation_failed';
+  /**
    * What the recall did to the record (ADR-0019 amendment R5): additive,
    * absent where it restores nothing ({@link ApprovalRestoreOutcome}).
    */

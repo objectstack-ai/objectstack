@@ -60,7 +60,7 @@ const SEGMENT = '/ensure-organization-customization';
 const EXPORTED = { id: ID, name: 'Organization customization', version: '0.1.0', type: 'module', scope: 'project', namespace: NS };
 
 interface Options {
-    posture?: 'single' | 'isolated' | 'group';
+    posture?: 'single' | 'isolated';
     noProtocol?: boolean;
 }
 

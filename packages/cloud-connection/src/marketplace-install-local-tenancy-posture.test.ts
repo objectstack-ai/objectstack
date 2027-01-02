@@ -222,11 +222,6 @@ describe('#5262 — install-time seeding respects the organization wall in force
         ).toBe(true);
     });
 
-    it('`group` is a walled posture too', async () => {
-        await installUnder({ posture: 'group' }, 'group');
-        expect(loadCalls).toHaveLength(0);
-    });
-
     it('falls back to the requested posture with no tenancy service wired', async () => {
         await installUnder({ posture: 'isolated' });
         expect(loadCalls).toHaveLength(0);
@@ -302,12 +297,6 @@ describe('#5262 — rehydrate heal leaves walled deployments to the per-org repl
                 String(c[0]).includes('left to per-org replay'),
             ),
         ).toBe(true);
-    });
-
-    it('`group` is a walled posture too', async () => {
-        await rehydrateUnder({ posture: 'group' }, 'group');
-        expect(loadCalls).toHaveLength(0);
-        expect(restoreMark()).toBeUndefined();
     });
 
     it('falls back to the requested posture with no tenancy service wired', async () => {

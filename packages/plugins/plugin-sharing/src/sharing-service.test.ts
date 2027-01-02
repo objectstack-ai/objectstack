@@ -1655,7 +1655,7 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
   /**
    * [ADR-0105 D1] The deployment posture, stated the way the `tenancy` service
    * states it. `single` = no organization wall (the pure single-tenant end of
-   * the spectrum the ADR-0057 D1 proofs boot); `group` / `isolated` = a wall is
+   * the spectrum the ADR-0057 D1 proofs boot); `isolated` = a wall is
    * in force. Every fixture below says which deployment it is talking about,
    * because after #5859 the answer to "no active organization" depends on it.
    */
@@ -1708,11 +1708,11 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
       engine,
       securityService: () => MANAGER_PROBE,
       hierarchyResolver: orgScopedResolver(seen),
-      tenancy: posture('group'),
+      tenancy: posture('isolated'),
     });
     const bob = await bootRequestContext({
       userId: 'bob',
-      // A `group`-posture member of BOTH orgs, active in org_a — the #5852
+      // A member of BOTH orgs, active in org_a — the #5852
       // posture. Membership is read reach; it is NOT hierarchy-scope reach.
       activeOrganizationId: 'org_a',
       memberships: [{ organization_id: 'org_a' }, { organization_id: 'org_b' }],
@@ -1732,7 +1732,7 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
     const svc = new SharingService({
       engine,
       hierarchyResolver: orgScopedResolver(seen),
-      tenancy: posture('group'),
+      tenancy: posture('isolated'),
       // NO securityService: no `modifyAllRecords` bypass, and no owner-only RLS
       // anywhere — the sharing service is the ONLY gate in this fixture, which
       // is the deployment shape #5852 named as unprotected (the probe app was
@@ -1785,7 +1785,7 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
     expect(seen[0].organizationId).toBeNull();
   });
 
-  it.each(['group', 'isolated'])(
+  it.each(['isolated'])(
     '%s posture: no active organization → the resolver is NOT consulted, loudly',
     async (p) => {
       const seen: any[] = [];
@@ -2355,7 +2355,7 @@ describe('[#14484] grant stamps organization_id on both halves of the upsert', (
   // ── The with-session-organization variant (2026-09-02 contract review, BLOCKING 1) ──
   //
   // The record lives in ORG_RECORD; the caller acts from ORG_CALLER — a
-  // `single` install holding several organizations, or a `group` member
+  // `single` install holding several organizations, or a member
   // active in a sibling — and the read that would say ORG_RECORD failed.
   // Before the fix a failed read and "no organization" were the same `null`,
   // so the direct path fell through to the session's organization and the

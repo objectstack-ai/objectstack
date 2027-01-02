@@ -28,7 +28,7 @@ const realNow = Date.now;
 const skip = (ms: number) => void vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ms);
 afterEach(() => vi.restoreAllMocks());
 
-function setUp(over: { commit?: () => Promise<void>; insert?: () => Promise<unknown>; find?: () => Promise<unknown>; text?: () => Promise<unknown>; mail?: () => Promise<unknown>; owned?: boolean } = {}) {
+function setUp(over: { commit?: () => Promise<void>; insert?: () => Promise<unknown>; find?: () => Promise<unknown>; text?: () => Promise<unknown>; mail?: () => Promise<unknown>; owned?: boolean; limit?: number } = {}) {
   const steps: string[] = [];
   const step = (name: string, run?: () => Promise<unknown>) => async () => {
     steps.push(name);
@@ -42,7 +42,7 @@ function setUp(over: { commit?: () => Promise<void>; insert?: () => Promise<unkn
     rollbackTransaction: step('rollback'),
   };
   const run = (source: string, kind: ScriptOrigin['kind'] = 'action') =>
-    new QuickJSScriptRunner({ wallCeilingMs: LIMIT }).runScript(
+    new QuickJSScriptRunner({ wallCeilingMs: over.limit ?? LIMIT }).runScript(
       { language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction', 'email.send', 'activity.append'] as never, timeoutMs: 100 },
       { input: undefined, api, text: step('text', over.text), email: { send: step('mail', over.mail) }, activity: { append: step('entry') } } as never,
       { origin: { kind, name: 'post', object: 'stock' } as ScriptOrigin },
@@ -161,8 +161,8 @@ describe('a run that is over its limit before its commit goes out', () => {
     ['a mail that was sent', { find: slow }, `await ctx.email.send({}); ${READ} ${READ}`, 'ACTION_OUTCOME_UNKNOWN'],
     ['a mail that was sent, not answered', { mail: forever }, `await ctx.email.send({});`, 'ACTION_OUTCOME_UNKNOWN'],
     ['a timeline entry that was sent', { find: slow }, `await ctx.activity.append({}); ${READ} ${READ}`, 'ACTION_OUTCOME_UNKNOWN'],
-    ['the CPU budget, after a stored write', {}, `${WRITE} for (;;) {}`, 'ACTION_OUTCOME_UNKNOWN'],
-    ['the CPU budget, with its transaction still open', {}, `await ctx.api.transaction(async () => { ${WRITE} for (;;) {} });`, 'ACTION_TIMED_OUT'],
+    ['the CPU budget, after a stored write', { limit: 30_000 }, `${WRITE} for (;;) {}`, 'ACTION_OUTCOME_UNKNOWN'],
+    ['the CPU budget, with its transaction still open', { limit: 30_000 }, `await ctx.api.transaction(async () => { ${WRITE} for (;;) {} });`, 'ACTION_TIMED_OUT'],
   ] as const)('%s', async (_, over, source, code) => {
     const error = await setUp(over).refusal(`${source} return 1;`);
     expect({ code: error.code, status: error.status }).toEqual({ code, status: 500 });

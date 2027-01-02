@@ -20,7 +20,7 @@
  *
  * - plugin-security's read enforcement on the record object, played by ONE
  *   engine middleware: the ADR-0093 tenant wall (`isolated`: the caller's
- *   active organization; `group`: any organization the caller is a member of;
+ *   active organization;
  *   no organization under a wall: nothing) and an owner-only rule for a
  *   `confidential` row standing in for record sharing. The real pair is
  *   plugin-security's to pin; what is pinned HERE is that the gate asks the
@@ -87,7 +87,7 @@ const DAVE = { id: 'u_dave', email: 'dave@a.test' };
 /** The position whose holders the comment stand-in lets read comments — assigned through `sys_user_position`. */
 const COMMENT_READER_POSITION = 'comment_reader';
 
-type Posture = 'single' | 'isolated' | 'group';
+type Posture = 'single' | 'isolated';
 const tenancy: { posture: Posture } = { posture: 'isolated' };
 
 const READ_OPS = new Set(['find', 'findOne', 'count']);
@@ -101,10 +101,6 @@ function enforcement(context: any): Record<string, unknown> {
   const clauses: Array<Record<string, unknown>> = [];
   const deny = '__no_organization__';
   if (tenancy.posture === 'isolated') clauses.push({ organization_id: context.tenantId ?? deny });
-  if (tenancy.posture === 'group') {
-    const reach: string[] = context.accessible_org_ids ?? [];
-    clauses.push({ organization_id: { $in: reach.length > 0 ? reach : [deny] } });
-  }
   clauses.push({ $or: [{ confidential: false }, { owner_id: context.userId ?? deny }] });
   return { $and: clauses };
 }
@@ -420,13 +416,6 @@ describe('@mention notifications reach only mentioned users who can read the com
       // [#32445] `org:members` expands to every member of the organization;
       // the prefix list refuses it before any read is asked.
       expect(audiences(await comment(openTask, ['org:members', 'user:org:members', 'org:anything']))).toEqual([]);
-    });
-  });
-
-  describe('group', () => {
-    it('withholds from a non-member of the record\'s organization and notifies a member', async () => {
-      tenancy.posture = 'group';
-      expect(audiences(await comment(openTask, [BOB.id, BOB.email, CAROL.id]))).toEqual([[CAROL.id]]);
     });
   });
 

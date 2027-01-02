@@ -579,12 +579,6 @@ describe('[ADR-0105 D4] posture selects the org-admin variant', () => {
     expect(stub.tables.sys_user_permission_set[0].permission_set).toBe('organization_admin');
   });
 
-  it('grants the full set under `group` (the union wall bounds them too)', async () => {
-    const stub = seedBoth();
-    await reconcileOrgAdminGrant(stub, 'u1', 'o1', { posture: 'group' });
-    expect(stub.tables.sys_user_permission_set[0].permission_set).toBe('organization_admin');
-  });
-
   it('defaults to the de-VAMA\'d variant when no posture is supplied (fail safe)', async () => {
     const stub = seedBoth();
     await reconcileOrgAdminGrant(stub, 'u1', 'o1');
@@ -662,15 +656,6 @@ describe('[#12699] suppressUnboundedOrgAdminGrant', () => {
     });
     expect(res.action).toBe('granted');
     expect(stub.tables.sys_user_permission_set).toHaveLength(1);
-    expect(stub.tables.sys_user_permission_set[0].permission_set).toBe('organization_admin_no_bypass');
-  });
-
-  it('suppression ON: `group` grants the de-VAMA\'d variant too', async () => {
-    const stub = seedBoth();
-    await reconcileOrgAdminGrant(stub, 'u1', 'o1', {
-      posture: 'group',
-      suppressUnboundedOrgAdminGrant: true,
-    });
     expect(stub.tables.sys_user_permission_set[0].permission_set).toBe('organization_admin_no_bypass');
   });
 

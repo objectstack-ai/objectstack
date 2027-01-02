@@ -244,6 +244,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "撤回",
         description: "要撤回此請求嗎？核准人將無法再處理它，記錄也會隨即解鎖。記錄的值可能會恢復到提出請求之前。",
         successMessage: "已撤回「{{ result.request.record_title }}」",
+        outcomeMessages: {
+          continuation_failed: "已撤回「{{ result.request.record_title }}」，但後續步驟沒有全部執行。請查看這筆記錄，如果狀態還是原來的，請告訴管理員。"
+        },
         params: {
           comment: {
             label: "意見"

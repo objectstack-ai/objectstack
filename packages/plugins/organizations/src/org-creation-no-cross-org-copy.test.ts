@@ -7,8 +7,8 @@
  *
  * What this replaces. `clone-org-seed-data-posture-gate.test.ts` (cloud#1006)
  * pinned the behaviour of `cloneOrgSeedData` — a "Fallback B" that copied the
- * FIRST organization's business rows into every subsequent one, gated OFF under
- * the `group` posture and ON under `isolated`. That whole mechanism is retired
+ * FIRST organization's business rows into every subsequent one, gated by
+ * the tenancy posture. That whole mechanism is retired
  * here, so its suite goes with it rather than being re-spelled: its subject no
  * longer exists. The maintainer's ruling (2026-08-16) denies the requirement,
  * not merely the default:

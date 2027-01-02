@@ -118,7 +118,7 @@ function makeMemoryDriver() {
  * organization fact: `null` registers no organization object (the lean
  * embedding); an array registers it and holds those organizations.
  */
-async function boot(posture: 'single' | 'group' | 'isolated', organizations: string[] | null) {
+async function boot(posture: 'single' | 'isolated', organizations: string[] | null) {
   const engine = new ObjectQL();
   engine.registry.logLevel = 'silent';
   const memory = makeMemoryDriver();
@@ -209,7 +209,7 @@ describe("posture 'single' where no organization can be derived", () => {
 });
 
 describe('a walled posture', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`'${posture}': a reader that names no organization reads no tenant row`, async () => {
       const b = await boot(posture, [ORG]);
       await b.seed({ key: 'brand', value: 'Acme', organization_id: ORG });

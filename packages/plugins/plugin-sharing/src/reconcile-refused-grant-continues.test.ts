@@ -160,7 +160,7 @@ const open: SqlDriver[] = [];
  * more serious half, it is very nearly the ONLY half. A second refusal is
  * therefore the order-independent witness that the loop survived the first.
  */
-async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
+async function boot(posture: 'single' | 'isolated' = 'isolated') {
   const driver = new SqlDriver({
     client: 'better-sqlite3',
     connection: { filename: ':memory:' },

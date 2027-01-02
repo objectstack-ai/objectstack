@@ -38,9 +38,9 @@
  *   (ADR-0104 attestation style), and a reinstall/upgrade reads it back. This is
  *   what keeps the ceremony one-time — and what keeps it OUT of the boot path
  *   (#4884: never a startup warning).
- * - **It is posture-scoped.** Under `single` / `group` the same manifest
- *   installs silently: there `'global'` means the installation, which under
- *   `group` IS the customer company. No finding is a decision point.
+ * - **It is posture-scoped.** Under `single` the same manifest
+ *   installs silently: there `'global'` means the installation, which IS the
+ *   one customer. No finding is a decision point.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -108,7 +108,7 @@ const APP_WITH_GLOBAL_UNIQUES = {
         {
             name: 'material',
             fields: {
-                // S14: "unique across the whole company" — right under `group`,
+                // S14: "unique across the whole company" — right under `single`,
                 // crosses customers under `isolated`. THE decision point.
                 code: { type: 'text', unique: 'global' },
                 // per-organization — correct under every posture, never asked.
@@ -324,8 +324,8 @@ describe('ADR-0120 D5e — the gate is posture-scoped', () => {
     for (const p of ['single'] as const) {
         it(`installs the SAME manifest with no ceremony under '${p}'`, async () => {
             // Posture portability: one app package, every posture. Under
-            // `single` there is one customer; under `group` the installation IS
-            // the customer company — which is what `'global'` means there.
+            // `single` the installation IS the one customer — which is what
+            // `'global'` means there.
             process.env.OS_TENANCY_POSTURE = p;
             const { install } = await mountInstall(dir);
 
@@ -360,7 +360,7 @@ describe('ADR-0120 D5e — the gate is posture-scoped', () => {
         // A posture flip must not silently erase the record: the confirmation
         // remains a true fact about the posture it was given under, and the
         // deployment may flip back.
-        process.env.OS_TENANCY_POSTURE = 'group';
+        process.env.OS_TENANCY_POSTURE = 'single';
         const second = await mountInstall(dir);
         await second.install(makeC({ manifest: APP_WITH_GLOBAL_UNIQUES }));
 

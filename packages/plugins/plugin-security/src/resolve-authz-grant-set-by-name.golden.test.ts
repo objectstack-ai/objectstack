@@ -20,7 +20,7 @@
  * organization administrator (the owner membership, reconciled), a member (a
  * set granted through the data door, plus a grant of a DEACTIVATED set) and an
  * agent (an organization grant of an organization-less agent set inside its
- * window, plus an EXPIRED one). Three postures: `single`, `group` and
+ * window, plus an EXPIRED one). Two postures: `single` and
  * `isolated`.
  *
  * The golden below was recorded on the tree BEFORE the resolver moved to the
@@ -259,9 +259,8 @@ describe('[ADR-0131 D4] the resolver reads a grant’s set by name — every pri
 });
 
 /**
- * Recorded on the tree before the resolver moved to the name; `group` and
- * `isolated` were recorded identical, so they share one literal. `single` and
- * the walled postures differ in the organization administrator’s set alone
+ * Recorded on the tree before the resolver moved to the name.
+ * `single` and `isolated` differ in the organization administrator’s set alone
  * (the walled `organization_admin` against the wall-less
  * `organization_admin_no_bypass`, ADR-0105 D4); platform standing is a grant
  * row under `single` and the declared owner under a wall, and both answer the

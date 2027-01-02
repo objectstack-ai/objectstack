@@ -193,7 +193,7 @@ function setup(opts: { omitTenancyProvider?: boolean } = {}): Harness {
         getMetaItem: vi.fn().mockResolvedValue({}),
         // ADR-0105 Layer 0 under `isolated`, as `tenant-layer.ts` computes it:
         // a HARD EQUALITY against the caller's active organization. It never
-        // reads `accessible_org_ids` — that is the `group` union branch — which
+        // reads `accessible_org_ids`, which
         // is precisely why a key naming an organization its owner left passes
         // it. Modelled, not mocked away.
         findData: vi.fn(async (r: any) => {

@@ -244,6 +244,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "سحب",
         description: "هل تسحب هذا الطلب؟ لن يتمكن الموافِقون من التصرف فيه بعد ذلك، ويُفتح قفل السجل. وقد يعود السجل إلى القيم التي كان يحملها قبل الطلب.",
         successMessage: "تم سحب «{{ result.request.record_title }}»",
+        outcomeMessages: {
+          continuation_failed: "تم سحب «{{ result.request.record_title }}»، لكن الخطوات التالية لم تُنفَّذ كلها. تحقق من السجل، وأبلغ المسؤول إذا كان لا يزال يعرض الحالة القديمة."
+        },
         params: {
           comment: {
             label: "تعليق"

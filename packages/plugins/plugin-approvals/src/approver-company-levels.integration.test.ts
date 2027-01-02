@@ -106,7 +106,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   const leave = (position: string, user: string) => engine.delete('sys_user_position', { where: { user_id: user, position }, multi: true, ...SYS } as any);
   for (const [position, held] of Object.entries(posts)) for (const [user, at] of held) await post(position, user, at);
 
-  const tenancy = { posture: 'group' };
+  const tenancy = { posture: 'isolated' };
   const errors: any[] = [];
   const warns: any[] = [];
   const emits: any[] = [];
@@ -894,8 +894,8 @@ describe('the steps pending when the second company starts to count', () => {
   });
 });
 
-// Only the `group` posture opens a step on such an entry, and a deployment can no
-// longer ask for it: what is left are requests opened before.
+// No deployment opens a step on such an entry any more: what is left are requests
+// opened before.
 // [#46497] `u_named` and `m_a` are colleagues; the deal's `owner` may not approve it.
 describe('a second look-up of a step that keeps people named by the record from approving', () => {
   const KEEPS_OUT = { excludeUsersInFields: ['owner'] };
@@ -1064,7 +1064,7 @@ describe('a request opened while an entry could name another organization', () =
     }
 
     // The organization named by its own slug is no other one: the record's company decides.
-    rig.tenancy.posture = 'group';
+    rig.tenancy.posture = 'isolated';
     const own = await rig.openBefore('own', 'coB', [NAMED, GROUPS('plant', 'only_a')]);
     expect((await rig.stored(own.id)).slate).toEqual(['position:only_a', 'u_named']);
     expect(await rig.svc.getRequest(own.id, as('m_a', ['only_a']))).toBeNull();

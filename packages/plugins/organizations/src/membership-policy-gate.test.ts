@@ -370,7 +370,7 @@ describe('the refusal', () => {
   });
 
   it('offers BOTH values — the gate forces a decision, it does not make one', () => {
-    const msg = walledMembershipPolicyFatalMessage('group', undeclared);
+    const msg = walledMembershipPolicyFatalMessage('isolated', undeclared);
     // If this ever reads as "set invite-only", the gate has quietly become a
     // product opinion instead of a declaration requirement.
     expect(msg).toContain('EITHER is a declaration');

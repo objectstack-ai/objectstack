@@ -223,8 +223,7 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
     engine = new ObjectQL();
     // [ADR-0131 D8] An organization wall is what this suite is about: the
     // driver scope is the wall's verdict, and under `single` (the env
-    // default) there is no wall to scope by. Cases that test `group`
-    // re-point the provider.
+    // default) there is no wall to scope by.
     engine.setTenancyPostureProvider(() => 'isolated');
     const stub = makeTenantScopedDriver(observed);
     storeFor = stub.storeFor;
@@ -488,8 +487,7 @@ describe('[#19837] the master-detail parent binding is scoped to the caller\'s o
     engine = new ObjectQL();
     // [ADR-0131 D8] An organization wall is what this suite is about: the
     // driver scope is the wall's verdict, and under `single` (the env
-    // default) there is no wall to scope by. Cases that test `group`
-    // re-point the provider.
+    // default) there is no wall to scope by.
     engine.setTenancyPostureProvider(() => 'isolated');
     const stub = makeTenantScopedDriver(observed);
     storeFor = stub.storeFor;

@@ -78,7 +78,7 @@ describe('reading the listing', () => {
   });
 
   it.each([
-    [403, "Connector credentials are environment-level, and this environment runs the 'group' tenancy posture, where several organizations share it, so this door does not store or list them here."],
+    [403, "Connector credentials are environment-level, and this environment runs the 'isolated' tenancy posture, where several organizations share it, so this door does not store or list them here."],
     [501, 'The automation service does not implement listConnectorCredentialRefs.'],
     [503, 'No crypto provider is registered.'],
   ])('%s is a configuration conclusion carrying the server sentence verbatim', (status, message) => {

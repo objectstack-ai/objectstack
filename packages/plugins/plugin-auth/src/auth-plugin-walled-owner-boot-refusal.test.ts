@@ -5,7 +5,7 @@
  * cloud#1509; maintainer ruling 2026-08-23, verbatim:
  * 「1509 选择 env 指定 owner 邮箱」).
  *
- * A WALLED tenancy posture (`group` / `isolated`) with no
+ * A WALLED tenancy posture (`isolated`) with no
  * `OS_PLATFORM_OWNER_EMAIL` declared must REFUSE STARTUP, naming the
  * variable — never boot into a state that either can mint no platform admin
  * or tempts a silent fallback to first-registrant elevation. The throw is in

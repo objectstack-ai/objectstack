@@ -56,6 +56,16 @@
  *  - CONTROL: a destructive drop of another column is unchanged.
  */
 
+// The source under test loads these on demand; loaded here, no test clock pays for it.
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/system';
+import '@objectstack/driver-sql';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -144,7 +154,7 @@ class HostOrganizations {
   version = '1.0.0';
   dependencies = ['com.objectstack.engine.objectql'];
   providesServices = ['org-scoping'];
-  supportedPostures = ['group', 'isolated'];
+  supportedPostures = ['isolated'];
   platformGlobalObjects = ${JSON.stringify(DECLARED)};
   async init(ctx) { ctx.registerService('org-scoping', this); }
 }

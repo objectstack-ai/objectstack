@@ -5886,6 +5886,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     let resumeFailure: ResumeFailureReport | undefined;
+    // A concurrent call is moving the run on, so nothing is left undone.
+    let movedByAnother = false;
     if (runId && (inReviseWindow || noBranch)) {
       // No `reject` branch to go down: the revise-window node has none
       // (ADR-0044), or the step has none. The run is cancelled instead, with
@@ -5931,6 +5933,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           }
         } catch (err: any) {
           resumeError = err?.message ?? String(err);
+          movedByAnother = ApprovalRuns.resumeCodeOf(err) === 'RESUME_IN_PROGRESS';
           this.logger?.error?.('[approvals] resume after recall failed — the run may be stranded', {
             request: requestId, run: runId, error: resumeError,
           });
@@ -6000,6 +6003,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // `undefined` — the same spelling `decide` uses — so a consumer that
       // reads presence with `'resumeFailure' in result` reads it correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
+      // [#48354] What the Recall action tells the person who pressed it.
+      ...(resumeError && !movedByAnother ? { outcome: 'continuation_failed' as const } : {}),
       ...(await this.servedRestore(restore, raw.object_name, context)),
     };
   }

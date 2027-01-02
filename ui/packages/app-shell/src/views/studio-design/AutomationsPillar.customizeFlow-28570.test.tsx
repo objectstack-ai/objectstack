@@ -495,7 +495,7 @@ describe('Customize a read-only base’s flow into its pair (objectstack#28570)'
   });
 
   it('a walled tenant admin sees Customize disabled, with the reason; nothing is asked or sent', async () => {
-    posture = 'group';
+    posture = 'isolated';
     operator = false;
     mount({ walled: true });
     await openFlow();

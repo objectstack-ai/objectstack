@@ -264,7 +264,7 @@ describe('Packages — Uninstall from a marketplace row (objectui#11645)', () =>
   it('a walled uninstall refusal shows the door\'s sentence, never a bare status, and the row stays (objectui#7611)', async () => {
     const message =
       'Uninstalling "com.example.todo" is refused: the package carries security catalog items. '
-      + "Creating, changing or deleting a position requires the platform operator: this deployment runs the 'group' tenancy posture.";
+      + "Creating, changing or deleting a position requires the platform operator: this deployment runs the 'isolated' tenancy posture.";
     await serve([LOADED], () =>
       reply(403, { success: false, error: { code: 'FORBIDDEN', message, details: { manifestId: 'com.example.todo' } } }, 'Forbidden'),
     );

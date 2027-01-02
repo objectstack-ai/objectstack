@@ -160,6 +160,7 @@ import {
   // and never merged into the set above.
   EXPANDABLE_FIELD_TYPES,
   withObjectUnitCode,
+  dialogParamDefault,
 } from '@object-ui/core';
 import {
   usePredicateScope,
@@ -887,9 +888,10 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // the preflight read waits for it, so it never reads with the last
   // opening's values.
   const [valuesSeeded, setValuesSeeded] = useState(false);
-  // The opening `values` belongs to: the params it was opened with and the
-  // names of those visible now. `null` while the dialog is closed.
-  const opening = useRef<{ params: ActionParamDef[]; visible: Set<string> } | null>(null);
+  // The opening `values` belongs to: the params it was opened with, the names
+  // of those visible now, and of those that opened with no default worked out.
+  // `null` while the dialog is closed.
+  const opening = useRef<{ params: ActionParamDef[]; visible: Set<string>; waiting: Set<string> } | null>(null);
   // The preflight read's last answer, with the URL it answers
   // (objectstack#31808).
   const [answer, setAnswer] = useState<PreflightAnswer | null>(null);
@@ -960,12 +962,23 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   const scope = usePredicateScope();
   const { organizationTimezone } = useLocalization();
   const preflightData = currentAnswer?.ok ? currentAnswer.data : null;
+  // Each param with the value its default gives this opening: a literal as
+  // written, `today()` the organization's day (objectstack#48143). A value
+  // seeded from a carried-over row is not a declaration and is left alone.
+  const openedParams = useMemo(
+    () => (state.open ? state.params.map((p) => {
+      if (p.carryOver || p.defaultValue === undefined) return p;
+      const defaultValue = dialogParamDefault(p.name, p.defaultValue, { type: p.type, timeZone: organizationTimezone, scope });
+      return Object.is(defaultValue, p.defaultValue) ? p : { ...p, defaultValue };
+    }) : state.params),
+    [state.open, state.params, organizationTimezone, scope],
+  );
   const visibleParams = useMemo(() => {
-    if (!preflightCompanion) return filterVisibleParams(state.params, scope, state.title);
+    if (!preflightCompanion) return filterVisibleParams(openedParams, scope, state.title);
     const answerScope = { ...scope, preflight: preflightData };
-    return state.params.filter((p) =>
+    return openedParams.filter((p) =>
       filterVisibleParams([p], holeParams.includes(p.name) ? scope : answerScope, state.title).length > 0);
-  }, [state.params, scope, state.title, preflightCompanion, preflightData, holeParams]);
+  }, [openedParams, scope, state.title, preflightCompanion, preflightData, holeParams]);
 
   /**
    * Params whose FIELD-BACKED declaration could not be resolved against object
@@ -1023,8 +1036,11 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const visible = new Set(visibleParams.map((p) => p.name));
       const hidden = [...opened.visible].filter((name) => !visible.has(name));
       const revealed = visibleParams.filter((p) => !opened.visible.has(p.name));
-      if (hidden.length === 0 && revealed.length === 0) return;
+      // A default that waited for the organization's zone, served since.
+      const settled = visibleParams.filter((p) => opened.waiting.has(p.name) && p.defaultValue !== undefined);
+      if (hidden.length === 0 && revealed.length === 0 && settled.length === 0) return;
       opened.visible = visible;
+      for (const p of settled) opened.waiting.delete(p.name);
       const without = <T,>(prev: Record<string, T>): Record<string, T> => {
         const next = { ...prev };
         for (const name of hidden) delete next[name];
@@ -1035,6 +1051,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
         for (const param of revealed) {
           if (param.defaultValue !== undefined) next[param.name] = param.defaultValue;
         }
+        for (const param of settled) {
+          if (!(param.name in prev)) next[param.name] = param.defaultValue;
+        }
         return next;
       });
       setErrors(without);
@@ -1043,7 +1062,11 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       return;
     }
     opening.current = state.open
-      ? { params: state.params, visible: new Set(visibleParams.map((p) => p.name)) }
+      ? {
+          params: state.params,
+          visible: new Set(visibleParams.map((p) => p.name)),
+          waiting: new Set(openedParams.filter((p) => p.defaultValue === undefined).map((p) => p.name)),
+        }
       : null;
     if (state.open) {
       const defaults: Record<string, any> = {};
@@ -1063,7 +1086,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // The preflight reads from the values of THIS opening only: until the
     // reset above has run, `values` may still hold the last opening's.
     setValuesSeeded(state.open);
-  }, [state.open, state.params, visibleParams]);
+  }, [state.open, state.params, openedParams, visibleParams]);
 
   // A seeded param is the answer's to fill: carried as a `carryOver` value is,
   // so it is submitted verbatim and never format-checked as typed input.

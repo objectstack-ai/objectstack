@@ -244,6 +244,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recall",
         description: "Recall this request? Approvers can no longer act on it and the record is unlocked. The record may go back to the values it had before the request.",
         successMessage: "Recalled \"{{ result.request.record_title }}\"",
+        outcomeMessages: {
+          continuation_failed: "Recalled \"{{ result.request.record_title }}\", but the steps that follow did not all run. Check the record, and tell your administrator if it still shows the old status."
+        },
         params: {
           comment: {
             label: "Comment"

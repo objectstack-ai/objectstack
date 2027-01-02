@@ -66,7 +66,7 @@ describe('useSetupEntryMode reads the posture from the public auth config (objec
     getAuthConfig.mockClear();
   });
 
-  it.each([['group'], ['isolated']])('under %s, a fresh /setup settles on the settings link', async (p) => {
+  it.each([['isolated']])('under %s, a fresh /setup settles on the settings link', async (p) => {
     posture = p;
     const { result } = renderHook(() => useSetupEntryMode());
     expect(result.current).toBe('pending');
@@ -88,7 +88,7 @@ describe('useSetupEntryMode reads the posture from the public auth config (objec
 
   it('a provider with no getAuthConfig decides at once and keeps the wizard, reading nothing', () => {
     configRead = 'none';
-    posture = 'group';
+    posture = 'isolated';
     const { result } = renderHook(() => useSetupEntryMode());
     expect(result.current).toBe('first-run');
     expect(getAuthConfig).not.toHaveBeenCalled();

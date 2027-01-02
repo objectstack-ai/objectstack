@@ -102,7 +102,7 @@ interface BootOptions {
     saveError?: Error;
     catalogError?: Error;
     /** The `tenancy` service's posture; absent ⇒ no `tenancy` service (the `single` shape). */
-    posture?: 'single' | 'isolated' | 'group';
+    posture?: 'single' | 'isolated';
     /** What the ensure door throws, when it refuses. */
     ensureError?: Error;
     /** The protocol has no `ensureCustomizationPackage`. */
@@ -622,7 +622,7 @@ describe('the permission-set clone door — the walled catalog refusal (ADR-0131
     const TENANT_HOLDER = () => ctx({ userId: 'u_tenant', tenantId: 'org_a', positions: [], systemPermissions: ['manage_metadata'], posture: 'TENANT_ADMIN' });
     const OPERATOR = () => ctx({ userId: 'u_operator', positions: [], systemPermissions: ['manage_metadata'], posture: 'PLATFORM_ADMIN' });
 
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         it(`${posture}: a tenant manage_metadata holder is refused 403 PERMISSION_DENIED, and nothing is saved`, async () => {
             const h = boot({ posture });
             const res = await clone(h, TENANT_HOLDER(), PACKAGED.name, { name: 'my_sales_rep', label: 'My Sales Rep' });

@@ -56,6 +56,7 @@ import {
     resolveMaxRequestBodyBytes,
     RequestBodyTooLarge,
 } from './body-limit';
+import { resolveConnectionTimeouts, type ConnectionTimeoutOptions, type ConnectionTimeouts } from './connection-timeouts';
 import { compressResponse } from './response-compression';
 import { installApiNoindex } from './api-noindex';
 import { installRequestId, type RequestIds } from './request-id';
@@ -831,6 +832,12 @@ export class HonoHttpServer implements IHttpServer {
      * {@link setMaxRequestBodyBytes}. Read per request.
      */
     private maxRequestBodyBytes: number = resolveMaxRequestBodyBytes();
+    /**
+     * How long a connection is kept (`./connection-timeouts.ts`): the defaults
+     * or the environment at construction, replaced by
+     * {@link setConnectionTimeouts}. Read when the listener is bound.
+     */
+    private connectionTimeouts: ConnectionTimeouts = resolveConnectionTimeouts();
     /** The reach of the credentialed-answer lane, fed by {@link addApiNamespace}. */
     private readonly credentialedAnswerReach: ApiNamespaceReach;
     /** The id of each request, and how ids are named and made (`./request-id.ts`). */
@@ -909,6 +916,16 @@ export class HonoHttpServer implements IHttpServer {
     /** The request-body limit this server answers under, in bytes. */
     getMaxRequestBodyBytes(): number {
         return this.maxRequestBodyBytes;
+    }
+
+    /**
+     * Set how long an idle connection is kept open and how long a request's
+     * headers may take (`./connection-timeouts.ts`), before {@link listen}. A
+     * value left out keeps its environment variable or default. One that is
+     * not a whole number of milliseconds in range throws.
+     */
+    setConnectionTimeouts(options: ConnectionTimeoutOptions): void {
+        this.connectionTimeouts = resolveConnectionTimeouts(options);
     }
 
     /**
@@ -2229,6 +2246,12 @@ export class HonoHttpServer implements IHttpServer {
                     resolve();
                 });
             this.server = server;
+            // Both are properties of Node's HTTP/1.1 servers, the only kind
+            // bound above. Set before the first connection is accepted.
+            if ('keepAliveTimeout' in server) {
+                server.keepAliveTimeout = this.connectionTimeouts.keepAliveTimeoutMs;
+                server.headersTimeout = this.connectionTimeouts.headersTimeoutMs;
+            }
             // On the instance, so `server.close()` reaches it too: Node's
             // `httpServerPreClose` calls `server.closeIdleConnections()`.
             if ('closeIdleConnections' in server) {
@@ -2301,8 +2324,8 @@ export class HonoHttpServer implements IHttpServer {
      * connection whose request is still running, and Node never runs it again.
      * Left alone, that connection outlives its response as an idle keep-alive
      * socket, and `server.close()` waits until the CLIENT drops it — measured
-     * at 3 s for `fetch` and 4 s for the `node:http(s)` agent, the server's
-     * `Keep-Alive: timeout=5` hint less each client's margin — or until the
+     * at 3 s for `fetch` and 4 s for the `node:http(s)` agent under a 5 s idle
+     * timeout, the server's `Keep-Alive` hint less each client's margin — or until the
      * server's own keep-alive timer fires. So during a drain:
      *
      * - a response whose headers are not yet written goes out with

@@ -78,6 +78,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'detail.restrictedLookupReference': 'Restricted record',
   'grid.recordUnavailable': '{{object}} · record unavailable',
   'lookup.pageOf': 'Page {{current}} of {{total}}',
+  'lookup.sortRefused': 'Cannot sort by {{field}}, so the order has not changed.',
   'lookup.filters': 'Filters',
   'lookup.clear': 'Clear',
   'lookup.yes': 'Yes',

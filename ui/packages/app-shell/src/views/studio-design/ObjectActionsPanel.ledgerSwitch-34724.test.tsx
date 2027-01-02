@@ -172,7 +172,7 @@ describe('a read-only app\'s vendor action carries the ledger switch (objectstac
   });
 
   it('a caller the walled posture refuses sees it disabled, with the console\'s reason, and sends nothing', async () => {
-    posture = 'group';
+    posture = 'isolated';
     operator = false;
     renderPanel();
     const sw = await screen.findByTestId('action-ledger-switch');
@@ -185,7 +185,7 @@ describe('a read-only app\'s vendor action carries the ledger switch (objectstac
   });
 
   it('the platform operator under the same posture gets a live switch', async () => {
-    posture = 'group';
+    posture = 'isolated';
     operator = true;
     renderPanel();
     expect(await screen.findByTestId('action-ledger-switch')).not.toBeDisabled();

@@ -196,6 +196,27 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
             + 'credential that could replace the proxy.',
     },
     {
+        route: 'GET /api/v1/cloud-connection/installed/:manifestId/sample-data',
+        family: 'cloud-connection',
+        mountedIn: 'cloud-connection-plugin.ts',
+        disposition: 'server-only',
+        note:
+            'what a purge of one app\'s sample data would delete and leave, for the Console\'s app page on a hosted '
+            + 'environment: the page draws *Purge sample data* only after this answers. Behind the install\'s gate; the '
+            + 'numbers come from the host\'s `sample-data-cleanup` service, and an environment without it answers 404. No '
+            + '`@objectstack/client` method builds this URL.',
+    },
+    {
+        route: 'POST /api/v1/cloud-connection/installed/:manifestId/purge-sample-data',
+        family: 'cloud-connection',
+        mountedIn: 'cloud-connection-plugin.ts',
+        disposition: 'server-only',
+        note:
+            'deletes one app\'s sample data through the same `sample-data-cleanup` service, after the person confirmed the '
+            + 'count above. Behind the install\'s gate, and like the install it is the Console\'s own action on its own '
+            + 'origin: no `@objectstack/client` method builds this URL.',
+    },
+    {
         route: 'GET /api/v1/cloud-connection/org-packages',
         family: 'cloud-connection',
         mountedIn: 'cloud-connection-plugin.ts',

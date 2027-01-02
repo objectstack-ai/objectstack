@@ -79,9 +79,9 @@ describe('externalScopeInstallRefusals', () => {
             .toEqual([['berth', 'objects[0].tenancy.tenantField', undefined]]);
     });
 
-    it('asks under `isolated` and `group` only', () => {
+    it('asks under `isolated` only', () => {
         const artifact = { id: APP, objects: [external('berth')] };
-        expect(judge(artifact, 'group')).toHaveLength(1);
+        expect(judge(artifact, 'isolated')).toHaveLength(1);
         expect(judge(artifact, 'single')).toEqual([]);
         // No tenancy service at all: the boot reads `single`.
         expect(judge(artifact, null)).toEqual([]);

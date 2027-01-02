@@ -358,7 +358,7 @@ describe('whose rows the tables hold, where organizations are kept apart (object
   });
 
   it('the import dialog offers the draft\'s remote columns and sends the one picked', async () => {
-    tenancy.posture = 'group';
+    tenancy.posture = 'isolated';
     const service = mockService();
     mount(false);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Import' }))[1]!);

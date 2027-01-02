@@ -3,7 +3,7 @@
 /**
  * [ADR-0131 D12 items 7–8 · D11] Every `/packages` write door asks the walled
  * refusal (`walledCatalogWriteVerdict`, `@objectstack/metadata-core`) right
- * after its capability gate: under `isolated` / `group` a package write is the
+ * after its capability gate: under `isolated` a package write is the
  * platform operator's, whatever the package carries (ruling A on #23231 — W2
  * and W3 refused only a write that touched a position, a permission set or a
  * capability).
@@ -23,7 +23,7 @@ import '@objectstack/metadata';
 
 const PKG = 'com.example.pkg-a';
 
-function boot(posture: 'single' | 'isolated' | 'group' | null) {
+function boot(posture: 'single' | 'isolated' | null) {
     const protocol = {
         publishPackageDrafts: vi.fn().mockResolvedValue({ success: true, publishedCount: 0, published: [], failed: [] }),
         discardPackageDrafts: vi.fn().mockResolvedValue({ success: true, discardedCount: 0 }),
@@ -94,7 +94,7 @@ function anythingWritten(stack: ReturnType<typeof boot>): string[] {
 }
 
 describe('[ADR-0131 D12 items 7–8] the /packages write doors — the walled refusal', () => {
-    for (const posture of ['isolated', 'group'] as const) {
+    for (const posture of ['isolated'] as const) {
         for (const door of DOORS) {
             it(`${posture} · ${door.method} ${door.path}: a tenant holder is refused 403 PERMISSION_DENIED naming the posture, and nothing is written`, async () => {
                 const stack = boot(posture);

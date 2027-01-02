@@ -1286,8 +1286,7 @@ describe('buildContextForUser', () => {
       posture: 'MEMBER',
       // [ADR-0105 D2] The DELEGATOR's own org access set, resolved here rather
       // than inherited — a delegated read is bounded by the delegator's own
-      // memberships. This fixture serves no `sys_member` rows, so it is empty,
-      // which fails the `group` wall closed.
+      // memberships. This fixture serves no `sys_member` rows, so it is empty.
       accessible_org_ids: [],
       droppedGrants: [],
       delegatedPositions: [],

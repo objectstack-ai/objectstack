@@ -153,7 +153,6 @@ describe('ADR-0120 D5e — posture gating', () => {
   it("gates on 'isolated' only", () => {
     expect(postureGatesGlobalUniques('isolated')).toBe(true);
     expect(postureGatesGlobalUniques('multi')).toBe(true); // legacy alias of isolated
-    expect(postureGatesGlobalUniques('group')).toBe(false);
     expect(postureGatesGlobalUniques('single')).toBe(false);
     expect(postureGatesGlobalUniques('nonsense')).toBe(false);
   });

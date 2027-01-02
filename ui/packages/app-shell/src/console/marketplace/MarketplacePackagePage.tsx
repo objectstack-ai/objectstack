@@ -106,7 +106,8 @@ import {
   type KeptSampleRows,
   type OpenAddress,
 } from './marketplaceApi.js';
-import { keptSampleTexts } from './keptSampleTexts.js';
+import { keptSampleTexts, purgeResultNote } from './keptSampleTexts.js';
+import { useHostedSampleData } from './useHostedSampleData.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
@@ -483,7 +484,7 @@ function MarketplacePackagePageBody() {
   // place of the browser's: which install it purges. The count it draws for a
   // local purge is read when it is drawn (`localSampleCount` below), so a
   // count the runtime answers while it is open still reaches it.
-  const [purgeConfirm, setPurgeConfirm] = useState<{ target: 'local' | 'cloud' } | null>(null);
+  const [purgeConfirm, setPurgeConfirm] = useState<{ target: 'local' | 'cloud' | 'hosted' } | null>(null);
   // objectstack#43160 — the rows a purge would leave, by reason, from the same
   // read as the count.
   const [keptSamples, setKeptSamples] = useState<(KeptSampleRows & { manifestId: string }) | null>(null);
@@ -1298,11 +1299,7 @@ function MarketplacePackagePageBody() {
       const r = await purgeSampleData(cloudInstall.installationId);
       if (r.ok) {
         setCloudInstall({ ...cloudInstall, withSampleData: r.kept !== undefined });
-        const removed = r.deleted ?? 0;
-        const texts: string[] = [];
-        if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
-        texts.push(...keptSampleTexts(t, r.kept));
-        setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
+        setSampleDataMsg(purgeResultNote(t, r));
       } else if (errorCodeIs(r, 'ENVIRONMENT_KERNEL_UNAVAILABLE')) {
         setCloudSampleDataRefused(true);
         setSampleDataMsg({ ok: false, text: t('marketplace.detail.sampleDataKernelUnavailable') });
@@ -1365,10 +1362,13 @@ function MarketplacePackagePageBody() {
     setSampleDataMsg(null);
     try {
       const texts: string[] = [];
+      let notPurged = 0;
       if (choice === 'clear') {
         const purged = await purgeLocalSampleData(prompt.manifestId);
         forgetSampleData(prompt.manifestId);
+        notPurged = purged.errors ?? 0;
         texts.push(t('marketplace.detail.purgeSuccess', { count: purged.deleted ?? 0 }));
+        if (notPurged > 0) texts.push(t('marketplace.detail.purgeErrors', { count: notPurged }));
         texts.push(...keptSampleTexts(t, purged.kept));
       }
       const r = await reseedLocalSampleData(prompt.manifestId);
@@ -1380,13 +1380,20 @@ function MarketplacePackagePageBody() {
       const errored = r.errors ?? 0;
       texts.push(t('marketplace.detail.reseedLocalSuccess', { inserted: r.inserted ?? 0, updated: r.updated ?? 0 }));
       if (errored > 0) texts.push(t('marketplace.detail.reseedPartialErrors', { count: errored }));
-      setSampleDataMsg({ ok: errored === 0, text: texts.join(' ') });
+      setSampleDataMsg({ ok: errored === 0 && notPurged === 0, text: texts.join(' ') });
     } catch (err: any) {
       setSampleDataMsg({ ok: false, text: err?.message || 'Sample data load failed' });
     } finally {
       setEarlierBusy(null);
       setEarlierPrompt(null);
     }
+  };
+
+  const doPurgeHostedSampleData = async () => {
+    setSampleDataBusy('purge');
+    setSampleDataMsg(null);
+    setSampleDataMsg(await hostedSamples.purge(t));
+    setSampleDataBusy(null);
   };
 
   const doPurgeLocalSampleData = async () => {
@@ -1396,17 +1403,13 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeLocalSampleData(localInstall.manifestId);
       setLocalInstalls((prev) => prev.map((i) =>
-        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: r.kept !== undefined } : i,
+        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: r.kept !== undefined || (r.errors ?? 0) > 0 } : i,
       ));
       // objectstack#30323 — cleared: the install note drops its clear, and the
       // session record and its banner go.
       forgetSampleData(localInstall.manifestId);
       setLocalResult((prev) => (prev?.sampleData ? { ...prev, sampleData: undefined } : prev));
-      const removed = r.deleted ?? 0;
-      const texts: string[] = [];
-      if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
-      texts.push(...keptSampleTexts(t, r.kept));
-      setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
+      setSampleDataMsg(purgeResultNote(t, r));
     } catch (err: any) {
       setSampleDataMsg({ ok: false, text: err?.message || 'Purge failed' });
     } finally {
@@ -1427,6 +1430,15 @@ function MarketplacePackagePageBody() {
   const localInstall = (data
     ? localInstalls.find((i) => i.manifestId === data.package.manifest_id)
     : loading ? undefined : localInstalls.find((i) => i.packageId === packageId)) ?? null;
+  // objectstack#48217 — the sample data of an app on a hosted environment,
+  // which installs through the control plane only and so has no local install.
+  // A copy is its own app, under its base's id.
+  const hostedAppId = supportsLocal || localInstall || !isAdmin || !getCloudBase()
+    ? null
+    : cloudInstall
+      ? data?.package.manifest_id ?? packageId ?? null
+      : cloudCopy?.packageId ?? null;
+  const hostedSamples = useHostedSampleData(hostedAppId, hostedServed);
   const latestVersion = data ? data.package.latest_version?.version ?? prereleaseOffer?.version ?? data.versions[0]?.version ?? null : null;
   // objectstack#39472 — a loaded local install at the latest version (or one
   // of higher precedence) has nothing to install: the page says so as a
@@ -1641,6 +1653,29 @@ function MarketplacePackagePageBody() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+  // objectstack#48217 — one entry, drawn only while the environment answers
+  // that a purge has something to delete or to explain.
+  const hostedMenu = hostedSamples.offer && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="lg" className="px-2.5" aria-label={t('marketplace.detail.moreOptions')}>
+          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem
+          onSelect={() => setPurgeConfirm({ target: 'hosted' })}
+          disabled={sampleDataBusy !== null}
+          className="text-destructive focus:text-destructive"
+        >
+          {sampleDataBusy === 'purge'
+            ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" />
+            : <Trash2 className="h-4 w-4 me-2" aria-hidden="true" />}
+          {t('marketplace.detail.purgeSampleData')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const sampleDataNote = sampleDataMsg && (
     <div
       role="status"
@@ -1661,20 +1696,27 @@ function MarketplacePackagePageBody() {
   // count line is drawn for a local purge whose count this session knows: the
   // runtime's (objectstack#30616) or, when that could not be read, the one the
   // install answered. A cloud purge draws none.
-  const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
+  // A hosted environment's purge (objectstack#48217) has the environment's own count.
+  const purgeConfirmHosted = purgeConfirm?.target === 'hosted' ? hostedSamples.offer : null;
+  const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : purgeConfirmHosted?.count || null;
   // objectstack#43160 — the runtime keeps a sample row a person's record
   // depends on and counts it here. The control plane's purge keeps such rows
   // too, but answers their count only after the purge, so a cloud purge is
   // confirmed in its own words, without a number.
   const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
     ? keptSamples
-    : null;
+    : purgeConfirmHosted?.kept ?? null;
   const purgeConfirmLines = [
     purgeConfirmCount != null
       ? t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })
       : purgeConfirmKept != null && t('marketplace.detail.purgeConfirmNone'),
     ...keptSampleTexts(t, purgeConfirmKept),
-    purgeConfirm?.target === 'cloud' ? t('marketplace.detail.purgeConfirmCloud') : t('marketplace.detail.purgeConfirm'),
+    purgeConfirm?.target === 'cloud'
+      ? t('marketplace.detail.purgeConfirmCloud')
+      : purgeConfirm?.target === 'hosted'
+        // With nothing to delete the button is off, so nothing is asked.
+        ? (purgeConfirmHosted?.count ?? 0) > 0 && t('marketplace.detail.purgeConfirmHosted')
+        : t('marketplace.detail.purgeConfirm'),
   ].filter((line): line is string => typeof line === 'string');
   // objectstack#39798 — sample data deliberately not loaded, with the one-click load.
   const notLoadedNotice = localInstall && !localInstall.notLoaded && !localInstall.withSampleData && localInstall.sampleDataNotLoaded && !earlierPrompt ? (
@@ -1726,11 +1768,13 @@ function MarketplacePackagePageBody() {
           <AlertDialogAction
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             data-testid="purge-sample-data-confirm"
+            disabled={purgeConfirm?.target === 'hosted' && !purgeConfirmHosted?.count}
             onClick={() => {
               const target = purgeConfirm?.target;
               setPurgeConfirm(null);
               if (target === 'local') void doPurgeLocalSampleData();
               else if (target === 'cloud') void doPurgeSampleData();
+              else if (target === 'hosted') void doPurgeHostedSampleData();
             }}
           >
             {t('marketplace.detail.purgeSampleData')}
@@ -1967,6 +2011,7 @@ function MarketplacePackagePageBody() {
           <div className="flex items-center gap-2 shrink-0 self-start">
             {localMenuWith()}
             {cloudMenu}
+            {hostedMenu}
             {!localInstall && !cloudInstall && cloudCopy && <UnmanagedCopyAction copy={cloudCopy} apps={servedApps} />}
           </div>
         </div>
@@ -2435,6 +2480,7 @@ function MarketplacePackagePageBody() {
               : primaryControl}
           {localMenuWith(localUpToDate ? reinstallMenuItem : null)}
           {cloudMenu}
+          {hostedMenu}
         </div>
       </div>
 

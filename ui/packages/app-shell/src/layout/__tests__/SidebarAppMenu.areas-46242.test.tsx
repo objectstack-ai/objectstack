@@ -133,7 +133,7 @@ import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { AdapterCtx } from '@object-ui/react';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
-import { rememberArea } from '../areaPages';
+import { readAreaMemory, rememberArea } from '../areaPages';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
 // ---------------------------------------------------------------------------
@@ -535,6 +535,44 @@ describe('going to an area', () => {
     fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Areas of Customers' }));
     await act(async () => void fireEvent.click(areaTile('Tickets')));
     expect(page.path).toBe('/apps/service/ticket');
+  });
+});
+
+describe('going to an area with an entry for the docs, after they were read (objectstack#48607)', () => {
+  const withDocs = {
+    ...erp,
+    areas: erp.areas.map((each) =>
+      each.id === 'stock' ? { ...each, navigation: [...each.navigation, { id: 'manual', type: 'doc', book: 'guide', label: 'Manual' }] } : each,
+    ),
+  };
+  const memory = () => readAreaMemory({ userId: 'ada', orgId: null }, 'crm');
+
+  it('opens its first entry, or the page left open there before, with its own menu', async () => {
+    open('/apps/crm/order', [withDocs]);
+    go('/apps/crm/docs/guide');
+    go('/apps/crm/docs/guide/start');
+    go('/apps/crm/order');
+    await press('Stock');
+    expect(page.path).toBe('/apps/crm/movement');
+    expect(screen.getByText('Manual')).toBeInTheDocument();
+    go('/apps/crm/customer');
+    go('/apps/crm/docs/guide');
+    await press('Sales');
+    await press('Stock');
+    expect(page.path).toBe('/apps/crm/customer');
+  });
+
+  it('leaves the area last used as it was', () => {
+    open('/apps/crm/order', [withDocs]);
+    go('/apps/crm/docs/guide');
+    expect(memory()).toEqual({ last: 'sales', pages: { sales: '/order' } });
+  });
+
+  it('opens no page of the docs that this browser stored before', async () => {
+    rememberArea({ userId: 'ada', orgId: null }, 'crm', 'stock', '/docs/guide');
+    open('/apps/crm/order', [withDocs]);
+    await press('Stock');
+    expect(page.path).toBe('/apps/crm/movement');
   });
 });
 

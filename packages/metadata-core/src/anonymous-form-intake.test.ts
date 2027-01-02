@@ -103,7 +103,7 @@ describe('anonymousFormIntakeUnavailability — the intake-availability predicat
     /** The same object as a stored or pending body carries it: declared fields only. */
     const raw = (extra: Record<string, unknown> = {}) => ({ name: 'inquiry', fields: { email: { type: 'text' } }, ...extra });
 
-    it.each(['isolated', 'group'] as const)("'%s': a walled object is unavailable, naming the object, the posture and the column", (posture) => {
+    it.each(['isolated'] as const)("'%s': a walled object is unavailable, naming the object, the posture and the column", (posture) => {
         expect(anonymousFormIntakeUnavailability('inquiry', posture, () => served()))
             .toEqual({ object: 'inquiry', posture, tenantField: 'organization_id' });
     });
@@ -136,9 +136,9 @@ describe('anonymousFormIntakeUnavailability — the intake-availability predicat
     });
 
     it('an asynchronous reader gets a promise when a wall is in force, and null without reading otherwise', async () => {
-        const walled = anonymousFormIntakeUnavailability('inquiry', 'group', async () => served());
+        const walled = anonymousFormIntakeUnavailability('inquiry', 'isolated', async () => served());
         expect(walled).toBeInstanceOf(Promise);
-        expect(await walled).toEqual({ object: 'inquiry', posture: 'group', tenantField: 'organization_id' });
+        expect(await walled).toEqual({ object: 'inquiry', posture: 'isolated', tenantField: 'organization_id' });
         expect(anonymousFormIntakeUnavailability('inquiry', 'single', async () => served())).toBeNull();
     });
 });
@@ -146,7 +146,7 @@ describe('anonymousFormIntakeUnavailability — the intake-availability predicat
 describe('anonymousFormIntakePosture — the posture IN FORCE, as the tenancy service reports it', () => {
     it('reads `posture`, never `requestedPosture`: a degraded walled request is single', () => {
         expect(anonymousFormIntakePosture({ posture: 'single', requestedPosture: 'isolated' })).toBe('single');
-        expect(anonymousFormIntakePosture({ posture: 'group' })).toBe('group');
+        expect(anonymousFormIntakePosture({ posture: 'isolated' })).toBe('isolated');
         expect(anonymousFormIntakePosture({ posture: 'multi' })).toBe('isolated');
     });
 

@@ -443,7 +443,7 @@ describe('[#16166] CONTROL — a genuine org-admin capability grant still overri
 
 /**
  * [ADR-0131 D1] A request that carries NO organization belongs to no
- * organization's administrator. Under a walled posture (`isolated`, `group`)
+ * organization's administrator. Under a walled posture (`isolated`)
  * only a platform administrator or a system context acts on it; under `single`
  * a tenant administrator still does. A request that carries an organization is
  * acted on by that organization's administrator or a platform administrator.
@@ -554,7 +554,7 @@ describe('[ADR-0131 D1] under a walled posture, a request with no organization i
     reassign: (t) => expect(String(t.pending)).toContain('usr_target'),
   };
 
-  describe.each(['isolated', 'group'])('under the walled `%s` posture', (posture) => {
+  describe.each(['isolated'])('under the walled `%s` posture', (posture) => {
     it.each(DOORS)('a tenant administrator is refused on `%s`, answered as an id that names no request, and the request is unchanged', async (door) => {
       const { context } = await resolve('genuine');
       expect(context.posture).toBe('TENANT_ADMIN');
@@ -634,7 +634,7 @@ describe('[ADR-0131 D1] under a walled posture, a request with no organization i
       positions: [], permissions: [ORGANIZATION_ADMIN],
     } as unknown as ExecutionContext;
 
-    describe.each(['isolated', 'group'])('under the walled `%s` posture', (posture) => {
+    describe.each(['isolated'])('under the walled `%s` posture', (posture) => {
       it('the data door\'s request visibility is the participant set, without the request', async () => {
         const { svc, id } = await setup(posture, null);
         const visible = await requestVisibilitySourceOf(svc).visibleRequestIdsFor(ORGLESS_ADMIN, { requestId: id });

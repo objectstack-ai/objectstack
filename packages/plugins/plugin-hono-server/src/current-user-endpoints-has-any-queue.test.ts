@@ -303,7 +303,7 @@ describe('[#34602] /auth/me/permissions carries objectsUsingQueues, narrowed to 
         expect(body.hasAnyQueue).toBe(true);
     });
 
-    it.each(['isolated', 'group'])('under %s, a member with no active organization is answered [] and the service is never asked with null', async (posture) => {
+    it.each(['isolated'])('under %s, a member with no active organization is answered [] and the service is never asked with null', async (posture) => {
         const { app, objectsUsingQueues } = mount(
             { kind: 'answers', value: true },
             { activeOrganization: null, tenancy: { posture }, objects: READABLE, objectsUsingQueues: { kind: 'answers', value: ['crm_case'] } },

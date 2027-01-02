@@ -244,6 +244,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Zurückziehen",
         description: "Diese Anfrage zurückziehen? Genehmiger können nicht mehr darauf reagieren, und der Datensatz wird entsperrt. Der Datensatz kann auf die Werte zurückgesetzt werden, die er vor der Anfrage hatte.",
         successMessage: "„{{ result.request.record_title }}“ zurückgezogen",
+        outcomeMessages: {
+          continuation_failed: "„{{ result.request.record_title }}“ zurückgezogen, aber die folgenden Schritte wurden nicht alle ausgeführt. Prüfen Sie den Datensatz und informieren Sie Ihren Administrator, wenn er noch den alten Status zeigt."
+        },
         params: {
           comment: {
             label: "Kommentar"

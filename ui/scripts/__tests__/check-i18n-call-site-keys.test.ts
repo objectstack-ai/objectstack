@@ -1274,9 +1274,10 @@ export const A = (name: string, label: string, n: number) => {
         "aria-label={t('marketplace.detail.moreOptions')}",
       ],
       [
-        'packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx',
-        '|| `Removed ${removed} sample record(s).`',
-        "t('marketplace.detail.purgeSuccess', { count: removed })",
+        // The call moved out of the page with objectstack#48217.
+        'packages/app-shell/src/console/marketplace/keptSampleTexts.ts',
+        '|| `Removed ${',
+        "t('marketplace.detail.purgeSuccess', { count: deleted })",
       ],
       [
         'packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx',
