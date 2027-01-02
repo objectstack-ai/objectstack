@@ -576,7 +576,10 @@ included.
 Any other call opens none: an insert of several records, and an update or delete
 by a condition, however many rows it matches. So it is with an `id` that is a
 set or another operator, an id inside `$or` or `$and`, a condition with no id,
-and an entry of `updateEach`, whose call carries several. A held read in such a
+and every entry of `updateEach`, a list of one included: its entries are judged
+as a list, and their unit is the call's (`inTheUnitOfTheCall`), which opens none
+on remote Turso. Two conditions in the array form lower to `$and`, so they are
+not served. A held read in such a
 call keeps its `501` when the hook reaches it, and no lock is taken. One unit
 for an insert held the lock for the full 5 seconds and stored nothing, with 50
 records and with 200 (local libSQL server, 25 ms added per request, a parent per
@@ -619,5 +622,5 @@ stays off under D4-R7: this ruling does not switch it on.
 **Decided by**: the maintainer, 2027-01-02, on #48423, in his words
 「只给需要锁记录的对象开」: option A of the analysis in comment `8308666078`
 (ruling record `8309094580`). Options B, P and C of that analysis are not built.
-The case of an update or delete with one id and added conditions came the same
-day, with his approval of the pull request that added it.
+The case of an update or delete with one id and added conditions was added by
+PR #48596, and is decided by his approval of it.
