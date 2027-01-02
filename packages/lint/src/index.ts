@@ -100,6 +100,15 @@ export {
 } from './validate-dataset-member-vocabulary.js';
 export type { DatasetMemberVocabularyFinding } from './validate-dataset-member-vocabulary.js';
 
+// [#48237] [#48327] A translated dataset member text the dataset's own schema
+// refuses: a description over its limit, a label that is another member's synonym.
+export {
+  validateDatasetMemberTranslations,
+  DATASET_TRANSLATION_DESCRIPTION_TOO_LONG,
+  DATASET_TRANSLATION_LABEL_IS_SYNONYM,
+} from './validate-dataset-member-translations.js';
+export type { DatasetMemberTranslationFinding } from './validate-dataset-member-translations.js';
+
 // [#46940] A report, widget or chart that groups a balance measure in a way its
 // query is refused for.
 export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';

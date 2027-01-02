@@ -6305,6 +6305,36 @@ describe('translateDataset', () => {
     expect(chained.dimensions[0].description).toBe('Quem tem a tarefa');
   });
 
+  it('leaves out a member label that is another member\'s synonym, so the dataset still parses in that language', () => {
+    const described = DatasetSchema.parse({
+      name: 'spend',
+      label: 'Spend',
+      object: 'cost_line',
+      dimensions: [{ name: 'kind', field: 'kind', label: 'Kind', synonyms: ['tipo'] }],
+      measures: [
+        { name: 'total', aggregate: 'sum', field: 'amount', label: 'Total', synonyms: ['gasto'] },
+        { name: 'lines', aggregate: 'count', label: 'Lines' },
+      ],
+    }) as any;
+    const withLabels = (locale: string, kind: string, total: string, lines: string): TranslationBundle => ({
+      [locale]: {
+        datasets: { spend: { dimensions: { kind: { label: kind } }, measures: { total: { label: total }, lines: { label: lines } } } },
+      },
+    });
+    const labelsOf = (bundleOf: TranslationBundle, opts: object = {}) => {
+      const served = translateMetadataDocument('dataset', described, bundleOf, { locale: 'pt-BR', ...opts }) as any;
+      expect(DatasetSchema.safeParse(served).success).toBe(true);
+      return [...served.dimensions, ...served.measures].map((m: any) => m.label);
+    };
+
+    // A dimension and a measure each collide with another member; `total` keeps its own synonym.
+    expect(labelsOf(withLabels('pt-BR', 'Gasto', 'Gasto', 'TIPO'))).toEqual(['Kind', 'Gasto', 'Lines']);
+    // The next locale of the chain answers, unless it collides too.
+    const es = withLabels('es-ES', 'Clase', 'Gasto', 'tipo');
+    expect(labelsOf({ ...withLabels('pt-BR', 'Gasto', 'Gasto', 'Tipo'), ...es }, { fallbackChain: ['es-ES'] }))
+      .toEqual(['Clase', 'Gasto', 'Lines']);
+  });
+
   it('returns the document unchanged with no bundle and with no name', () => {
     const doc = dataset();
     expect(translateMetadataDocument('dataset', doc, undefined, { locale: 'zh-CN' })).toBe(doc);
