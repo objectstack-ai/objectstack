@@ -323,6 +323,17 @@ const CALLERS: Record<string, Classification> = {
       'then expanded by `findData`, which asks its exposure) and checks that a `related` link field points at the parent ' +
       'record; each related list is a `findData` read of the child it names, judged by that door as any list.',
   },
+  // [#48181] The order of the deletes a person confirms over MCP.
+  'packages/mcp/src/delete-confirmation.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "keeps only the fields of the object a delete tool ADDRESSES that point at that same object, to delete a record " +
+      'before the one of the list it refers to. A field that points at another object is no such field, and no ' +
+      "record of a second object is read. The addressed object's own records are read as the caller, behind each door's exposure " +
+      'gate for reads (`enforceApiExposure` in the stdio bridge, `refuseUnexposedDataAction` under the HTTP one), its ' +
+      'exposure for `delete` is asked in `McpDeleteDoor.admit`, and the value of such a field is never served. Pinned by ' +
+      '`packages/mcp/src/mcp-delete-person-confirms.test.ts` (the fields that are kept, one that points elsewhere that is not, and the order)',
+  },
   // [#47902] The values an object tool's filter compares a reference field with.
   'packages/mcp/src/option-value-labels.ts': {
     kind: 'executes',

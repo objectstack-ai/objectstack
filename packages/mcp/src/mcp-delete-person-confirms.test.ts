@@ -243,6 +243,9 @@ describe('[#48181] delete_records: confirm: true asks for the delete, and a pers
   it('a record that refers to another listed one is deleted first, with references to a list too', () => {
     const plan = deleteTargetFields(definitionOf(OBJECT), OBJECT);
     expect(plan).toEqual({ fields: ['id', 'updated_at', 'title', 'parent'], titleField: 'title', selfReferences: ['parent'] });
+    // A reference to another object orders nothing, and is not read.
+    const def = definitionOf(OBJECT);
+    expect(deleteTargetFields({ ...def, fields: { ...def.fields, maker: { name: 'maker', type: 'lookup', reference: 'maker' } } }, OBJECT)).toEqual(plan);
     const order = (rows: Record<string, unknown>) =>
       deleteTargets(Object.keys(rows), new Map(Object.entries(rows).map(([id, parent]) => [id, { id, parent }])), plan).map((r) => r.id);
     expect(order({ root: null, child: 'root', leaf: ['child', 'outside'] })).toEqual(['leaf', 'child', 'root']);
