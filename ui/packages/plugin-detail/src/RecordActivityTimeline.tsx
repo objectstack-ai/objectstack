@@ -190,8 +190,12 @@ export interface RecordActivityTimelineProps {
   /** The chips the stream offers, in order; all four when absent (objectstack#30074). */
   streamFilters?: readonly TimelineStreamFilter[];
   onStreamFilterChange?: (filter: TimelineStreamFilter) => void;
-  /** How many entries the whole stream holds, for the peek's 「查看全部 N 条 →」. */
-  totalCount?: number;
+  /**
+   * How many entries the whole stream holds, for the peek's 「查看全部 N 条 →」
+   * and the stream's heading. `null`: not known yet, so the heading names no
+   * number (objectstack#48524). Absent: the entries handed over are counted.
+   */
+  totalCount?: number | null;
   /** The peek's 「查看全部 N 条 →」: open the 动态 tab. Absent: not drawn. */
   onViewAll?: () => void;
   /**
@@ -600,6 +604,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     () => (isStream ? filterTimelineStream(items, streamFilter) : filterItems(items, activeFilter)),
     [items, activeFilter, isStream, streamFilter],
   );
+  // The stream's heading names the host's count, as its tab does: the entries
+  // here are the first page of them (objectstack#48524).
+  const headingCount = isStream && totalCount !== undefined ? totalCount : filtered.length;
 
   // Group replies by parentId.
   //
@@ -1354,9 +1361,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
             {/* A refused read leaves the count unknown, not zero: the rows
                 the reader may not see are not in `filtered`, so a number here
                 would state what the server withheld. */}
-            {!readUnanswered && (
+            {!readUnanswered && headingCount !== null && (
               <span className="text-sm font-normal text-muted-foreground" data-testid="activity-count">
-                ({filtered.length})
+                ({headingCount})
               </span>
             )}
           </h2>

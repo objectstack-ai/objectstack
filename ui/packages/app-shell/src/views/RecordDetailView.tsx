@@ -4319,17 +4319,21 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // the others once the read answers. Nothing waits on it: the page payload
   // still asks the field changes by `historyEnabled`, and the server counts a
   // refused ledger read as no field change (objectstack#28737).
-  const fieldHistoryShown = historyEnabled && historyEntries !== null;
+  // objectstack#48504 — only the entries read for the record on screen: a step
+  // to another record keeps the view mounted, and the last record's changes
+  // are never that one's.
+  const recordHistory = historyEnabled && historySettledFor === routeRecordKey ? historyEntries : null;
+  const fieldHistoryShown = recordHistory !== null;
   // objectstack#27055, Target 3 — the record's field changes, as feed items of
   // the timeline stream, or of an authored page's feed blocks
   // (objectstack#33996). `null` while there are none to give (no
   // `trackHistory`, the read not made, not landed or not answered).
   const timelineFieldChanges = useMemo(
     () =>
-      historyEnabled && historyEntries
-        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }), ...agentActorTemplatesOf(t) })
+      recordHistory
+        ? auditEntriesToFeedItems(recordHistory, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }), ...agentActorTemplatesOf(t) })
         : null,
-    [historyEnabled, historyEntries, t],
+    [recordHistory, t],
   );
 
   // objectstack#27058 — the record page on a phone. Its business actions sit

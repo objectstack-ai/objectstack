@@ -93,8 +93,8 @@ interface Answers {
   comments?: unknown[];
   /** The timeline part's answer (default: none). */
   timeline?: unknown;
-  /** The record's `sys_audit_log` rows (default: none). */
-  audit?: unknown[];
+  /** The record's `sys_audit_log` rows (default: none), by record id where they differ. */
+  audit?: unknown[] | Record<string, unknown[]>;
 }
 
 interface Held { method: string; path: string; body: any; released: boolean; release: () => void; /** Answers with an error status. */ fail: (status: number) => void }
@@ -143,7 +143,11 @@ function answerFor(h: Held, answers: Answers): unknown {
   const one = new RegExp(`/api/v1/data/${OBJECT}\\?.*\\["id","=","([^"]+)"\\]`).exec(h.path);
   if (one) return { success: true, data: { records: [{ id: one[1], name: `Contact ${one[1]}`, account: 'a1' }], total: 1 } };
   if (h.path.startsWith('/api/v1/data/sys_user?')) return { success: true, data: { records: [{ id: 'u9', name: 'Una Owner' }], total: 1 } };
-  if (answers.audit && h.path.startsWith('/api/v1/data/sys_audit_log?')) return { success: true, data: { records: answers.audit, total: answers.audit.length } };
+  if (answers.audit && h.path.startsWith('/api/v1/data/sys_audit_log?')) {
+    const id = Object.keys(answers.audit).find((key) => h.path.includes(`"${key}"`));
+    const rows = Array.isArray(answers.audit) ? answers.audit : (id && answers.audit[id]) || [];
+    return { success: true, data: { records: rows, total: rows.length } };
+  }
   return { success: true, data: { records: [], total: 0 } };
 }
 
@@ -218,17 +222,18 @@ async function boot(answers: Answers = {}, entry = `/apps/demo/${OBJECT}/record/
     refresh: async () => {}, invalidate: () => {},
     ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
   } as never;
-  const open = () => render(
+  const page = (recordId: string) => (
     <React.StrictMode>
       <MemoryRouter initialEntries={[entry]}>
         <MetadataCtx.Provider value={metadata}>
           <Bridge dataSource={ds} />
-          <RecordDetailView dataSource={ds as never} objects={objects as never} onEdit={() => {}} objectNameOverride={OBJECT} recordIdOverride="c1" embedded={embedded} />
+          <RecordDetailView dataSource={ds as never} objects={objects as never} onEdit={() => {}} objectNameOverride={OBJECT} recordIdOverride={recordId} embedded={embedded} />
         </MetadataCtx.Provider>
       </MemoryRouter>
-    </React.StrictMode>,
+    </React.StrictMode>
   );
-  return { held, open, ds };
+  const open = () => render(page('c1'));
+  return { held, open, ds, page };
 }
 
 
@@ -460,15 +465,15 @@ describe('objectstack#48131 — the 动态 tab names no number until the field c
   ];
 
   /** Opens the record and answers everything but the audit read. */
-  async function openWithAuditHeld(entry?: string) {
-    const answers: Answers = { comments: [], activity: { total: 1, records: [ACTIVITY] }, timeline: { total: 3 }, audit: LEDGER };
-    const { held, open, ds } = await boot(answers, entry, OBJECTS);
+  async function openWithAuditHeld(entry?: string, over: Answers = {}) {
+    const answers: Answers = { comments: [], activity: { total: 1, records: [ACTIVITY] }, timeline: { total: 3 }, audit: LEDGER, ...over };
+    const { held, open, ds, page } = await boot(answers, entry, OBJECTS);
     const view = open();
     const rest = () => settle(held, isAudit);
     await rest();
     const reads = held.filter((h) => isAudit(h) && !h.released);
     expect(reads.length).toBeGreaterThan(0);
-    return { view, held, ds, reads, rest };
+    return { view, held, ds, reads, rest, page };
   }
 
   for (const [face, entry] of [
@@ -505,4 +510,62 @@ describe('objectstack#48131 — the 动态 tab names no number until the field c
     expect(chipOf(view.container)).toBe('2');
     await settle(held);
   });
+
+  // objectstack#48524 — the heading inside the open tab.
+  const headingOf = (container: HTMLElement) => container.querySelector('[data-testid="activity-count"]')?.textContent ?? null;
+  const ON_TAB = `/apps/demo/${OBJECT}/record/c1?related=timeline`;
+
+  it('the heading inside the tab names no number while the read is out, then the tab\'s', async () => {
+    const { view, held } = await openWithAuditHeld(ON_TAB);
+    expect(view.container.querySelector('[data-stream-row]')).not.toBeNull();
+    expect(headingOf(view.container)).toBeNull();
+    await settle(held);
+    expect(headingOf(view.container)).toBe('(2)');
+    expect(chipOf(view.container)).toBe('2');
+  });
+
+  it('a long stream\'s heading names the whole stream, as its tab does, not the page drawn', async () => {
+    const { view, held } = await openWithAuditHeld(ON_TAB, { activity: { total: 330, records: ROWS(200) }, timeline: { total: 341 }, audit: [] });
+    await settle(held);
+    expect(chipOf(view.container)).toBe('341');
+    expect(headingOf(view.container)).toBe('(341)');
+  });
+
+  // objectstack#48504 — the view stays mounted on a step to another record.
+  const change = (id: string, to: string) => ({ id, action: 'update', user_id: 'u9', created_at: '2026-10-02T10:00:00.000Z', old_value: '{"name":"Before"}', new_value: JSON.stringify({ name: to }) });
+
+  for (const [how, answer, after] of [
+    ['answered', (h: Held) => h.release(), 'Second change'],
+    ['refused', (h: Held) => h.fail(403), null],
+  ] as const) {
+    it(`a step to another record draws none of the first one's changes, its own read held and then ${how}`, async () => {
+      const { view, held, rest, page } = await openWithAuditHeld(ON_TAB, {
+        activity: { total: 0, records: [] },
+        timeline: { total: 1 },
+        audit: { c1: [change('l1', 'First change')], c2: [change('l2', 'Second change')] },
+      });
+      const text = () => view.container.textContent ?? '';
+      // Nothing to draw and the history still out is not "no activity".
+      expect(view.container.querySelector('[data-testid="activity-loading"]')).not.toBeNull();
+      await settle(held);
+      expect(text()).toContain('First change');
+
+      // The very render of the step, before any request of the second record is answered.
+      view.rerender(page('c2'));
+      expect(text()).not.toContain('First change');
+      await rest();
+      expect(text()).not.toContain('First change');
+      expect(text()).not.toContain('Second change');
+      expect(headingOf(view.container)).toBeNull();
+      expect(view.container.querySelector('[data-testid="activity-loading"]')).not.toBeNull();
+
+      const reads = held.filter((h) => isAudit(h) && !h.released);
+      expect(reads.length).toBeGreaterThan(0);
+      await act(async () => { for (const h of reads) answer(h); });
+      await settle(held);
+      expect(text()).not.toContain('First change');
+      if (after) expect(text()).toContain(after);
+      expect(view.container.querySelector('[data-testid="activity-loading"]')).toBeNull();
+    });
+  }
 });

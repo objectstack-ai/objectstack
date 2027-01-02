@@ -453,7 +453,9 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
       <RecordActivityTimeline
         items={items}
         config={config}
-        loading={loading}
+        // objectstack#48504 — with nothing to draw yet, a history still being
+        // read is not "no activity".
+        loading={loading || totalReading}
         filterMode={filterMode}
         onFilterChange={setFilterMode}
         hasMore={hasMore}
@@ -493,7 +495,9 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
                   setStreamFilter(commentsInPanel && next === streamFilter ? 'all' : next);
                   setStreamPages(1);
                 },
-                totalCount: applied.total,
+                // The tab's number, or the chip's own; none while the tab names
+                // none (objectstack#48524).
+                totalCount: streamCount === null || streamFilter === 'all' ? streamCount : applied.total,
                 titleLabel: tt('detail.timeline', 'Activity'),
               }
             : {})}
