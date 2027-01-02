@@ -1800,9 +1800,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // somebody opens it. That member declared `form` from the start; this list
     // did not, so the door never ran it. It resolves against `stack.objects`
     // alone, which every per-write snapshot carries. MEASURED before crossing, through
-    // the door's own shape, with and without the package stated, on the forms
-    // this repository and HotCRM ship (10 forms): 0 findings. With every form's
-    // object renamed the same sweep refuses each.
+    // the door's own shape, with and without the package stated, on the 8 forms
+    // the example apps ship: 0 findings, and each refused with its object
+    // renamed. HotCRM's 2 forms name objects of their own package.
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['flow', 'view', 'form', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
