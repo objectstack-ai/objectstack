@@ -41,8 +41,8 @@ export interface SpawnScriptOptions {
  * after `limitMs` is killed with everything it started, and this throws an
  * Error with the script, its arguments, the limit and what it had printed.
  *
- * - `--single-threaded`: see the head of this file. It costs a script less than
- *   a second.
+ * - `--single-threaded`: see the head of this file. It costs most scripts less
+ *   than a second, and the largest, `build-schemas.ts`, one to four.
  * - `node --import tsx` and not `.bin/tsx`: that is a wrapper which starts the
  *   script as a second process, and `timeout` kills only the direct child.
  * - SIGKILL: a process whose event loop is blocked never runs a SIGTERM handler.
