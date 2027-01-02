@@ -108,7 +108,7 @@ interface Context {
   hook(name: string, handler: () => Promise<void>): void;
   getService(name: string): any;
   registerService(name: string, service: unknown): void;
-  logger?: { warn?(message: string): void };
+  logger: { warn(message: string): void; error(message: string): void };
 }
 
 /** Connects the datasources made in Setup. Composed last, by `bootSchemaStack({ connectSetupDatasources: true })`. */
@@ -191,7 +191,9 @@ async function connectSetupDatasources(ctx: Context, notConnected: Map<string, s
       try {
         await engine.syncObjectSchema?.(object.name);
       } catch (error) {
-        notConnected.set(at, `object '${object.name}' could not be read there: ${error instanceof Error ? error.message : String(error)}`);
+        const why = `object '${object.name}' could not be read there: ${error instanceof Error ? error.message : String(error)}`;
+        ctx.logger.error(`What datasource '${at}' holds is NOT examined, and no verified run is recorded: ${why}. Fix the error and run this again.`);
+        notConnected.set(at, why);
       }
     }
   }
@@ -245,7 +247,7 @@ async function registerStudioPackages(
     try {
       registry.installPackage(engine.convertPackageBodyForward?.(manifest) ?? manifest, 'authored');
     } catch (error) {
-      ctx.logger?.warn?.(`Package '${id}' from sys_packages could not be registered: ${error instanceof Error ? error.message : String(error)}`);
+      ctx.logger.warn(`Package '${id}' from sys_packages could not be registered: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
