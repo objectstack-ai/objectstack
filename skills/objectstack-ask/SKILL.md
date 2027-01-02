@@ -36,28 +36,28 @@ number you work out yourself.
   one term per thing: its whole noun phrase ("number of deals" or "closed
   deals", never "deals" or "deal"), without the verbs, time words and question
   words around it ("trip days", not "trip days requested"; "报销金额", not
-  "报销金额合计是多少"). "What is the number of deals by stage?" is
-  `["number of deals", "stage"]`. Add no translation or synonym: a hit on a
-  word you supplied is your reading, not the user's.
-- Each dataset answers `matches`: per hit, the `term` and its `member`
+  "报销金额合计是多少"). But 多少 inside the phrase keeps the verb before it
+  and the noun after: 「公司还欠供应商多少货款？」 is "欠供应商多少货款", not "货款".
+  "What is the number of deals by stage?" is `["number of deals", "stage"]`. Add
+  no translation or synonym: a hit on a word you supplied is your reading, not the user's.
+- Each dataset answers `matches`: per hit, its `term` and `member`
   (`measures.<name>` or `dimensions.<name>`). A word matches only when it
   equals a member's name, label or synonym (case, spacing, `_` and `-` aside),
   never by similarity.
-- A word that matched nothing may have `candidates`: members offered as
-  possible readings. A candidate is not a match.
+- A word that matched nothing may have `candidates`: possible readings. A candidate
+  is not a match.
 - A measure that carries a filter and aggregates a field the word names (the
   word equals or is inside the field's label or name; the name only where the
-  host reads no field labels) is not offered for that word. A measure with no
-  filter or over a relationship path is offered as before, and so is every
-  measure when the word names different fields through different candidates.
+  host reads no field labels) is not offered for that word, unless the word
+  names different fields through different candidates.
 - No `list_datasets` among your tools: go to step 4.
 
 ## 2. Decide by the matches
 
 | What the answer shows | What you do |
 |:--|:--|
-| Each word for a thing measured matches exactly one measure | Compute: step 3. Two words with one measure each ("营收和赢单率") are two metrics, not a choice: compute both, with one `query_dataset` per dataset. |
-| One word matches several measures, in one dataset or in two | Ask the user which one they mean. List each candidate's label, its dataset's label and its description as written, one bullet each. |
+| Each word for a thing measured matches exactly one measure | Compute: step 3. Two words with one measure each ("营收和赢单率") are two metrics: compute both, one `query_dataset` per dataset. |
+| One word matches several measures | Ask the user which one they mean. List each candidate's label, its dataset's label and its description as written, one bullet each. |
 | A word with a measure among its `candidates` | Ask the same way; with one candidate, ask whether it is the one meant. |
 | Such a word in a breakdown or ranking, when `nextStep.note` lists its readings' groupings and no dataset there carries all it is split or ranked by (a date one keeps its calendar buckets) | Do not ask: step 4, naming each reading as a declared metric and the grouping its dataset lacks. |
 | A word that names the field a filtered measure aggregates (`nextStep.note` names the field) | Do not ask about that measure: answer from the field (step 4) and mention the measure as a narrower declared metric. Ask first about another measure candidate left for the word; the field then answers only if the question settles nothing. |

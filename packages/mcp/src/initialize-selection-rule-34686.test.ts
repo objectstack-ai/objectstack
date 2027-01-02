@@ -286,6 +286,9 @@ describe('[#35005] initialize instructions — the ask-back is scoped in the sam
     expect(text).toContain(SCOPED);
     expect(list.description).toContain(SCOPED);
     expect(text).toContain('A word with no match and a measure among its candidates in the answer: ask the same way');
+    // Each door says at that very question that a candidate is never picked (ADR-0149 D3).
+    expect(text).toContain('listing each one\'s label, dataset label and description; do not pick one, it is no match.');
+    expect(list.description).toContain('ask the same way, never pick one, and never treat a candidate as a match.');
     // The unscoped form is gone from both doors.
     expect(text).not.toContain('A word with no match but with candidates in the answer');
     expect(list.description).not.toContain('possible readings: ask the same way');
@@ -309,6 +312,27 @@ describe('[#35005] initialize instructions — the ask-back is scoped in the sam
     // The words are asked for whole, as written.
     expect(text).toContain('with the question\'s business words, each phrase whole as the user wrote it.');
     expect(list.description).toContain('each copied whole as the user wrote it');
+  });
+});
+
+/**
+ * [#48225] A Chinese question puts its quantity word inside the phrase, and a
+ * client that sent the noun after it alone was asked back: both doors say by
+ * the same example how much is one phrase, where the words are asked for.
+ */
+describe('[#48225] initialize instructions — a phrase with its quantity word, in the same words as list_datasets', () => {
+  const QUANTITY_PHRASE =
+    'For 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」: keep verb and noun around 多少, not subject or 还.';
+
+  it('both doors carry the sentence, after the one that asks for whole phrases and before what a match is', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const text = await instructionsOf(runtime, makeBridge());
+    const list = getDatasetToolDefinitions().find((d) => d.name === LIST_DATASETS_TOOL_NAME)!;
+    for (const door of [text, list.description]) {
+      const at = door.indexOf(QUANTITY_PHRASE);
+      expect(at).toBeGreaterThan(door.indexOf('whole as the user wrote it'));
+      expect(door.indexOf('name, label or synonym')).toBeGreaterThan(at);
+    }
   });
 });
 

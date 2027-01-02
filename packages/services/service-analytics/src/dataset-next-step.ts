@@ -9,6 +9,7 @@ import type {
 } from '@objectstack/spec/ai';
 import { pickSentenceLocale } from '@objectstack/core';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
+import { QUANTITY_TAIL, quantityFallback } from './dataset-quantity-tail.js';
 import type { DatasetTermNamedField } from './dataset-term-matcher.js';
 
 /**
@@ -135,10 +136,17 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * comes back with a measure among its candidates, and the question the note
  * then orders is about a word the user never wrote. Whose word it is, only
  * the client can tell. So before either question about such a word
- * (`candidateTail`, `leftCandidateTail`) the note carries ONE sentence
+ * (`candidateTail`, `leftCandidateTail`) the note carries ONE instruction
  * (`ownPhraseFirst`): a word cut out of a longer phrase of the question, or
  * reworded, is not asked about, and `list_datasets` is called once more with
- * the phrase as the user wrote it, never the whole question. The answer to
+ * the phrase as the user wrote it, never the whole question. [#48225] One
+ * example in every language, the English one included, because a client that
+ * names no language reads English whatever the user wrote, says where such a
+ * phrase begins when its quantity word stands inside it: at the verb before
+ * 多少, so the matcher is sent 欠供应商多少货款 and not 货款. With no noun after
+ * 多少 there is no such phrase (一共开票了多少 is about 开票), and the word is asked
+ * about as sent. An unknown word that carries 多少 gets its own sentences before
+ * the fallback (`dataset-quantity-tail.ts`). The answer to
  * that second call is composed like any other: this file cannot know a call
  * is a re-send, so a phrase that still has a measure among its candidates is
  * asked about, and one that matches nothing and has no candidate takes the
@@ -308,6 +316,8 @@ interface DatasetToolCopy {
   /** After the question about the measures left for such a word: the field answers when it settles nothing. */
   readonly fieldAfterQuestion: (term: string, field: NamedField, members: string) => string;
   readonly unknownHit: (term: string) => string;
+  /** [#48225] Around either fallback sentence: an unknown word that carries 多少 (`dataset-quantity-tail.ts`). */
+  readonly quantity: (typeof QUANTITY_TAIL)[NextStepLocale];
   readonly fallbackTail: string;
   readonly groupingTail: string;
   /**
@@ -362,7 +372,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     severalTail: 'Ask the user which one they mean, listing each one\'s label, dataset label and description; do not pick one, and compute nothing until they answer.',
     candidateHit: (t, ms) => `"${t}" matches no member exactly; possible readings: ${ms}.`,
     candidateTail: 'For a word that is the user\'s own, ask the user which one they mean, listing each one\'s label, dataset label and description (with a single reading, ask whether it is the one meant); do not pick one, never treat a reading as a match, and compute nothing until they answer.',
-    ownPhraseFirst: 'First check each such word against the question: a word you cut out of a longer phrase the user wrote, or reworded, is not asked about; call list_datasets once more with that phrase exactly as written, never the whole question.',
+    ownPhraseFirst: 'First check each such word against the question: a word you cut out of a longer phrase the user wrote, or reworded, is not asked about; call list_datasets once more with that phrase exactly as written, never the whole question. Where a quantity word such as 多少 stands inside the phrase, the verb before it belongs to the phrase: for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」, that is, from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front. When no noun follows 多少 (钱 and 元 do not count), there is no longer phrase: for 「一共开票了多少？」, 「开票」 is the user\'s own word, so do not send it again.',
     groupingCheck: (gs, several) => `Then check how the question wants the number broken down or ranked: these readings can be grouped only by ${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join(', ') : 'nothing'} (dataset: ${g.datasetLabel})`).join('; ')}. If it asks for a breakdown or a ranking and ${gs.length > 1 ? 'no one of those datasets carries' : 'that dataset does not carry'} everything it is to be split or ranked by, no reading can give it, so do not ask about the word: answer with the object query tools (query_records, aggregate_records), say in the answer that no governed metric was used, and mention ${several ? 'each reading' : 'the reading'} as a declared metric that cannot be split that way; do not compute ${several ? 'any of them' : 'it'}. Otherwise:`,
     dateDimension: (label) => `${label} (a date: by day, week, month, quarter or year)`,
     groupingCandidateHit: (t, ms) => `"${t}" matches no member exactly; it may name a grouping: ${ms}.`,
@@ -371,6 +381,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     fieldHit: (t, f, ms) => `"${t}" names the field ${f.label} (object "${f.object}", field "${f.name}"): answer it from that field, not by asking. Mention ${ms} as a narrower declared metric over that field; do not compute it.`,
     fieldAfterQuestion: (t, f, ms) => `If the user's answer settles nothing for "${t}", answer it from the field ${f.label} (object "${f.object}", field "${f.name}") with the object query tools, say that no governed metric was used, and mention ${ms} as a narrower declared metric over that field.`,
     unknownHit: (t) => `"${t}" equals no measure and has no possible reading.`,
+    quantity: QUANTITY_TAIL.en,
     fallbackTail: 'Answer with the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used.',
     groupingTail: 'A grouping alone is no answer: ask the user which number they mean.',
     noNumberTail: 'Only when the question has no word for a thing measured, ask the user which number they mean instead.',
@@ -398,7 +409,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     severalTail: '先问用户指的是哪一个，列出每一个的名称、所属数据集名称和说明；不要替用户选，用户回答前不要计算。',
     candidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指的是：${ms}。`,
     candidateTail: '如果这个词就是用户的原话，先问用户指的是哪一个，列出每一个的名称、所属数据集名称和说明（只有一个时，问是不是它）；不要替用户选，也不要把它当作匹配，用户回答前不要计算。',
-    ownPhraseFirst: '先逐个对照用户的问题：如果某个词是你从用户写的更长词组里截出来的，或是你改写过的，就不要就它提问，改用用户原话里的完整词组（不是整句问题）再调用一次 list_datasets。',
+    ownPhraseFirst: '先逐个对照用户的问题：如果某个词是你从用户写的更长词组里截出来的，或是你改写过的，就不要就它提问，改用用户原话里的完整词组（不是整句问题）再调用一次 list_datasets。如果「多少」夹在词组中间，它前面的动词也属于这个词组：用户问「公司还欠供应商多少货款？」，就传「欠供应商多少货款」，不要只传「货款」；从动词到「多少」后面的名词，照原文连成一段，不带前面的主语和「还」。如果「多少」后面没有名词（「钱」「元」不算），就没有更长的词组：用户问「一共开票了多少？」，「开票」就是用户的原话，不要再传一次。',
     groupingCheck: (gs, several) => `再核对问题要按什么拆分或排名这个数字：这些候选指标只能按以下维度分组：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '无'}（数据集：${g.datasetLabel}）`).join('；')}。如果问题要拆分或排名，而${gs.length > 1 ? '没有任何一个数据集的维度能涵盖' : '该数据集的维度不能涵盖'}问题要求的全部分组口径，候选指标给不出这个数，就不要就这个词反问：改用对象查询工具（query_records、aggregate_records）回答，在回答中注明未使用治理指标（非指标口径），并提一句有${several ? '这些' : '这个'}已声明指标、但${several ? '它们' : '它'}不能按该口径拆分；不要计算${several ? '它们' : '它'}。否则：`,
     dateDimension: (label) => `${label}（日期，可按日、周、月、季度、年分组）`,
     groupingCandidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指分组维度：${ms}。`,
@@ -407,6 +418,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     fieldHit: (t, f, ms) => `「${t}」指的是字段 ${f.label}（对象 "${f.object}"、字段 "${f.name}"）：按这个字段回答，不要反问。在回答中提一句 ${ms} 是基于该字段、口径更窄的已声明指标；不要计算它。`,
     fieldAfterQuestion: (t, f, ms) => `如果用户的回答没能确定「${t}」，就用对象查询工具按字段 ${f.label}（对象 "${f.object}"、字段 "${f.name}"）回答，注明未使用治理指标（非指标口径），并提一句 ${ms} 是基于该字段、口径更窄的已声明指标。`,
     unknownHit: (t) => `「${t}」没有匹配任何指标，也没有可能的候选。`,
+    quantity: QUANTITY_TAIL['zh-Hans'],
     fallbackTail: '改用对象查询工具（query_records、aggregate_records）回答，并在回答中注明未使用治理指标（非指标口径）。',
     groupingTail: '只有分组维度还不能回答：问用户想看哪个数字。',
     noNumberTail: '只有当问题本身没有说要看哪个数字时，才改为问用户想看哪个数字。',
@@ -434,7 +446,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     severalTail: '先問使用者指的是哪一個，列出每一個的名稱、所屬資料集名稱和說明；不要替使用者選，使用者回答前不要計算。',
     candidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指的是：${ms}。`,
     candidateTail: '如果這個詞就是使用者的原話，先問使用者指的是哪一個，列出每一個的名稱、所屬資料集名稱和說明（只有一個時，問是不是它）；不要替使用者選，也不要把它當作符合，使用者回答前不要計算。',
-    ownPhraseFirst: '先逐一對照使用者的問題：如果某個詞是你從使用者寫的更長詞組裡截出來的，或是你改寫過的，就不要就它提問，改用使用者原話裡的完整詞組（不是整句問題）再呼叫一次 list_datasets。',
+    ownPhraseFirst: '先逐一對照使用者的問題：如果某個詞是你從使用者寫的更長詞組裡截出來的，或是你改寫過的，就不要就它提問，改用使用者原話裡的完整詞組（不是整句問題）再呼叫一次 list_datasets。如果「多少」夾在詞組中間，它前面的動詞也屬於這個詞組：使用者問「公司還欠供應商多少貨款？」，就傳「欠供應商多少貨款」，不要只傳「貨款」；從動詞到「多少」後面的名詞，照原文連成一段，不帶前面的主詞和「還」。如果「多少」後面沒有名詞（「錢」「元」不算），就沒有更長的詞組：使用者問「一共開票了多少？」，「開票」就是使用者的原話，不要再傳一次。',
     groupingCheck: (gs, several) => `再核對問題要按什麼拆分或排名這個數字：這些候選指標只能按以下維度分組：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '無'}（資料集：${g.datasetLabel}）`).join('；')}。如果問題要拆分或排名，而${gs.length > 1 ? '沒有任何一個資料集的維度能涵蓋' : '該資料集的維度不能涵蓋'}問題要求的全部分組口徑，候選指標給不出這個數，就不要就這個詞反問：改用物件查詢工具（query_records、aggregate_records）回答，在回答中註明未使用治理指標（非指標口徑），並提一句有${several ? '這些' : '這個'}已宣告指標、但${several ? '它們' : '它'}不能按該口徑拆分；不要計算${several ? '它們' : '它'}。否則：`,
     dateDimension: (label) => `${label}（日期，可按日、週、月、季度、年分組）`,
     groupingCandidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指分組維度：${ms}。`,
@@ -443,6 +455,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     fieldHit: (t, f, ms) => `「${t}」指的是欄位 ${f.label}（物件 "${f.object}"、欄位 "${f.name}"）：按這個欄位回答，不要反問。在回答中提一句 ${ms} 是基於該欄位、口徑更窄的已宣告指標；不要計算它。`,
     fieldAfterQuestion: (t, f, ms) => `如果使用者的回答沒能確定「${t}」，就用物件查詢工具按欄位 ${f.label}（物件 "${f.object}"、欄位 "${f.name}"）回答，註明未使用治理指標（非指標口徑），並提一句 ${ms} 是基於該欄位、口徑更窄的已宣告指標。`,
     unknownHit: (t) => `「${t}」沒有符合任何指標，也沒有可能的候選。`,
+    quantity: QUANTITY_TAIL['zh-Hant'],
     fallbackTail: '改用物件查詢工具（query_records、aggregate_records）回答，並在回答中註明未使用治理指標（非指標口徑）。',
     groupingTail: '只有分組維度還不能回答：問使用者想看哪個數字。',
     noNumberTail: '只有當問題本身沒有說要看哪個數字時，才改為問使用者想看哪個數字。',
@@ -470,7 +483,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     severalTail: 'どれを指しているかユーザーに確認し、それぞれの名前、データセット名、説明を示してください。代わりに選ばず、回答があるまで計算しないでください。',
     candidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。候補：${ms}。`,
     candidateTail: 'ユーザー自身が書いた語については、どれを指しているかユーザーに確認し、それぞれの名前、データセット名、説明を示してください（候補が一つなら、それで合っているか確認してください）。代わりに選ばず、候補を一致として扱わず、回答があるまで計算しないでください。',
-    ownPhraseFirst: 'まず各語を質問と照らし合わせてください。ユーザーが書いたより長い語句から切り出した語や、言い換えた語については確認せず、ユーザーが書いたとおりの語句（質問文全体ではなく）でもう一度だけ list_datasets を呼び出してください。',
+    ownPhraseFirst: 'まず各語を質問と照らし合わせてください。ユーザーが書いたより長い語句から切り出した語や、言い換えた語については確認せず、ユーザーが書いたとおりの語句（質問文全体ではなく）でもう一度だけ list_datasets を呼び出してください。「多少」のような数量を尋ねる語が語句の途中にあるときは、その前の動詞も語句の一部です。「公司还欠供应商多少货款？」なら、「货款」だけではなく「欠供应商多少货款」を送ってください。動詞から「多少」の後の名詞までを、書かれたとおり一続きにし、前にある主語と「还」は含めません。「多少」の後に名詞がなければ（「钱」「元」は数えません）、それより長い語句はありません。「一共开票了多少？」なら、「开票」はユーザー自身が書いた語なので、送り直さないでください。',
     groupingCheck: (gs, several) => `次に、質問がその数値をどう分けるか、どう順位付けするかを確認してください。これらの候補は次のディメンションでしかグループ分けできません：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : 'なし'}（データセット：${g.datasetLabel}）`).join('；')}。質問が内訳や順位を求めていて、${gs.length > 1 ? '求められた切り口のすべてを含むデータセットが一つもない' : 'このデータセットのディメンションが求められた切り口のすべてを含んでいない'}場合、候補では答えられないので、その語については確認しないでください。オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記し、${several ? 'それぞれの候補' : 'その候補'}はその切り口では分けられない定義済みの指標として触れ、計算はしないでください。それ以外の場合：`,
     dateDimension: (label) => `${label}（日付：日・週・月・四半期・年でグループ分けできます）`,
     groupingCandidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。グループ分けの候補：${ms}。`,
@@ -479,6 +492,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     fieldHit: (t, f, ms) => `「${t}」はフィールド ${f.label}（オブジェクト "${f.object}"、フィールド "${f.name}"）を指しています：確認せず、このフィールドで回答してください。${ms} はこのフィールドに対するより狭い定義の指標として回答で触れ、計算はしないでください。`,
     fieldAfterQuestion: (t, f, ms) => `ユーザーの回答で「${t}」が決まらない場合は、オブジェクトのクエリツールでフィールド ${f.label}（オブジェクト "${f.object}"、フィールド "${f.name}"）から回答し、管理された指標を使っていないことを明記し、${ms} をこのフィールドに対するより狭い定義の指標として触れてください。`,
     unknownHit: (t) => `「${t}」はどの指標にも一致せず、候補もありません。`,
+    quantity: QUANTITY_TAIL.ja,
     fallbackTail: 'オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記してください。',
     groupingTail: 'グループ分けだけでは回答になりません：どの数値を知りたいかユーザーに確認してください。',
     noNumberTail: '質問そのものがどの数値も指していない場合に限り、代わりにどの数値を知りたいかユーザーに確認してください。',
@@ -710,7 +724,7 @@ function leftOutSentences(
   // An unknown word, and [note of 2026-12-01] a word its field answers: the labelled fallback.
   const unknown = readings.filter((r) => fallsBack(r) || (leftOut.includes(r) && fieldWithGroupings(r)));
   for (const r of unknown) sentences.push(r.field ? copy.fieldHit(r.term, r.field, members(r.field.measures)) : copy.unknownHit(r.term));
-  if (unknown.length > 0) sentences.push(copy.leftFallbackTail);
+  if (unknown.length > 0) sentences.push(...quantityFallback(copy.quantity, unknown.filter((r) => !r.field).map((r) => r.term), copy.leftFallbackTail));
   for (const r of readings) {
     if (r.decision === 'no_measure' && r.dimensions.length > 0) sentences.push(copy.groupingHit(r.term, members(r.dimensions)));
   }
@@ -810,7 +824,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       // followed by that question as a condition the client judges.
       if (!reported.some(fallsBack)) sentences.push(copy.groupingTail);
       else {
-        sentences.push(copy.fallbackTail);
+        sentences.push(...quantityFallback(copy.quantity, reported.filter((r) => fallsBack(r) && !r.field).map((r) => r.term), copy.fallbackTail));
         if (reported.some((r) => fallsBack(r) && !r.field)) sentences.push(copy.notHereTail);
         if (reported.some((r) => r.dimensions.length > 0)) sentences.push(copy.noNumberTail);
       }
