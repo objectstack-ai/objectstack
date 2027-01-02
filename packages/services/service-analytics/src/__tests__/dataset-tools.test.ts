@@ -1745,7 +1745,7 @@ describe('[#35005] list_datasets nextStep — a grouping or time word with a can
      * inside, in every language: a client that names none reads the English one.
      */
     const QUANTITY_PHRASE: Record<string, readonly string[]> = {
-      en: ['for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」', 'from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front.', 'When no noun follows 多少, there is no longer phrase: for 「一共开票了多少？」, 「开票」 is the user\'s own word, so do not send it again.'],
+      en: ['for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」', 'from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front.', 'When no noun follows 多少 (钱 and 元 do not count), there is no longer phrase: for 「一共开票了多少？」, 「开票」 is the user\'s own word, so do not send it again.'],
       'zh-CN': ['用户问「公司还欠供应商多少货款？」，就传「欠供应商多少货款」，不要只传「货款」', '从动词到「多少」后面的名词，照原文连成一段，不带前面的主语和「还」。', '用户问「一共开票了多少？」，「开票」就是用户的原话，不要再传一次。'],
       'zh-TW': ['使用者問「公司還欠供應商多少貨款？」，就傳「欠供應商多少貨款」，不要只傳「貨款」', '從動詞到「多少」後面的名詞，照原文連成一段，不帶前面的主詞和「還」。', '使用者問「一共開票了多少？」，「開票」就是使用者的原話，不要再傳一次。'],
       'ja-JP': ['「公司还欠供应商多少货款？」なら、「货款」だけではなく「欠供应商多少货款」を送ってください', '書かれたとおり一続きにし、前にある主語と「还」は含めません。', '「开票」はユーザー自身が書いた語なので、送り直さないでください。'],
@@ -3344,11 +3344,18 @@ describe('[#48225] list_datasets nextStep on an unknown word that carries 多少
     ['报销了多少', ['last', 'either', 'fallback']],
     ['开票金额是多少？', ['last', 'either', 'fallback']],
     ['开票了多少 ！', ['last', 'either', 'fallback']],
+    // 钱 and 元 name nothing after 多少; a noun that starts with one of them does.
+    ['开票了多少钱？', ['last', 'either', 'fallback']],
+    ['開票了多少錢', ['last', 'either', 'fallback']],
+    ['开票了多少元', ['last', 'either', 'fallback']],
+    ['付了多少钱款', ['noun', 'otherwise', 'fallback', 'noOther']],
+    ['买了多少元件', ['noun', 'otherwise', 'fallback', 'noOther']],
     ['欠多少报销款', ['noun', 'otherwise', 'fallback', 'noOther']],
     ['付了多少报销款', ['noun', 'otherwise', 'fallback', 'noOther']],
     // Nothing stands before 多少, or there is none: the fallback alone.
     ['多少', ['fallback']],
     ['是多少？', ['fallback']],
+    ['多少钱', ['fallback']],
     ['库存周转', ['fallback']],
   ] as const)('%s ⇒ no_measure with %j, in four languages', async (term, parts) => {
     for (const ctx of FOUR_LOCALES) {
@@ -3359,6 +3366,8 @@ describe('[#48225] list_datasets nextStep on an unknown word that carries 多少
   });
 
   it('a word with a reading gets neither tail: 报销, which 报销了多少 is sent back to, and 拿到多少报销款', async () => {
+    // 钱 stays in the matcher's reading, which takes off 多少 and 的 alone: this one is unknown.
+    expect((await ask(['报销多少钱'])).decision).toBe('no_measure');
     for (const term of ['报销', '报销多少', '拿到多少报销款']) {
       const step = await ask([term]);
       expect(step.decision, term).toBe('candidates_only');
