@@ -23,7 +23,9 @@
 //   5. an install that holds its samples because an earlier install left some
 //      loads the needed rows at once;
 //   6. an unmanaged copy without the sample data has the needed rows alone;
-//   7. an app restored into an empty database gets them back.
+//   7. an app restored into an empty database gets them back;
+//   8. under an organization wall: what one organization purged leaves a new
+//      organization with everything, and its own upgrade loads the needed rows.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,8 +85,9 @@ const remove = async (name: string, row: string) => {
   for (const { id } of (await rows(name)).filter((r) => r.name === row)) await ql().delete(name, { where: { id }, context: SYS });
 };
 
-const boot = async (databaseFile?: string) => {
+const boot = async (databaseFile?: string, opts: Parameters<typeof bootShowcase>[0] = {}) => {
   stack = await bootShowcase({
+    ...opts,
     ...(databaseFile ? { databaseFile } : {}),
     extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'ledger') })],
   });
@@ -176,6 +179,26 @@ describe('dogfood: seed rows an app needs are no sample data', () => {
     expect(await call('GET', `${copy}/sample-data`)).toMatchObject({ count: 0 });
     expect(await call('POST', `${copy}/purge-sample-data`, {}, 400)).toMatchObject({ code: 'NOTHING_TO_PURGE' });
     expect(await names('nerp_setting')).toEqual(['default']);
+  }, LIMIT_MS);
+
+  it('two organizations behind a wall', async () => {
+    await boot(undefined, { multiTenant: 'posture-only' });
+    const [A, B] = ['org_needed_a', 'org_needed_b'];
+    const [admin] = await ql().find('sys_user', { where: { email: 'admin@objectos.ai' }, context: SYS });
+    await ql().insert('sys_organization', { id: A, name: A, slug: A }, { context: SYS });
+    await ql().insert('sys_member', { id: `mem_${A}`, organization_id: A, user_id: admin.id, role: 'owner' }, { context: SYS });
+    token = await stack.signIn();
+    await call('POST', '/auth/organization/set-active', { organizationId: A });
+    const of = async (name: string, org: string) => (await rows(name)).filter((row) => row.organization_id === org).map((row) => row.name).sort();
+
+    // The key comes after A's purge, so A's rows went with it.
+    await install(erp('1.0.0', [settings(['default'], {}), products(['Desk'])]));
+    await purge();
+    expect(await of('nerp_setting', A)).toEqual([]);
+    expect(await install(erp('2.0.0', [settings(['default']), products(['Desk'])]))).toMatchObject({ inserted: 1, errors: 0 });
+    await stack.kernel.getService<(org: string) => Promise<unknown>>('seed-replayer')(B);
+    expect([await of('nerp_setting', A), await of('nerp_product', A)]).toEqual([['default'], []]);
+    expect([await of('nerp_setting', B), await of('nerp_product', B)]).toEqual([['default'], ['Desk']]);
   }, LIMIT_MS);
 
   it('an app restored into an empty database', async () => {
