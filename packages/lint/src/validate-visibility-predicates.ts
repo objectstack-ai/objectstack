@@ -343,7 +343,9 @@
  * definition admits and nothing else — `has(<root>.x)` or `'x' in <root>` for a
  * bare name, with the root this layer binds; `size(e) > i` for an index as the
  * last step (`'k' in e` when the index is a string key) — and repeats no
- * null-guard advice, which is `validate-null-guards`' to give.
+ * null-guard advice, which is `validate-null-guards`' to give. On a
+ * metadata-editing form it is `data.x != null` instead (#47957): the reader of
+ * that form knows none of those spellings.
  *
  * ### What it does NOT change
  *
@@ -927,6 +929,11 @@ interface SyntaxSurface {
    * one its author can make there.
    */
   overBudgetHint: (root: string) => string;
+  /**
+   * [#47957] The root this surface binds, where it is not `record`: the
+   * {@link NON_CEL_SPELLINGS} examples are spelled on `record`.
+   */
+  exampleRoot?: string;
 }
 
 const ELEMENT_SURFACE: SyntaxSurface = {
@@ -938,6 +945,24 @@ const ELEMENT_SURFACE: SyntaxSurface = {
   overBudgetHint: (root) =>
     `Make the predicate smaller: collapse an \`||\` chain into \`${root}.f in ['a', 'b', …]\`, or precompute ` +
     'the heavy part into a formula/rollup field on the object and test that one field',
+};
+
+/**
+ * [#47957] The remedies on a metadata-editing form. The console reads that form
+ * with its own small reader (`metadata-admin/predicate.ts`), not the engine: a
+ * path compared with a literal by `==` or `!=`, `path in ['a', 'b']`, a path
+ * alone, `!`, `&&`, `||` and parentheses. It reads no function (`has()` and
+ * `size()` included), no index and no `'x' in path`, and shows the element when
+ * it meets one, so no remedy here may name one. The form edits metadata, so there
+ * is no object to precompute a formula field on either. `predicate.test.ts`
+ * beside that reader runs each spelling advised here through it.
+ */
+const METADATA_FORM_SURFACE: SyntaxSurface = {
+  consequence: NEVER_EVALUATES,
+  example: "data.type == 'grid'",
+  exampleRoot: 'data',
+  overBudgetHint: (root) =>
+    `Make the predicate smaller: collapse an \`||\` chain into \`${root}.f in ['a', 'b', …]\``,
 };
 
 /** The same remedies on a page component, which the console hides on a fault. */
@@ -988,7 +1013,8 @@ function syntaxFinding(
     hint: refusal.token
       ? `\`${refusal.token.wrote}\` is not a CEL operator — CEL spells it ` +
         `\`${refusal.token.cel}\`. Replace \`${refusal.token.wrote}\` with ` +
-        `\`${refusal.token.cel}\`, e.g. \`${refusal.token.example}\`.`
+        `\`${refusal.token.cel}\`, e.g. ` +
+        `\`${refusal.token.example.replace(/record\./g, `${surface.exampleRoot ?? 'record'}.`)}\`.`
       : `Visibility predicates are bare CEL, e.g. \`${surface.example}\`: fix the syntax ` +
         `error the verdict quotes`,
   };
@@ -1438,6 +1464,32 @@ function hasArgumentHint(refused: RefusedHasArgument, root: string): string {
   return `\`has()\` takes one field selection, e.g. \`has(${root}.<field>)\`, never a call, literal or operator`;
 }
 
+/** A path the metadata-editing form's reader resolves: dotted names on a root it binds. */
+const METADATA_FORM_PATH = /^(?:data|current_user|user|ctx|os)(?:\.[A-Za-z_$][\w$]*)*$/;
+
+/**
+ * [#47957] The corrective line for a refused `has()` argument on a
+ * metadata-editing form. That form's reader knows no `has()`, no `size()`, no
+ * index and no `'x' in path` ({@link METADATA_FORM_SURFACE}), so every line
+ * {@link hasArgumentHint} writes would leave the element on every draft. The
+ * presence test it does read is `path != null`, false for a missing key and for
+ * a stored null. Where the argument names no field the line shows the form only.
+ */
+function metadataFormHasArgumentHint(refused: RefusedHasArgument): string {
+  const write = (path: string) => `This form does not read \`has()\`: write \`${path} != null\``;
+  const { name, receiver, stringKey, optional } = refused;
+  if (name !== undefined) {
+    if (name === 'data' || name === 'current_user' || name === 'user') return write(`${name}.<field>`);
+    return write((SCOPE_ROOTS as readonly string[]).includes(name) || name === 'page' ? 'data.<field>' : `data.${name}`);
+  }
+  const selected = optional
+    ? `${optional.receiver}.${optional.field}`
+    : receiver !== undefined && stringKey !== undefined ? `${receiver}.${stringKey}` : undefined;
+  if (selected !== undefined && METADATA_FORM_PATH.test(selected)) return write(selected);
+  return 'This form reads neither `has()` nor another call, and no index: test a field by its name, e.g. '
+    + '`data.<field> != null`';
+}
+
 /**
  * The first identifier in `source` that no binding root can resolve — a bare
  * value or, since #22212, the root of a namespace nobody binds — or `null` when
@@ -1629,7 +1681,10 @@ function checkElement(
   const rule = MISLAYER_BY_LAYER[layer];
   const onPage = subject.surface === 'page';
   const outcome = onPage ? 'the component is hidden from every viewer' : 'the element always renders';
-  const surface = onTab ? TAB_SURFACE : onPage ? PAGE_SURFACE : ELEMENT_SURFACE;
+  // [#47957] The console reads this form with its own small reader, so its
+  // remedies are spelled for that reader.
+  const onMetadataForm = layer === 'metadata' && !onPage;
+  const surface = onTab ? TAB_SURFACE : onPage ? PAGE_SURFACE : onMetadataForm ? METADATA_FORM_SURFACE : ELEMENT_SURFACE;
   // [#45680] `data` is bound here when an `api` data source binds it — see the
   // module note, §`data` under an `api` data source.
   const bound = bindsApiData && rule.forbiddenRoot === 'data';
@@ -1712,8 +1767,10 @@ function checkElement(
       // [#22161] One remedy line that still names the NAME fault (the
       // dialect prescription cannot succeed here); why re-spelling will not
       // fix it is `os explain visibility-predicate-unknown-function`.
-      hint:
-        `A NAME fault, not a dialect one: call a function in \`CEL_STDLIB_FUNCTIONS\` (what ` +
+      hint: onMetadataForm
+        ? 'This form reads no function: compare a field with a literal, e.g. '
+          + "`data.type == 'grid'`, `data.type in ['grid', 'list']` or `data.type != null`"
+        : `A NAME fault, not a dialect one: call a function in \`CEL_STDLIB_FUNCTIONS\` (what ` +
         `\`introspectScope\` lists), or precompute the value into a formula field and test that`,
     });
   }
@@ -1745,7 +1802,9 @@ function checkElement(
         `field selection (has() invalid argument), ${surface.consequence}`,
       // One remedy line, the spelling the CEL definition admits; why the
       // engine refuses the shape is `os explain visibility-predicate-has-argument`.
-      hint: hasArgumentHint(refusedHas, CANONICAL_ROOT_BY_LAYER[layer]),
+      hint: onMetadataForm
+        ? metadataFormHasArgumentHint(refusedHas)
+        : hasArgumentHint(refusedHas, CANONICAL_ROOT_BY_LAYER[layer]),
     });
   }
 
