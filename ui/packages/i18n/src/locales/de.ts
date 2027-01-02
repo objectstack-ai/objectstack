@@ -56,6 +56,7 @@ const de = {
     recordCount_one: '{{count}} Datensatz',
     recordCount_other: '{{count}} Datensätze',
     pageOf: 'Seite {{current}} von {{total}}',
+    sortRefused: 'Nach {{field}} kann nicht sortiert werden, die Reihenfolge bleibt daher unverändert.',
     filters: 'Filter',
     clear: 'Zurücksetzen',
     yes: 'Ja',

@@ -69,6 +69,8 @@ const en = {
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
     pageOf: 'Page {{current}} of {{total}}',
+    // objectstack#48429 — after a sort the server refused.
+    sortRefused: 'Cannot sort by {{field}}, so the order has not changed.',
     filters: 'Filters',
     clear: 'Clear',
     yes: 'Yes',

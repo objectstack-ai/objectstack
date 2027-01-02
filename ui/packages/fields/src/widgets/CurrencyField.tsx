@@ -58,7 +58,9 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   //
   // `undefined` for a `record`-mode amount whose record names no code yet (or a
   // dialog that holds no record at all): a currency this widget does not know
-  // has no width to judge by. KWD keeps a third place, and 1.234 is stored.
+  // has no width to judge by. KWD keeps a third place, and 1.234 is stored. And
+  // for a field whose `currencyConfig.maxDecimals` sets no limit (`any`, a unit
+  // price of 0.0125 USD): the box then takes, steps over and keeps any place.
   const places = currencyPlacesOf(currencyField, tenantCurrency, record);
   const step = places === undefined ? 'any' : Math.pow(10, -places).toFixed(places);
 

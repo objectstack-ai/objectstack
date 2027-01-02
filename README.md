@@ -119,7 +119,7 @@ Then follow [CONTRIBUTING.md](./CONTRIBUTING.md#getting-started).
 
 Two open-source applications, each one a set of definitions you can read and change:
 
-- **[HotCRM](https://github.com/objectstack-ai/hotcrm)**: From lead to payment: sales, service, projects, contracts, invoices and expenses
+- **[HotCRM](https://github.com/objectstack-ai/hotcrm)**: Sales CRM, from the first lead to the signed contract: leads, opportunities, quotes, orders, contracts and forecasts
 - **[HotERP](https://github.com/objectstack-ai/hoterp)** (preview): ERP for small and mid-size manufacturers and traders: stock, purchasing, sales, production, quality, bills and payments
 
 ## Why you can trust what the AI wrote

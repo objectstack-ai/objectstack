@@ -68,6 +68,7 @@ const zh = {
     recordCount_one: '{{count}} 条记录',
     recordCount_other: '{{count}} 条记录',
     pageOf: '第 {{current}}/{{total}} 页',
+    sortRefused: '无法按“{{field}}”排序，顺序保持不变。',
     filters: '筛选',
     clear: '清除',
     yes: '是',

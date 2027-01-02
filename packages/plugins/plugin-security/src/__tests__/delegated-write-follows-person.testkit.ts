@@ -57,7 +57,7 @@ export const PART = 'dwp_part';
 export const OWNED_PART = 'dwp_owned_part';
 /** A detail that may stand under no order: its parent is optional. */
 export const LOOSE_PART = 'dwp_loose_part';
-/** A private object: a wildcard grant does not reach it. */
+/** A private object: a person reaches it by a grant that names it, their assistant as they do. */
 export const VAULT = 'dwp_vault';
 export const OWNED = [DEAL, NOTICE, WIDE, CUSTOMER, QUOTE, RULED, RULED_NOTICE, ORDER] as const;
 

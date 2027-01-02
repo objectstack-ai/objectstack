@@ -58,6 +58,7 @@ const ru = {
     recordCount_many: '{{count}} записей',
     recordCount_other: '{{count}} записи',
     pageOf: 'Страница {{current}} из {{total}}',
+    sortRefused: 'Сортировка по полю «{{field}}» недоступна, поэтому порядок не изменился.',
     filters: 'Фильтры',
     clear: 'Очистить',
     yes: 'Да',

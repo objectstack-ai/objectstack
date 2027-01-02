@@ -14,6 +14,8 @@
  *   GET  /api/v1/cloud-connection/installation  — single-package installed-state probe
  *   GET  /api/v1/cloud-connection/install-namespace — the control plane's default namespace for an unmanaged copy
  *   GET  /api/v1/cloud-connection/installed     — env's full installed list (Installed view)
+ *   GET  /api/v1/cloud-connection/installed/:manifestId/sample-data — what a purge of one app's sample data would delete
+ *   POST /api/v1/cloud-connection/installed/:manifestId/purge-sample-data — delete one app's sample data
  *   GET  /api/v1/cloud-connection/org-packages  — owning org's own catalog ("Your organization")
  *
  * History: these routes started as app-level wiring in
@@ -161,7 +163,7 @@ import {
     isAdmittingSessionEndedError,
 } from '@objectstack/core';
 import type { AuthSessionApi, IAuthService, IObjectQLEngine } from '@objectstack/spec/contracts';
-import { inProcessSessionReadInput } from '@objectstack/types';
+import { inProcessSessionReadInput, resolveTenancyPosture } from '@objectstack/types';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import {
     CLOUD_BINDING_CREDENTIAL_SERVICE,
@@ -182,9 +184,10 @@ import { CLOUD_CONNECTION_CAPABILITY, CLOUD_CONNECTION_UI_BUNDLE } from './cloud
 // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate, the one the
 // install-local doors and every other environment-metadata write door ask.
 import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
-import type { TenancyPosture } from '@objectstack/spec/security';
+import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { readJsonRequestBody } from './request-json-body.js';
 import { installedCopyAnswer, readHeldUnmanagedCopy } from './cloud-connection-installed-copy.js';
+import { answerSampleDataCall } from './cloud-connection-sample-data.js';
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
 // [#30964] The install mode's one declaration, read by reference: never a copy of its two spellings.
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
@@ -206,6 +209,9 @@ const CLOUD_CONNECTION_PREFIX = '/api/v1/cloud-connection';
  * `400 VALIDATION_ERROR` before the control plane is asked anything.
  */
 export const INSTALL_NAMESPACE_QUERY_PARAMS: readonly string[] = Object.freeze(['package_id']);
+
+/** [#48217] The two sample-data doors take no query parameter (AGENTS.md, route rule 5). */
+const SAMPLE_DATA_QUERY_PARAMS: readonly string[] = Object.freeze([]);
 
 /** [#31963] A JSON object (not an array, not null): the only shape a grant's `data.manifest` is read in. */
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
@@ -257,6 +263,16 @@ const MARKETPLACE_INSTALL_REFUSAL = {
     code: 'PERMISSION_DENIED',
     status: 403,
     message: `Installing an app requires the \`${MARKETPLACE_INSTALL_CAPABILITY}\` capability. Nothing was sent to the cloud.`,
+    walled: 'Installing a package is refused.',
+    what: 'a marketplace install',
+} as const;
+
+/** [#48217] The same refusal, in the words of the two sample-data doors. */
+const SAMPLE_DATA_REFUSAL = {
+    ...MARKETPLACE_INSTALL_REFUSAL,
+    message: `Purging sample data requires the \`${MARKETPLACE_INSTALL_CAPABILITY}\` capability. Nothing was deleted.`,
+    walled: 'Purging sample data is refused.',
+    what: 'a sample data call',
 } as const;
 
 /**
@@ -343,6 +359,8 @@ interface ResolvedSession {
  */
 interface CallerGrants {
     systemPermissions: string[];
+    /** [#48217] The active organization the resolver established for the session. */
+    organizationId?: string;
     posture: unknown;
     tenancyPosture: TenancyPosture | undefined;
 }
@@ -1102,6 +1120,7 @@ export class CloudConnectionPlugin implements Plugin {
                     if (authz.credential !== 'session' || authz.userId !== caller.userId) return null;
                     return {
                         systemPermissions: Array.isArray(authz.systemPermissions) ? authz.systemPermissions : [],
+                        ...(authz.tenantId ? { organizationId: authz.tenantId } : {}),
                         posture: authz.posture,
                         tenancyPosture,
                     };
@@ -1133,25 +1152,33 @@ export class CloudConnectionPlugin implements Plugin {
              * re-raised (`503`) by {@link resolveCallerGrants}, never answered
              * as a refusal.
              */
-            const refuseMarketplaceInstall = async (c: any, caller: ResolvedSession): Promise<Response | null> => {
-                const grants = await resolveCallerGrants(c.req.raw, caller, transportPeerAddressOf(c));
+            const refuseMarketplaceInstall = async (c: any, caller: ResolvedSession): Promise<Response | null> =>
+                refuseCatalogWrite(c, caller, await resolveCallerGrants(c.req.raw, caller, transportPeerAddressOf(c)), MARKETPLACE_INSTALL_REFUSAL);
+
+            /** {@link refuseMarketplaceInstall}'s rule over grants already read, in the words of the door that asks. */
+            const refuseCatalogWrite = (
+                c: any,
+                caller: ResolvedSession,
+                grants: CallerGrants | null,
+                words: typeof MARKETPLACE_INSTALL_REFUSAL | typeof SAMPLE_DATA_REFUSAL,
+            ): Response | null => {
                 if (!grants || !grants.systemPermissions.includes(MARKETPLACE_INSTALL_CAPABILITY)) {
                     ctx.logger?.warn?.(
-                        `[CloudConnectionPlugin] refused a marketplace install for ${caller.userId} — `
+                        `[CloudConnectionPlugin] refused ${words.what} for ${caller.userId} — `
                         + `missing the \`${MARKETPLACE_INSTALL_CAPABILITY}\` capability`,
                     );
-                    return c.json({ success: false, error: { code: MARKETPLACE_INSTALL_REFUSAL.code, message: MARKETPLACE_INSTALL_REFUSAL.message } }, MARKETPLACE_INSTALL_REFUSAL.status);
+                    return c.json({ success: false, error: { code: words.code, message: words.message } }, words.status);
                 }
                 const verdict = walledCatalogWriteVerdict({ type: 'package', tenancyPosture: grants.tenancyPosture, callerPosture: grants.posture });
                 if (verdict.allowed) return null;
                 ctx.logger?.warn?.(
-                    `[CloudConnectionPlugin] refused a marketplace install for ${caller.userId}: the environment's metadata is `
+                    `[CloudConnectionPlugin] refused ${words.what} for ${caller.userId}: the environment's metadata is `
                     + `the platform operator's under the '${grants.tenancyPosture}' posture (ADR-0131 D12 items 7–8)`,
                 );
                 return c.json({
                     success: false,
-                    error: { code: MARKETPLACE_INSTALL_REFUSAL.code, message: `Installing a package is refused. ${verdict.message}` },
-                }, MARKETPLACE_INSTALL_REFUSAL.status);
+                    error: { code: words.code, message: `${words.walled} ${verdict.message}` },
+                }, words.status);
             };
 
             /** [#24148, #25119] The one `403` the three connection-changing doors give a caller without the capability. */
@@ -2021,6 +2048,61 @@ export class CloudConnectionPlugin implements Plugin {
                 }
             }));
 
+            // [#48217] The sample data of ONE installed app, by its manifest id
+            // or the base id of an unmanaged copy. Admission is the install
+            // door's (session, `manage_metadata`, the walled-posture rule),
+            // plus the caller's active organization where the environment
+            // separates its organizations. The work and the numbers are the
+            // environment's own service's (`cloud-connection-sample-data.ts`).
+            const sampleDataDoor = (call: 'count' | 'purge') => door(async (c: any) => {
+                let params: URLSearchParams;
+                try { params = new URL(c.req.url).searchParams; } catch { params = new URLSearchParams(); }
+                const unknownParam = unknownQueryParamRefusalMessage(Object.fromEntries(params), SAMPLE_DATA_QUERY_PARAMS);
+                if (unknownParam) return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: unknownParam } }, 400);
+
+                const environmentId = await resolveEnvironmentId(c);
+                if (!environmentId) return c.json({ success: false, error: { code: 'ENVIRONMENT_NOT_FOUND', message: ENVIRONMENT_NOT_FOUND_MESSAGE } }, 404);
+
+                const session = await resolveSession(environmentId, c.req.raw);
+                if (session?.authGate) return refuseHeldSession(c, session.authGate);
+                if (!session?.userId) {
+                    return c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in to purge sample data.' } }, 401);
+                }
+                const grants = await resolveCallerGrants(c.req.raw, session, transportPeerAddressOf(c));
+                const refused = refuseCatalogWrite(c, session, grants, SAMPLE_DATA_REFUSAL);
+                if (refused) return refused;
+
+                const walled = postureEnforcesWall(grants?.tenancyPosture ?? resolveTenancyPosture());
+                if (walled && !grants?.organizationId) {
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: 'PERMISSION_DENIED',
+                            message: 'Purging sample data was refused: sample data belongs to an organization, and this session has no active '
+                                + 'one. Join or select an organization and retry. Nothing was deleted.',
+                        },
+                    }, 403);
+                }
+
+                const manifestId = String(c.req.param('manifestId') ?? '').trim();
+                if (!manifestId) return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'The address names no app.' } }, 400);
+                const answer = await answerSampleDataCall(
+                    call,
+                    session.readFrom.kernel ?? ctx.getKernel?.() ?? ctx,
+                    {
+                        manifestId,
+                        userId: session.userId,
+                        ...(walled ? { organizationId: grants?.organizationId } : {}),
+                    },
+                    (message, err) => ctx.logger?.warn?.(
+                        `[CloudConnectionPlugin] ${message}${err === undefined ? '' : `: ${String((err as Error)?.message ?? err)}`}`,
+                    ),
+                );
+                return c.json(answer.body, answer.status);
+            });
+            rawApp.get(`${CLOUD_CONNECTION_PREFIX}/installed/:manifestId/sample-data`, sampleDataDoor('count'));
+            rawApp.post(`${CLOUD_CONNECTION_PREFIX}/installed/:manifestId/purge-sample-data`, sampleDataDoor('purge'));
+
             // GET /org-packages — org-scoped catalog for the in-env
             // Marketplace's "Your organization" layer (cloud ADR-0007 step ②): the
             // env's owning org's own packages (visibility org/private), so a
@@ -2062,7 +2144,7 @@ export class CloudConnectionPlugin implements Plugin {
                 }
             }));
 
-            ctx.logger?.info?.(`[CloudConnectionPlugin] mounted ${CLOUD_CONNECTION_PREFIX}/{status,bind/start,bind/poll,install,installation,install-namespace,installed,org-packages} → ${cloudUrl || '(cloud unconfigured)'}`);
+            ctx.logger?.info?.(`[CloudConnectionPlugin] mounted ${CLOUD_CONNECTION_PREFIX}/{status,bind/start,bind/poll,install,installation,install-namespace,installed,installed/:manifestId/sample-data,installed/:manifestId/purge-sample-data,org-packages} → ${cloudUrl || '(cloud unconfigured)'}`);
         });
     };
 }
