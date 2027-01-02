@@ -26,6 +26,13 @@ describe('area memory', () => {
     expect(readAreaMemory(ada, 'erp')).toEqual({ last: 'sales', pages: { sales: '/order', stock: '/item' } });
   });
 
+  it('reads no page of the docs, and keeps the others', () => {
+    rememberArea(ada, 'erp', 'sales', '/docs/guide/start?q=1');
+    rememberArea(ada, 'erp', 'stock', '/docs');
+    rememberArea(ada, 'erp', 'making', '/docs_archive');
+    expect(readAreaMemory(ada, 'erp')).toEqual({ last: 'making', pages: { making: '/docs_archive' } });
+  });
+
   it.each(['not json', '[]', '{"erp":3}', '{"erp":{"last":1,"pages":{"a":2}}}'])('reads %s as nothing', (stored) => {
     rememberArea(ada, 'erp', 'sales', '/order');
     const key = localStorage.key(0)!;
