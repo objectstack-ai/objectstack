@@ -961,6 +961,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Default Currency",
         helpText: "The one currency of a fixed-mode field, as a three-character ISO 4217 code (e.g. USD, EUR). Required in fixed mode; nothing fills one in. Not read in dynamic mode; refused in record mode."
       },
+      "currencyConfig.maxDecimals": {
+        label: "More decimals than the currency",
+        helpText: "What happens to an amount with more decimals than its currency has (2 for USD, 0 for JPY, 3 for KWD). Not declared: the server stores it as sent, and the Console asks for a shorter one. Refused on a formula and on a computed field.",
+        options: {
+          currency: "Refuse — by every write",
+          any: "Allow — e.g. a unit price"
+        }
+      },
       step: {
         label: "Step",
         helpText: "Step increment for the slider (default 1). Renderer-only: the write path does not reject a value off the step grid."
