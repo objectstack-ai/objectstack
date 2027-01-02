@@ -29,7 +29,7 @@
 - cloud 探针 `git-history.mjs ancestor --commit=<合入sha> --ref=<pin sha>`;不过 `Blocked-by:` 改指 pin-bump 卡。
 - 探针在 objectstack 检出跑;合入sha 取 `main` 的 squash 合并,pin sha 取 cloud `.objectstack-sha`。
 - 被链接或同父的两单永不同批;`ui/` 起的新键与首个读者除外,⛔ `planned` 行不单独进 main。
-- 规则 3:已验收 PR 的产物流向另一仓,接受它的执行席立即在消费仓立后续单,带 `Blocked-by:`。
+- 规则 3:已验收 PR 的产物流向另一仓,验收它的执行席立即在消费仓立后续单,带 `Blocked-by:`。
 - 规则 4:纵向拆分,一个分诊 PM + N 个执行 PM;一人恰一车道。
 - 多车道仓:分诊唯一生产路由/查重/shadow/`duplicate_of`;执行席永不路由裸卡。
 - 执行座位信任标签,只在本车道认领;误标挂 `pm:retriage`+异议同笔。
