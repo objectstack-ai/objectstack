@@ -2296,6 +2296,11 @@ async function composeServedPlatform(input: {
     composedNames.push('the REST API plugin');
   }
 
+  // [#48202] What the installed apps require, asked before the store below is
+  // composed, as `serve` asks: that one is not a store of the host's own, which
+  // alone keeps the switched-off apps to itself.
+  const neededByApps = await readInstalledAppNeeds(all());
+
   // ── `serve` 5 (marketplace) — the install-local door ────────────────────
   // [#40004] `serve` mounts `MarketplaceInstallLocalPlugin` on both arms of its
   // marketplace wiring, the air-gapped `OS_CLOUD_URL=off` one included, and its
@@ -2341,9 +2346,8 @@ async function composeServedPlatform(input: {
     ? mergeBootConfig(config as object, input.artifactStack)
     : config;
   // [#48202] And what the installed apps require, as `serve` adds it: without
-  // it their services' tables would be missing here. One that cannot be loaded
-  // stops this run as little as it stops a start.
-  const neededByApps = await readInstalledAppNeeds(all());
+  // it their services' tables would be missing here. One whose package cannot be
+  // loaded stops this run as little as it stops a start.
   const served = resolveServedCapabilities(requires, { itemTokens: stackItemCapabilities(servedConfig), hostDefaults: [...neededByApps.keys()] });
   for (const token of served.tokens) {
     const spec = CAPABILITY_PROVIDERS[token];

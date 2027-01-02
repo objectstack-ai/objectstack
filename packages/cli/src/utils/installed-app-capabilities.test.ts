@@ -3,7 +3,7 @@
 /**
  * [#48202] What a start adds because an installed app requires it, and that
  * nothing of it stops the start. The kernel is a real `ObjectKernel`; the whole
- * `os start` is in `test/start-installed-app-services.integration.test.ts`.
+ * `os start` is in `test/serve-installed-app-services.integration.test.ts`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectKernel, resetCloudManagedForTesting } from '@objectstack/core';
 import { INSTALLED_APP_CAPABILITIES_SERVICE } from '@objectstack/cloud-connection';
-import { PACKAGE_STATE_STORE_PLUGIN_NAME, setInstalledPluginDisabled } from '@objectstack/runtime';
+import { FILE_PACKAGE_STATE_STORE, PACKAGE_STATE_STORE_PLUGIN_NAME } from '@objectstack/runtime';
 import { DATABASE_LIMIT_MS, INSTALL_DOOR_PLUGIN, keepStartAlive, readInstalledAppNeeds, refuseUnmetDependencies } from './installed-app-capabilities.js';
 
 let home: string;
@@ -50,11 +50,16 @@ describe('what the installed apps need', () => {
 
   it('an app that is switched off does not count; a host with a switch store of its own is not guessed at', async () => {
     installed('com.example.a', ['automation']);
-    setInstalledPluginDisabled(undefined, 'com.example.a', true);
+    FILE_PACKAGE_STATE_STORE.setPackageDisabled('env_local', 'com.example.a', true);
+    expect(await needed()).toEqual(['automation']);
+    FILE_PACKAGE_STATE_STORE.setPackageDisabled(undefined, 'com.example.a', true);
     expect(await needed()).toEqual([]);
     expect(await needed([{ name: PACKAGE_STATE_STORE_PLUGIN_NAME }])).toEqual(['automation']);
-    setInstalledPluginDisabled(undefined, 'com.example.a', false);
+    FILE_PACKAGE_STATE_STORE.setPackageDisabled(undefined, 'com.example.a', false);
     expect(await needed()).toEqual(['automation']);
+    vi.stubEnv('OS_ENVIRONMENT_ID', 'staging');
+    FILE_PACKAGE_STATE_STORE.setPackageDisabled('staging', 'com.example.a', true);
+    expect(await needed()).toEqual([]);
   });
 
   it('reads the ledger of the host\'s own door', async () => {
@@ -95,6 +100,22 @@ describe('what the installed apps need', () => {
     const [name, declaration] = registerService.mock.calls[0]!;
     expect(name).toBe(INSTALLED_APP_CAPABILITIES_SERVICE);
     expect([...declaration.notLoaded]).toEqual(['automation']);
+  });
+});
+
+describe('what the services bring with them under `--preset minimal`', () => {
+  it('fails as they do: one warning that names the app and the service it requires', async () => {
+    installed('com.example.a', ['automation']);
+    installed('com.example.b', ['triggers']);
+    const needs = await readInstalledAppNeeds([]);
+    needs.bring(['job', 'queue', 'triggers', 'automation']);
+    expect([...needs.keys()].sort()).toEqual(['automation', 'job', 'queue', 'triggers']);
+    needs.get('job')!.notLoaded(new Error("Service 'job' already registered"));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain(
+      'The installed app "com.example.b" requires "triggers", which needs "job". It could not be loaded: Service \'job\' already registered. '
+      + 'The server starts without it, and what needs it does not work.',
+    );
   });
 });
 

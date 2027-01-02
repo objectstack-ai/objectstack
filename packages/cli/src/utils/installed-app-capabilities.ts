@@ -18,6 +18,8 @@
  * that is not there, a class that does not construct, a plugin it depends on
  * that is not mounted, and a throw in its `init()`, its `start()` or a
  * boot-phase hook are all one warning that names the app and the service.
+ * What the services bring with them, which is `job` and `queue` under
+ * `--preset minimal`, goes the same way ({@link InstalledAppNeeds.bring}).
  * A ledger that cannot be read adds nothing; the door reports it.
  *
  * ## Which apps count
@@ -47,7 +49,7 @@
  */
 
 import chalk from 'chalk';
-import { INSTALLED_APP_CAPABILITIES, isCloudManaged, providesCapability } from '@objectstack/core';
+import { INSTALLED_APP_CAPABILITIES, isCloudManaged, providesCapability, resolveServedCapabilities } from '@objectstack/core';
 import type { InstalledAppCapabilitiesDeclaration, PackageRecordDriver } from '@objectstack/cloud-connection';
 import type { DefaultDatasourcePlugin } from '@objectstack/runtime';
 import { operatorFacingErrorText } from '@objectstack/types';
@@ -61,6 +63,11 @@ export interface InstalledAppNeed {
 }
 
 export interface InstalledAppNeeds extends ReadonlyMap<string, InstalledAppNeed> {
+  /**
+   * Take in the services the composition adds only because these are there: a
+   * failure of one is the same one warning, and no more the end of the start.
+   */
+  bring(capabilities: readonly string[]): void;
   /** Tell the install door that this server mounts at its next start what an app requires. */
   declare(kernel: { registerService(name: string, service: unknown): void }): Promise<void>;
 }
@@ -101,23 +108,34 @@ export async function readInstalledAppNeeds(plugins: readonly unknown[]): Promis
   const failed = new Set<string>();
   const serves = !isCloudManaged() && !findPlugin(plugins, RUNTIME_HOST);
   const needs = new Map<string, InstalledAppNeed>();
-  if (serves) {
-    for (const [capability, apps] of await requiredByInstalledApps(plugins)) {
-      needs.set(capability, {
-        apps,
-        notLoaded: (why) => {
-          if (failed.has(capability)) return;
-          failed.add(capability);
-          console.warn(chalk.yellow(
-            `  ⚠ The installed app${apps.length > 1 ? 's' : ''} ${apps.map((id) => `"${id}"`).join(', ')} `
-            + `require${apps.length > 1 ? '' : 's'} "${capability}", which could not be loaded: `
-            + `${why instanceof Error ? why.message : String(why)}. The server starts without it, and what needs it does not work.`,
-          ));
-        },
-      });
-    }
-  }
+  const add = (capability: string, apps: readonly string[], through: readonly string[] = []) => {
+    needs.set(capability, {
+      apps,
+      notLoaded: (why) => {
+        if (failed.has(capability)) return;
+        failed.add(capability);
+        const required = through.length > 0
+          ? `${through.map((token) => `"${token}"`).join(', ')}, which need${through.length > 1 ? '' : 's'} "${capability}". It`
+          : `"${capability}", which`;
+        console.warn(chalk.yellow(
+          `  ⚠ The installed app${apps.length > 1 ? 's' : ''} ${apps.map((id) => `"${id}"`).join(', ')} `
+          + `require${apps.length > 1 ? '' : 's'} ${required} could not be loaded: `
+          + `${why instanceof Error ? why.message : String(why)}. The server starts without it, and what needs it does not work.`,
+        ));
+      },
+    });
+  };
+  if (serves) for (const [capability, apps] of await requiredByInstalledApps(plugins)) add(capability, apps);
   return Object.assign(needs, {
+    bring: (capabilities: readonly string[]) => {
+      const required = [...needs].filter(([capability]) => INSTALLED_APP_CAPABILITIES.includes(capability));
+      for (const capability of capabilities) {
+        if (needs.has(capability)) continue;
+        const through = required.filter(([token]) =>
+          resolveServedCapabilities([], { preset: 'minimal', hostDefaults: [token] }).tokens.includes(capability));
+        add(capability, [...new Set(through.flatMap(([, need]) => need.apps))], through.map(([token]) => token));
+      }
+    },
     declare: async (kernel: { registerService(name: string, service: unknown): void }) => {
       if (!serves) return;
       try {
@@ -178,12 +196,13 @@ async function withinLimit<T>(reading: Promise<T>): Promise<T> {
 
 /**
  * The packages switched off here, as the file under `OS_HOME` keeps them: `undefined` with a store of the host's own.
- * A file that cannot be read switches nothing off, as at every start.
+ * Asked as `AppPlugin` asks at this start, with no environment id, so both read one file, and one that cannot be read
+ * switches nothing off.
  */
 async function switchedOff(plugins: readonly unknown[]): Promise<ReadonlySet<string> | undefined> {
-  const { installedPluginDisabledIds, PACKAGE_STATE_STORE_PLUGIN_NAME } = await import('@objectstack/runtime');
+  const { FILE_PACKAGE_STATE_STORE, PACKAGE_STATE_STORE_PLUGIN_NAME } = await import('@objectstack/runtime');
   if (findPlugin(plugins, [PACKAGE_STATE_STORE_PLUGIN_NAME])) return undefined;
-  try { return installedPluginDisabledIds(process.env.OS_ENVIRONMENT_ID); } catch { return new Set(); }
+  return new Set(await FILE_PACKAGE_STATE_STORE.loadDisabledPackageIds(undefined));
 }
 
 /** A plugin whose hard dependency is not mounted would fail the whole start: refuse it here instead. */

@@ -3710,7 +3710,10 @@ export default class Serve extends Command {
       const installedAppNeeds = await readInstalledAppNeeds(fallbackDatasource ? [...plugins, fallbackDatasource] : plugins);
       if (installedAppNeeds.size > 0) {
         hostDefaults.push(...installedAppNeeds.keys());
-        requires.splice(0, requires.length, ...resolveServed().tokens);
+        const { tokens } = resolveServed();
+        // Under `--preset minimal` two of them bring `job` and `queue`.
+        installedAppNeeds.bring(tokens.filter((token) => !requires.includes(token)));
+        requires.splice(0, requires.length, ...tokens);
       }
 
       // 3. Auto-register AppPlugin if config contains app definitions
