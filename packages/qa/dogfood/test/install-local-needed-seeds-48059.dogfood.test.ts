@@ -14,7 +14,8 @@
 //
 //   1. the purge leaves its rows, with the company's own value, and the counts
 //      and the listing leave them out; a needed row a person deletes after
-//      that stays deleted, and a new one of a later version loads;
+//      that stays deleted, as does one deleted before the purge, and a new one
+//      of a later version loads;
 //   2. a company that purged before its app declared the key gets the rows
 //      back with the upgrade, and no sample;
 //   3. a sample keyed on a needed row is still found and purged, and a sample
@@ -139,6 +140,19 @@ describe('dogfood: seed rows an app needs are no sample data', () => {
     expect(await names('nerp_product')).toEqual([]);
     await remove('nerp_setting', 'default');
     expect(await install(erp('3.0.0', [settings(['default']), products(['Desk'])]))).toMatchObject({ inserted: 0 });
+  }, LIMIT_MS);
+
+  it('a needed row a person deleted stays away over a purge', async () => {
+    await boot();
+    const data = [settings(['default', 'plan']), products(['Desk'])];
+    await install(erp('1.0.0', data));
+    await remove('nerp_setting', 'plan');
+    await install(erp('1.1.0', data));
+    expect(await names('nerp_setting')).toEqual(['default']);
+    await purge();
+    await install(erp('2.0.0', data));
+    expect(await names('nerp_setting')).toEqual(['default']);
+    expect(await names('nerp_product')).toEqual([]);
   }, LIMIT_MS);
 
   it('a needed row that requires a sample keeps it; an app without samples has nothing to purge', async () => {

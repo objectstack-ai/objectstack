@@ -143,6 +143,8 @@ export interface KeptSampleRows {
 export interface SamplePurgeOutcome {
     /** [#48059] The rows it left because their dataset is no sample data, by key. {@link purgeSeedRows} answers it alone. */
     needed?: SeedRowMatch['needed'];
+    /** [#48059] The keys of those datasets whose row was gone before the purge. */
+    neededGone?: SeedRowMatch['neededGone'];
     deleted: number;
     skipped: number;
     errors: number;
@@ -207,6 +209,8 @@ export interface SeedRowMatch {
     unidentified: number;
     /** [#48059] The rows of the datasets that are no sample data, by their key as the load records it: in none of the above. */
     needed: Array<{ object: string; seedKey: string }>;
+    /** [#48059] The keys of those datasets that no row in scope carries. */
+    neededGone: Array<{ object: string; seedKey: string }>;
 }
 
 export interface SeedRowMatchInput {
@@ -248,7 +252,7 @@ function keyOf(parts: readonly string[]): string {
  */
 export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMatch> {
     const { engine, datasets, graph, organizationId, report, firstOnly } = input;
-    const match: SeedRowMatch = { rows: [], unclear: [], absent: 0, unidentified: 0, needed: [] };
+    const match: SeedRowMatch = { rows: [], unclear: [], absent: 0, unidentified: 0, needed: [], neededGone: [] };
 
     // Datasets per object, in the loader's insert order (parents first); an
     // object the graph did not order keeps its dataset order, after the rest.
@@ -359,7 +363,12 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
                 if (parentAbsent) { absent(); continue; }
 
                 const ids = rowsByKey.get(keyOf(parts)) ?? [];
-                if (ids.length === 0) { absent(); continue; }
+                const seedKey = () => seedLandedKey(Object.fromEntries(keyFields.map((f, i) => [f, parts[i]])), keyFields);
+                if (ids.length === 0) {
+                    absent();
+                    if (isNeeded) match.neededGone.push({ object, seedKey: seedKey() });
+                    continue;
+                }
                 if (ids.length > 1) {
                     unidentified({ object, kind: 'ambiguous', records: 1, detail: keyOf(parts), rows: ids.length });
                     continue;
@@ -368,7 +377,7 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
                 if (keyFields.length === 1) matched.set(parts[0], id);
                 if (isNeeded) {
                     neededIds.add(id);
-                    match.needed.push({ object, seedKey: seedLandedKey(Object.fromEntries(keyFields.map((f, i) => [f, parts[i]])), keyFields) });
+                    match.needed.push({ object, seedKey: seedKey() });
                     continue;
                 }
                 // Two seed records naming the same key resolve to one row.
@@ -438,7 +447,8 @@ export async function recordSamplePurge(loader: unknown, packageId: string, orga
 
 /**
  * [#48059] Tell that loader which rows of `sample: false` datasets the purge
- * left, so that one a person deletes later stays away.
+ * did not delete: those it left, so that one a person deletes later stays away,
+ * and those a person had deleted before it.
  */
 export async function confirmNeededRows(loader: unknown, needed: SeedRowMatch['needed'], organizationId?: string): Promise<void> {
     const keeper = loader as { confirmLandedSeedRows?: (rows: SeedRowMatch['needed'], organization?: string) => Promise<void> };
@@ -532,6 +542,7 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
         errors: outcome.errors + match.unidentified,
         ...(kept ? { kept } : {}),
         ...(match.needed.length > 0 ? { needed: match.needed } : {}),
+        ...(match.neededGone.length > 0 ? { neededGone: match.neededGone } : {}),
     };
 }
 

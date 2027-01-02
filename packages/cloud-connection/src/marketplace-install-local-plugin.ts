@@ -8748,7 +8748,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // samples and could not be recorded would bring them back with the next
         // version, after this answer said they were gone.
         let purgeRecorded = false;
+        let purgedBefore = false;
         try {
+            purgedBefore = await this.samplesPurged(ctx, manifestId, organizationId);
             purgeRecorded = await recordSamplePurge(loader, manifestId, organizationId);
         } catch (err: any) {
             ctx.logger?.error?.(`[MarketplaceInstallLocal] ${manifestId}: the purge of its sample data could not be recorded, so nothing was deleted: ${err?.message ?? err}`);
@@ -8760,7 +8762,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
             }, 500);
         }
-        const { deleted, skipped, errors, kept, needed = [] } = await purgeSeedRows({
+        const { deleted, skipped, errors, kept, needed = [], neededGone = [] } = await purgeSeedRows({
             engine: ql,
             datasets,
             graph,
@@ -8768,9 +8770,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${message}`),
         });
 
-        if (purgeRecorded && needed.length > 0) {
+        // A needed row that was gone before this purge was deleted by a person,
+        // and stays away. Not where an earlier purge stands: that one may have
+        // deleted it, before the app declared the key.
+        const notPurged = purgedBefore ? needed : [...needed, ...neededGone];
+        if (purgeRecorded && notPurged.length > 0) {
             try {
-                await confirmNeededRows(loader, needed, organizationId);
+                await confirmNeededRows(loader, notPurged, organizationId);
             } catch (err: any) {
                 ctx.logger?.warn?.(
                     `[MarketplaceInstallLocal] ${manifestId}: its sample data was purged, and the seed rows the app needs stayed, but the record `
