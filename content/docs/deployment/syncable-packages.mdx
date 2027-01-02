@@ -70,15 +70,15 @@ exits `1`:
 | a change would lose data, or hide it | Take it back, or let a person confirm it: see [Changes that lose data](#changes-that-lose-data) |
 | somebody drafted another change of the same item in Studio | Publish or discard that draft in Studio |
 | somebody deleted the package on the server | Delete its folder too, or create it there again with `os push ID` |
-| the two sides differ, and this machine has no record of a sync | Say which side counts: see [How it tells what changed](#how-it-tells-what-changed) |
+| git took files back to an older version, and sending them would undo what people changed in Studio since | Each such change is listed, and a person says which one counts: `os pull ID` brings it into the files again, `os push ID` undoes it on the server |
+| the two sides differ, and nobody can tell what they had in common | Say which side counts: see [How it tells what changed](#how-it-tells-what-changed) |
 
 Run it again when that is settled. When somebody saves a file, or something in Studio, while it
 runs, it starts over by itself, three times at most. A second run in the same project waits for
 the first one.
 
-After you switched to another git branch, or took a file back from an earlier commit, run
-`os pull` first and read [what it lists](#what-a-pull-lists-as-not-on-the-server): `os sync`
-would send the older files, and undo what people changed since.
+In a new clone or a git worktree, and so in a new session of an AI agent, it goes on from the last
+sync that somebody committed: see [How it tells what changed](#how-it-tells-what-changed).
 
 ### With an AI agent
 
@@ -90,7 +90,7 @@ where the agent reads its instructions:
 ```md
 People adjust the apps in `packages/` in Studio. Run `npx os sync` before you change a file
 there, and again when you are done. When it stops, do what it says and run it again. Leave to a
-person what it leaves to a person, such as `--allow-data-loss`.
+person what it leaves to a person, such as `--allow-data-loss`. Commit the files after a sync.
 ```
 
 ## What makes a package syncable
@@ -462,8 +462,11 @@ when:
 - the server holds a change that is not in your files: run `os pull` first;
 - the server holds a draft of something this push changes or deletes, and the
   draft says something else: publish or discard it in Studio;
-- the files and the server hold different things and no sync is recorded on this
-  machine: see [How it tells what changed](#how-it-tells-what-changed).
+- the files and the server hold different things, and nobody can tell what they had in
+  common: see [How it tells what changed](#how-it-tells-what-changed).
+
+When git took files back to an older version, a push undoes what people changed in Studio
+since. It lists these changes before it sends anything.
 
 A draft of anything else in the package stays a draft; the push names it. A
 change saved in Studio while the push runs stops it too, down to the moment it
@@ -490,8 +493,11 @@ the item on a terminal: `os sync --allow-data-loss object/leave_request`, or the
 `--yes` does not answer that question. Deleting an object takes it out of the app and
 leaves its table and records in the database.
 
-An object with no records, and with none in its recycle bin, has nothing to lose, so its
-fields and the object itself go without a question.
+An object with no records has nothing to lose, so its fields and the object itself go
+without a question. A deleted record counts for as long as it can be restored, and so does
+one that was deleted with another, as a line is with its document. Where the command
+cannot see every such record, as on a server that keeps several organizations apart, it
+waits for the flag.
 
 A new field name is read as one field dropped and another added, so it is refused too.
 Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and
@@ -530,10 +536,11 @@ After it has written the server's changes, a pull lists where your files still s
 something else than the server. These are the changes that your next push sends, and that
 `os sync` sends right away.
 
-If you did not make them, the files are an older version: you switched to another
-git branch, or took a file back from an earlier commit, after the last sync. A push
-would then undo what the server has. Bring the newer files back from git, or take
-the server's side with `os pull --replace`.
+A change that somebody made in Studio is not among them when git took it out of the files
+again, with another branch or with a file from an earlier commit: the pull brings it in once
+more. If you find one that you did not make, it was pushed from newer files than yours, and a
+push would undo it. Get those files with git, or take the server's side with
+`os pull --replace`.
 
 A draft that nobody published yet is not pulled. The command names it. Whether
 a list view's tab is pinned, and who sees it, stays on the server and is not
@@ -567,10 +574,9 @@ command exits `1`:
 
 Under the file's name the command lists what each side changed, one line for each
 value. Put the two versions together, so that the file says what both sides
-changed, delete the marker lines, then run the command again. Taking one side whole is right only
-when the other side's change is not wanted: a file with one such place is marked
-line by line, so a block between the marks can hold a neighbouring change too, for
-example a field that somebody added below the one that both of you relabelled. Until the marks are gone, no command goes on.
+changed, delete the marker lines, then run the command again. What only one side changed is in
+the file already, and where it shares a line with such a place, it is in both versions. Until
+the marks are gone, no command goes on.
 
 ### A package that was made in Studio
 
@@ -630,15 +636,32 @@ asks for more than the person who pushes it holds is not published: add
 
 Each sync is recorded in `.objectstack/sync/`, for each server. That folder
 belongs to your machine. Add `.objectstack/` to the project's `.gitignore` if it is
-not there yet. On a machine with no record, the
-commands go on when the files and the server hold the same. When they differ, they
-list the differences and stop, because they cannot tell which side is newer.
-`os pull --replace` then makes the files equal to the server, and
-`os push --replace` makes the server equal to the files. Both ask a person on a terminal first.
+not there yet.
 
-A record counts for the database it was made with. When another database answers at the
-same address, or an older copy of it after a backup was restored, the commands go on as on
-a machine with no record: an older version that it holds is not taken for a change.
+On a machine with no record, the commands compare the versions that git has of the files with
+the versions that were live on the server, which keeps a history of them. For each value, the
+newest version that both of them had is what the two sides had in common, and what you have not
+committed yet counts as changed here. From there on all is as with a record: what one side
+changed is taken, and only a place that both changed is marked.
+
+With a record they look there too, for files that git changed since: a commit may bring what was
+synced on another machine, and an older one may take out what this machine pulled.
+
+The more git knows, the less they have to ask you:
+
+- Commit the files after a sync. No other machine can know of what was never committed.
+- A clone may lack the older commits, as the one that a hosted AI agent works in often does.
+  `git fetch --unshallow` brings them.
+
+A place of which neither history tells counts as changed on both sides.
+
+Two cases are left in which nobody can tell. The key may not read the server's history, which
+takes the right `studio.access`. Or the server is not the one of the record: another database
+answers at the same address, or an older copy of it after a backup was restored. An older
+version that it holds is not taken for a change. In both cases the commands go on when the files
+and the server hold the same. When they differ, they list the differences and stop.
+`os pull --replace` then makes the files equal to the server, and `os push --replace` makes the
+server equal to the files. Both ask a person on a terminal first.
 
 ## See also
 

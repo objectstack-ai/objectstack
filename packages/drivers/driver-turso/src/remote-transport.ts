@@ -62,6 +62,7 @@ import {
 // [ADR-0139 D3] The walk that finds a `ReadableIds` leaf this compiler will not
 // evaluate and the one refusal every driver answers it with, shared with the
 // local face (`SqlDriver.applyFilters`), `driver-memory` and `driver-mongodb`.
+import { aggregateCallSql, type AggregandColumnClass } from '@objectstack/core';
 import { findMisplacedReadableIds, phoneDigitsMatchSql, readableIdsDriverRefusal } from '@objectstack/core';
 import { isComposedReadableIds, isPhoneDigits, type FilterCondition } from '@objectstack/spec/data';
 // [#37345] A declared field's column DEFAULT, from the local face's own rule
@@ -1597,12 +1598,16 @@ export class RemoteTransport {
    * [#6212] `query` is a {@link DriverQuery}, not `any` — the same narrowing
    * `SqlDriver.aggregate` and `TursoDriver.aggregate` took, because all three are
    * one door and a caller may not be told three different things about it.
+   *
+   * `columnClassOf` is the driver's own registry of the declared columns; a
+   * column it does not know is aggregated as stored.
    */
   async aggregate(
     object: string,
     query: DriverQuery,
     table: string = object,
     scope?: RemoteTenantScope,
+    columnClassOf: (field: string) => AggregandColumnClass | undefined = () => undefined,
   ): Promise<Record<string, unknown>[]> {
     await this.ensureConnected();
     this.assertSafeIdentifier(object);
@@ -1742,8 +1747,15 @@ export class RemoteTransport {
       // for a query that is spelled correctly. The `field` position above keeps
       // the guard, which is where it does real work.
       const alias = agg.alias || `${func}_${field === '*' ? 'all' : field}`;
-      const argSql = lowering.distinct ? `distinct ${fieldSql}` : fieldSql;
-      selectParts.push(`${lowering.sql}(${argSql}) AS ${this.aliasIdentifierSql(alias)}`);
+      // [#47904] `sum` / `avg` of amounts answer the exact number, by the one
+      // rule the local face and the analytics SQL write (`aggregateCallSql`).
+      const plainCall = (name: AggregationFunction, value: string): string => {
+        const { sql: fn, distinct } = REMOTE_AGGREGATE_FUNCTIONS.get(name)!;
+        return `${fn}(${distinct ? 'distinct ' : ''}${value})`;
+      };
+      const columnClass = field === '*' ? undefined : columnClassOf(field);
+      const callSql = aggregateCallSql(func as AggregationFunction, columnClass, 'sqlite', fieldSql, plainCall);
+      selectParts.push(`${callSql} AS ${this.aliasIdentifierSql(alias)}`);
       // [#15546] What this aggregate answers over NOTHING, read from the policy
       // rather than restated: `sum` (and the two counts, which never arrive as
       // NULL) fold to `0`; `avg`/`min`/`max` have no identity and their NULL

@@ -5,18 +5,20 @@
  * `SYNCED_TYPES`: pushed twice, the same body; pushed and pulled, the same
  * file; a change made in the interface arrives alone. A new row needs a case.
  */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 // `checkDocuments` imports it dynamically; loaded here, not inside a case's time limit.
 import '@objectstack/spec/system';
 import { SYNCABLE_PACKAGE_METADATA_TYPES } from '@objectstack/spec/kernel';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Doors } from './doors-46467.fixture.js';
 import { checkPackageSource, readPackageSource, type FolderFiles } from './package-source.js';
 import { computePull, type PullResult } from './pull.js';
 import { adoptDrafts, planPush, sendPush } from './push.js';
 import { SyncServer } from './server.js';
+import { startingPoint } from './starting-point.js';
 import type { SyncState } from './state.js';
 import { ID, folderWith, reader } from './sync-46467.fixture.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-types.js';
@@ -293,6 +295,15 @@ const CASES: Record<SyncedType, Case> = {
 
 const scratch = mkdtempSync(join(tmpdir(), 'os-types-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+/** {@link FOLDER} in a git repository. */
+const committed = join(scratch, 'repository');
+beforeAll(() => {
+  for (const [file, text] of FOLDER) {
+    mkdirSync(dirname(join(committed, file)), { recursive: true });
+    writeFileSync(join(committed, file), text);
+  }
+  for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'first']]) execFileSync('git', args, { cwd: committed });
+});
 
 let doors: Doors;
 let server: SyncServer;
@@ -373,6 +384,31 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
     expect(bodies()).toEqual(first);
   });
 
+  it('is told apart on a machine with no record, whichever side changed it', async () => {
+    await push(FOLDER);
+    const edited = new Map(FOLDER).set(file, FOLDER.get(file)!.replace(line[0], line[1]));
+    const start = async (folder: FolderFiles): Promise<SyncState | null> => {
+      const held = await server.package(ID);
+      const served = await server.read(ID, held!.manifest);
+      const { state } = await startingPoint({ reader, id: ID, packageDir: committed, folder, source: readPackageSource(reader, ID, folder), made: null, server, scratch: join(scratch, 'work') }, served, null, false);
+      return state;
+    };
+    // The files changed, and git has the version that the server has.
+    state = await start(edited);
+    expect((await pull(edited)).changes).toEqual([]);
+    state = await start(edited);
+    expect(await push(edited)).toEqual(expect.arrayContaining([expect.stringContaining(`change ${item.replace('/', " '")}'`)]));
+    // The server changed, and has the version of the files in its history.
+    expect(await start(edited)).toBeNull();
+    doors.save(item, bodies()[item]);
+    await push(FOLDER);
+    const body = structuredClone(doors.items.get(item)!.body);
+    change(body);
+    doors.save(item, body);
+    state = await start(FOLDER);
+    expect((await pull(FOLDER)).files).toEqual(edited);
+  });
+
   it('goes from either side when the other side deleted it', async () => {
     const without = [file, ...needs].reduce(removed, FOLDER);
     await push(without);
@@ -383,6 +419,7 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
     await push(FOLDER);
     const gone = [...doors.items.keys()].filter((key) => !(key in rest));
     expect(gone).toContain(item);
+    for (const key of gone) doors.records.set(key.slice(key.indexOf('/') + 1), 0);
     expect(await push(without)).toEqual(expect.arrayContaining(gone.map((key) => expect.stringContaining(`delete ${key.replace('/', " '")}'`))));
     expect(bodies()).toEqual(rest);
 

@@ -379,3 +379,47 @@ describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the ter
         expect(answer.nextStep.note).toContain('先问用户指的是哪一个');
     });
 });
+
+/**
+ * [#47750] What the HTTP door says about an organization's default currency,
+ * for an amount that has none of its own: the request's own `currency`, which
+ * the result columns carry. Without one, `null` only when the setting was read
+ * and holds none, for THIS caller's organization; a read that failed answers
+ * nothing. The dataset executor is handed the same member.
+ */
+describe('[#47750] the HTTP bridge answers the organization\'s currency', () => {
+    const settings = {
+        getMany: vi.fn(async (_ns: string, _keys: string[], scope: { tenantId?: string }) => ({
+            timezone: { value: 'UTC' },
+            locale: { value: 'en-US' },
+            currency: { value: scope.tenantId === 'org_eur' ? 'EUR' : undefined },
+        })),
+        get: vi.fn(),
+    };
+    async function answers(ec: Record<string, unknown>, services: Record<string, unknown>) {
+        const { ctx, deps, analytics, bound } = harness(services);
+        ctx.executionContext = ec;
+        const bridge = buildMcpBridge(deps, ctx, { datasetTools: analytics });
+        bridge.datasetToolDefinitions();
+        const answer = await bridge.organizationCurrency();
+        expect(await bound[0].organizationCurrency!(ec)).toBe(answer);
+        return answer;
+    }
+
+    it('the request\'s currency is the answer, and nothing is read for it', async () => {
+        settings.getMany.mockClear();
+        expect(await answers({ ...EC, currency: 'JPY' }, { settings })).toBe('JPY');
+        expect(settings.getMany).not.toHaveBeenCalled();
+    });
+
+    it('two organizations: one has set a currency, one has not', async () => {
+        expect(await answers({ ...EC, tenantId: 'org_eur' }, { settings })).toBe('EUR');
+        expect(await answers({ ...EC, tenantId: 'org_none' }, { settings })).toBeNull();
+    });
+
+    it('a setting that could not be read is not "none set"', async () => {
+        const down = async () => { throw new Error('database is down'); };
+        const objectql = { find: down, count: down };
+        expect(await answers(EC, { settings: { getMany: down, get: down }, objectql })).toBeUndefined();
+    });
+});

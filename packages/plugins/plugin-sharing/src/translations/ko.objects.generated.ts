@@ -337,6 +337,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "모든 구성원"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "API 이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: after_sales). 레코드, 배정 규칙, 승인, 공유 규칙은 이 이름으로 대기열을 참조합니다."

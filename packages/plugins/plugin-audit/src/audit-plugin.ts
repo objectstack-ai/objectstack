@@ -148,15 +148,18 @@ export interface AuditPluginOptions {
   /** Dataset-query auditing (`dataset_query` rows). Off unless datasets are named. */
   datasetQueryAudit?: AuditPluginDatasetQueryAuditOptions;
   /**
-   * Host locale resolver: the language this plugin writes the title of the
-   * @mention notification it emits in. Called with the write's organization
-   * (`tenantId`) and the mentioned recipient (`userId`). [#26167]
+   * Host locale resolver: the language of the titles of the @mention and
+   * comment reply notifications this plugin emits. Called with the write's
+   * organization (`tenantId`) and the notified person (`userId`). [#26167]
    * `sys_activity.summary` is not written in it: the summary is stored in
    * English and served in each reader's own locale.
    *
-   * **Precedence: host first, settings second.** When given, this resolver is
-   * asked first. When it answers nothing (`undefined`, `null` or a blank
-   * string), the plugin uses the locale it resolves without this option: the
+   * **Precedence: host, then the recipient, then the organization.** When
+   * given, this resolver is asked first, and its answer decides the title over
+   * the recipient's own language. When it answers nothing (`undefined`, `null`
+   * or a blank string), the title is the one sent without this option: in the
+   * language the recipient chose (`sys_user.locale`), rendered by the messaging
+   * service at delivery [#47999], else in the
    * organization's language (`readOrganizationTextLocale` in
    * `@objectstack/core`), which is the Localization setting
    * (`localization.locale`) when somebody set it, else the app's declared
@@ -166,8 +169,8 @@ export interface AuditPluginOptions {
    * non-string). Each fault is logged once at `warn`. An accepted answer is
    * used in its canonical form (`zh-cn` → `zh-CN`).
    *
-   * Absent, the organization's language is the only source, exactly as for a
-   * plugin built without this option. The writer memoizes the answer per
+   * Absent, the recipient's language and then the organization's decide. The
+   * writer memoizes the answer per
    * tenant/user scope for a short TTL, so an implementation may read its own
    * storage directly. The locale only picks the message catalog: a locale the
    * deployment's i18n service has no catalog for degrades the way the
@@ -208,7 +211,7 @@ export interface AuditPluginOptions {
  * The host half of the write locale ({@link AuditPluginOptions.getLocale}).
  *
  * Answers the resolver's locale when it is usable, else `undefined`, which
- * sends the caller on to the organization's language. A throw is caught here
+ * leaves the title to the recipient's own language, else the organization's. A throw is caught here
  * rather than left to the writer: the writer turns a thrown lookup into NO
  * locale (English summaries), where the host's fault should cost only the
  * host's half. Each fault is reported once per install — the writer asks per
@@ -219,7 +222,7 @@ function createHostLocaleReader(
   logger: PluginContext['logger'],
 ): (tenantId?: string, userId?: string) => Promise<string | undefined> {
   const fallsBack =
-    "@mention and reply notification titles fall back to the organization's language "
+    "@mention and reply notification titles fall back to the recipient's own language, else the organization's "
     + "(the Localization setting, else the app's declared i18n.defaultLocale)";
   let throwReported = false;
   let malformedReported = false;
@@ -702,15 +705,12 @@ export class AuditPlugin implements Plugin {
       };
       // The host's resolver, when given, is asked first (`getLocale` on
       // AuditPluginOptions documents the precedence); without a usable answer
-      // the organization's language below decides, as it does with no option.
-      const readHostLocale = this.options.getLocale
+      // the title goes out keyed, for messaging to render in the recipient's
+      // language, over a literal in the organization's language below.
+      const getHostLocale = this.options.getLocale
         ? createHostLocaleReader(this.options.getLocale, ctx.logger)
         : undefined;
-      const getLocale = async (tenantId?: string, userId?: string): Promise<string | undefined> => {
-        if (readHostLocale) {
-          const hostLocale = await readHostLocale(tenantId, userId);
-          if (hostLocale !== undefined) return hostLocale;
-        }
+      const getLocale = async (tenantId?: string): Promise<string | undefined> => {
         // The platform's one reader of the ladder: the setting somebody set,
         // else the app's declared `i18n.defaultLocale`. ⛔ Not
         // `resolveLocalizationContext().locale`, which answers the `en-US`
@@ -797,10 +797,23 @@ export class AuditPlugin implements Plugin {
         getMessaging,
         getI18n,
         getLocale,
+        getHostLocale,
         getDefaultOrganizationId,
         getConsoleUrl,
         admitMentionRecipients: (input) =>
-          admitMentionRecipients({ engine: engine as any, getTenancyPosture, logger: ctx.logger as any }, input),
+          admitMentionRecipients({
+            engine: engine as any,
+            getTenancyPosture,
+            // Asked per notice: the security plugin may register after this one.
+            getSecurity: () => {
+              try {
+                return ctx.getService<FieldVisibilitySource>('security');
+              } catch {
+                return undefined;
+              }
+            },
+            logger: ctx.logger as any,
+          }, input),
       });
       this.actorSnapshotOf = auditWriters?.resolveActorSnapshot;
       ctx.logger.info('AuditPlugin: audit + activity writers installed');

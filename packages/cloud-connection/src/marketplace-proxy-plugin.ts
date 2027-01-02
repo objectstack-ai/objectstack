@@ -43,12 +43,15 @@ import {
     retiredCategoryGuidance,
 } from '@objectstack/spec/marketplace';
 import { repeatedQueryParamMessage } from '@objectstack/rest';
-import { withRowVerdicts } from './marketplace-row-verdict.js';
+import { withVersionVerdicts } from './marketplace-row-verdict.js';
 
 const MARKETPLACE_PREFIX = '/api/v1/marketplace';
 
 /** The catalog list door: the one path whose query the proxy reads itself. */
 const CATALOG_LIST_PATH = `${MARKETPLACE_PREFIX}/packages`;
+
+/** One package's door, and none of the paths under it. */
+const CATALOG_PACKAGE_PATH = new RegExp(`^${CATALOG_LIST_PATH}/[^/]+/?$`);
 
 /**
  * This plugin's own version, declared at module scope and read from there by
@@ -288,15 +291,17 @@ export class MarketplaceProxyPlugin implements Plugin {
                         listQuery = read.query;
                     }
 
-                    // The catalog list carries this server's verdict on each
-                    // row (`marketplace-row-verdict.ts`), whichever way below
-                    // serves it: EVERY return of a served answer goes through
-                    // `answered`. A HEAD of the list is served as a GET up to
-                    // there, because its headers depend on the body.
-                    const isList = listQuery !== undefined;
-                    const serveMethod = isList ? 'GET' : method;
+                    // The catalog list and one package's answer carry this
+                    // server's verdict on each version they name
+                    // (`marketplace-row-verdict.ts`), whichever way below
+                    // serves them: EVERY return of a served answer goes
+                    // through `answered`. A HEAD of them is served as a GET up
+                    // to there, because its headers depend on the body.
+                    const isJudged = listQuery !== undefined
+                        || ((method === 'GET' || method === 'HEAD') && CATALOG_PACKAGE_PATH.test(incomingUrl.pathname));
+                    const serveMethod = isJudged ? 'GET' : method;
                     const answered = (resp: Response): Response | Promise<Response> =>
-                        isList ? withRowVerdicts(resp, method) : resp;
+                        isJudged ? withVersionVerdicts(resp, method) : resp;
 
                     // ── Public R2 fast-path ─────────────────────────
                     // When OS_MARKETPLACE_PUBLIC_BASE_URL is configured,

@@ -20,6 +20,11 @@
  * or a case; the two controls (two addends, integers) answer the same double
  * under either fold, so a preview that stopped adding cannot pass on them by
  * coincidence either.
+ *
+ * [#47904] Since then the sum is rounded to the decimal places the values have
+ * (`decimalTotal`), on this path and in the SQL SQLite runs: `0.1, 0.2` answer
+ * `0.3` / `0.15` and `0.1, 0.2, 0.3` answer `0.6` / `0.2`. The tables above are
+ * the plain compensated sums.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -28,9 +33,9 @@ import { AnalyticsService } from '../analytics-service.js';
 
 /** group → its values, and SQLite's `sum` / `avg` over them (#20489's readings). */
 const GROUPS: Record<string, { values: number[]; s: number; a: number }> = {
-  card: { values: [0.1, 0.2, 0.3], s: 0.6, a: 0.19999999999999998 },
+  card: { values: [0.1, 0.2, 0.3], s: 0.6, a: 0.2 },
   cancel: { values: [1e16, 1, -1e16], s: 1, a: 0.3333333333333333 },
-  two: { values: [0.1, 0.2], s: 0.30000000000000004, a: 0.15000000000000002 },
+  two: { values: [0.1, 0.2], s: 0.3, a: 0.15 },
   ints: { values: [1, 2, 3, 40, 500], s: 546, a: 109.2 },
 };
 
@@ -76,6 +81,8 @@ function svc(preview: boolean) {
   return new AnalyticsService({
     queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }),
     executeRawSql: async (_object: string, sql: string, params: unknown[]) => runSql(sql, params),
+    sqlDialect: () => 'sqlite',
+    sourceFieldMeta: (_object: string, field: string) => (field === 'amt' ? { type: 'number' } : { type: 'text' }),
     ...(preview ? { draftRowsResolver: async () => ROWS.map((r) => ({ ...r })) } : {}),
   });
 }

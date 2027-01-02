@@ -5543,6 +5543,34 @@ describe('validateTranslationReferences — capabilities', () => {
   });
 });
 
+describe('validateTranslationReferences — sharing rules', () => {
+  const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    sharingRules: [{ name: 'crm_hot_leads', label: 'Hot leads' }],
+    ...extra,
+    translations: [{ zh: data }],
+  });
+
+  it('a declared name is clean, in this package or a sibling of the artifact', () => {
+    expect(validateTranslationReferences(stack({ sharingRules: { crm_hot_leads: { label: '热门线索' } } }))).toEqual([]);
+    expect(validateTranslationReferences(stack(
+      { sharingRules: { hr_open_leave: { label: '待批假期' } } },
+      { packages: [{ manifest: { sharingRules: [{ name: 'hr_open_leave', label: 'Open leave' }] } }] },
+    ))).toEqual([]);
+  });
+
+  it('refuses a rule this stack does not declare: a typo, another package\'s, and the platform\'s own', () => {
+    const findings = validateTranslationReferences(stack({
+      sharingRules: { crm_hot_laeds: { label: 'x' }, other_app_rule: { label: 'x' }, sys_task_assignee: { label: 'x' } },
+    }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.sharingRules.crm_hot_laeds'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.sharingRules.other_app_rule'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.sharingRules.sys_task_assignee'],
+    ]);
+    expect(findings[0].message).toContain('Did you mean "crm_hot_leads"?');
+  });
+});
+
 describe('validateTranslationReferences — knowledge sources', () => {
   const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     knowledgeSources: [{ name: 'kb_articles', label: 'Help articles' }],

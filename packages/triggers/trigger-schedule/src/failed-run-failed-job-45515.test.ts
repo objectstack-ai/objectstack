@@ -204,16 +204,16 @@ describe('a scheduled flow whose run fails', () => {
     });
 });
 
-describe('a scheduled flow whose run does not fail is recorded as before', () => {
-    it.each<[string, StepAnswer, string]>([
-        ['completes', { success: true }, 'completed'],
-        ['pauses', { success: true, suspend: true, correlation: 'held' }, 'paused'],
-    ])('a run that %s: the handler resolves and the claim is `succeeded`', async (_label, answer, status) => {
+describe('a scheduled flow whose run does not fail is no failed job', () => {
+    it.each<[string, StepAnswer, string, string]>([
+        ['completes', { success: true }, 'completed', 'succeeded'],
+        ['pauses', { success: true, suspend: true, correlation: 'held' }, 'paused', 'waiting'],
+    ])('a run that %s: the handler resolves and the claim says so', async (_label, answer, status, outcome) => {
         const r = await nightly(() => answer);
         await expect(r.tick()).resolves.toBeUndefined();
         expect(r.ran).toHaveLength(1);
         await expect(r.history()).resolves.toEqual([status]);
-        await expect(r.claim()).resolves.toMatchObject({ outcome: 'succeeded' });
+        await expect(r.claim()).resolves.toMatchObject({ outcome });
     });
 
     it('a flow switched off while its tick was in flight is no failed job', async () => {

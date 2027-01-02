@@ -97,7 +97,7 @@ let calls: Array<{ method: string; path: string; body?: any }> = [];
  * repeats); a function is awaited, so a read can be held. Absent: the route answers 404.
  * `purged`: what the purge answers in place of its 369 rows.
  */
-type Kept = { count: number; holdingRecords: number; needed: number };
+type Kept = { count: number; holdingRecords: number; needed: number; unclear?: number };
 type Served = { count: number; unidentified?: number; kept?: Kept } | number | (() => Promise<{ count: number }>);
 async function boot(installData: Record<string, unknown>, opts: { installed?: Record<string, unknown>; served?: Served[]; purged?: { deleted: number; kept?: Kept } } = {}) {
   resetRuntimeConfigForTesting();
@@ -489,6 +489,22 @@ describe('sample rows that records people added depend on stay, and the page say
 
     expect(await screen.findByText('«marketplace.detail.purgeKept|count=2»')).toBeInTheDocument();
     expect(screen.queryByText('«marketplace.detail.purgeNoData»')).not.toBeInTheDocument();
+  });
+
+  it('records nobody can tell from sample data stay under their own reason (objectstack#47862)', async () => {
+    const both = { count: 5, holdingRecords: 1, needed: 1, unclear: 3 };
+    const unclear = { count: 3, holdingRecords: 0, needed: 0, unclear: 3 };
+    await boot({ ...MANAGED }, {
+      installed: { ...ENTRY, withSampleData: true }, served: [{ count: 20, kept: both }], purged: { deleted: 20, kept: unclear },
+    });
+    render(<MarketplacePackagePage />);
+    fireEvent.click(await openMenu());
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('«marketplace.detail.purgeUnclear|count=3»'));
+    expect(dialog).toHaveTextContent('«marketplace.detail.purgeKept|count=2»');
+
+    fireEvent.click(within(dialog).getByTestId('purge-sample-data-confirm'));
+    expect(await screen.findByText('«marketplace.detail.purgeSuccess|count=20» «marketplace.detail.purgeUnclear|count=3»')).toBeInTheDocument();
   });
 
   it('CONTROL: a count that keeps nothing draws no such line', async () => {

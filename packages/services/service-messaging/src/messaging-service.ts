@@ -11,7 +11,7 @@ import type {
     MessagingChannelContext,
     Notification,
 } from './channel.js';
-import { RecipientResolver, isOrganizationAudience } from './recipient-resolver.js';
+import { RecipientResolver, isOrganizationAudience, type QueueMemberSource } from './recipient-resolver.js';
 import { PreferenceResolver, type EffectivePreferences, type PreferenceTarget } from './preference-resolver.js';
 import type { EnqueueDeliveryInput, INotificationOutbox } from './outbox.js';
 import type { NewDeliveryOutbox } from './sql-outbox.js';
@@ -164,11 +164,13 @@ export interface InboxNotificationView {
  * (to the user who holds it), `role:NAME` and `org:members` (the emitting
  * organization's members — those with that role, and all of them; both read
  * {@link EmitInput.organizationId}, and `role:` alone falls back to the
- * organization stored on the notification's event row when it is absent), `team:ID`, and `owner_of:OBJECT:ID` /
- * `{ ownerOf }` (the record's owner).
+ * organization stored on the notification's event row when it is absent), `team:ID`, `owner_of:OBJECT:ID` /
+ * `{ ownerOf }` (the record's owner), `queue:NAME` (the members of that
+ * ownership queue) and `queue_of:OBJECT:ID` (those of the queue the record
+ * sits in).
  */
 export type AudienceSpec =
-    | string // user id | email | 'role:x' | 'org:members' | 'team:x' | 'owner_of:obj:id'
+    | string // user id | email | 'role:x' | 'org:members' | 'team:x' | 'owner_of:obj:id' | 'queue:x' | 'queue_of:obj:id'
     | { ownerOf: { object: string; id: string } };
 
 export type Audience = AudienceSpec | readonly AudienceSpec[];
@@ -216,11 +218,19 @@ export interface EmitInput {
      * Tenant stamp for sudo/background paths so RLS matches recipients. Also
      * the emitting organization the audience resolves in: `role:` scopes to
      * it (absent, to the organization stored on the event row, else nobody),
-     * and `org:members` names its members — nobody when this is absent. The
+     * as `queue:` and `queue_of:` do, and `org:members` names its members — nobody when this is absent. The
      * recipients' preferences are read in the same organization `role:`
      * resolves in.
      */
     readonly organizationId?: string;
+    /**
+     * The package whose metadata wrote the audience (a packaged flow's): a
+     * `queue:NAME` in it is read from that package (ADR-0150 D3), its own
+     * declared queue, else the one holder in its declared dependencies.
+     * Absent, the name is read environment-wide, where one that two packages
+     * declare names nobody.
+     */
+    readonly callerPackageId?: string;
     /** Channels to fan out to. Defaults to `['inbox']` (always on). */
     readonly channels?: string[];
 }
@@ -307,6 +317,8 @@ export interface MessagingServiceContext extends MessagingChannelContext {
     now?(): string;
     /** Override the recipient resolver (tests). Defaults to a data-backed one. */
     recipientResolver?: RecipientResolver;
+    /** The `ownership-queue` service the default recipient resolver expands `queue:` / `queue_of:` through, asked per use. */
+    getOwnershipQueues?(): QueueMemberSource | undefined;
     /** Override the preference resolver (tests). Defaults to a data-backed one. */
     preferenceResolver?: PreferenceResolver;
     /**
@@ -338,7 +350,7 @@ export interface MessagingServiceContext extends MessagingChannelContext {
  * `emit(EmitInput)`:
  *   1. write the L2 `sys_notification` event (idempotent on `dedupKey`);
  *   2. resolve the audience to recipient ids (inline in P0; `RecipientResolver`
- *      owns role/team/owner_of expansion in P1);
+ *      owns role/team/queue/owner_of expansion in P1);
  *   3. fan `(channel × recipient)` deliveries and call each channel's `send()`,
  *      which materializes the artifact (inbox row + receipt, email, …).
  *
@@ -401,7 +413,11 @@ export class MessagingService {
         this.now = ctx.now ?? (() => new Date().toISOString());
         this.resolver =
             ctx.recipientResolver ??
-            new RecipientResolver({ getData: () => ctx.getData?.(), logger: ctx.logger });
+            new RecipientResolver({
+                getData: () => ctx.getData?.(),
+                getOwnershipQueues: () => ctx.getOwnershipQueues?.(),
+                logger: ctx.logger,
+            });
         this.preferences =
             ctx.preferenceResolver ??
             new PreferenceResolver({
@@ -1504,7 +1520,8 @@ export class MessagingService {
         }
 
         // 3) Resolve the audience to recipient user ids (RecipientResolver owns
-        //    role:/org:members/team:/owner_of:/email→id expansion). `role:`
+        //    role:/org:members/team:/owner_of:/queue:/queue_of:/email→id
+        //    expansion). `role:`
         //    resolves in the emitting organization, the same `owned`
         //    organization every row below the event carries: the producer's,
         //    else the one stored on the event row (step 2); with neither it
@@ -1515,7 +1532,9 @@ export class MessagingService {
         //    message reaches members of its own organization only.
         //    `org:members` resolves with the producer's organization alone —
         //    it names nobody when the producer names none.
-        const recipients = await this.resolveAudience(input.audience, input.organizationId, owned.organizationId);
+        const recipients = await this.resolveAudience(
+            input.audience, input.organizationId, owned.organizationId, input.callerPackageId,
+        );
         if (recipients.length === 0) {
             this.ctx.logger.warn(`[messaging] emit: topic '${input.topic}' resolved to 0 recipients`);
             return { notificationId, deduped: false, deliveries: [], delivered: 0, enqueued: 0, failed: 0, suppressed };
@@ -1626,9 +1645,11 @@ export class MessagingService {
         audience: Audience,
         producerOrganization: string | undefined,
         emittingOrganization: string | undefined,
+        callerPackageId: string | undefined,
     ): Promise<string[]> {
+        const from = callerPackageId ? { callerPackageId } : {};
         if (emittingOrganization === producerOrganization) {
-            return this.resolver.resolve(audience, { organizationId: producerOrganization });
+            return this.resolver.resolve(audience, { organizationId: producerOrganization, ...from });
         }
         const specs = Array.isArray(audience) ? audience : [audience as AudienceSpec];
         const out: string[] = [];
@@ -1640,7 +1661,7 @@ export class MessagingService {
         }
         out.push(...await this.resolver.resolve(
             specs.filter((s) => !isOrganizationAudience(s)),
-            { organizationId: emittingOrganization },
+            { organizationId: emittingOrganization, ...from },
         ));
         return [...new Set(out)];
     }

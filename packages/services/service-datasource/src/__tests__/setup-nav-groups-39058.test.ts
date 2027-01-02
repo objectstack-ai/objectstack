@@ -12,9 +12,10 @@ import { describe, expect, it } from 'vitest';
 import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
-// The SQL driver the plugin's source loads with a dynamic import, paid during
+// The two drivers the plugin's source loads with a dynamic import, paid during
 // collection rather than inside a clocked case (check-test-source-alias, "The source reach").
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 type AnyRec = Record<string, any>;
 
@@ -59,7 +60,7 @@ function mergedGroup(contributions: AnyRec[], groupId: string): string[] {
 }
 
 describe('#39058 — service-datasource names its new Setup group', () => {
-  it('contributes Integrations & Developer right after OAuth Applications, with no retired-group-id diagnostic', async () => {
+  it('contributes Integrations & Developer right after the platform\'s own first entries, with no retired-group-id diagnostic', async () => {
     const contributions = setupContributions(await manifestsRegisteredBy(new DatasourceAdminServicePlugin({}) as any));
     expect(contributions.map((c) => [c.group, c.priority, c.items.map((i: AnyRec) => i.id)])).toEqual([
       ['group_integrations_dev', 105, ['nav_datasources']],
@@ -70,8 +71,8 @@ describe('#39058 — service-datasource names its new Setup group', () => {
       checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_integrations' }] as any)
         .map((d) => d.renamedTo),
     ).toEqual(['group_integrations_dev']);
-    // The epic's table: API Keys, OAuth Applications, Datasources, …
+    // API Keys, OAuth Applications, Calendar Subscriptions (#47926), Datasources, …
     const ids = mergedGroup(contributions, 'group_integrations_dev');
-    expect(ids.slice(0, 3)).toEqual(['nav_api_keys', 'nav_oauth_apps', 'nav_datasources']);
+    expect(ids.slice(0, 4)).toEqual(['nav_api_keys', 'nav_oauth_apps', 'nav_settings_calendar_feeds', 'nav_datasources']);
   });
 });

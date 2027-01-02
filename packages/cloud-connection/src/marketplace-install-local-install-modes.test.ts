@@ -36,6 +36,7 @@ import '@objectstack/runtime';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
+import { SEED_HISTORY_OBJECTS, seedLoadHistory } from './seed-load-history.fixtures.js';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
@@ -736,6 +737,9 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
         // The platform tables the loader probes (`sys_organization`, the landed-key
         // ledger) hold no row here, `sys_metadata` holds the seed receipt; every
         // other unknown object is refused.
+        // The engine's only inserts here are the loads' own, and this world has no
+        // organization, so the loader keeps no record: the double answers for it.
+        const loaded = new Set<unknown>();
         const readable = (object: string) => (object.startsWith('sys_') && !objects.has(object) ? (tables[object] ?? []) : known(object));
         const seedRows = () => (tables.sys_metadata ?? []).filter((row) => row.type === 'seed');
         const matches = (row: Row, where: Record<string, unknown>) => Object.entries(where).every(([k, v]) => {
@@ -756,9 +760,11 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
                 getAllPackages: () => [],
                 getNamespaceOwners: () => [],
                 getPackage: (id: string) => packages.get(id),
-                getObject: (name: string) => objects.get(name),
+                getObject: (name: string) => (SEED_HISTORY_OBJECTS.includes(name) ? { name } : objects.get(name)),
             },
             async find(object: string, query?: any): Promise<unknown[]> {
+                const history = seedLoadHistory(object, query, tables, (row) => loaded.has(row.id));
+                if (history) return history;
                 const rows = readable(object).filter((row) => matches(row, query?.where ?? {}));
                 return (typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows).map((row) => ({ ...row }));
             },
@@ -766,6 +772,7 @@ describe('install-local — an unmanaged copy\'s sample data, asked for with `se
             async insert(object: string, record: Record<string, unknown> | Record<string, unknown>[]): Promise<Row | Row[]> {
                 const one = (r: Record<string, unknown>) => {
                     const row = { ...r, id: `r${++nextId}` } as Row;
+                    loaded.add(row.id);
                     known(object).push(row);
                     writes.push(`insert ${object}`);
                     return { ...row };

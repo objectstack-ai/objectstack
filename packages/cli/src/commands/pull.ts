@@ -14,8 +14,9 @@ import { dirname, join, relative } from 'node:path';
 import { printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
 import { runSyncCommand } from '../sync/command.js';
 import { readFolder, sameFolder, type FolderFiles } from '../sync/package-source.js';
-import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
+import { NoCommonSync, computePull, type PullResult, type Unpushed } from '../sync/pull.js';
 import { NO_COMMON_SYNC_REMEDY } from '../sync/state.js';
+import { startingPoint, type StartingPoint } from '../sync/starting-point.js';
 import { SyncStop, confirmed, findingLines, lastSync, noteUnfinished, onlySyncablePackage, readLocalPackage, readServed, recordSync, syncArgs, syncFlags, type LocalPackage, type SyncSession } from '../sync/session.js';
 
 export default class Pull extends Command {
@@ -43,7 +44,7 @@ export default class Pull extends Command {
     const { args, flags } = await this.parse(Pull);
     const done = await runSyncCommand({ ...flags, title: 'Pull', packages: (root) => [args.id ?? onlySyncablePackage(root)] }, async (open) => {
       const [session] = await open();
-      const pulled = await pullPackage(session!, flags);
+      const pulled = await pullPackage(session!, { ...flags, bringBack: true });
       // Somebody answered no on purpose: not a failure.
       if (!pulled) return true;
       return sayWhatIsLeft(session!, pulled);
@@ -60,7 +61,7 @@ function sayWhatIsLeft({ id, server, served, unfinished }: SyncSession, pulled: 
   }
   if (unpushed.length > 0) {
     printInfo(`Not on ${server.url}: here these files say something else, and a push sends it:`);
-    sayUnpushed(pulled);
+    sayUnpushed(unpushed);
     console.log('    If you did not change these here, the files are an older version, for example of another git branch: a push would undo what the server has. `os pull --replace` takes the server\'s side.');
   }
   if (conflicts.length > 0 || unpulled.length > 0 || edited.length > 0) return false;
@@ -71,16 +72,19 @@ function sayWhatIsLeft({ id, server, served, unfinished }: SyncSession, pulled: 
 }
 
 /** What the files say and the server does not, or the other way round. */
-export function sayUnpushed({ unpushed }: PullResult): void {
+export function sayUnpushed(unpushed: readonly Unpushed[]): void {
   for (const { what, differences } of unpushed) lines(what, differences, '    ');
 }
+
+export type Pulled = PullResult & Pick<StartingPoint, 'wentBack'>;
 
 /**
  * Brings what the server changed into the files of one package, and says what
  * it did and what somebody has to settle. Resolves null when somebody answered
- * no.
+ * no. With `bringBack`, a change that the files went back behind comes in
+ * again; else it is in `wentBack`, and the files stay as they are there.
  */
-export async function pullPackage(session: SyncSession, flags: { yes: boolean; replace: boolean }): Promise<PullResult | null> {
+export async function pullPackage(session: SyncSession, flags: { yes: boolean; replace: boolean; bringBack: boolean }): Promise<Pulled | null> {
   const { id, server, projectRoot, packageDir } = session;
   printStep(`Reading '${id}' from ${server.url}`);
   const held = await server.package(id);
@@ -94,7 +98,9 @@ export async function pullPackage(session: SyncSession, flags: { yes: boolean; r
   let local: LocalPackage = session;
   for (let reading = 1; ; reading += 1) {
     const { folder } = local;
-    const result = await computePull({ ...session, ...local, state, elsewhere, made: local.made?.scripts, served, replace: flags.replace }).catch((error: unknown) => {
+    const start: StartingPoint = flags.replace || elsewhere ? { state, wentBack: [] } : await startingPoint({ ...session, ...local }, served, state, flags.bringBack);
+    if (start.found && reading === 1) sayFound();
+    const result = await computePull({ ...session, ...local, state: start.state, elsewhere, made: local.made?.scripts, served, replace: flags.replace }).catch((error: unknown) => {
       if (!(error instanceof NoCommonSync)) throw error;
       throw new SyncStop(error.message, [...error.differences, NO_COMMON_SYNC_REMEDY]);
     });
@@ -119,12 +125,18 @@ export async function pullPackage(session: SyncSession, flags: { yes: boolean; r
       if (!flags.replace || !folder) report(result);
       if (folder && written.length > 0) lines('Files it changed:', written.map((rel) => `packages/${id}/${rel}`), '    ');
       sayWhatToSettle(session, result);
-      return result;
+      if (result.conflicts.length > 0 && start.found?.shallow) printInfo('This clone lacks the older commits, which may tell more of these apart: `git fetch --unshallow` brings them.');
+      return { ...result, wentBack: start.wentBack };
     }
     if (reading === READINGS) throw new SyncStop(`The files in packages/${id} keep changing while this runs, so nothing was written. Run it again when they are saved.`);
     printInfo('The files changed while this ran, so it reads them again.');
     local = await readLocalPackage(projectRoot, id);
   }
+}
+
+/** What stands for a record that is not there. */
+export function sayFound(): void {
+  printInfo('No sync is recorded on this machine, so git and the history on the server say what both sides had in common.');
 }
 
 function declined(): null {

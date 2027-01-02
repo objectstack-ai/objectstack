@@ -16,11 +16,16 @@ const ViewTypeNameCell = React.lazy(() =>
   import('./viewTypeNameCell.js').then((m) => ({ default: m.ViewTypeNameCell })),
 );
 
-/** The sharing rule list's Shared with cell (`./sharedWithCell.tsx`), loaded on first draw for the same reason. */
-const SharedWithCell = React.lazy(() => import('./sharedWithCell.js').then((m) => ({ default: m.SharedWithCell })));
+/** The sharing rule list's Shared with and Access cells (`./sharedWithCell.tsx`), loaded on first draw for the same reason. */
+const loadRuleCells = () => import('./sharedWithCell.js');
+const SharedWithCell = React.lazy(() => loadRuleCells().then((m) => ({ default: m.SharedWithCell })));
+const AccessLevelCell = React.lazy(() => loadRuleCells().then((m) => ({ default: m.AccessLevelCell })));
 
-export const sharedWithCell = (value: unknown): React.ReactNode =>
-  React.createElement(React.Suspense, { fallback: null }, React.createElement(SharedWithCell, { value }));
+export const sharedWithCell = (_value: unknown, rule: Record<string, unknown>): React.ReactNode =>
+  React.createElement(React.Suspense, { fallback: null }, React.createElement(SharedWithCell, { rule }));
+
+export const accessLevelCell = (value: unknown): React.ReactNode =>
+  React.createElement(React.Suspense, { fallback: null }, React.createElement(AccessLevelCell, { value }));
 
 export const viewTypeCell = (type: string): React.ReactNode =>
   React.createElement(React.Suspense, { fallback: type }, React.createElement(ViewTypeNameCell, { type }));

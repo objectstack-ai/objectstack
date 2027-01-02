@@ -914,6 +914,7 @@ export {
   countUserAssignedWork,
   transferUserAssignedWork,
   UserWorkTransferRefusal,
+  type UserApprovalsProvider,
   type UserAssignedWorkField,
   type UserWorkEngine,
   type UserAssignedWorkCount,
@@ -925,6 +926,7 @@ export {
   type UserWorkTransferReport,
   assertAssignableUser,
 } from './user-assigned-work.js';
+export { PENDING_APPROVAL_OBJECT, type UserApprovalsSource } from './user-pending-approvals.js';
 
 // #35402 — the Change Owner action's server half (rulings 7000556646 and
 // 7000907189 on #35315): one record or a list of them handed to a person or an

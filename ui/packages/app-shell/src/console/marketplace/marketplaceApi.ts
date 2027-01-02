@@ -224,7 +224,8 @@ export interface MarketplacePackageVersion {
    * what its install door would answer, with the refusal's code. Absent when it
    * did not judge the version (no range, or a server that serves no verdict),
    * which is never "fits". Of the range alone: the install door's dry run also
-   * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
+   * judges the content. The answer for one package carries it too, on each of
+   * its versions (objectstack#47392). `packages/cloud-connection/src/marketplace-row-verdict.ts`
    * makes it.
    */
   protocol_check?: { compatible: true } | { compatible: false; code: string };
@@ -1698,14 +1699,17 @@ export async function uninstallLocal(manifestId: string): Promise<void> {
 }
 
 /**
- * The sample rows a purge leaves in place, because deleting them would delete a
- * record the seed did not create or because a record that stays requires them
- * (objectstack#43160). `count` is `holdingRecords + needed`.
+ * The rows a purge leaves in place, because deleting them would delete a record
+ * the seed did not create or because a record that stays requires them
+ * (objectstack#43160), or because nothing shows whether they are sample data at
+ * all (`unclear`, objectstack#47862). `count` is their sum.
  */
 export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** Absent when there is none, and from a runtime that does not tell. */
+  unclear?: number;
 }
 
 export interface LocalSampleDataResult {

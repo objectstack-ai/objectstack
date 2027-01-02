@@ -531,7 +531,7 @@ describe('[#40643] the access upgrade notice', () => {
   const report = (over: Partial<AccessUpgradeReport>): AccessUpgradeReport => ({
     orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], agentCeilingClamps: [], absent: [], ...over,
   });
-  const SETUP_EN = "The full findings are in this notification's event under Setup › Notifications › Notification Events.";
+  const SETUP_EN = "The full findings are in this notification's event under Setup › Audit & Data › Notification Events.";
 
   it('a dead switch with no effect: the notice says nothing needs the administrator\'s action', () => {
     const notice = accessUpgradeNotice(report({
@@ -632,23 +632,23 @@ describe('[#40643] the access upgrade notice', () => {
     }
   });
 
-  it('zh-CN: the body names 系统设置 › 消息通知 › 通知事件 and no server log', () => {
+  it('zh-CN: the body names 系统设置 › 审计与数据 › 通知事件 and no server log', () => {
     const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
     expect(zh.securityAccessUpgradeNoticeTitle).toBe('升级改变了你的访问设置所覆盖的范围');
     expect(zh.securityAccessUpgradeNoticeBody).toBe('软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，'
       + '或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n'
-      + '完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
+      + '完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。');
   });
 
   // The Setup path is the one the Setup app serves in that language: each
-  // segment is the served label of the app, of group_notifications and of
+  // segment is the served label of the app, of group_audit_data and of
   // nav_notification_events in that locale's pack.
   it('every locale: both bodies name the Setup path spelled from that locale\'s own Setup pack labels', () => {
     const locales = Object.keys(SecurityTranslations);
     expect(locales).toHaveLength(11);
     for (const locale of locales) {
       const pack = (SetupAppTranslations as Record<string, any>)[locale]?.apps?.setup;
-      const path = [pack?.label, pack?.navigation?.group_notifications?.label, pack?.navigation?.nav_notification_events?.label];
+      const path = [pack?.label, pack?.navigation?.group_audit_data?.label, pack?.navigation?.nav_notification_events?.label];
       expect(path.every((segment) => typeof segment === 'string' && segment !== ''), locale).toBe(true);
       const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
       for (const id of [

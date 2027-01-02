@@ -141,6 +141,18 @@ const SHAPES = {
       { name: 'syncwiz_regions_sync_job', label: 'regions', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_regions_sync' } },
     ],
   },
+  invoices: {
+    draft: {
+      primaryKey: ['billing_document'], external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'billing_document', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } },
+      fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } },
+    },
+    items: [
+      { name: 'syncwiz_invoices_source', label: 'A_BillingDocument (ERP)', datasource: 'sap', external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'id', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices', label: 'A_BillingDocument', managedBy: 'synced', sharingModel: 'public_read', fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices_sync', label: 'A_BillingDocument', targetObject: 'syncwiz_invoices', mode: 'upsert', upsertKey: ['billing_document'], fieldMapping: [{ source: 'id', target: 'billing_document' }, { source: 'total_net_amount', target: 'total_net_amount' }, { source: 'last_change_date_time', target: 'last_change_date_time' }], datasourceSource: { object: 'syncwiz_invoices_source', watermark: { field: 'last_change_date_time', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_invoices_sync_job', label: 'A_BillingDocument', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_invoices_sync' } },
+    ],
+  },
 };
 
 function choices(columns: typeof ORDERS, key: string[], over: Partial<SyncChoices> = {}): SyncChoices {
@@ -178,6 +190,13 @@ describe('what the wizard proposes', () => {
   it('no key from a composite one, and none from an amount', () => {
     expect(proposeSource(ORDERS, ['order_no', 'customer']).keyColumn).toBeNull();
     expect(proposeSource(ORDERS, ['amount']).keyColumn).toBeNull();
+  });
+
+  it('refuses a key of several columns only where it is told to, and never a key of one', () => {
+    const open = (key: string[], refuse?: boolean) => { const p = proposeSource(ORDERS, key, refuse); return [canSync(p), p.jointKey]; };
+    expect(open(['order_no', 'customer'])).toEqual([true, undefined]);
+    expect(open(['order_no', 'customer'], true)).toEqual([false, ['order_no', 'customer']]);
+    expect(open(['order_no'], true)).toEqual([true, undefined]);
   });
 
   it('asks which date it is when several fit and none has a usual name', () => {
@@ -429,14 +448,14 @@ it('a refusal opens the step its choice was made on', () => {
 describe('the items for the tables the dogfood run pulls', () => {
   const MADE: Record<keyof typeof SHAPES, { over?: Partial<SyncChoices>; leftOut?: string }> = {
     customers: {}, orders: {}, parts: { over: { keyColumn: 'code' } }, partcodes: { over: { keyColumn: 'code' }, leftOut: 'id' },
-    users: { over: { deleted: 'mark' } }, regions: {},
+    users: { over: { deleted: 'mark' } }, regions: {}, invoices: { over: { datasource: 'sap', watermarkColumn: 'last_change_date_time' } },
   };
 
   it.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s', (shape) => {
     const { draft, items } = SHAPES[shape];
     const { over, leftOut } = MADE[shape];
     const external: RemoteBinding = draft.external;
-    const c = choices(draftColumns(draft.fields, external.columnMap, draft), draft.primaryKey, {
+    const c = choices(draftColumns(draft.fields, external.columnMap, 'digits' in draft ? draft : {}), draft.primaryKey, {
       external, label: external.remoteName, sourceLabel: `${external.remoteName} (ERP)`, name: `syncwiz_${shape}`, timezone: 'UTC', ...over,
     });
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });

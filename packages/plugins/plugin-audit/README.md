@@ -68,11 +68,13 @@ against the engine; there is no plugin-level spelling for it.
 
 ### Notification title language — `getLocale`
 
-The titles of the @mention and comment reply notifications are written in one language,
-chosen per write. Without options it is the organization's language: the Localization setting
-(`localization.locale`) when somebody set it, else the app's declared `i18n.defaultLocale`.
-A host that knows better per organization passes a resolver, which is asked first with the
-write's `tenantId` and `userId` (the notified person):
+Each person reads the titles of their @mention and comment reply notifications, in the inbox
+and in the e-mail, in the language they chose (`sys_user.locale`). A person who chose none reads
+the organization's language: the Localization setting (`localization.locale`) when somebody set
+it, else the app's declared `i18n.defaultLocale`. The messaging service renders the title at
+delivery, from a catalog key. A host that knows better passes a resolver, which is asked first
+with the write's `tenantId` and `userId` (the notified person), and whose answer also wins over
+the person's own choice:
 
 ```typescript
 await kernel.use(
@@ -83,18 +85,19 @@ await kernel.use(
 );
 ```
 
-| The resolver… | The write's locale |
+| The resolver… | The title's language |
 |---|---|
 | answers a well-formed BCP-47 tag | that tag, canonicalized (`zh-cn` → `zh-CN`) |
-| answers `undefined`, `null` or a blank string | the organization's language |
-| answers a malformed tag (`zh_CN`) or a non-string | the organization's language, logged once at `warn` |
-| throws, or its promise rejects | the organization's language, logged once at `warn` with the error; the audited write still lands |
+| answers `undefined`, `null` or a blank string | the person's own, else the organization's |
+| answers a malformed tag (`zh_CN`) or a non-string | the person's own, else the organization's, logged once at `warn` |
+| throws, or its promise rejects | the person's own, else the organization's, logged once at `warn` with the error; the audited write still lands |
 
-Precedence is host first, the organization's language second, and there is no third source. The writer memoizes
-the answer per tenant/user scope for a short TTL, so a resolver may read its own storage
+Precedence is the host, then the person, then the organization. The writer memoizes
+the host's answer per tenant/user scope for a short TTL, so a resolver may read its own storage
 directly. The locale only picks the message catalog: one the i18n service has no catalog for
 degrades the way the organization's language does, to the service's declared fallback and then to
-the English literal. A title is rendered once, when the notification is written.
+the English literal. A title in the host's language is fixed when the notification is written. Any
+other is also shown in the reader's current language when they open their inbox.
 `sys_activity.summary` does not ask it: a summary is stored in English and served in each
 reader's own language.
 

@@ -61,6 +61,7 @@ import '@objectstack/metadata-core';
 // `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
 import { setDisplayTimeZone } from '@object-ui/core';
+import { PackageExportManifestSchema } from '@objectstack/spec/api';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
@@ -114,6 +115,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { t, tFormat } from '../metadata-admin/i18n';
+import { LEFT_OUT_WHY_KEYS } from '../metadata-admin/packageActions';
 import { formatChangedAt } from '../metadata-admin/listChangedAt';
 import { STUDIO_PACKAGE_MENU_ITEMS } from './StudioPackageMenu';
 import { StudioPackageOverviewPage, type StudioPackageOverviewPageProps } from './StudioPackageOverviewPage';
@@ -188,6 +190,8 @@ let listed: unknown[] = PACKAGE_LIST.data;
 let commits: Record<string, unknown[] | (() => Response)> = {};
 /** Every request to a package door (`/api/v1/packages/<id>/…`), in order: `METHOD path`. */
 let doors: string[] = [];
+/** What an export answers beside the package's id and version; a function answers the request itself. */
+let exported: Record<string, unknown> | (() => Response) = {};
 
 beforeEach(() => {
   localeFixture = 'en-US';
@@ -200,6 +204,7 @@ beforeEach(() => {
   listed = PACKAGE_LIST.data;
   commits = {};
   doors = [];
+  exported = {};
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
   vi.stubGlobal(
@@ -229,7 +234,11 @@ beforeEach(() => {
           const served = commits[id] ?? [];
           return typeof served === 'function' ? served() : json({ success: true, data: { commits: served } });
         }
-        if (verb === 'export') return json({ success: true, data: { manifest: { id } } });
+        if (verb === 'export') {
+          return typeof exported === 'function'
+            ? exported()
+            : json({ success: true, data: { id, name: id, version: '1.0.0', ...exported } });
+        }
         // A revert drops the package's pending drafts.
         drafts = { ...drafts, [id]: [] };
         return json({ success: true, data: { success: true } });
@@ -1244,5 +1253,106 @@ describe('a package Studio created says it lives in this database, on a code-pro
     await overviewRead('Sales');
     expect(note()).toBeNull();
     expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack#47741 — after an export, the page says what the file lacks
+// ---------------------------------------------------------------------------
+
+describe('after an export the page lists what the file lacks (objectstack#47741)', () => {
+  const REASONS = PackageExportManifestSchema.shape.leftOut.unwrap().element.shape.reason.options;
+  const lacks = () => screen.getByTestId('studio-overview-export-lacks');
+  const entries = () => within(lacks()).getAllByTestId('studio-overview-export-lacks-entry').map((li) => li.textContent);
+
+  async function runExport() {
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    await waitFor(() => expect(exportButton()).toBeEnabled(), { timeout: 8000 });
+    fireEvent.click(exportButton());
+  }
+
+  it('has words of its own, in English and Chinese, for every reason the contract lists', () => {
+    expect(Object.keys(LEFT_OUT_WHY_KEYS).sort()).toEqual([...REASONS].sort());
+    for (const key of Object.values(LEFT_OUT_WHY_KEYS)) {
+      expect(t(key, 'en-US')).not.toBe(key);
+      expect(t(key, 'zh-CN')).not.toBe(t(key, 'en-US'));
+    }
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: every known reason, with its type, count and names', async (locale) => {
+    localeFixture = locale;
+    exported = { leftOut: REASONS.map((reason) => ({ type: 'datasource', count: 2, names: ['ds_a', 'ds_b'], reason })) };
+    await runExport();
+    await waitFor(() => expect(entries()).toHaveLength(REASONS.length));
+    for (const [i, reason] of REASONS.entries()) {
+      expect(entries()[i]).toContain('ds_a, ds_b');
+      expect(entries()[i]).toContain(t(LEFT_OUT_WHY_KEYS[reason], locale));
+    }
+    expect(entries()[REASONS.indexOf('connection_details')]).toContain(locale === 'zh-CN' ? '数据源（2）' : 'Datasource (2)');
+    // A manifest key reads as it is spelled, not as a type.
+    expect(entries()[REASONS.indexOf('code')]).toMatch(/^datasource/);
+    expect(toast.success).toHaveBeenCalledWith(t('engine.packages.leftOut.exported', locale));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(within(lacks()).getByRole('heading'));
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: a reason of a newer server is shown as sent; an entry without names shows its count', async (locale) => {
+    localeFixture = locale;
+    exported = { leftOut: [{ type: 'flow', count: 3, reason: 'made_up_later' }, { type: 'syncable', count: 1, reason: 'not_supported' }] };
+    await runExport();
+    await waitFor(() => expect(entries()).toHaveLength(2));
+    expect(entries()[0]).toBe(
+      `${tFormat('engine.packages.leftOut.what', locale, { type: locale === 'zh-CN' ? '流程' : 'Flow', count: 3 })}${tFormat('engine.packages.leftOut.unknownReason', locale, { reason: 'made_up_later' })}`,
+    );
+    expect(entries()[1]).toContain(t('engine.packages.leftOut.syncable', locale));
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('%s: a connector map that may hold credentials is named by its connector and its place', async (locale) => {
+    localeFixture = locale;
+    exported = { withheldMaps: [{ type: 'connector', name: 'billing', path: 'providerConfig.headers' }] };
+    await runExport();
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toContain('providerConfig.headers');
+    expect(entries()[0]).toContain('billing');
+    expect(entries()[0]).toContain(t('engine.packages.leftOut.withheldMap', locale));
+  });
+
+  it('stays until the person closes it, on every tab; the next export starts without it', async () => {
+    exported = { leftOut: [{ type: 'datasource', count: 1, names: ['erp'], reason: 'connection_details' }] };
+    await runExport();
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('studio-overview-tab-history'));
+    await screen.findByTestId('studio-overview-history');
+    expect(entries()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('studio-overview-export-lacks-close'));
+    expect(screen.queryByTestId('studio-overview-export-lacks')).toBeNull();
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    exported = {};
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith(t('engine.packages.detail.exported', 'en-US')));
+    expect(screen.queryByTestId('studio-overview-export-lacks')).toBeNull();
+  });
+
+  it.each([
+    ['names nothing', {}],
+    ['an empty list', { leftOut: [], withheldMaps: [] }],
+  ])('%s: the page says what it always said, and no list is drawn', async (_name, answer) => {
+    exported = answer;
+    await runExport();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.exported', 'en-US')));
+    expect(screen.queryByTestId('studio-overview-export-lacks')).toBeNull();
+  });
+
+  it('a refused export says the refusal, downloads nothing and draws no list', async () => {
+    exported = () => json({ success: false, error: { code: 'PERMISSION_DENIED', message: 'You may not export this package.' } }, 403);
+    await runExport();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('You may not export this package. (PERMISSION_DENIED)'));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('studio-overview-export-lacks')).toBeNull();
   });
 });

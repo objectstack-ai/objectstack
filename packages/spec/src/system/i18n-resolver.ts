@@ -2079,6 +2079,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'position',
   'permission',
   'capability',
+  'sharing_rule',
   'queue',
   'knowledge_source',
   'report',
@@ -2111,6 +2112,10 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // read `GET /meta/capability`, so registering here (and in the name list) is
   // the whole wiring.
   capability: translateCapability,
+  // The list of rules apps ship, its Clone dialog and the source column of a
+  // record share read `GET /meta/sharing_rule`, so registering here (and in
+  // the name list) is the whole wiring.
+  sharing_rule: translateSharingRule,
   // Every console queue picker, the change-owner dialog and a queue member's
   // label read the declared queues from `GET /meta/queue`, so registering
   // here (and in the name list) is the whole wiring.
@@ -2999,10 +3004,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set / capability / queue: label + description)
+// Security catalog resolvers (position / permission set / capability / sharing rule / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position, a permission set, a capability or a declared queue. */
+/** Minimal shape of a security-catalog document — a position, a permission set, a capability, a declared sharing rule or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -3014,7 +3019,7 @@ export interface SecurityCatalogItemLike {
  * The bundle groups addressing a security-catalog document, by its own name,
  * and the one other group of the same face (`label` and `description`).
  */
-type SecurityCatalogGroup = 'positions' | 'permissions' | 'capabilities' | 'queues' | 'knowledgeSources';
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'capabilities' | 'sharingRules' | 'queues' | 'knowledgeSources';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -3102,6 +3107,25 @@ export function translateCapability<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('capabilities', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a declared sharing rule — its `label` and
+ * `description` against `sharingRules.<name>.label` / `.description`. Same
+ * posture as {@link translatePosition}: no mutation, the same reference when
+ * nothing matched, and registered so `GET /meta/sharing_rule` is localized at
+ * the REST boundary.
+ *
+ * Only a DECLARED rule is this document. An organization's own rule is a
+ * `sys_sharing_rule` row, whose label is data and is never looked up in a
+ * bundle.
+ */
+export function translateSharingRule<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('sharingRules', doc, bundle, opts);
 }
 
 /**
