@@ -364,8 +364,8 @@
  * puts a pull at the FRONT of its base's merge queue. It does not move a pull
  * that is ALREADY queued: GitHub answers "Pull request is already in the
  * queue", nothing changes and the row reads FAILED (read on #48385 in relay run
- * 53286353205, 2027-01-02). So the front is asked for with the pull's first
- * enqueue, or not at all. Jumping rebuilds every merge group behind it (GitHub's
+ * 53286353205, 2027-01-02). So the front is asked for with the enqueue
+ * itself, while the pull is not queued. Jumping rebuilds every merge group behind it (GitHub's
  * own documentation of the option), and it is an ADDITIONAL repository
  * permission above write ("Jump to the front of the queue", a custom-role
  * permission an admin holds by default), so the row is fenced like
