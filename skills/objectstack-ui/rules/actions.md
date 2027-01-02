@@ -53,10 +53,10 @@ name draws nothing.
 
 - `visible` — a bare CEL predicate over the current record (prefer `P\`...\``; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped: `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
-- `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
+- `disabledReason` — an I18nLabel a greyed action shows as its hover title and accessible description, never a gate. Default: "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key.
 - `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
 - `confirmText` — set for a destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
-- `submitText` — the verb on the param dialog's submit button in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
+- `submitText` — the verb on the param dialog's submit button in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params`; `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params`.
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
 - `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. `${ctx.timezone}` there fails `os validate`, page blocks too; an action `body` reads the organization's zone as `ctx.timezone`.
@@ -64,7 +64,7 @@ name draws nothing.
 - `successMessage` / `errorMessage` — toasts; no `successMessage`: "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}' }`, `outcomeSeverity: { not_delivered: 'error' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
-- A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
+- A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: '…', 'zh-CN': '…' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
 - A same-origin `api` `target` names its record `${ctx.recordId}` or `{id}`, never `{recordId}`.
 - An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
@@ -154,8 +154,7 @@ A sentence the body writes into a record is read organization-wide:
 the same actions declare it under `texts` and ask by key,
 `await ctx.text('email_subject', { subject: input.subject })`, as a hook does (objectstack-data →
 Lifecycle Hooks → Declared texts), translated at the same node's `texts.<key>.message`.
-A sentence that is only shown takes `locale: 'caller'` as there:
-the caller's language, ⛔ never for one a record keeps.
+A sentence that is only shown takes `locale: 'caller'`.
 
 ## New Tab
 
@@ -175,7 +174,7 @@ auth (the tab carries no session):
 
 ## Parameter Patterns
 
-Prefer field-backed params: label (i18n), type, validation, options,
+Prefer field-backed params: label, type, validation, options,
 placeholder and widget come from the field
 (`widget` only while the param keeps or restates the field's `type`; one
 that overrides it names its own);
@@ -183,8 +182,13 @@ that overrides it names its own);
 pre-fills from the row it runs on (`record` / `record_row`).
 A caller who may not read the borrowed field, or any field the declaration
 names outside its labels, messages and handler code, is not shown the action,
-and a run answers the `404` of an unknown name. Handlers run as the system: gate who may press with
+and a run answers the `404` of an unknown name. Gate who may press with
 `requiredPermissions`, and return nothing of a field some callers may not read.
+If the build warns that a handler names a hidden field, take the name out, or keep
+whoever may not read it off with `requiredPermissions`. Only after reading all the
+handler returns, shared code included, record it:
+`handlerReads: { FIELD: 'why the answer shows nothing of it' }`; an entry that settles
+no warning is reported.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
 such a field; others are refused it) takes `lookupFilters`, a field's

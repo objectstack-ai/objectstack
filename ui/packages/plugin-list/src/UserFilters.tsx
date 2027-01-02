@@ -12,12 +12,12 @@ import { ChevronDown, X, Plus } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
 import { isFilterAST, isMultiValueField, isViewFilterFieldReference, isViewFilterOrGroup, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import { ComponentRegistry, toFilterNodeSafely } from '@object-ui/core';
-import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { useDisplayLocale, useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 // THE GATE the maintainer ruled onto `@object-ui/fields`' surface
 // (objectui#4914, ruling B); the implementation is homed in
 // `@object-ui/core` and re-exported there, so both spellings are one
 // function and one dedupe set.
-import { isRetiredFieldType, reportRetiredFieldType } from '@object-ui/fields';
+import { countryChoices, isCountryCodeField, isRetiredFieldType, reportRetiredFieldType } from '@object-ui/fields';
 import { optionCountKey, type UserFilterCounts } from './userFilterCounts';
 import { GoneIcon } from './conditions/closedConditions';
 import { useListConditionTranslation } from './conditions/conditionTranslations';
@@ -132,6 +132,8 @@ interface ResolvedField {
   referenceTo?: string;
   /** Lookup-like fields: display field on referenced object */
   displayField?: string;
+  /** The options are the country list: long, so it is searched. */
+  countryList?: boolean;
 }
 
 /**
@@ -464,7 +466,7 @@ export function countedFilterFields(config: UserFiltersProps['config'] | undefin
   const counted = (config.fields ?? []).filter(f => f.showCount);
   if (counted.length === 0) return [];
   const defs = objectDef?.fields;
-  return resolveFields(counted, objectDef, undefined, undefined)
+  return resolveFields(counted, objectDef, undefined, undefined, 'en')
     .filter((f, i) => {
       const kind = FILTER_CONTROL_KINDS[counted[i].type ?? ''];
       if (f.options.length === 0 || kind === 'range' || kind === 'text') return false;
@@ -482,6 +484,8 @@ function resolveFields(
   objectDef: any,
   data: any[] | undefined,
   optionCounts: UserFilterCounts | undefined,
+  /** The reader's language, in which a country field's options are named. */
+  locale: string,
   i18n?: {
     objectName?: string;
     fieldLabel: (objectName: string, fieldName: string, fallback: string) => string;
@@ -497,6 +501,7 @@ function resolveFields(
     let resolvedType: string | undefined = f.type;
     let referenceTo: string | undefined;
     let displayField: string | undefined;
+    let countryList = false;
     // Object-level field label from objectDef, used as a fallback when the
     // view author didn't supply `f.label` (or it was stripped during compile).
     // Without this the chip degrades to the raw snake_case field key.
@@ -536,6 +541,9 @@ function resolveFields(
         // refuses `idField` and `id_field` alike), so `LookupValuePicker` keys
         // the lookup by its own `id` default.
         displayField = fieldDef.displayField;
+
+        countryList = options.length === 0 && isCountryCodeField(fieldDef);
+        if (countryList) options = countryChoices(locale);
 
         if (options.length === 0 && fieldDef.options) {
           if (Array.isArray(fieldDef.options)) {
@@ -595,6 +603,7 @@ function resolveFields(
       options,
       referenceTo,
       displayField,
+      countryList,
     };
   });
 }
@@ -823,6 +832,9 @@ function typingOf(field: ResolvedField): string {
 
 function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCounts, onFilterChange, maxVisible, className, initialSelections, onSelectionsChange, handleRef }: DropdownFiltersProps) {
   const { fieldLabel, translateOptions } = useSafeFieldLabel();
+  const locale = useDisplayLocale();
+  // What is typed in the open country list's search box, and for which field.
+  const [countryQuery, setCountryQuery] = React.useState({ field: '', text: '' });
   const moreLabel = useMoreLabel();
   const tt = useSafeTranslate();
   const objectName: string | undefined = objectDef?.name;
@@ -853,8 +865,8 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
   const typingRef = React.useRef(new Map<string, string | null>());
 
   const resolvedFields = React.useMemo(
-    () => resolveFields(fields, objectDef, data, optionCounts, { objectName, fieldLabel, translateOptions }),
-    [fields, objectDef, data, optionCounts, objectName, fieldLabel, translateOptions],
+    () => resolveFields(fields, objectDef, data, optionCounts, locale, { objectName, fieldLabel, translateOptions }),
+    [fields, objectDef, data, optionCounts, locale, objectName, fieldLabel, translateOptions],
   );
 
   const emitFilters = React.useCallback(
@@ -974,6 +986,12 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
     const activeCount = selected.filter(v => v !== '' && v !== undefined && v !== null).length;
     const hasSelection = activeCount > 0;
     const singleChoice = kind === 'single-choice';
+    // A country is found as the form's picker finds it: by its code, or its name
+    // in the reader's language or in English.
+    const searched = f.countryList && countryQuery.field === f.field ? countryQuery.text : '';
+    const shownOptions = searched.trim()
+      ? countryChoices(locale, searched).flatMap(({ value }) => f.options.find((option) => option.value === value) ?? [])
+      : f.options;
     // THE GATE (objectui#4914, ruling B), ahead of the lookup-like test.
     //
     // This face was the one the measurement had to work hardest to prove live
@@ -1003,7 +1021,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
     const name = chipName(f, objectDefPending);
 
     return (
-      <Popover key={f.field}>
+      <Popover key={f.field} onOpenChange={() => setCountryQuery({ field: '', text: '' })}>
         <PopoverTrigger asChild>
           <button
             // Inside a <form> a bare <button> defaults to type="submit", so an
@@ -1118,13 +1136,25 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
               className="h-8 w-full rounded border border-input bg-background px-2 text-xs text-foreground"
             />
           ) : (
+            <>
+            {f.countryList && (
+              <input
+                type="search"
+                value={searched}
+                onChange={(e) => setCountryQuery({ field: f.field, text: e.target.value })}
+                placeholder={tt('listConditions.filter.searchOptions', 'Search options')}
+                aria-label={tt('listConditions.filter.searchOptions', 'Search options')}
+                data-testid={`filter-options-search-${f.field}`}
+                className="mb-1 h-8 w-full rounded border border-input bg-background px-2 text-xs text-foreground max-sm:h-11 max-sm:text-base"
+              />
+            )}
             <div className="max-h-60 overflow-y-auto space-y-0.5" data-testid={`filter-options-${f.field}`}>
-              {f.options.length === 0 ? (
+              {shownOptions.length === 0 ? (
                 <div className="px-2 py-3 text-center text-xs text-muted-foreground" data-testid={`filter-options-empty-${f.field}`}>
                   {tt('fields.options.empty', 'No options available')}
                 </div>
               ) : (
-                f.options.map(opt => (
+                shownOptions.map(opt => (
                   <label
                     key={String(opt.value)}
                     className={cn(
@@ -1163,6 +1193,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
                 ))
               )}
             </div>
+            </>
           )}
         </PopoverContent>
       </Popover>

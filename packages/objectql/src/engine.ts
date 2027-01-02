@@ -145,6 +145,8 @@ import {
 import { WriteEpoch } from './write-epoch.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { ridingUnit } from './unit-rollback.js';
+import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import {
   type SummaryDescriptor,
 } from './summary-aggregate.js';
@@ -4771,7 +4773,7 @@ export class ObjectQL implements IObjectQLEngine {
    */
   insert(object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
-    return InsertFacet.insert.call(insertHost.of(this), object, data, options);
+    return ridingUnit(this, object, options, InsertFacet.insert, insertHost.of(this), object, data, options);
   }
 
   /**
@@ -4804,7 +4806,7 @@ export class ObjectQL implements IObjectQLEngine {
    */
   insertMany(object: string, rows: any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyRowOutcome[]> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
-    return InsertFacet.insertMany.call(insertHost.of(this), object, rows, options);
+    return ridingUnit(this, object, options, InsertFacet.insertMany, insertHost.of(this), object, rows, options);
   }
 
   /**
@@ -4841,11 +4843,11 @@ export class ObjectQL implements IObjectQLEngine {
    */
   update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
     // [#29986 codemod] The body moved to `engine-update.ts` (see `UpdateHost`).
-    return UpdateFacet.update.call(updateHost.of(this), object, data, options);
+    return ridingUnit(this, object, options, UpdateFacet.update, updateHost.of(this), object, data, options);
   }
 
   /** Change many rows, each with its own values and condition: see `IDataEngine.updateEach` and `engine-update-each.ts`. */
-  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
+  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return ridingUnit(this, object, options, updateEach, this, updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
 
   private planCascadeAtomicity(object: string): 'none' | 'split' | 'atomic' {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
@@ -4981,7 +4983,7 @@ export class ObjectQL implements IObjectQLEngine {
    * body lives in `recycle-bin/purge.ts`, its docblock with it.
    */
   purge(entryId: string | number, options?: RecycleBinRemovalOptions): Promise<boolean> {
-    return purgeRecycleBinEntry.call(recycleBinHost.of(this), entryId, options);
+    return ridingUnit(this, RECYCLE_BIN_OBJECT, options, purgeRecycleBinEntry, recycleBinHost.of(this), entryId, options);
   }
 
   /**
@@ -4994,7 +4996,7 @@ export class ObjectQL implements IObjectQLEngine {
    * as for {@link purge}. The body lives in `recycle-bin/purge.ts`.
    */
   empty(object: string, options?: RecycleBinRemovalOptions): Promise<number> {
-    return emptyRecycleBin.call(recycleBinHost.of(this), object, options);
+    return ridingUnit(this, object, options, emptyRecycleBin, recycleBinHost.of(this), object, options);
   }
 
   /**
@@ -5039,7 +5041,7 @@ export class ObjectQL implements IObjectQLEngine {
       hookHost: insertHost.of(this),
       hasHooksFor: (...a) => this.hasHooksFor(...a),
     };
-    return restoreRecycleBinEntry.call(host, entryId, options);
+    return ridingUnit(this, RECYCLE_BIN_OBJECT, options, restoreRecycleBinEntry, host, entryId, options);
   }
 
   /**
@@ -5293,7 +5295,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).
-    return DeleteAndAggregateFacet.delete.call(deleteAndAggregateHost.of(this), object, options);
+    return ridingUnit(this, object, options, DeleteAndAggregateFacet.delete, deleteAndAggregateHost.of(this), object, options);
   }
 
   async count(object: string, query?: EngineCountOptions, options?: EngineReadOptions): Promise<number> {

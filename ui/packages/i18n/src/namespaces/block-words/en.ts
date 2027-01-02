@@ -121,6 +121,7 @@ const en = {
     from: 'From {{start}}, every new approval assigned to {{delegator}} personally goes to {{delegate}}, until you end this delegation.',
     nowUnnamed: 'From now on, every new approval assigned to you personally goes to the delegate you chose, until you end this delegation.',
     fromUnnamed: 'From {{start}}, every new approval assigned to you personally goes to the delegate you chose, until you end this delegation.',
+    several: 'These delegations will have no end date. New approvals assigned to you personally go to the delegates you chose, until you end the delegations.',
     save: 'Save without an end date',
     setEnd: 'Set an end date',
   },

@@ -43,6 +43,8 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { cn } from '@object-ui/components';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
@@ -72,17 +74,36 @@ export type StudioSaveResult =
   /**
    * The item was written and is live. `off`: it is switched off, so nothing of
    * it runs until it is switched on, and the toast says that instead of "live"
-   * (objectstack#47388).
+   * (objectstack#47388). `label`: the name this Save gave the item
+   * ({@link renamedTo}), which the toast says instead of the entry's.
    */
-  | { kind: 'saved'; off?: boolean }
+  | { kind: 'saved'; off?: boolean; label?: string }
   /** The server refused it; `reason` is the author sentence shown on the page too. */
   | { kind: 'refused'; reason: string }
   /** The author was asked and chose not to send it (a confirmation declined). */
   | { kind: 'declined' };
 
+/**
+ * The name of `saved`, the document a Save made live, where it is another one
+ * than that of `opened`, the document its page loaded; `undefined` where the
+ * name is the same. A page can show an item by a translation of its name, so a
+ * name that did not change is left to the entry's `label`.
+ */
+export function renamedTo(
+  opened: Readonly<Record<string, unknown>> | null,
+  saved: Readonly<Record<string, unknown>> | null,
+  locale: string,
+): string | undefined {
+  if (!opened || !saved) return undefined;
+  const nameOf = (doc: Readonly<Record<string, unknown>>) =>
+    resolveI18nLabel(doc.label as I18nLabel | undefined, locale)?.trim() || (typeof doc.name === 'string' ? doc.name : undefined);
+  const name = nameOf(saved);
+  return name === nameOf(opened) ? undefined : name;
+}
+
 /** One editor buffer the top bar's Save and Cancel act on. */
 export interface StudioSaveEntry {
-  /** The item's display name, for the toast. */
+  /** The item's display name as it was opened, for the toast. */
   label: string;
   /** Lower saves first: an item is saved before the items that read it. */
   order: number;
@@ -241,7 +262,7 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
         } catch (e) {
           result = { kind: 'refused', reason: e instanceof Error ? e.message : String(e) };
         }
-        if (result.kind === 'saved') (result.off ? savedOff : saved).push(entry.label);
+        if (result.kind === 'saved') (result.off ? savedOff : saved).push(result.label ?? entry.label);
         else if (result.kind === 'refused') refused.push({ label: entry.label, reason: result.reason });
       }
     } finally {

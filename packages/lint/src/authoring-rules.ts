@@ -175,6 +175,7 @@ import { validateAsyncHookResultWrites } from './validate-async-hook-result-writ
 import { validateHookInsertResults } from './validate-hook-insert-results.js';
 import { validateAfterFindRelationCap } from './validate-after-find-relation-cap.js';
 import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js';
+import { validateHeldReads } from './held-read-support.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedNeededLinks } from './validate-seed-needed-links.js';
@@ -4248,6 +4249,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['hook'],
     run: (stack) => validateAfterFindRelationCap(stack),
   },
+  // #48213 — a body that holds records (`lockRows`) depends on the database it
+  // will run on, which a build machine does not know: one note for the stack.
+  {
+    name: 'validateHeldReads',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/held-read-support.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: 'the save and publish door knows the database of each object, so it answers the question this note '
+      + 'leaves open: `heldReadFindings` of the same module, called by the gate in `@objectstack/metadata-protocol`.',
+    run: (stack) => validateHeldReads(stack),
+  },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is
   // logged once and DROPPED, so the rule compiles, ships, runs on every write
@@ -4325,7 +4339,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //
   // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
   // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
-  // `data.object` binding, and an object's own `listViews`. No new door.
+  // `data.object` binding, and an object's own `listViews`; and the `sections[]`
+  // predicates of an `object-master-detail-form` block, which the same form
+  // draws. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

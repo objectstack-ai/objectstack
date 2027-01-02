@@ -1313,7 +1313,7 @@
       "title": "MCP serves the governed datasets: list_datasets lists each dataset this caller may query with its members and reports which terms match which member, and query_dataset answers rows with provenance, a row count and a truncation fact, never SQL",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1352,7 +1352,7 @@
         {
           "clause": "terms are matched after normalization against name, label and synonym, and each match names its member",
           "oracle": "network",
-          "verify": "the invoice entry's matches hold { term: 'invoices', member: 'measures.invoice_count', matchedOn: 'label' } and { term: 'status', member: 'dimensions.status', matchedOn: 'name' }; qa_no_word matches nothing anywhere, and the answer carries no `candidates` key (packages/spec/src/ui/dataset.zod.ts#normalizeDatasetTerm; packages/spec/src/ai/dataset-tools.zod.ts#DatasetTermMatchSchema)",
+          "verify": "the invoice entry's matches hold { term: 'invoices', member: 'measures.invoice_count', matchedOn: 'label' } and { term: 'status', member: 'dimensions.status', matchedOn: 'name' }; qa_no_word matches nothing anywhere, and the answer carries no `candidates` key (packages/spec/src/ui/dataset-term.ts#normalizeDatasetTerm; packages/spec/src/ai/dataset-tools.zod.ts#DatasetTermMatchSchema)",
           "evidence": "the matches arrays"
         },
         {
@@ -1431,6 +1431,12 @@
           "date": "2026-11-17",
           "change": "a near-miss step and its clause: list_datasets answers a term that matched nothing with `candidates` (ADR-0149 D3 amendment note), and qa_no_word carries none; the description clause names the candidates row; automated.ref names the candidate pins. Card #34763",
           "ref": "#34763"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-02",
+          "change": "acceptance[2].verify: normalizeDatasetTerm is declared in packages/spec/src/ui/dataset-term.ts now. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
