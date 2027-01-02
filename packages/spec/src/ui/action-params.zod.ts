@@ -54,6 +54,20 @@ export interface ResolvedActionParam {
   required?: boolean;
   /** Option set for select-like params (membership is enforced). */
   options?: Array<{ value: string | number } | string | number>;
+  /**
+   * What the param's `visibleWhen` / `requiredWhen` came to over the submitted
+   * values, judged by the CALLER (`judgeActionParamConditions`,
+   * `@objectstack/formula`: this package evaluates no CEL). `required` above
+   * already holds the verdict; these say why, in the author's own words.
+   */
+  condition?: {
+    /** The `visibleWhen` that is not true: the param is not asked for. */
+    notAskedFor?: string;
+    /** The `requiredWhen` that is true. */
+    requiredBecause?: string;
+    /** The `requiredWhen` that could not be evaluated, and the reason. */
+    unjudged?: { source: string; reason: string };
+  };
 }
 
 export interface ActionParamIssue {
@@ -136,6 +150,15 @@ export function isActionParamValuePresent(v: unknown): boolean {
 }
 
 const isPresent = isActionParamValuePresent;
+
+/**
+ * Whether the bag carries something for a param that is not asked for. Wider
+ * than `!isPresent` by the two values an untouched control holds: a switch that
+ * is off and a list with nothing picked say nothing, so they are not refused.
+ */
+function carriesUnaskedValue(v: unknown): boolean {
+  return isPresent(v) && v !== false && !(Array.isArray(v) && v.length === 0);
+}
 
 /**
  * The tail appended to an `unknown_field` message when the rejected key is one
@@ -250,6 +273,15 @@ function jsonTextDetail(value: unknown): string | undefined {
  * is told, instead of the action reading the text. The text is never parsed for
  * the caller.
  *
+ * ## A param with a condition (objectstack#47671)
+ *
+ * The caller judges `visibleWhen` / `requiredWhen` and hands the verdict in
+ * {@link ResolvedActionParam.condition}. A param that is not asked for takes no
+ * value: one sent is refused (`invalid_value`) with the condition that decides
+ * it, and nothing else about it is checked. A `requiredWhen` that could not be
+ * evaluated refuses the call and names the param (`rule_violation`, ADR-0137
+ * D2), whether or not a value was sent: there is no verdict to rest on.
+ *
  * ## Several declarations of one name: required only when every one is
  *
  * An action may declare the same request key more than once, each declaration
@@ -278,9 +310,28 @@ export function validateActionParams(
 
   for (const p of declared.values()) {
     const value = bag[p.name];
+    const { notAskedFor, requiredBecause, unjudged } = p.condition ?? {};
+    if (notAskedFor !== undefined) {
+      if (carriesUnaskedValue(value)) {
+        issues.push({
+          param: p.name,
+          code: 'invalid_value',
+          message: `Action param "${p.name}" is asked for only when \`${notAskedFor}\`, and the other params sent do not meet that. Leave it out, or change them`,
+        });
+      }
+      continue;
+    }
+    if (unjudged) {
+      issues.push({
+        param: p.name,
+        code: 'rule_violation',
+        message: `Whether action param "${p.name}" is required could not be checked: its condition \`${unjudged.source}\` cannot be evaluated with these values (${unjudged.reason})`,
+      });
+    }
     if (!isPresent(value)) {
       if (p.required) {
-        issues.push({ param: p.name, code: 'required', message: `Action param "${p.name}" is required` });
+        const because = requiredBecause !== undefined ? ` when \`${requiredBecause}\`` : '';
+        issues.push({ param: p.name, code: 'required', message: `Action param "${p.name}" is required${because}` });
       }
       continue;
     }

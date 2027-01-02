@@ -19,6 +19,7 @@ import {
   useFilterScope,
   useListedObject,
   useMetadataItem,
+  usePredicateScope,
   useRecordContext,
   useResolvedFilter,
   usePreviewMode,
@@ -56,6 +57,7 @@ import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListC
 import { relatedCardId } from '../synth/relatedArrangement';
 import { useRecordAriaProps } from './recordComponentAria';
 import { ParentRecordBinding } from './recordBinding';
+import { fieldGroupPredicateVisible, recordPredicateGate } from '../fieldPredicateVisibility';
 import { RelatedListPendingSkeleton } from './record-related-list.pending';
 import { RelatedListStackSlot } from '../RelatedListEmptyFold';
 import {
@@ -1040,16 +1042,46 @@ export const RecordRelatedListRenderer: React.FC<RecordRelatedListRendererProps>
 ));
 
 /**
+ * Does the field group that places this table (`placingGroup`, written by the
+ * synthesized record page) admit it on this record (objectstack#48062)? The
+ * call a group of fields is judged by, fail-closed, so one rule has one answer
+ * whatever its group holds. Judged on the saved record, never on the values
+ * being typed: a table under edit holds its typed lines in its own editor, and
+ * must not leave the page with them. No group, or no object definition to
+ * judge against: drawn.
+ */
+export function placedTableAdmitted(
+  placingGroup: unknown,
+  ctx: ReturnType<typeof useRecordContext>,
+  scope: Record<string, unknown>,
+): boolean {
+  if (typeof placingGroup !== 'string') return true;
+  const object = ctx?.objectSchema as { fieldGroups?: unknown; fields?: Record<string, unknown> } | null | undefined;
+  const groups = Array.isArray(object?.fieldGroups) ? object.fieldGroups : [];
+  const rule = groups.find((group) => group?.key === placingGroup)?.visibleWhen;
+  if (rule == null) return true;
+  return fieldGroupPredicateVisible(
+    rule,
+    recordPredicateGate(ctx?.data as Record<string, unknown> | null | undefined, object?.fields, scope),
+    `group '${placingGroup}' placing a related table on object '${ctx?.objectName ?? ''}'`,
+  );
+}
+
+/**
  * objectstack#35599 — a record page in its edit state draws each body table it
  * edits as the host's editor (`RecordBodyTableEditorSlotContext`), in this
  * block's place and before either binding: the editor reads the page's record
  * and its lines itself. Every other list, and every list outside an open edit
- * state, is the bound block below.
+ * state, is the bound block below. A table its placing group hides is neither
+ * ({@link placedTableAdmitted}).
  */
 const RecordRelatedListOrEditor: React.FC<RecordRelatedListRendererProps> = (props) => {
   const slot = React.useContext(RecordBodyTableEditorSlotContext);
   const objectName = props.schema?.objectName;
   const relationshipField = props.schema?.relationshipField;
+  const ctx = useRecordContext();
+  const scope = usePredicateScope();
+  if (!placedTableAdmitted((props.schema as { placingGroup?: unknown } | undefined)?.placingGroup, ctx, scope)) return null;
   if (
     slot
     && typeof objectName === 'string'

@@ -908,7 +908,8 @@ describe('the strip reads hook-write PROVENANCE, not value equality (#14088)', (
     // given, engine-internal machinery ends up on a row.
     //
     // A `Proxy` is invisible to `typeof` and `instanceof`, so the assertion has
-    // to be IDENTITY against the caller's own object — the recorder's target.
+    // to be IDENTITY against the engine's own copy of the caller's object — the
+    // recorder's target, read off `opCtx.data` by a middleware.
     // The predicate branch is chosen deliberately: with no `id` key and nothing
     // stripped, every pass returns the SAME reference, so `updateMany` receives
     // `hookContext.input.data` verbatim and the identity is decisive rather
@@ -944,11 +945,13 @@ describe('the strip reads hook-write PROVENANCE, not value equality (#14088)', (
     }, { object: 'duly_task', priority: 50 });
     d2.storeFor('duly_task').set('t_20', { id: 't_20', title: 'T', status: 'open', completed_at: null });
 
+    let target: unknown;
+    e2.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => { target = opCtx.data; await next(); });
     const payload: Record<string, unknown> = { status: 'done' };
     await e2.update('duly_task', payload as any, { where: { status: 'open' }, multi: true } as any);
 
     expect(seenByDriver).toHaveLength(1);
-    expect(seenByDriver[0]).toBe(payload);
+    expect(seenByDriver[0]).toBe(target);
     expect(seenByDriver[0].completed_at).toBe(NOW);
     expect(d2.storeFor('duly_task').get('t_20').completed_at).toBe(NOW);
   });

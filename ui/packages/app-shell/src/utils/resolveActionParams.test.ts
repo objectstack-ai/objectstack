@@ -76,6 +76,27 @@ describe('resolveActionParams — visible propagation', () => {
   });
 });
 
+describe('resolveActionParams — the conditions on what is entered (objectstack#47671)', () => {
+  const visibleWhen = { dialect: 'cel', source: "record.reason == 'duplicate'" };
+  const requiredWhen = "record.reason == 'other'";
+
+  it('carries both keys as source text on an inline, a field-backed and a missing-field param', () => {
+    const out = resolveActionParams([
+      { name: 'duplicate_of', visibleWhen, requiredWhen },
+      { field: 'phone_number', visibleWhen, requiredWhen },
+      { field: 'does_not_exist', visibleWhen, requiredWhen },
+    ], ctx());
+    for (const param of out) expect(param).toMatchObject({ visibleWhen: visibleWhen.source, requiredWhen });
+  });
+
+  it('does not take over the conditions of the field', () => {
+    const objects = [{ name: 'sys_user', fields: { phone_number: { type: 'text', label: 'Phone', visibleWhen, requiredWhen } } }];
+    const [param] = resolveActionParams([{ field: 'phone_number' }], ctx({ objects }));
+    expect(param.visibleWhen).toBeUndefined();
+    expect(param.requiredWhen).toBeUndefined();
+  });
+});
+
 describe('resolveActionParams — widget config (ADR-0059)', () => {
   const fileCtx = () =>
     ctx({
