@@ -136,6 +136,7 @@ const ar = {
       },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
+      prereleaseOnly: "لا يوجد إصدار نهائي لهذا التطبيق بعد. أحدث إصدار له، v{{version}}، هو إصدار تمهيدي.",
       moreOptions: "مزيد من خيارات التثبيت",
       uninstallFromRuntime: "إلغاء التثبيت من هذا الوقت التشغيل",
       addSampleData: 'إضافة بيانات تجريبية',

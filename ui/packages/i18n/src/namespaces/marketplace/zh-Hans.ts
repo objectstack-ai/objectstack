@@ -84,6 +84,7 @@ const zh = {
         },
         notInstallableHosted: '托管环境无法安装',
         notInstallableHostedReason: '这是代码插件：托管环境不运行代码插件。请在自托管或企业版运行时中安装。',
+        prereleaseOnly: '此应用还没有正式版本。最新的 v{{version}} 是预发布版本。',
         moreOptions: '更多安装选项',
         uninstallFromRuntime: '从本运行时卸载',
         addSampleData: '添加示例数据',

@@ -120,6 +120,7 @@ const ko = {
       },
       notInstallableHosted: "호스팅 환경에 설치 불가",
       notInstallableHostedReason: "코드 플러그인입니다. 호스팅 환경은 코드 플러그인을 실행하지 않습니다. 자체 호스팅 또는 Enterprise 런타임에 설치하세요.",
+      prereleaseOnly: "이 앱에는 아직 정식 버전이 없습니다. 최신 버전인 v{{version}}은(는) 사전 릴리스입니다.",
       moreOptions: "추가 설치 옵션",
       uninstallFromRuntime: "이 런타임에서 제거",
       addSampleData: '샘플 데이터 추가',

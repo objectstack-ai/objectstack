@@ -23,10 +23,12 @@ import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
  * be installed, or the refusal is about something else (which Install answers
  * then), or the door has not answered yet.
  */
-export function useInstallCheck({ packageId, version, active, installedHere }: {
+export function useInstallCheck({ packageId, version, versionId, active, installedHere }: {
   packageId: string | undefined;
   /** The version Install would install: a new one is asked about again. */
   version: string | null;
+  /** The id Install names that version by, when it names one. */
+  versionId?: string;
   /** Whether the page offers an install from this door now. */
   active: boolean;
   installedHere: boolean;
@@ -36,12 +38,12 @@ export function useInstallCheck({ packageId, version, active, installedHere }: {
   useEffect(() => {
     if (!active || !packageId || !version) return;
     let cancelled = false;
-    void dryRunInstallLocal(packageId).then(
+    void dryRunInstallLocal(packageId, versionId).then(
       () => { if (!cancelled) setRefused(null); },
       (error: unknown) => { if (!cancelled) setRefused({ packageId, version, error }); },
     );
     return () => { cancelled = true; };
-  }, [packageId, version, active]);
+  }, [packageId, version, versionId, active]);
   if (!active || !refused || refused.packageId !== packageId || refused.version !== version) return null;
   const refusal = refusalOf(refused.error, { installedHere });
   return refusal.unfit === null ? null : refusal;

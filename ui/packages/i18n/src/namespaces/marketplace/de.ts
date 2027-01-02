@@ -120,6 +120,7 @@ const de = {
       },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
+      prereleaseOnly: "Diese App hat noch kein Release. Ihre neueste Version, v{{version}}, ist eine Vorabversion.",
       moreOptions: "Weitere Installationsoptionen",
       uninstallFromRuntime: "Aus diesem Laufzeitsystem deinstallieren",
       addSampleData: 'Beispieldaten hinzufügen',

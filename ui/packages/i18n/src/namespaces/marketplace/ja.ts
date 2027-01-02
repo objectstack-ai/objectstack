@@ -120,6 +120,7 @@ const ja = {
       },
       notInstallableHosted: "ホスト環境ではインストール不可",
       notInstallableHostedReason: "コードプラグインです。ホスト環境ではコードプラグインを実行できません。セルフホストまたは Enterprise のランタイムにインストールしてください。",
+      prereleaseOnly: "このアプリにはまだ正式リリースがありません。最新の v{{version}} はプレリリース版です。",
       moreOptions: "その他のインストールオプション",
       uninstallFromRuntime: "このランタイムからアンインストール",
       addSampleData: 'サンプルデータを追加',

@@ -79,6 +79,7 @@ const zhHant = {
         },
         notInstallableHosted: '託管環境無法安裝',
         notInstallableHostedReason: '這是程式碼外掛：託管環境不執行程式碼外掛。請在自託管或企業版執行環境中安裝。',
+        prereleaseOnly: '此應用還沒有正式版本。最新的 v{{version}} 是預釋出版本。',
         moreOptions: '更多安裝選項',
         uninstallFromRuntime: '從本執行環境解除安裝',
         addSampleData: '新增示例資料',
