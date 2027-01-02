@@ -706,14 +706,14 @@ describe('a handle the ScopedContext trio opened is attributed to its owner (#35
     expect(ledgerDb.writes[0].transaction).toBeUndefined();
   });
 
-  it('treats the handle as closed once the trio rolls back, too', async () => {
+  it('refuses a write that carries the handle once the trio rolled back (#48296)', async () => {
     const { engine, ledgerDb } = await splitEngine();
     const { scoped, handle } = await openTrio(engine);
     await scoped.rollbackTransaction(handle);
 
-    await engine.insert('ledger', { name: 'after rollback' }, { context: { transaction: handle } } as any);
-    expect(ledgerDb.writes).toHaveLength(1);
-    expect(ledgerDb.writes[0].transaction).toBeUndefined();
+    await expect(engine.insert('ledger', { name: 'after rollback' }, { context: { transaction: handle } } as any))
+      .rejects.toMatchObject({ code: 'ERR_TRANSACTION_ENDED', status: 409 });
+    expect(ledgerDb.writes).toHaveLength(0);
   });
 
   it('lets an async afterFind run, detached from the open trio handle, write a business object on another datasource', async () => {
@@ -815,15 +815,26 @@ describe('a trio handle closes as a transaction() unit handle does (#35149)', ()
     expect(ledgerDb.writes.map((w: RecordedWrite) => w.transaction)).toEqual([undefined, undefined]);
   });
 
-  it('runs a late same-datasource write unenrolled too, never on the dead handle', async () => {
+  it('runs a late same-datasource write unenrolled after a commit, never on the dead handle', async () => {
+    const { engine, primary } = await splitEngine();
+    const { scoped, handle } = await openTrio(engine);
+    await scoped.commitTransaction(handle);
+
+    expect(isClosed(engine, handle)).toBe(true);
+    await engine.insert('thing', { name: 'after commit' }, { context: { transaction: handle } } as any);
+    expect(primary.writes).toHaveLength(1);
+    expect(primary.writes[0].transaction).toBeUndefined();
+  });
+
+  it('refuses a late same-datasource write after a rollback (#48296)', async () => {
     const { engine, primary } = await splitEngine();
     const { scoped, handle } = await openTrio(engine);
     await scoped.rollbackTransaction(handle);
 
     expect(isClosed(engine, handle)).toBe(true);
-    await engine.insert('thing', { name: 'after rollback' }, { context: { transaction: handle } } as any);
-    expect(primary.writes).toHaveLength(1);
-    expect(primary.writes[0].transaction).toBeUndefined();
+    await expect(engine.insert('thing', { name: 'after rollback' }, { context: { transaction: handle } } as any))
+      .rejects.toMatchObject({ code: 'ERR_TRANSACTION_ENDED', status: 409 });
+    expect(primary.writes).toHaveLength(0);
   });
 
   it('CONTROL: an open trio handle still enrolls, and a cross-datasource business write under it is still refused', async () => {

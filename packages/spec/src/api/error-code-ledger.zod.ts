@@ -1139,6 +1139,11 @@ export const ERROR_CODE_LEDGER = {
     // whatever the caller's context, `isSystem` included: the pull is the
     // columns' only writer.
     'ERR_SYNC_PROVENANCE_WRITE_REFUSED',
+    // [#48296] A write went on, or was called, after the transaction it belongs
+    // to was rolled back (`TransactionRolledBackError`, `transaction-errors.ts`).
+    // 409; nothing was stored. Second emitter of the code `driver-turso` answers
+    // for a short transaction that has ended: one condition, one name.
+    'ERR_TRANSACTION_ENDED',
     // [#8846] `transaction({ require: true })` on a driver with no
     // `beginTransaction` — thrown BEFORE the callback runs, so nothing has
     // been written (`TransactionUnsupportedError`, `transaction-errors.ts`;

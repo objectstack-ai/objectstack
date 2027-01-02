@@ -179,3 +179,30 @@ export class CrossDatasourceTransactionWriteError extends Error {
     this.name = 'CrossDatasourceTransactionWriteError';
   }
 }
+
+/**
+ * [#48296] The ADR-0112 `code` {@link TransactionRolledBackError} carries: the one
+ * `@objectstack/driver-turso` answers for a statement that reaches a short
+ * transaction which has ended, because it is the same condition. Nothing was
+ * stored, and the whole may be sent again.
+ */
+export const TRANSACTION_ENDED_CODE = 'ERR_TRANSACTION_ENDED' as const;
+
+/**
+ * [#48296] A write went on, or was called with the handle, after the transaction
+ * it belongs to was rolled back (`unit-rollback.ts`). Usually nobody is left to
+ * receive it: the hook that made the write was cut off at its time limit.
+ */
+export class TransactionRolledBackError extends Error {
+  readonly code = TRANSACTION_ENDED_CODE;
+  readonly status = 409;
+
+  constructor(public readonly object: string) {
+    super(
+      `A write to '${object}' was stopped: the transaction it belongs to was rolled back, so nothing of it is ` +
+        'stored. Send it again with the whole save. Work that must be stored whatever becomes of the transaction ' +
+        'has to be written outside it.',
+    );
+    this.name = 'TransactionRolledBackError';
+  }
+}
