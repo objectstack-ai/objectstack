@@ -100,6 +100,14 @@ describe('#47847 — one tab of a `page:tabs`', () => {
 });
 
 const act = { name: 'go', label: 'Go' };
+const onObject = (type: string) => {
+  if (type === 'list-view') return { data: { provider: 'object', object: 'o' } };
+  return { objectName: 'o', ...(type === 'object-kanban' ? { groupBy: 'status' } : {}) };
+};
+const lined = { objectName: 'o', details: [{ childObject: 'c', relationshipField: 'p' }] };
+const button = (param: Record<string, unknown>) => ({
+  label: 'B', action: { ...act, type: 'script', target: 'go', params: [{ name: 'p', label: 'P', type: 'select', ...param }] },
+});
 const SLOTS: ReadonlyArray<[string, (v: unknown) => Record<string, unknown>, string]> = [
   ['a banner\'s `visible`', (v) => ({ type: 'record:alert', properties: { title: 'x', visible: v } }), '.visible'],
   ['a button\'s `visible`', (v) => ({ type: 'action:button', properties: { ...act, visible: v } }), '.visible'],
@@ -108,6 +116,15 @@ const SLOTS: ReadonlyArray<[string, (v: unknown) => Record<string, unknown>, str
   ['a form section\'s `visibleWhen`', (v) => ({ type: 'object-form', properties: { objectName: 'o', sections: [{ label: 'S', visibleWhen: v, fields: ['name'] }] } }), '.sections[0].visibleWhen'],
   ['an inline field\'s `requiredWhen`', (v) => ({ type: 'object-form', properties: { objectName: 'o', customFields: [{ name: 'n', type: 'text', requiredWhen: v }] } }), '.customFields[0].requiredWhen'],
   ['an inline option\'s `visibleWhen`', (v) => ({ type: 'object-form', properties: { objectName: 'o', customFields: [{ name: 'n', type: 'select', options: [{ label: 'a', value: 'a', visibleWhen: v }] }] } }), '.customFields[0].options[0].visibleWhen'],
+  ['a grid column of an inline field', (v) => ({ type: 'object-form', properties: { objectName: 'o', customFields: [{ name: 'n', type: 'grid', columns: [{ name: 'c', label: 'C', visibleWhen: v }] }] } }), '.customFields[0].columns[0].visibleWhen'],
+  ['a header section of a form with lines', (v) => ({ type: 'object-master-detail-form', properties: { ...lined, sections: [{ label: 'S', visibleWhen: v, fields: ['name'] }] } }), '.sections[0].visibleWhen'],
+  ['a header field of a form with lines', (v) => ({ type: 'object-master-detail-form', properties: { ...lined, sections: [{ label: 'S', fields: [{ name: 'name', type: 'text', readonlyWhen: v }] }] } }), '.sections[0].fields[0].readonlyWhen'],
+  ['a button parameter\'s `visible`', (v) => ({ type: 'element:button', properties: button({ visible: v }) }), '.action.params[0].visible'],
+  ['a button parameter\'s option', (v) => ({ type: 'element:button', properties: button({ options: [{ label: 'a', value: 'a', visibleWhen: v }] }) }), '.action.params[0].options[0].visibleWhen'],
+  ...['object-grid', 'list-view', 'object-kanban'].map((type): typeof SLOTS[number] =>
+    [`a formatting rule of \`${type}\``, (v) => ({ type, properties: { ...onObject(type), conditionalFormatting: [{ condition: v, style: { color: 'red' } }] } }), '.conditionalFormatting[0].condition']),
+  ...['object-grid', 'list-view'].map((type): typeof SLOTS[number] =>
+    [`a bulk action of \`${type}\``, (v) => ({ type, properties: { ...onObject(type), bulkActionDefs: [{ name: 'close', label: 'Close', operation: 'update', patch: { status: 'x' }, visible: v }] } }), '.bulkActionDefs[0].visible']),
 ];
 
 describe('#47847 — the other conditions inside a component\'s `properties`', () => {

@@ -13,8 +13,11 @@ export const entry: SemanticMigration = {
     + 'On one tab of a `page:tabs` (`items[].visibleWhen`) it is refused with the ids a component\'s own `visibleWhen` '
     + 'has: `visibility-predicate-syntax`, `visibility-predicate-unknown-function`, `visibility-predicate-has-argument`, '
     + '`visibility-predicate-type-fault`. On the other slots it is `page-predicate-never-evaluates`: `visible` of a '
-    + '`record:alert`; `visible` and `disabled` of an `action:*` block and its members; the `visibleWhen`, '
-    + '`readonlyWhen` and `requiredWhen` of an `object-form`\'s sections, inline fields and inline options. Judged by '
+    + '`record:alert`; `visible` and `disabled` of an `action:*` block and its members; `visible` of a parameter of an '
+    + '`element:button`\'s `action`, and `visibleWhen` of that parameter\'s options; `conditionalFormatting[].condition` '
+    + 'of an `object-grid`, `list-view` or `object-kanban`; `bulkActionDefs[].visible` of an `object-grid` or '
+    + '`list-view`; the `visibleWhen`, `readonlyWhen` and `requiredWhen` of the sections, inline fields, inline options '
+    + 'and inline grid columns of an `object-form` or an `object-master-detail-form`. Judged by '
     + '`os validate` / `lint` / `build` and when a page is saved or published',
   replacement:
     'Write a condition that evaluates: CEL operators (`==`, `&&`, `||`, `!`), a registered function, values of one '
