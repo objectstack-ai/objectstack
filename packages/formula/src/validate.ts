@@ -35,6 +35,7 @@ import {
 } from './cel-engine';
 import { templateEngine } from './template-engine';
 import { compileCelToFilter } from './cel-to-filter';
+import type { CelFilterFieldTypes } from './cel-to-filter';
 import { findTraversalConflicts, hopMemberOf, readRootMembers, rootMemberOf, traversalsOf, type RootMemberRead } from './relationship-traversal';
 import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 // #13594 — the one reader of cel-js's `found no matching overload for '…'`
@@ -496,6 +497,11 @@ const SPEC_TYPE_TO_CEL: Readonly<Record<string, FieldCelType>> = {
   // are runtime-tolerated (see `firstTypeMismatch`).
   date: 'timestamp', datetime: 'timestamp',
 };
+
+/** [#47569] The declared columns as {@link compileCelToFilter} takes them, for a yes/no field that stands alone. */
+function filterFieldsOf(fieldTypes: Readonly<Record<string, string>> | undefined): CelFilterFieldTypes {
+  return new Map(Object.entries(fieldTypes ?? {}).map(([name, type]) => [name, { type }]));
+}
 
 /** Map an object's field-type hints onto the CEL types the soundness check uses. */
 function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<string, FieldCelType> {
@@ -998,7 +1004,7 @@ function typeSoundnessIssue(
     // classes. Refused all the same, with that sentence.
     const fault = arm
       ? dateArmFault(arm, ref, 'date')
-      : filterCompiled && !compileCelToFilter(source, { variables: {} }).ok
+      : filterCompiled && !compileCelToFilter(source, { variables: {}, fields: filterFieldsOf(fieldTypes) }).ok
         // [#40705] `timestamp(record.x) > record.amount`, `date(record.d) >
         // record.amount`: a call the filter cannot lower, so no filter exists
         // to say anything about.
@@ -2017,7 +2023,9 @@ function optionalReadHint(
     const defaulted = `\`${withDefault}\``;
     if (filterCompiled) {
       const rewritten = printCelAst(plainReads(tree));
-      const lowers = compileCelToFilter(nullTest ? rewritten ?? '' : `${plain} != null && (${rewritten})`, { variables: {} }).ok;
+      const lowers = compileCelToFilter(nullTest ? rewritten ?? '' : `${plain} != null && (${rewritten})`, {
+        variables: {}, fields: filterFieldsOf(schema?.fieldTypes),
+      }).ok;
       const test = `${plain} ${symbol} null`;
       const guarded = `${plain} != null && (…)`;
       spellings.push({ reference: written, ...(!lowers ? {} : nullTest ? { nullTest: test } : { plain, guarded }) });

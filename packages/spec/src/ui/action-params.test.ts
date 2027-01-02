@@ -217,6 +217,47 @@ describe('refuseJsonText: the text of a list or an object on a `json` param', ()
   });
 });
 
+describe('the verdict of a param condition, judged by the caller (#47671)', () => {
+  const when = "record.reason == 'duplicate'";
+
+  it('refuses a value for a param that is not asked for, and asks nothing else of it', () => {
+    const declared: ResolvedActionParam[] = [{ name: 'n', type: 'number', required: false, condition: { notAskedFor: when } }];
+    for (const sent of [7, 'not a number']) {
+      expect(validateActionParams(declared, { n: sent })).toEqual([{
+        param: 'n', code: 'invalid_value',
+        message: `Action param "n" is asked for only when \`${when}\`, and the other params sent do not meet that. Leave it out, or change them`,
+      }]);
+    }
+  });
+
+  it('takes what an untouched control holds: no value, a switch that is off, nothing picked', () => {
+    const declared: ResolvedActionParam[] = [{ name: 'p', type: 'boolean', condition: { notAskedFor: when } }];
+    for (const bag of [{}, { p: null }, { p: '' }, { p: false }, { p: [] }]) {
+      expect(validateActionParams(declared, bag)).toEqual([]);
+    }
+    expect(validateActionParams(declared, { p: true })).toHaveLength(1);
+    expect(validateActionParams(declared, { p: 0 })).toHaveLength(1);
+  });
+
+  it('says why a value is required', () => {
+    const declared: ResolvedActionParam[] = [{ name: 'p', required: true, condition: { requiredBecause: when } }];
+    expect(validateActionParams(declared, {})).toEqual([
+      { param: 'p', code: 'required', message: `Action param "p" is required when \`${when}\`` },
+    ]);
+    expect(validateActionParams(declared, { p: 'x' })).toEqual([]);
+  });
+
+  it('refuses a call whose `requiredWhen` could not be evaluated, with a value sent or not', () => {
+    const declared: ResolvedActionParam[] = [{ name: 'p', condition: { unjudged: { source: 'record.n > 3', reason: 'no such overload' } } }];
+    for (const bag of [{}, { p: 'x' }]) {
+      expect(validateActionParams(declared, bag)).toEqual([{
+        param: 'p', code: 'rule_violation',
+        message: 'Whether action param "p" is required could not be checked: its condition `record.n > 3` cannot be evaluated with these values (no such overload)',
+      }]);
+    }
+  });
+});
+
 describe('near-miss built-in hint on unknown_field', () => {
   const declaresFormat: ResolvedActionParam[] = [{ name: 'format', type: 'text' }];
 

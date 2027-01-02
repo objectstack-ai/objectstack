@@ -57,4 +57,20 @@ describe('an amount in an action dialog', () => {
     confirm();
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ amount: 10.999 }));
   });
+
+  it('that is no longer asked for holds up nothing and is not sent (objectstack#47671)', async () => {
+    const resolve = openDialog([
+      { name: 'reason', label: 'Reason', type: 'text' },
+      { ...AMOUNT, visibleWhen: "record.reason == 'refund'" },
+    ]);
+    fireEvent.change(await screen.findByLabelText(/Reason/), { target: { value: 'refund' } });
+    fireEvent.change(await screen.findByLabelText(/Amount/), { target: { value: '10.999' } });
+    confirm();
+    await waitFor(() => expect(screen.getAllByText('Decimal places allowed in Amount: 2')).toHaveLength(1));
+    expect(resolve).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'other' } });
+    await waitFor(() => expect(screen.queryByLabelText(/Amount/)).toBeNull());
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ reason: 'other' }));
+  });
 });

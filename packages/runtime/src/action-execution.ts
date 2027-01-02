@@ -20,6 +20,7 @@ import { templateSlotSource } from '@objectstack/spec/automation';
 // [#15124] The facade's `find` judges its own parameter against the SAME
 // declaration its type names, so the refusal and the type cannot drift apart.
 import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, REFERENCE_VALUE_TYPES, referenceTargetOf, type DroppedFieldsEvent } from '@objectstack/spec/data';
+import { judgeActionParamConditions } from '@objectstack/formula';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { IHttpServer, IObjectQLEngine, InternalFieldEvaluationQuery, QueryEvaluationGate, ServiceSlotContract, ServiceSlotContracts } from '@objectstack/spec/contracts';
@@ -3825,6 +3826,22 @@ function boundParamField(p: any, obj: any, objectOf?: ActionParamObjectLookup): 
 }
 
 /**
+ * [#47671] What a param's conditions ask of a caller, in the listing an agent
+ * reads: when to send it and when to leave it out. `record` in a condition is
+ * the action's own params, which the sentence says, since a listing shows no
+ * other record.
+ */
+function listedConditionNote(asked: string | undefined, needed: string | undefined, required: boolean): string | undefined {
+    if (asked === undefined && needed === undefined) return undefined;
+    const sentences = [
+        asked !== undefined ? `Send only when \`${asked}\`, else leave it out${required ? '; required then' : ''}.` : undefined,
+        needed !== undefined ? `Required when \`${needed}\`.` : undefined,
+        '`record` is the params of this call.',
+    ];
+    return sentences.filter(Boolean).join(' ');
+}
+
+/**
  * [#27948, #28266] The text of a param's `helpText` for the agent-facing tool
  * schema: the bare string or the `template` envelope's `source`; else, for the
  * inline locale map the slot also takes, its source-language entry through the
@@ -3870,7 +3887,13 @@ export function summarizeActionParams(
         // (#28266), read in the platform's source language.
         const help = paramHelpText(p?.helpText) ?? field?.description;
         const told = typeof hint?.description === 'string' && hint.description ? [hint.description] : [label, help];
-        const description = [...told, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
+        // [#47671] A param with a condition is listed as not required, since a
+        // call may have to leave it out; the description says when it applies.
+        const required = Boolean(p?.required ?? judged?.required ?? false);
+        const asked = p?.visibleWhen != null ? conditionSource(p.visibleWhen) : undefined;
+        const needed = !required && p?.requiredWhen != null ? conditionSource(p.requiredWhen) : undefined;
+        const description = [...told, listedValueNote(valueType, multiple), listedConditionNote(asked, needed, required)]
+            .filter(Boolean).join(' — ') || undefined;
         // The row lists text values alone, so a hint of numbers says nothing here
         // and the options stay.
         const hinted = Array.isArray(hint?.enum) && hint.enum.some((v: unknown) => typeof v === 'string');
@@ -3883,7 +3906,7 @@ export function summarizeActionParams(
         out.push({
             name,
             type: listedJsonType(valueType, multiple),
-            required: Boolean(p?.required ?? judged?.required ?? false),
+            required: required && asked === undefined,
             ...(description ? { description } : {}),
             ...(enumVals.length > 0 ? { enum: enumVals } : {}),
         });
@@ -4086,6 +4109,59 @@ export function resolveDeclaredActionParams(
     return out;
 }
 
+/** The CEL text of a param's condition, in either spelling it is stored in. */
+function conditionSource(predicate: unknown): string {
+    if (typeof predicate === 'string') return predicate;
+    const source = (predicate as { source?: unknown } | null)?.source;
+    return typeof source === 'string' ? source : '';
+}
+
+/**
+ * [#47671] `resolved` with each param's `visibleWhen` / `requiredWhen` judged
+ * over the submitted bag, by the judge the console's param dialogs use
+ * (`judgeActionParamConditions`), so a call the dialog would send is a call this
+ * door takes. An action with no condition comes back as it is.
+ *
+ * A param with a `field` has its own conditions only: the field's keys of the
+ * same names are not taken over.
+ */
+function withParamConditions(
+    action: any, resolved: ResolvedActionParam[], bag: Record<string, unknown>, ec: ExecutionContext | undefined,
+): ResolvedActionParam[] {
+    const conditions = new Map<string, { visibleWhen?: any; requiredWhen?: any }>();
+    for (const p of action.params) {
+        const name: string | undefined = p?.name ?? p?.field;
+        if (name && (p.visibleWhen != null || p.requiredWhen != null)) conditions.set(name, p);
+    }
+    if (conditions.size === 0) return resolved;
+    const verdict = judgeActionParamConditions(
+        resolved.map((p) => ({
+            name: p.name,
+            required: p.required,
+            visibleWhen: conditions.get(p.name)?.visibleWhen,
+            requiredWhen: conditions.get(p.name)?.requiredWhen,
+        })),
+        bag,
+        ec?.userId == null ? undefined : { id: String(ec.userId), positions: ec.positions, organizationId: ec.tenantId },
+        { label: action?.name, timezone: ec?.timezone },
+    );
+    return resolved.map((p) => {
+        const own = conditions.get(p.name);
+        if (!own) return p;
+        const required = verdict.required.has(p.name);
+        const reason = verdict.unjudged.get(p.name);
+        return {
+            ...p,
+            required,
+            condition: {
+                ...(verdict.hidden.has(p.name) ? { notAskedFor: conditionSource(own.visibleWhen) } : {}),
+                ...(required && !p.required ? { requiredBecause: conditionSource(own.requiredWhen) } : {}),
+                ...(reason !== undefined ? { unjudged: { source: conditionSource(own.requiredWhen), reason: reason.split('\n')[0]! } } : {}),
+            },
+        };
+    });
+}
+
 /**
  * The bag ADR-0104 D2 judges: the request's own, less its UNDECLARED
  * `outputs.<key>` decision outputs when this action's request folds them
@@ -4156,6 +4232,8 @@ export function enforceActionParams(deps: ActionExecutionDeps,
         actionName?: string;
         /** [#46717] A door an agent drives: the text of a list or an object is refused on a `json` param. */
         refuseJsonText?: boolean;
+        /** [#47671] The caller, whom a param's condition may read and in whose zone it names a day. */
+        ec?: ExecutionContext;
     },
 ): string | null {
     const declaresParams = Array.isArray(action?.params) && action.params.length > 0;
@@ -4169,7 +4247,8 @@ export function enforceActionParams(deps: ActionExecutionDeps,
         if (nearMisses.length === 0) return null;
         issues = validateActionParams([], Object.fromEntries(nearMisses.map((key) => [key, bag[key]])));
     } else {
-        const resolved = resolveDeclaredActionParams(deps, action, obj);
+        const declared = resolveDeclaredActionParams(deps, action, obj);
+        const resolved = declaresParams ? withParamConditions(action, declared, bag, where.ec) : declared;
         issues = validateActionParams(resolved, paramBagUnderContract(action, resolved, bag), { refuseJsonText: where.refuseJsonText });
     }
     if (issues.length === 0) return null;
