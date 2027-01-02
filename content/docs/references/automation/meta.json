@@ -15,6 +15,7 @@
     "---More---",
     "api-trigger-secret-ref",
     "api-trigger-signature",
+    "approval-reassign",
     "assignment-rule",
     "builtin-node-config",
     "flow-function",

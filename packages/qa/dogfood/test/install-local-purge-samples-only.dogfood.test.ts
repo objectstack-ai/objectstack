@@ -209,19 +209,22 @@ describe('dogfood: a purge deletes sample records only', () => {
     expect(await at.names('hdesk_type')).toEqual(['Billing']);
   }, LIMIT_MS);
 
-  it('a sample whose audit entry is gone is told by its age: one no younger than its key goes, a younger one is unclear', async () => {
+  it('a sample whose audit entry is gone is told by its age, loaded again or not; a younger record under its id is unclear', async () => {
     await empty();
     await at.reload();
     await at.install(desk('1.1.1', [...TYPES, 'Praise'], []));
+    const [fault] = await at.rows('hdesk_type', { name: 'Fault' });
+    await at.call('DELETE', `/data/hdesk_type/${fault.id}`);
+    await at.enter('hdesk_type', { id: fault.id, name: 'Fault' });
     for (const { id } of await at.rows('sys_audit_log', { object_name: 'hdesk_type', action: 'create' })) {
       await at.ql.delete('sys_audit_log', { where: { id }, context: SYS });
     }
-    // The key of Praise was recorded with this row; the others' with rows that are long deleted.
-    const kept = { count: 3, holdingRecords: 0, needed: 0, unclear: 3 };
-    expect(await at.said()).toEqual({ count: 1, kept, withSampleData: true });
-    expect(await at.purge()).toMatchObject({ deleted: 1, kept });
+    // [#47863] Loading Question and Refund again gave their keys the time of that load.
+    const kept = { count: 1, holdingRecords: 0, needed: 0, unclear: 1 };
+    expect(await at.said()).toEqual({ count: 3, kept, withSampleData: true });
+    expect(await at.purge()).toMatchObject({ deleted: 3, kept });
     // Billing came with the version before, whose samples the reload was of.
-    expect(await at.names('hdesk_type')).toEqual(['Billing', ...TYPES]);
+    expect(await at.names('hdesk_type')).toEqual(['Billing', 'Fault']);
   }, LIMIT_MS);
 
   describe('a database from before the ids were kept', () => {

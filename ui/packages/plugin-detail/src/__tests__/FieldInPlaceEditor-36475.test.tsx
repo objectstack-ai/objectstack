@@ -42,6 +42,7 @@ const objectSchema = {
     },
     vip: { type: 'boolean', label: 'VIP' },
     renewal: { type: 'date', label: 'Renewal' },
+    revenue: { type: 'currency', label: 'Revenue', currency: 'USD' },
     site: { type: 'address', label: 'Site', required: true, requiredParts: ['street', 'city'] },
   },
 };
@@ -55,6 +56,7 @@ const section = {
     { name: 'industry', label: 'Industry' },
     { name: 'vip', label: 'VIP' },
     { name: 'renewal', label: 'Renewal' },
+    { name: 'revenue', label: 'Revenue' },
     { name: 'site', label: 'Site' },
   ],
 } as unknown as DetailViewSection;
@@ -67,6 +69,8 @@ const record = {
   industry: 'retail',
   vip: false,
   renewal: '2026-11-20',
+  // Stored with more places than the currency has, as an import may.
+  revenue: 10.999,
   site: { street: '1 Harbour Road', city: 'Lisbon' },
   updated_at: '2026-11-22T00:00:00.000Z',
 };
@@ -140,6 +144,55 @@ const clickElsewhere = () => {
 };
 
 afterEach(cleanup);
+
+/** objectstack#47742 — the box used to round what was typed, and the page saved that. */
+describe('an amount with more decimal places than its currency has', () => {
+  const TOO_MANY = 'Decimal places allowed in Revenue: 2';
+  const moneyBox = (root: ParentNode) => root.querySelector('input[type="number"]') as HTMLInputElement;
+
+  it.each([
+    ['Enter', (input: HTMLInputElement) => fireEvent.keyDown(input, { key: 'Enter' })],
+    ['a click elsewhere', (input: HTMLInputElement) => { fireEvent.blur(input); clickElsewhere(); }],
+  ])('edited in place, %s writes nothing and says why; a corrected one is saved', async (_how, leave) => {
+    const { dataSource } = setup();
+    fireEvent.click(screen.getByText('$11.00'));
+    await waitFor(() => expect(editorOf('revenue')).not.toBeNull());
+    const input = moneyBox(editorOf('revenue')!);
+    fireEvent.change(input, { target: { value: '12.999' } });
+    leave(input);
+    await waitFor(() => expect(screen.getAllByText(TOO_MANY)).toHaveLength(1));
+    expect(moneyBox(editorOf('revenue')!)).toHaveValue(12.999);
+    expect(dataSource.update).not.toHaveBeenCalled();
+
+    fireEvent.change(moneyBox(editorOf('revenue')!), { target: { value: '12.99' } });
+    leave(moneyBox(editorOf('revenue')!));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0][2]).toEqual({ revenue: 12.99 });
+  });
+
+  it('in the whole-record edit, Save writes nothing and says why, once under the field', async () => {
+    const { dataSource } = setup();
+    fireEvent.click(screen.getByText('Header edit'));
+    await waitFor(() => expect(moneyBox(document)).not.toBeNull());
+    fireEvent.change(moneyBox(document), { target: { value: '12.999' } });
+    fireEvent.blur(moneyBox(document));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('region')).toHaveTextContent(TOO_MANY));
+    const under = screen.getAllByText(TOO_MANY).filter((el) => !screen.getByRole('region').contains(el));
+    expect(under).toHaveLength(1);
+    expect(dataSource.update).not.toHaveBeenCalled();
+  });
+
+  it('the stored one does not hold up the save of another field', async () => {
+    const { dataSource } = setup();
+    fireEvent.click(screen.getByText('Header edit'));
+    await waitFor(() => expect(moneyBox(document)).not.toBeNull());
+    fireEvent.change(screen.getByDisplayValue('555-0100'), { target: { value: '555-0177' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0][2]).toEqual({ phone: '555-0177' });
+  });
+});
 
 describe('a click on a value edits that field alone (objectstack#36475)', () => {
   it('only the clicked field becomes an editor; the others stay values and no save bar is drawn', async () => {

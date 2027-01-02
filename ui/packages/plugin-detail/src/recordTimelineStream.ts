@@ -63,8 +63,9 @@ export const RECORD_TIMELINE_PANEL_MAX_ENTRIES = 5;
  * own comment writes. The host then holds only the newest of the stream's
  * activity, so the count its rows would give is not the stream's: the panel's
  * count chip, its 「查看全部 N 条」, the 动态 tab's count and the tab row's
- * probe all name this one instead. `null` (no host count, or not yet
- * answered): each counts the stream it holds, as before.
+ * probe all name this one instead, as {@link timelineTotalShown} reads it for
+ * this reader. `null` (no host count, or not yet answered): each counts the
+ * stream it holds, as before.
  */
 export const RecordTimelineTotalContext = React.createContext<number | null>(null);
 
@@ -148,7 +149,10 @@ const displayOf = (value: unknown): string | undefined =>
  * Audit entries as `field_change` feed items. Only an entry that changed a
  * field becomes one, or one whose values were not served
  * ({@link AuditEntryLike.detailsWithheld}): it carries no changes and reads
- * "Details not shown for now", so the write is not dropped from the stream. The record's creation is the activity stream's own
+ * "Details not shown for now", so the write is not dropped from the stream; or
+ * a restore from the recycle bin, which carries no values
+ * ({@link isRecordRestoreEntry}). Any other entry with no change to draw is
+ * left out. The record's creation is the activity stream's own
  * `created` row, so it is not said twice: its audit entry (the values the
  * record was created with) pairs onto that row ({@link mergeTimelineStream}),
  * and where it stands alone (the 变更 chip, or no activity row to pair with)
@@ -166,10 +170,17 @@ export function auditEntriesToFeedItems(
   labels: { unknownUser: string } & ConnectedAppActorTemplates,
 ): FeedItem[] {
   const out: FeedItem[] = [];
+  const undrawn: UndrawnWrites = { updates: 0, any: false };
   for (const entry of entries ?? []) {
     const changes = Array.isArray(entry?.changes) ? entry.changes : [];
     const withheld = entry?.detailsWithheld === true;
-    if (changes.length === 0 && !withheld) continue;
+    // A restore carries no values by design: that it happened is what it says.
+    const restored = entry?.action === RESTORE_ACTION;
+    if (changes.length === 0 && !withheld && !restored) {
+      if (entry?.action === 'update') undrawn.updates += 1;
+      if (foldedActivityTypeOf(entry?.action) || entry?.action === 'update') undrawn.any = true;
+      continue;
+    }
     const at = entry.created_at instanceof Date ? entry.created_at.toISOString() : entry.created_at;
     const recordedAs = entry.user_name || labels.unknownUser;
     const app = activityConnectedApp({ metadata: entry.metadata });
@@ -195,7 +206,55 @@ export function auditEntriesToFeedItems(
       auditUserId: entry.user_id ?? null,
     } as FeedItem & AuditFeedFacts & PerformerActorFacts);
   }
+  if (undrawn.any) undrawnWritesOf.set(out, undrawn);
   return out;
+}
+
+/** The `sys_audit_log.action` of a record restored from the recycle bin. */
+const RESTORE_ACTION = 'restore';
+
+/** The ledger writes of one read the stream draws no entry for: none of their changes is there to draw. */
+interface UndrawnWrites {
+  updates: number;
+  /** Whether any create, update or delete is among them. */
+  any: boolean;
+}
+
+/**
+ * What {@link auditEntriesToFeedItems} left out of a list, kept beside the
+ * list and never in it (objectstack#48103): {@link timelineTotalShown} takes
+ * it off the host's count, and no caller holds an entry it could draw.
+ */
+const undrawnWritesOf = new WeakMap<readonly FeedItem[], UndrawnWrites>();
+
+/** Whether an item is the record's restore from the recycle bin (objectstack#48103). */
+export function isRecordRestoreEntry(item: FeedItem): boolean {
+  return item.source === 'sys_audit_log' && (item as FeedItem & AuditFeedFacts).auditAction === RESTORE_ACTION;
+}
+
+/**
+ * The whole stream's size as this reader is shown it (objectstack#48103),
+ * from the host's count of it ({@link RecordTimelineTotalContext}).
+ *
+ * The host counts the ledger's create, update and delete rows, drawn or not,
+ * and no restore. So an update with no change to draw comes off and a restore
+ * goes on. A create or a delete with none stays counted: the
+ * activity row of the same action is drawn. While no field change is drawn,
+ * the `updated` rows the host set aside for the ledger's are drawn too
+ * ({@link mergeTimelineStream}).
+ */
+export function timelineTotalShown(
+  hostTotal: number,
+  feed: readonly FeedItem[] | null | undefined,
+  fieldChanges: readonly FeedItem[] | null | undefined,
+): number {
+  if (!fieldChanges) return hostTotal;
+  const undrawn = undrawnWritesOf.get(fieldChanges);
+  const restores = fieldChanges.filter(isRecordRestoreEntry).length;
+  const updatesDrawn = undrawn && restores === fieldChanges.length
+    ? (feed ?? []).filter((item) => item.activityType === RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE).length
+    : 0;
+  return Math.max(0, hostTotal - (undrawn?.updates ?? 0) + restores + updatesDrawn);
 }
 
 const timeOf = (item: FeedItem): number => {
@@ -318,6 +377,8 @@ function pairedStream(
   const pairs = pairActions(activity, changes);
   const paired = new Set(pairs.values());
   const unpaired = changes.filter((_, c) => !paired.has(c));
+  // A restore says nothing about the fields, so no update steps aside for it.
+  const anyFieldChange = changes.some((change) => !isRecordRestoreEntry(change));
   const base: TimelineStreamItem[] = [];
   activity.forEach((item, index) => {
     const c = pairs.get(index);
@@ -325,7 +386,7 @@ function pairedStream(
       base.push({ ...item, fieldHistory: changes[c] });
       return;
     }
-    if (changes.length > 0 && item.activityType === RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE) return;
+    if (anyFieldChange && item.activityType === RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE) return;
     base.push(item);
   });
   return [...base, ...unpaired];
@@ -374,7 +435,7 @@ export function isSystemStreamEntry(item: FeedItem): boolean {
  * its source and sits under 事件, whatever the history flag.
  */
 export function isFieldHistoryEntry(item: FeedItem): boolean {
-  return item.type === 'field_change' && item.source === 'sys_audit_log';
+  return item.type === 'field_change' && item.source === 'sys_audit_log' && !isRecordRestoreEntry(item);
 }
 
 /**

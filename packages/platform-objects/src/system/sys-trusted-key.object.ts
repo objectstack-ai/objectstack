@@ -132,7 +132,7 @@ export const SysTrustedKey = ObjectSchema.create({
         label: 'Status',
         required: true,
         defaultValue: 'active',
-        description: '`active` keys verify plugin signatures; a `revoked` key is refused by name and never re-activated.',
+        description: '“Active” keys verify plugin signatures. A “Revoked” key is refused by name and never becomes active again.',
       },
     ),
 

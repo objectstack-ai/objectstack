@@ -5061,7 +5061,7 @@ export class ObjectQL implements IObjectQLEngine {
    * field-level security, are the direct caller's to apply (`recycle-bin/list.ts`).
    */
   listRecycleBin(object: string, options?: RecycleBinListOptions): Promise<RecycleBinListResult> {
-    return listRecycleBin.call(recycleBinHost.of(this), object, options);
+    return listRecycleBin.call(recycleBinHost.of(this), object, options, securityResolversHost.of(this));
   }
 
   /**
@@ -5073,7 +5073,7 @@ export class ObjectQL implements IObjectQLEngine {
    * The body lives in `recycle-bin/list.ts`, its docblock with it.
    */
   listRecycleBinOverview(options?: RecycleBinOverviewOptions): Promise<RecycleBinOverviewResult> {
-    return listRecycleBinOverview.call(recycleBinHost.of(this), options);
+    return listRecycleBinOverview.call(recycleBinHost.of(this), options, securityResolversHost.of(this));
   }
 
   /**

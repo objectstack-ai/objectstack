@@ -102,6 +102,12 @@
  * object involved is stored by the bin's driver, and otherwise with each write
  * undone on failure, as the capture compensates (`capture.ts`).
  *
+ * [#48054] The roll-up totals of the parents are stored in that transaction, so
+ * nobody reads a total without a record that is back. Without one, or where a
+ * parent is stored by another driver, they follow the unit ({@link totalsRideUnit}).
+ * A total that cannot be stored is answered as a create answers it in its unit:
+ * the rows stay, and `ERR_SUMMARY_RECOMPUTE` is thrown after the commit.
+ *
  * ## Why raw
  *
  * The rows are written through each object's driver, not `engine.insert`: a
@@ -131,6 +137,7 @@ import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
 import { isReadRefusal } from '../engine-file-reference-hydration.js';
+import type { InsertHost } from '../engine-insert.js';
 import type { EffectiveObjectPermissionsResolver } from '../engine-security-resolvers.js';
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
@@ -216,7 +223,7 @@ export interface RecycleBinRestoreHost {
   /** The caller's locale and translator, which a refusal names a field's label in (`engine-validation-messages.ts`). */
   validationMessageContext(object: string, context?: { locale?: string }): ValidationMessageContext;
   /** [#45882] The insert members the hook contexts of a restore are built from. */
-  readonly hookHost: RestoreHookHost;
+  readonly hookHost: RestoreHookHost & Pick<InsertHost, 'getSummaryDescriptors'>;
   /** [#45882] Does a hook on `event` match `object`? */
   hasHooksFor(event: string, object: string): boolean;
 }
@@ -654,13 +661,6 @@ export async function restoreRecycleBinEntry(
     const { told: emptied, untold } = await emptiedToTell.call(this, gone.emptied, opCtx.context);
     const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), rows, opCtx.context);
     const heldInBin = await referencesHeldInBin(this, rows, snapshot.clearedReferences, (held) => parentEntriesOf.call(this, held, id, opCtx.context, 'answer'), opCtx.context);
-    const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, { handedOver: gone.handedOver, heldInBin }, hooks?.context ?? opCtx.context, hooks);
-    if (untold.length > 0) {
-      this.logger.info('[recycle-bin] a restore emptied references to records that are gone, and its answer does not name these fields', {
-        entryId: id, count: untold.length, fields: [...new Set(untold.map((e) => `${e.object}.${e.field}`))],
-      });
-    }
-
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
     // per object, as an insert recomputes from the rows it wrote.
     const byObject = new Map<string, Array<Record<string, unknown>>>();
@@ -670,9 +670,22 @@ export async function restoreRecycleBinEntry(
       if (records) records.push(record); else byObject.set(row.object, [record]);
     }
     const failures: SummaryRecomputeFailure[] = [];
-    for (const [object, records] of byObject) {
-      failures.push(...await this.recomputeSummaries(object, records, null, opCtx.context));
+    const recompute = async (inUnit?: (object: string) => boolean): Promise<void> => {
+      for (const [object, records] of byObject) {
+        if (inUnit && !inUnit(object)) continue;
+        failures.push(...await this.recomputeSummaries(object, records, null, opCtx.context));
+        byObject.delete(object);
+      }
+    };
+    const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, { handedOver: gone.handedOver, heldInBin }, hooks?.context ?? opCtx.context, hooks, recompute);
+    if (untold.length > 0) {
+      this.logger.info('[recycle-bin] a restore emptied references to records that are gone, and its answer does not name these fields', {
+        entryId: id, count: untold.length, fields: [...new Set(untold.map((e) => `${e.object}.${e.field}`))],
+      });
     }
+
+    // What the unit did not store with the rows.
+    await recompute();
 
     // One `data.record.restored` per row that came back: a restore is its own
     // event, never a create (ADR-0148 D2), so a record-created trigger does not fire.
@@ -1086,6 +1099,20 @@ async function parentEntriesOf(
   return held;
 }
 
+/**
+ * [#48054] Do the roll-ups over `object` go into the restore's transaction? Only
+ * when the rows, the bin and every parent up the roll-up graph ride it: the
+ * engine refuses a write on another driver inside one (`enforceTransactionOrigin`),
+ * and that total would be stale for good. A driver without transactions has none.
+ */
+function totalsRideUnit(this: RecycleBinRestoreHost, object: string, writeContext: ExecutionContext | undefined): boolean {
+  const reached = new Set([RECYCLE_BIN_OBJECT, object]);
+  for (const from of reached) {
+    if (from !== RECYCLE_BIN_OBJECT) for (const { parentObject } of this.hookHost.getSummaryDescriptors(from)) reached.add(parentObject);
+  }
+  return [...reached].every((name) => this.buildDriverOptions(name, writeContext)?.transaction != null);
+}
+
 /** One write the unit made, and how to undo it when no transaction covers it. */
 interface Done {
   readonly covered: boolean;
@@ -1095,8 +1122,9 @@ interface Done {
 /**
  * Write the entry back in one unit of work: the `beforeRestore` hooks; the
  * rows, master first; the re-links; the references other entries take over,
- * emptied here or held there; the `afterRestore` hooks; the entry's removal. Answers how many
- * references were re-linked.
+ * emptied here or held there; the `afterRestore` hooks; the entry's removal; the
+ * parents' totals, where they ride the unit ({@link totalsRideUnit}). Answers how
+ * many references were re-linked.
  */
 async function writeBack(
   this: RecycleBinRestoreHost,
@@ -1107,6 +1135,8 @@ async function writeBack(
   { handedOver, heldInBin }: Pick<GoneReferences, 'handedOver'> & { heldInBin: GoneReferences['handedOver'] },
   context: ExecutionContext | undefined,
   hooks: RestoreHooks | undefined,
+  /** Recompute the roll-ups over the objects of the entry `inUnit` admits. */
+  recompute: (inUnit: (object: string) => boolean) => Promise<void>,
 ): Promise<number> {
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const objects = new Set<string>([...rows.map((r) => r.object), ...clearedReferences.map((r) => r.object)]);
@@ -1202,6 +1232,7 @@ async function writeBack(
       // The entry goes last: a restore that did not land keeps its entry, one
       // that an `afterRestore` hook refused included.
       await binDriver.delete(RECYCLE_BIN_OBJECT, entryId, this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext));
+      await recompute((object) => totalsRideUnit.call(this, object, writeContext));
       return relinked;
     } catch (error) {
       for (const step of done.reverse()) {

@@ -544,8 +544,8 @@ export const RESTRICTION_PROFILE_PARAMS: readonly string[] = [];
 /**
  * [#34774] The open runtime restricts nothing a profile can name: every rule
  * allows, and `allowedFlowNodeTypes` is the profile's whole (derived)
- * vocabulary, a constant, including the approvals plugin's `approval` /
- * `approval_revise`. It is NOT a statement of which plugins this kernel runs,
+ * vocabulary, a constant, including the approvals plugin's `approval`,
+ * `approval_revise` and `approval_reassign`. It is NOT a statement of which plugins this kernel runs,
  * so `os validate --target` against a self-hosted runtime does not check
  * whether an approval flow has an executor there (ADR-0138 D2 note; the
  * spec-side reader rule is `RestrictionProfileSchema.allowedFlowNodeTypes`,

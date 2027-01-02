@@ -27,7 +27,8 @@
  *      unified default file. The ruling's third rung, "explicit `memory`
  *      driver selection", is gone: the in-memory (mingo) engine was
  *      withdrawn as a boot store, and its spellings are REFUSED here, ahead
- *      of every rung ({@link retiredMemoryEngineMessage}).
+ *      of every rung ({@link retiredMemoryEngineMessage}). So are MongoDB's,
+ *      which the platform no longer supports (`retiredMongodbDriverMessage`).
  *   3. Unified default filename: `objectstack.db` — what `os start` (the
  *      serving process) already used; the serving database is the ground
  *      truth the other two commands must align to.
@@ -49,6 +50,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolveArtifactCollections } from './artifact-collections.js';
 import { convertArtifactAtLoad } from './load-artifact-bundle.js';
+import { namesRetiredMongodbDriver, retiredMongodbDriverMessage } from '@objectstack/service-datasource';
 import { CREDENTIAL_URL_QUERY_PARAM_NAMES, redactUrlCredentials, resolveDriverId } from '@objectstack/spec/data';
 
 /** The unified default database filename (`<state dir>/data/objectstack.db`). */
@@ -161,9 +163,9 @@ export interface ResolveProjectDatabaseUrlOptions {
      * Explicit driver selection (`--database-driver` / config). It selects an
      * engine, not a URL, so no value changes which URL resolves; the
      * selection vocabulary is the shared table's seam (commit e2798fab7) and
-     * is judged downstream. The ONE thing judged here is a spelling of the
-     * retired in-memory engine, which is refused before any rung resolves
-     * (see {@link resolveProjectDatabaseUrl}).
+     * is judged downstream. The ONE thing judged here is a spelling of a
+     * retired engine (the in-memory one, MongoDB), which is refused before any
+     * rung resolves (see {@link resolveProjectDatabaseUrl}).
      */
     explicitDriver?: string;
     /** Environment to read (`process.env` by default; tests inject their own). */
@@ -222,7 +224,7 @@ function resolveDatabaseStateDir(opts: {
  *   - sqlite family → `config.filename` (relative paths anchored on
  *     `projectRoot`, exactly where the driver resolves them from a project
  *     boot), expressed as `file:`/`wasm-sqlite://`;
- *   - url-carrying drivers (postgres / mysql / mongo / turso) →
+ *   - url-carrying drivers (postgres / mysql / turso) →
  *     `config.url` when present. Discrete `host`/`port`/`database` fields are
  *     NOT reassembled into a DSN here — inventing a URL (with credentials)
  *     that the author never wrote is worse than falling through;
@@ -230,7 +232,11 @@ function resolveDatabaseStateDir(opts: {
  *     `memory` on its config-contract face), but the engine is no longer a
  *     boot store: the standalone stack's URL detection refuses this URL with
  *     the same replacement-naming refusal as every other memory door, and
- *     names the declared datasource as the cause.
+ *     names the declared datasource as the cause;
+ *   - mongodb → the bare `mongodb://`, whatever its connection, by the same
+ *     reasoning and to the same refusal. Never its `config.url`: nothing opens
+ *     it, and falling through for one declared by `host` would boot the
+ *     project on the default SQLite file instead.
  *
  * A rule naming the host-reserved `default`, a missing declaration, or an
  * underivable connection all yield `undefined` — resolution then falls
@@ -311,7 +317,7 @@ function readConfigDeclaredDefault(opts: {
  */
 function readsEnvCredentialSlot(ds: { driver?: unknown; config?: unknown; external?: unknown }, url: string): boolean {
     const canonical = resolveDriverId(ds.driver);
-    if (canonical === 'sqlite' || canonical === 'sqlite-wasm' || canonical === 'memory') return false;
+    if (canonical === 'sqlite' || canonical === 'sqlite-wasm' || canonical === 'memory' || canonical === 'mongodb') return false;
     const external = (ds.external ?? {}) as { credentialsRef?: unknown; connector?: unknown };
     if (external.credentialsRef || external.connector) return false;
     return redactUrlCredentials(url, CREDENTIAL_URL_QUERY_PARAM_NAMES) === url;
@@ -340,9 +346,11 @@ export function datasourceUrlOf(ds: { driver?: unknown; config?: unknown }, proj
             // declaration into a URL. The boot that would open it refuses the
             // scheme (`standalone-stack.ts`), naming this datasource.
             return 'memory://';
+        case 'mongodb':
+            // The same, for the same reason.
+            return 'mongodb://';
         case 'postgres':
         case 'mysql':
-        case 'mongodb':
         case 'turso':
             return typeof config.url === 'string' && config.url.trim() ? config.url.trim() : undefined;
         default:
@@ -374,12 +382,16 @@ export function resolveProjectDatabaseUrl(
     // answer before `os dev` / `os start` print a `Database:` row for a store
     // the boot would never open. Other selection values are not judged here:
     // they select engines, not URLs, and the shared table refuses an unknown
-    // one downstream with the full legal-values list.
+    // one downstream with the full legal-values list. MongoDB's spellings are
+    // refused on the same line for the same reason.
     const selection = opts.explicitDriver ?? env.OS_DATABASE_DRIVER;
+    const door = opts.explicitDriver !== undefined ? 'The driver selection' : 'OS_DATABASE_DRIVER';
     if (namesRetiredMemoryEngine(selection)) {
         const spelling = String(selection).trim();
-        const door = opts.explicitDriver !== undefined ? 'The driver selection' : 'OS_DATABASE_DRIVER';
         throw new Error(retiredMemoryEngineMessage(`${door} "${spelling}"`));
+    }
+    if (namesRetiredMongodbDriver(selection)) {
+        throw new Error(retiredMongodbDriverMessage(`${door} "${String(selection).trim()}"`));
     }
 
     const explicit = opts.explicitUrl?.trim();
