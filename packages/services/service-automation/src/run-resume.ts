@@ -42,6 +42,7 @@ import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecided
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { withoutStoredPosts } from './resumed-run-posts.js';
+import { answeredInLanguageOf, asTheRunKeeps, screenTheRunKeeps } from './answer-language.js';
 import { carryResumedChildEnding, childEndingContextOf, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -481,7 +482,8 @@ export async function resolveDecisionSegmentContext(
 ): Promise<AutomationContext> {
     const segment = await withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
     // The session that admitted the request behind this resume, never the one the run started with.
-    return carryAdmittedSession(signal, withoutAdmittedSession(segment));
+    // So it is with the language it answers in: the sender's, for this leg (./answer-language.ts).
+    return answeredInLanguageOf(signal, carryAdmittedSession(signal, withoutAdmittedSession(segment)));
 }
 
 /**
@@ -1684,9 +1686,11 @@ export async function failAncestors(
  * Nor does it keep the session that admitted the request the run came from
  * (`admitted-session.ts`, `@objectstack/core`): a stored row cannot, and the
  * request that resumes the run brings its own ({@link resolveDecisionSegmentContext}).
+ * Nor the language the leg answered in: the run keeps its own, and so does the
+ * screen it waits at (`./answer-language.ts`).
  */
 export function seatSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns'>, run: SuspendedRun): SuspendedRun {
-    const held = { ...run, steps: heldStepLog(run.steps), context: withoutAdmittedSession(run.context) };
+    const held = { ...run, steps: heldStepLog(run.steps), context: asTheRunKeeps(withoutAdmittedSession(run.context)), screen: screenTheRunKeeps(run.screen) };
     this.suspendedRuns.set(held.runId, held);
     return held;
 }
@@ -2303,6 +2307,7 @@ export async function resumeInternal(
                 // child already consumed).
                 // [ADR-0090 D10] Carrying the delegation the child's ending segment ran as, as its frame handed it back.
                 undelivered = true;
+                const answeredIn = signal.locale;
                 signal = carryResumedChildEnding(
                     failureTaken
                         ? childRunFailedSignal(run.nodeId, { runId: childRunId, error: childRes.error ?? 'unknown error', ...carriedRefusalOfResult(childRes) })
@@ -2310,6 +2315,8 @@ export async function resumeInternal(
                     childRes,
                     childRun.context,
                 );
+                // The same person still waits for the answer.
+                if (answeredIn !== undefined) signal.locale = answeredIn;
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events and refused records, onto the same step.
@@ -2881,7 +2888,7 @@ export async function resumeInternal(
                 output,
                 durationMs,
                 // [#28054] Rendered over the variables the run finished with,
-                // in the locale the run was started in (the persisted context).
+                // in the language of whoever resumed the run (./answer-language.ts).
                 successMessage: this.renderFlowTerminalMessage(
                     run.flowName, 'successMessage', flow.successMessage, variables, context,
                 ),

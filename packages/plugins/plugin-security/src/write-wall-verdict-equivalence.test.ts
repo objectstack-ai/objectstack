@@ -75,9 +75,9 @@ const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
 /** ADR-0123 D2: an authenticated session with no active organization. */
 const ORGLESS_CTX = { userId: 'usr_a', positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
-/** [#24784] A `group` member with a membership set and no active organization. */
-const GROUP_NO_ACTIVE_CTX = { ...ORGLESS_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+/** The same person with no active organization. */
+const MEMBER_OF_BOTH_NO_ACTIVE = { ...ORGLESS_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
 /** [#24821] A platform operator crossing the wall with no active organization. */
 const ADMIN_NO_ORG_CTX = { userId: 'usr_admin', positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
@@ -85,7 +85,7 @@ const ADMIN_NO_ORG_CTX = { userId: 'usr_admin', positions: [], permissions: ['ad
 /** The stored row every by-id update case names, in the caller's own organization. */
 const PRIOR = { id: 'r1', name: 'one', organization_id: OWN_ORG };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -221,12 +221,8 @@ describe('[#25062] writeWallVerdict equals step 3.7, case for case', () => {
     { label: 'isolated by-id update emptying the organization (#22278)', posture: 'isolated', context: MEMBER_CTX, operation: 'update', row: { name: 'm', organization_id: '' }, refusedField: 'organization_id' },
     { label: 'isolated by-id update naming its own organization', posture: 'isolated', context: MEMBER_CTX, operation: 'update', row: { name: 'm', organization_id: OWN_ORG } },
     { label: 'isolated by-id update leaving the column alone', posture: 'isolated', context: MEMBER_CTX, operation: 'update', row: { name: 'm' } },
-    // ── group ──
-    { label: 'group member names a sister organization', posture: 'group', context: GROUP_CTX, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: SISTER_ORG } },
-    { label: 'group member names a foreign organization', posture: 'group', context: GROUP_CTX, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: FOREIGN_ORG }, refusedField: 'organization_id' },
-    { label: 'group member with no active organization, a row naming none (#24784)', posture: 'group', context: GROUP_NO_ACTIVE_CTX, operation: 'insert', row: { id: 'n1', name: 'n' }, refusedField: '_record' },
-    { label: 'group member with no active organization, a row naming a sister', posture: 'group', context: GROUP_NO_ACTIVE_CTX, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: SISTER_ORG } },
-    { label: 'group by-id update re-pointing to a sister organization', posture: 'group', context: GROUP_CTX, operation: 'update', row: { name: 'm', organization_id: SISTER_ORG } },
+    { label: 'isolated member of two organizations names the other one', posture: 'isolated', context: MEMBER_OF_BOTH, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: SISTER_ORG }, refusedField: 'organization_id' },
+    { label: 'isolated member of two organizations with neither active, a row naming one', posture: 'isolated', context: MEMBER_OF_BOTH_NO_ACTIVE, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: SISTER_ORG }, refusedField: '_record' },
     // ── single ──
     { label: 'single member names a foreign organization: no wall', posture: 'single', context: MEMBER_CTX, operation: 'insert', row: { id: 'n1', name: 'n', organization_id: FOREIGN_ORG } },
     { label: 'single session with no active organization: no wall', posture: 'single', context: ORGLESS_CTX, operation: 'insert', row: { id: 'n1', name: 'n' } },

@@ -4,6 +4,7 @@ import {
   SkillSchema,
   SkillTriggerConditionSchema,
   defineSkill,
+  optionalSkillTools,
   skillBindsRecordContextTool,
   type Skill,
 } from './skill.zod';
@@ -341,6 +342,79 @@ describe('SkillSchema.answersFrom — the text a skill\'s answers rest on', () =
   it('refuses an empty list, an entry with no field, and an unknown key', () => {
     for (const bad of [[], [{ object: 'acme_handbook', fields: [] }], [{ object: 'acme_handbook' }], [{ ...answersFrom[0], mode: 'x' }]]) {
       expect(SkillSchema.safeParse({ ...base, tools: ['search_knowledge'], answersFrom: bad }).success).toBe(false);
+    }
+  });
+});
+
+describe('SkillSchema.optionalTools — the bound tools a skill can do without', () => {
+  const base = { name: 'policy_inquiry', label: 'Policy inquiry', instructions: 'Answer from the policy clauses.' };
+  const tools = ['query_records', 'search_knowledge', 'cite_records'];
+  const issuesOf = (skill: Record<string, unknown>) => {
+    const result = SkillSchema.safeParse({ ...base, ...skill });
+    return result.success ? [] : result.error.issues.map((i) => ({ code: i.code, path: i.path.join('.'), message: i.message }));
+  };
+
+  it('marks entries of tools, and leaves tools the whole binding', () => {
+    const parsed = SkillSchema.parse({ ...base, tools, optionalTools: ['search_knowledge', 'cite_records'] });
+    expect(parsed.tools).toEqual(tools);
+    expect(parsed.optionalTools).toEqual(['search_knowledge', 'cite_records']);
+    // Absent, the parsed skill is what it was before the key.
+    expect('optionalTools' in SkillSchema.parse({ ...base, tools })).toBe(false);
+  });
+
+  it('refuses an entry that is not in tools, at the entry, and says what to write', () => {
+    expect(issuesOf({ tools: ['query_records'], optionalTools: ['query_records', 'cite_records'] })).toEqual([{
+      code: 'custom',
+      path: 'optionalTools.1',
+      message:
+        '"cite_records" is in `optionalTools` but not in `tools`. `tools` lists every tool of the skill, and '
+        + '`optionalTools` marks which of those entries the skill can do without. Add "cite_records" to `tools` as '
+        + 'well, or remove it from `optionalTools`.',
+    }]);
+  });
+
+  it('refuses get_record_context beside context, by name or by the wildcard that binds it', () => {
+    for (const entry of ['get_record_context', 'get_record*']) {
+      expect(issuesOf({ tools: ['query_records', entry], optionalTools: [entry], context: 'policy_document' }), entry).toEqual([{
+        code: 'custom',
+        path: 'optionalTools.0',
+        message:
+          'A skill with `context` cannot do without `get_record_context`: its MCP prompt tells the model to call '
+          + `that tool. Remove "${entry}" from \`optionalTools\`, or remove \`context\`.`,
+      }]);
+    }
+    // CONTROL: another tool is optional beside context, and the tool is optional without it.
+    expect(issuesOf({ tools: ['get_record_context', 'cite_records'], optionalTools: ['cite_records'], context: 'policy_document' })).toEqual([]);
+    expect(issuesOf({ tools: ['get_record_context'], optionalTools: ['get_record_context'] })).toEqual([]);
+  });
+
+  it('accepts a wildcard spelled as in tools, and not a name the wildcard matches', () => {
+    expect(issuesOf({ tools: ['action_*'], optionalTools: ['action_*'] })).toEqual([]);
+    expect(issuesOf({ tools: ['action_*'], optionalTools: ['action_close_case'] }).map((i) => [i.code, i.path])).toEqual([['custom', 'optionalTools.0']]);
+  });
+
+  it('accepts an empty list, a repeated entry, every tool marked, and search_knowledge beside answersFrom', () => {
+    expect(issuesOf({ tools, optionalTools: [] })).toEqual([]);
+    expect(issuesOf({ tools, optionalTools: ['cite_records', 'cite_records'] })).toEqual([]);
+    expect(issuesOf({ tools, optionalTools: tools })).toEqual([]);
+    expect(issuesOf({
+      tools,
+      optionalTools: ['search_knowledge'],
+      answersFrom: [{ object: 'acme_handbook', fields: ['body'] }],
+    })).toEqual([]);
+  });
+
+  it('refuses a malformed tool name as tools does', () => {
+    expect(issuesOf({ tools, optionalTools: ['Cite-Records'] }).map((i) => i.path)).toContain('optionalTools.0');
+  });
+
+  it('optionalSkillTools reads the marks off a raw row, and an unsound mark marks nothing', () => {
+    const read = (row: unknown) => [...optionalSkillTools(row)];
+    expect(read({ tools, optionalTools: ['cite_records', 'cite_records'] })).toEqual(['cite_records']);
+    expect(read({ tools: ['query_records'], optionalTools: ['cite_records', 7, null] })).toEqual([]);
+    expect(read({ tools: ['get_record_context', 'cite_records'], optionalTools: ['get_record_context', 'cite_records'], context: 'policy_document' })).toEqual(['cite_records']);
+    for (const row of [null, 'x', {}, { tools }, { tools, optionalTools: 'cite_records' }, { optionalTools: ['cite_records'] }]) {
+      expect(read(row), JSON.stringify(row)).toEqual([]);
     }
   });
 });

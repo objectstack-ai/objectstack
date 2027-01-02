@@ -42,9 +42,9 @@
  *    organization. The ledger's read gate judges the row by that record
  *    (`audit-log-read-visibility.ts`), as it judges the record's `delete` row.
  *  - an empty: `event: 'recycle_bin.empty'` and the number of entries removed,
- *    one row per organization: under the `group` posture an empty removes the
- *    entries of every organization the caller is a member of, and each
- *    organization's own ledger says what went from it. The row names no record,
+ *    one row per organization: an empty can reach more than one where no wall
+ *    stands between them, and each organization's own ledger says what went
+ *    from it. The row names no record,
  *    so `record_id` is null and it is one about no record; `tenant_id` is that
  *    organization, or the caller's active one for entries that belong to none.
  *

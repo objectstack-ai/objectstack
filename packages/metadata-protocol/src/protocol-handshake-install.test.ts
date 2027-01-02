@@ -6,6 +6,8 @@
 // diagnostic — instead of letting the mismatch surface later as a deep crash.
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here and not inside the first case's clocked window.
+import '@objectstack/lint';
 import { ProtocolIncompatibleError } from '@objectstack/metadata-core';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './index.js';
@@ -79,6 +81,31 @@ describe('installPackage — protocol handshake (ADR-0087 P0)', () => {
       expect(registryCalls).toHaveLength(1);
       expect(res.package.status).toBe('installed');
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('no engines.protocol range'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('[#47767] installPackage — `engines.platform` against the running release', () => {
+  const manifest = (platform: string) => ({
+    id: 'com.acme.crm', name: 'CRM', type: 'app', version: '1.0.0', engines: { protocol: CURRENT, platform },
+  });
+
+  it('refuses a package that asks for a newer release, before any write', async () => {
+    const { impl, registryCalls, publish } = makeImpl();
+    await expect((impl as any).installPackage({ manifest: manifest('>=999.1') }))
+      .rejects.toMatchObject({ code: 'OS_PLATFORM_INCOMPATIBLE', status: 422, requirement: { minimumVersion: '999.1.0' } });
+    expect(registryCalls).toHaveLength(0);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each(['>=1.0.0', 'latest'])('installs one that declares %s', async (platform) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { impl, registryCalls } = makeImpl();
+      await (impl as any).installPackage({ manifest: manifest(platform) });
+      expect(registryCalls).toHaveLength(1);
     } finally {
       warn.mockRestore();
     }

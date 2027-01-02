@@ -25,6 +25,24 @@ describe('evaluateDerivedMeasures', () => {
     expect(evaluateDerivedMeasures(rows, [{ name: 'p', op: 'product', of: ['a', 'b'] }])[0].p).toBe(12);
   });
 
+  it('[#48120] difference, sum and product of decimals answer the exact number', () => {
+    const answer = (op: 'difference' | 'sum' | 'product', ...nums: unknown[]) => {
+      const names = nums.map((_, i) => `m${i}`);
+      const row = Object.fromEntries(names.map((name, i) => [name, nums[i]]));
+      return evaluateDerivedMeasures([row], [{ name: 'x', op, of: names }])[0].x;
+    };
+    expect([answer('difference', 0.3, 0.1), answer('difference', '0.3', '0.1'), answer('difference', 1.1, 0.4, 0.05)]).toEqual([0.2, 0.2, 0.65]);
+    // `toEqual` tells 0 from -0: nothing left is 0.
+    expect([answer('difference', 0.3, 0.1, 0.2), answer('difference', 0.1, 0.1), answer('sum', -0.3, 0.1, 0.2)]).toEqual([0, 0, 0]);
+    expect([answer('sum', 0.1, 0.2), answer('sum', 1234567.89, 0.001), answer('sum', -0.7, -0.1)]).toEqual([0.3, 1234567.891, -0.8]);
+    expect([answer('product', 0.1, 0.2), answer('product', 1.1, 1.1, 1.1), answer('product', -19.99, 3), answer('product', 1e-7, 3), answer('product', 1e21, 0.1), answer('product', -0.5, 0)])
+      .toEqual([0.02, 1.331, -59.97, 3e-7, 1e20, 0]);
+    // An operand with no last decimal place keeps its digits.
+    expect(answer('sum', 1 / 3, 1)).toBe(1 / 3 + 1);
+    expect(answer('product', 1 / 3, 3)).toBe(0.9999999999999999);
+    expect(answer('sum', 0.1, null)).toBeNull();
+  });
+
   it('yields null when an operand is missing', () => {
     expect(evaluateDerivedMeasures([{ a: 1 }], [{ name: 'r', op: 'ratio', of: ['a', 'missing'] }])[0].r).toBeNull();
   });

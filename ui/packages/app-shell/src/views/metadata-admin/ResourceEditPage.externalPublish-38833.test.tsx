@@ -15,6 +15,9 @@
  *     its marks with it; the item is re-read once the edit is saved or
  *     dropped.
  *  4. A pulse that finds nothing moved for this item re-reads nothing.
+ *  5. An item published past any draft (`os push`, objectstack#48074) is read
+ *     again the same way, but never under a pending draft: the draft's publish
+ *     has to meet that change as a conflict.
  *
  * The REAL page over a REAL `MetadataClient` (an in-memory server answering
  * as the framework's `/meta` doors do), beside a REAL `usePendingDrafts`
@@ -48,6 +51,8 @@ vi.mock('./i18n', async (importOriginal) => ({
 interface Row {
   body: Record<string, unknown>;
   version: string;
+  /** From the package's files, with no stored row: `/layers` names no version of it. */
+  shipped?: boolean;
 }
 
 /** What the server holds, and the `/layers` reads it answered (each one is a load of the page). */
@@ -87,12 +92,12 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     const row = server.active.get(key);
     return row
       ? json(200, {
-          code: null,
-          overlay: row.body,
-          overlayScope: 'env',
+          code: row.shipped ? row.body : null,
+          overlay: row.shipped ? null : row.body,
+          overlayScope: row.shipped ? null : 'env',
           effective: row.body,
           draft: server.drafts.get(key)?.body ?? null,
-          overlayVersion: row.version,
+          overlayVersion: row.shipped ? null : row.version,
           editable: true,
           deletable: true,
           resettable: false,
@@ -127,6 +132,15 @@ function stageElsewhere(content: string) {
   server.drafts.set('doc/guide', {
     body: { name: 'guide', label: 'Guide', content, group: 'reference' },
     version: `draft:elsewhere${server.seq}`,
+  });
+}
+
+/** Another client publishes the item with no draft of it: `PUT /meta/doc/guide`, as `os push` does. */
+function pushElsewhere(content: string) {
+  server.seq += 1;
+  server.active.set('doc/guide', {
+    body: { name: 'guide', label: 'Guide', content, group: 'reference' },
+    version: `pub:pushed${server.seq}`,
   });
 }
 
@@ -225,8 +239,12 @@ const pendingDraft = (): Row => ({
 });
 
 /** Opens `doc/guide`, published at `pub:v0`, with the pill mounted beside it. */
-async function openGuide(opts: { draft?: Row } = {}) {
-  server.active.set('doc/guide', { body: { name: 'guide', label: 'Guide', content: '# Live', group: 'reference' }, version: 'pub:v0' });
+async function openGuide(opts: { draft?: Row; shipped?: boolean } = {}) {
+  server.active.set('doc/guide', {
+    body: { name: 'guide', label: 'Guide', content: '# Live', group: 'reference' },
+    version: 'pub:v0',
+    shipped: opts.shipped,
+  });
   if (opts.draft) server.drafts.set('doc/guide', opts.draft);
   render(
     <MemoryRouter initialEntries={['/metadata/doc/guide']}>
@@ -236,7 +254,8 @@ async function openGuide(opts: { draft?: Row } = {}) {
       </Routes>
     </MemoryRouter>,
   );
-  await source();
+  // A packaged item is read-only here: its page holds no editor.
+  if (!opts.shipped) await source();
   await settle();
   await waitFor(() => expect(screen.getByTestId('pending-pill')).toHaveTextContent(opts.draft ? '1' : '0'));
 }
@@ -409,5 +428,78 @@ describe('a pulse that finds nothing moved for this item re-reads nothing (objec
     expect(server.layerReads).toBe(loads);
     expect(strip()).toBeInTheDocument();
     expect(await source()).toHaveValue('# Draft');
+  });
+});
+
+describe('an item published elsewhere with no draft is read in on the pulse (objectstack#48074)', () => {
+  const pulse = () => act(async () => emitMetadataRefresh());
+
+  it('the page shows the published change with no browser reload', async () => {
+    await openGuide();
+    pushElsewhere('# Pushed');
+    await pulse();
+    await waitFor(async () => expect(await source()).toHaveValue('# Pushed'), { timeout: 8000 });
+    expect(strip()).toBeNull();
+  });
+
+  it('so does an item from the package’s files, which a development server read again: it has no version', async () => {
+    await openGuide({ shipped: true });
+    await waitFor(() => expect(screen.getByTestId('markdown-render')).toHaveTextContent('# Live'));
+    const row = server.active.get('doc/guide')!;
+    server.active.set('doc/guide', { ...row, body: { ...row.body, content: '# Edited in its source file' } });
+    await pulse();
+    await waitFor(() => expect(screen.getByTestId('markdown-render')).toHaveTextContent('# Edited in its source file'), { timeout: 8000 });
+  });
+
+  it('a read of it that fails leaves the page as it is, and the next pulse asks again', async () => {
+    await openGuide();
+    const loads = server.layerReads;
+    pushElsewhere('# Pushed');
+    server.failLayers = true;
+    await pulse();
+    await waitFor(() => expect(server.layerReads).toBe(loads + 1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the failure changes nothing
+    await settle();
+    expect(await source()).toHaveValue('# Live');
+    expect(screen.queryByText(/down/)).toBeNull();
+
+    server.failLayers = false;
+    await pulse();
+    await waitFor(async () => expect(await source()).toHaveValue('# Pushed'), { timeout: 8000 });
+  });
+
+  it('a pulse for another item leaves the editor as it is', async () => {
+    await openGuide();
+    const editor = await source();
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the pulse changes nothing here
+    await settle();
+    expect(await source()).toBe(editor);
+  });
+
+  it('⛔ an unsaved edit stays, and the change is read in once the edit is dropped', async () => {
+    await openGuide();
+    fireEvent.change(await source(), { target: { value: '# Live, my unsaved edit' } });
+    pushElsewhere('# Pushed');
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the edit is not replaced
+    await settle();
+    expect(await source()).toHaveValue('# Live, my unsaved edit');
+    expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'unsaved');
+
+    fireEvent.change(await source(), { target: { value: '# Live' } });
+    await waitFor(async () => expect(await source()).toHaveValue('# Pushed'), { timeout: 8000 });
+  });
+
+  it('⛔ under a pending draft the page is not read again: its publish would be pinned to the change it never showed', async () => {
+    await openGuide({ draft: pendingDraft() });
+    const loads = server.layerReads;
+    pushElsewhere('# Pushed');
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is read under the draft
+    await settle();
+    expect(server.layerReads).toBe(loads);
+    expect(await source()).toHaveValue('# Draft');
+    expect(strip()).toBeInTheDocument();
   });
 });

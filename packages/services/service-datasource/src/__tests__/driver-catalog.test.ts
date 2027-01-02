@@ -27,8 +27,12 @@ import {
 
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
+import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
+import { RETIRED_DATABASE_DRIVER_IDS, retiredDatabaseDriverOf, retiredDatasourceDriverMessage } from '../retired-database-driver.js';
 import { DRIVER_CATALOG, driverCatalogFor, driverCatalogLocaleOf } from '../driver-catalog.js';
 import { DRIVER_CATALOG_TRANSLATIONS } from '../driver-catalog-translations.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/driver-sql';
 
 describe('DRIVER_CATALOG', () => {
   it('serves the spec projection for every offered driver', () => {
@@ -45,19 +49,41 @@ describe('DRIVER_CATALOG', () => {
     }
   });
 
+  // The New datasource dialog lists exactly these ids, so an id here that the
+  // shared factory refuses is a Save that can never connect. The factory is
+  // asked to build each one, not read for its list: the refusal is raised
+  // there. An empty config is enough, no arm opens a connection to build.
+  it('offers no driver the shared factory refuses as retired', async () => {
+    const factory = createDefaultDatasourceDriverFactory({ dev: false });
+    const refusal = async (driver: string): Promise<string | undefined> => {
+      try {
+        const handle = await factory.create({ name: 'offered', driver, config: {} });
+        await handle.disconnect?.();
+        return undefined;
+      } catch (err) {
+        return (err as Error).message;
+      }
+    };
+    for (const { id } of DRIVER_CATALOG) {
+      expect(factory.supports(id), id).toBe(true);
+      expect(retiredDatabaseDriverOf(id), id).toBeUndefined();
+      expect(await refusal(id) ?? '', id).not.toMatch(/no longer supports|Unsupported driver id/);
+    }
+    // CONTROL: the same question does catch the two it refuses.
+    for (const id of RETIRED_DATABASE_DRIVER_IDS) {
+      expect(await refusal(id), id).toBe(retiredDatasourceDriverMessage({ name: 'offered', driver: id }));
+    }
+  });
+
   it('keeps its curation — label, description and icon per entry', () => {
     for (const entry of DRIVER_CATALOG) {
       expect(entry.label, entry.id).toBeTruthy();
       expect(entry.description, entry.id).toBeTruthy();
       expect(entry.icon, entry.id).toBeTruthy();
     }
-    // `mongodb`, not `mongo`, since commit e2798fab7 renamed the canonical driver id. This
-    // list is the PUBLISHED contract Studio writes into `datasource.driver`, so
-    // the assertion is the one that has to move with the rename — stored rows
-    // carrying `mongo` are converged by the ADR-0087 conversion
-    // `datasource-driver-mongo-to-mongodb`.
+    // This list is the PUBLISHED contract Studio writes into `datasource.driver`.
     expect(DRIVER_CATALOG.map((d) => d.id)).toEqual([
-      'memory', 'sqlite', 'postgres', 'mysql', 'mongodb', 'oracle', 'mssql',
+      'sqlite', 'postgres', 'mysql', 'oracle', 'mssql',
     ]);
   });
 
@@ -132,7 +158,7 @@ const entryOf = (catalog: typeof DRIVER_CATALOG, id: string) => {
 const filenameTitle = (tag: string | undefined) => propsOf(entryOf(driverCatalogFor(tag), 'sqlite')).filename.title;
 
 /** The labels that are product names, served as written in every language. */
-const PRODUCT_NAME_LABELS = new Set(['sqlite', 'postgres', 'mysql', 'mongodb', 'oracle', 'mssql']);
+const PRODUCT_NAME_LABELS = new Set(['sqlite', 'postgres', 'mysql', 'oracle', 'mssql']);
 
 /**
  * The catalog's words in the requester's language. The New datasource dialog
@@ -156,8 +182,6 @@ describe('driverCatalogFor', () => {
     expect(propsOf(postgres).password.title).toBe('密码');
 
     expect(propsOf(entryOf(zh, 'mysql')).host.title).toBe('主机');
-    expect(propsOf(entryOf(zh, 'mongodb')).port.title).toBe('端口');
-    expect(entryOf(zh, 'memory').label).toBe('内存');
   });
 
   it('serves Simplified Chinese words for the federation-only drivers, and keeps their mark', () => {
@@ -247,10 +271,6 @@ describe('driverCatalogFor', () => {
     // Product names are not translated: the English label is served.
     expect(entryOf(zh, 'sqlite').label).toBe('SQLite');
     expect(entryOf(zh, 'postgres').label).toBe('PostgreSQL');
-    // The memory driver's fields carry a description and no title in English;
-    // the translation adds no title, so the form still names the field by key.
-    expect(propsOf(entryOf(zh, 'memory')).strictMode.title).toBeUndefined();
-    expect(propsOf(entryOf(zh, 'memory')).strictMode.description).toBe('记录不存在时抛出错误，而不是返回 null');
   });
 
   it('never writes the spec projection it overlays', () => {
@@ -258,7 +278,6 @@ describe('driverCatalogFor', () => {
     const sqlite = getDriverConfigJsonSchemaById('sqlite') as { properties: Record<string, JsonProp> };
     expect(sqlite.properties.filename.title).toBe('Filename');
     expect(propsOf(entryOf(DRIVER_CATALOG, 'sqlite')).filename.title).toBe('Filename');
-    expect(entryOf(DRIVER_CATALOG, 'memory').label).toBe('In-Memory');
   });
 });
 

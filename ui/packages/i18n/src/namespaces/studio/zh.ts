@@ -4728,6 +4728,8 @@ const STUDIO_ZH: Record<string, string> = {
   // translation of the descriptor's paragraph.
   'engine.flowNode.approval_revise.label': '修订窗口',
   'engine.flowNode.approval_revise.hint': '审批退回后暂停,等待提交人重新提交',
+  'engine.flowNode.approval_reassign.label': '改派审批',
+  'engine.flowNode.approval_reassign.hint': '把等待中的审批交给新的审批人',
   'engine.flowNode.screen.label': '交互页面',
   'engine.flowNode.screen.hint': '收集用户输入',
   'engine.flowNode.http.label': 'HTTP 请求',

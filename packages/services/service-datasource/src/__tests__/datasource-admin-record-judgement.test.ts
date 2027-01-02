@@ -128,6 +128,12 @@ function schemaIssue(record: Record<string, unknown>, path: string): string {
 /** The binding a supplied secret creates, as the schema sees it (any non-empty ref). */
 const BOUND = { credentialsRef: 'sys_secret://datasource/any#1' };
 
+const PG_CONFIG = { host: 'db.internal', database: 'qa', username: 'app' };
+/** A key of the `external` block only a federated datasource may carry. */
+const FEDERATION_KEY = { allowWrites: true };
+
+// The MongoDB pairings are still judged on an edit: a row stored before 19.2
+// stays editable, and only create, test and a move onto that driver refuse it.
 const USERLESS_URL = 'mongodb://127.0.0.1:27017/qa';
 const USER_URL = 'mongodb://app@127.0.0.1:27017/qa';
 
@@ -146,39 +152,14 @@ async function expectRefusal(res: Response, expected: string): Promise<void> {
 }
 
 describe('POST /api/v1/datasources judges the record it will persist (#21058)', () => {
-  it('refuses a mongo url that names no user beside a supplied secret — nothing persisted, no secret written', async () => {
+  it('refuses a managed record with a federation key beside a supplied secret: nothing persisted, no secret written', async () => {
     const door = makeDoor();
-    const res = await door.send('POST', '/datasources', {
-      name: 'r19b_mg_nouser',
-      driver: 'mongodb',
-      config: { url: USERLESS_URL },
-      secret: 'any-secret',
-    });
+    const record = { name: 'managed_fed', driver: 'postgres', schemaMode: 'managed', config: PG_CONFIG };
+    const res = await door.send('POST', '/datasources', { ...record, external: FEDERATION_KEY, secret: 'any-secret' });
 
-    await expectRefusal(
-      res,
-      schemaIssue({ name: 'r19b_mg_nouser', driver: 'mongodb', config: { url: USERLESS_URL }, external: BOUND }, 'config.url'),
-    );
+    await expectRefusal(res, schemaIssue({ ...record, external: { ...FEDERATION_KEY, ...BOUND } }, 'external'));
     expect(door.records.size).toBe(0);
     expect(door.secrets.size).toBe(0);
-    expect(door.ops).toEqual([]);
-  });
-
-  it('refuses a composed mongo config with no username beside a supplied secret', async () => {
-    const door = makeDoor();
-    const config = { host: '127.0.0.1', database: 'qa' };
-    const res = await door.send('POST', '/datasources', {
-      name: 'r19b_mg_composed',
-      driver: 'mongodb',
-      config,
-      secret: 'any',
-    });
-
-    await expectRefusal(
-      res,
-      schemaIssue({ name: 'r19b_mg_composed', driver: 'mongodb', config, external: BOUND }, 'config.username'),
-    );
-    expect(door.records.size).toBe(0);
     expect(door.ops).toEqual([]);
   });
 
@@ -200,30 +181,13 @@ describe('POST /api/v1/datasources judges the record it will persist (#21058)', 
     expect(door.ops).toEqual([]);
   });
 
-  it('control: a url that names a user, with a secret, is created and bound', async () => {
+  it('control: a managed record with a secret and no federation key is created and bound', async () => {
     const door = makeDoor();
-    const res = await door.send('POST', '/datasources', {
-      name: 'mg_app',
-      driver: 'mongodb',
-      config: { url: USER_URL },
-      secret: 'any-secret',
-    });
+    const res = await door.send('POST', '/datasources', { name: 'pg_app', driver: 'postgres', config: PG_CONFIG, secret: 'any-secret' });
 
     expect(res.status).toBe(201);
-    expect(door.records.get('mg_app')?.external?.credentialsRef).toMatch(/^sys_secret:/);
+    expect(door.records.get('pg_app')?.external?.credentialsRef).toMatch(/^sys_secret:/);
     expect(door.secrets.size).toBe(1);
-  });
-
-  it('control: a user-less url with NO secret is an unbound, anonymous datasource and is created', async () => {
-    const door = makeDoor();
-    const res = await door.send('POST', '/datasources', {
-      name: 'mg_anon',
-      driver: 'mongodb',
-      config: { url: USERLESS_URL },
-    });
-
-    expect(res.status).toBe(201);
-    expect(door.records.get('mg_anon')?.external).toBeUndefined();
   });
 
   it('control: schemaMode external WITH an external block is created', async () => {
@@ -327,32 +291,25 @@ describe('PATCH /api/v1/datasources/:name judges the merged record (#21058)', ()
 });
 
 describe('POST /api/v1/datasources/test judges the draft a Save would persist (#21058)', () => {
-  it('refuses to probe a user-less url beside a secret the probe would never use', async () => {
+  it('refuses to probe a record a Save would refuse', async () => {
     const door = makeDoor();
-    const res = await door.send('POST', '/datasources/test', {
-      driver: 'mongodb',
-      config: { url: USERLESS_URL },
-      secret: 'any-secret',
-    });
+    const draft = { driver: 'postgres', schemaMode: 'managed', config: PG_CONFIG };
+    const res = await door.send('POST', '/datasources/test', { ...draft, external: FEDERATION_KEY, secret: 'any-secret' });
 
     expect(res.status).toBe(200);
     const { data } = (await res.json()) as { data: { result: { ok: boolean; error?: string } } };
     expect(data.result.ok).toBe(false);
     // Built from the same record the create door judges; the test door's own
-    // identity stand-in is irrelevant to the issue at `config.url`.
+    // identity stand-in is irrelevant to the issue at `external`.
     expect(data.result.error).toContain(
-      schemaIssue({ name: 'probe', driver: 'mongodb', config: { url: USERLESS_URL }, external: BOUND }, 'config.url'),
+      schemaIssue({ name: 'probe', ...draft, external: { ...FEDERATION_KEY, ...BOUND } }, 'external'),
     );
     expect(door.probed).toHaveLength(0);
   });
 
-  it('control: the console-shaped draft (no name) with a url that names a user is probed', async () => {
+  it('control: the console-shaped draft (no name) is probed with its secret', async () => {
     const door = makeDoor();
-    const res = await door.send('POST', '/datasources/test', {
-      driver: 'mongodb',
-      config: { url: USER_URL },
-      secret: 'any-secret',
-    });
+    const res = await door.send('POST', '/datasources/test', { driver: 'postgres', config: PG_CONFIG, secret: 'any-secret' });
 
     expect(res.status).toBe(200);
     const { data } = (await res.json()) as { data: { result: { ok: boolean } } };

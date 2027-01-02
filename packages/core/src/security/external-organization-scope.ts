@@ -4,7 +4,7 @@
  * [ADR-0015 §10, ADR-0095 D1] The one reading of the organization scope an
  * external object states, and the three ways out every door spells.
  *
- * Under a walled tenancy posture (`isolated` or `group`) every external object
+ * Under a walled tenancy posture (`isolated`) every external object
  * (ADR-0015 `external`: an object bound to a datasource whose schema the
  * platform does not own) states its organization scope, in one of three ways:
  * its own `organization_id` field, `tenancy: { enabled: false }`, or

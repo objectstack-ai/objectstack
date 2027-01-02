@@ -916,6 +916,18 @@ describe('importUnmanagedPackage — the verb', () => {
         expect(packages.size).toBe(0);
     });
 
+    it('refuses a package that asks for a newer platform release before the base exists (#47767)', async () => {
+        const { protocol, writes, packages } = makeProtocol();
+        const err = await refusalOf(() => protocol.importUnmanagedPackage({
+            manifest: crmBody({ engines: { platform: '>=999.1', protocol: '*' } }),
+        }));
+        const envelope = resolveThrownHttpError(err);
+        expect(envelope.status).toBe(422);
+        expect(envelope.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(writes).toEqual([]);
+        expect(packages.size).toBe(0);
+    });
+
     it('refuses a request key its published declaration does not declare — 400, nothing written', async () => {
         const { protocol, writes } = makeProtocol();
         const err = await refusalOf(() => protocol.importUnmanagedPackage({ manifest: crmBody(), installMode: 'unmanaged' }));

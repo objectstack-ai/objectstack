@@ -19,9 +19,10 @@ import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-mi
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
+  dataInUseUnseen,
   engineWithinReach,
   installedPackagesOf,
-  objectsUnreached,
+  namedNotRead,
   printInstalledPackages,
   flushBeforeWriting,
   refuseWithoutAppObjects,
@@ -31,9 +32,11 @@ import {
   rewritingBoot,
   skippedSchemaSyncField,
   unexaminedFields,
+  unreachedInProject,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
+  withUnexaminedNamed,
 } from '../../utils/installed-packages-reading.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { isNarrowedRun, narrowedFlagNote, refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
@@ -74,11 +77,17 @@ async function confirm(question: string): Promise<boolean> {
  * With neither a config nor a compiled artifact the installed apps are scanned
  * alone, and `--apply` is refused while the database holds rows in a table that
  * nothing composed declares: they may be a project's, run from elsewhere. Where
- * an object made in Studio is loaded too, that `--apply` records the flag, as it
- * did before, over such a table and over an app this release does not load, and
- * names what it did not examine. An object kept in a datasource that could not be
- * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
- * refused over there as well.
+ * an object made in Studio is loaded too, that `--apply` is not refused over such a
+ * table, nor over an app this release does not load or whose own datasource cannot
+ * be connected: it does the rest, names what it did not examine, records no verified
+ * run and exits 1. An install record that cannot be read at all is refused there too.
+ *
+ * [#46275] With a project, an object whose datasource cannot be connected closes
+ * the gate in the same way, where it has a field this scan covers: it is left out,
+ * named, and never read elsewhere. An object of an external datasource is not
+ * examined and does not close the gate that way: no `os migrate` boot connects one. A
+ * table that holds rows and that nothing declares is named, and the run is
+ * recorded: an app since uninstalled may have left it.
  *
  * ## No backfill, deliberately
  *
@@ -235,11 +244,16 @@ export default class MigrateValueShapes extends Command {
       // (`rewritingBoot`, `flushBeforeWriting`): the tables must exist then, and
       // only a boot that holds DDL back binds an installed app's objects to the
       // driver, so their JSON columns read back as JSON, not as the stored text.
-      stack = await flushBeforeWriting(await bootSchemaStack({
+      stack = await withUnexaminedNamed(await flushBeforeWriting(await bootSchemaStack({
         ...composed,
         extraPlugins: await buildDataMigrationPlugins(),
         ...rewritingBoot(apply),
-      }), apply);
+      }), apply), async (engine) => {
+        // The scan's own choice of objects, asked with no row.
+        const { scanValueShapes } = await import('@objectstack/objectql');
+        const noRows = { getObject: (name: string) => engine.getObject(name), getConfigs: () => engine.getConfigs(), find: async () => [] };
+        return (await scanValueShapes(noRows, { info: () => {}, warn: () => {} })).scannedObjects;
+      });
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -307,7 +321,10 @@ export default class MigrateValueShapes extends Command {
         objects: flags.object,
         maxRecordsPerObject: flags['max-records'],
       });
-      const passed = valueShapeScanPassed(report);
+      // [#46275] Data in use that the scan did not see closes the gate, as an unreadable object does.
+      const unseen = (narrowed ? null : dataInUseUnseen(stack.composition)) ?? unreachedInProject(stack.composition, flags.object);
+      const clean = valueShapeScanPassed(report);
+      const passed = clean && unseen === null;
       // [#30626] The scan reads the served fold, so a field a disabled
       // package's extension adds is not scanned. Every such field is named
       // (the scan's own column rule is the engine's, not exported).
@@ -345,6 +362,7 @@ export default class MigrateValueShapes extends Command {
             fields: report.findings.length,
             truncated: report.truncated,
             unreadableObjects: report.unreadableObjects,
+            ...(unseen === null ? {} : { notExamined: unseen }),
           },
         });
         if (typeof engine.invalidateDataMigrationFlags === 'function') {
@@ -356,7 +374,7 @@ export default class MigrateValueShapes extends Command {
       const incomplete = verifiedRunIncomplete(stack.composition, 'No violation found',
         describeUnloadableHostConfig(stack.composition));
       const recordedOver = verifiedRunRecordedOver(stack.composition,
-        'No violation found in what was scanned, and the deployment flag was recorded.');
+        'No violation found in what was scanned: recorded the deployment flag, and reference and structured-JSON value shapes are now enforced on this deployment.');
 
       if (flags.json) {
         if (notStoredLine) logger.info(notStoredLine);
@@ -365,8 +383,8 @@ export default class MigrateValueShapes extends Command {
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           ...skippedSchemaSyncField(stack),
-          // What the scan did not cover, or `null`: a full-scope `--apply` is refused over it, except where
-          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
+          // What the scan did not cover, or `null`. A full-scope `--apply` is refused over it
+          // (`verifiedRunRefusal`), or ends without a verified run (`dataInUseUnseen`), or names a leftover table.
           incomplete: incomplete?.error ?? null,
           ...unexaminedFields(stack.composition),
           apply,
@@ -391,9 +409,10 @@ export default class MigrateValueShapes extends Command {
       if (notStoredLine) printInfo(notStoredLine);
 
       if (narrowedNote) {
-        const unreached = objectsUnreached(stack.composition, flags.object);
+        const unreached = namedNotRead(stack.composition, flags.object);
         if (passed && unreached !== null) printWarning(`Not scanned: ${unreached}. No violation found in any other object named (${timer.elapsed()}).`);
         else if (passed) printSuccess(`Scan clean over the named object(s) (${timer.elapsed()}).`);
+        else if (clean) printError(`Not scanned: ${unseen}. No violation found in any other object named.`);
         else printError('Scan found violations — fix the values named above, then re-run.');
         printInfo(narrowedNote);
         if (!passed) this.exit(1);
@@ -408,6 +427,10 @@ export default class MigrateValueShapes extends Command {
         printWarning(`${incomplete.answer} ${incomplete.refused} (${timer.elapsed()})`);
       } else if (passed) {
         printSuccess(`Scan clean (${timer.elapsed()}). Re-run with --apply to record the flag and enforce.`);
+      } else if (clean) {
+        printError(`No violation found in what was scanned, but ${unseen?.replace(/\.$/, '')}.`);
+        printInfo(apply ? 'The deployment flag records no verified run, and the gate stays closed.' : incomplete?.refused ?? '');
+        this.exit(1);
       } else if (apply) {
         printError('Scan found violations — the flag records the failure and the gate stays closed.');
         printInfo('Fix the values named above and re-run; nothing is converted for you.');

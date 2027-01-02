@@ -97,6 +97,7 @@ import {
   filterTimelineStream,
   mergeFieldHistoryIntoFeed,
   mergeTimelineStream,
+  timelineTotalShown,
   timelineStreamFilters,
   type TimelineStreamFilter,
 } from '../recordTimelineStream';
@@ -429,7 +430,9 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
   const hostTotal = React.useContext(RecordTimelineTotalContext);
   // objectstack#35723 — 「看审批」 on an approval entry, where the host can open the approvals.
   const viewApprovals = React.useContext(RecordViewApprovalsContext);
-  const wholeTotal = asStream && hostTotal !== null ? hostTotal : applied.total;
+  const wholeTotal = asStream && hostTotal !== null
+    ? timelineTotalShown(hostTotal, hostItems ?? discussionItems ?? fetched, fieldChanges)
+    : applied.total;
   const reportCount = asPeek ? timelinePanel?.onCount : asStream ? (countReporter ?? undefined) : undefined;
   const reportsWhole = asPeek || streamFilter === 'all';
   const streamCount = !loading && !activityDenied && !commentsDenied && !activityFailed && !commentsFailed ? wholeTotal : null;
@@ -559,7 +562,7 @@ export function RecordTimelineCountProbe({
   const count = React.useMemo(() => {
     if (!node || !sourceItems || loading || denied) return null;
     // objectstack#28737 — the host's count of the whole stream, where it has one.
-    if (hostTotal !== null) return hostTotal;
+    if (hostTotal !== null) return timelineTotalShown(hostTotal, sourceItems, fieldChanges);
     const stream = mergeTimelineStream(sourceItems, fieldChanges);
     return applyFeedConfig(stream, { types, showCompleted, unifiedTimeline }, Number.MAX_SAFE_INTEGER, BLOCK_NAME).items.length;
   }, [node, sourceItems, loading, denied, hostTotal, fieldChanges, types, showCompleted, unifiedTimeline]);

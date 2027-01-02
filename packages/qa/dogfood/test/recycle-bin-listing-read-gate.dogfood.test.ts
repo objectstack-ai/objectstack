@@ -10,7 +10,8 @@
 // judged by the object gate for its own verb, and its answer per object is
 // pinned beside the listing's. An entry of a master carries its details' rows,
 // and each row's values are shown by the row's own object: who may read it, and
-// whether its API exposes `get`.
+// whether its API exposes `get`. An entry whose name field is a formula shows
+// the computed name only to a caller who may read what the formula reads.
 //
 // The unit layers: `@objectstack/plugin-security`
 // `recycle-bin-doors-required-permissions.test.ts` (the engine with the real
@@ -46,9 +47,29 @@ const OBJECTS = ['rbl_list', 'rbl_read', 'rbl_update', 'rbl_delete', 'rbl_open']
 type ObjectName = (typeof OBJECTS)[number];
 /** Three details of `rbl_open`: one gated on read, one no caller has a grant on, one every manager may read and whose API is closed. */
 const DETAILS = ['rbl_detail_gated', 'rbl_detail_ungranted', 'rbl_detail_closed'] as const;
+/**
+ * Three objects whose name field is a formula over what only the capability
+ * opens: a field of the record, a field of a record it points at, and a record
+ * of an object gated on read.
+ */
+const NAMED = ['rbl_named_by_field', 'rbl_named_by_related_field', 'rbl_named_by_related_record'] as const;
 /** The objects the two managing sets grant. */
-const MANAGED = [...OBJECTS, 'rbl_detail_gated', 'rbl_detail_closed'];
+const MANAGED = [...OBJECTS, 'rbl_detail_gated', 'rbl_detail_closed', ...NAMED];
 const master = () => ({ master: Field.masterDetail('rbl_open', { label: 'Master' } as never) });
+
+/** A field whose value only a holder of the capability reads. */
+const gatedText = () => Field.text({ label: 'Gated', requiredPermissions: [CAP] } as never);
+const namedObject = (name: string, expression: string, fields: Record<string, unknown>) => ObjectSchema.create({
+  name,
+  label: name,
+  nameField: 'title',
+  sharingModel: 'public_read_write',
+  fields: {
+    note: Field.text({ label: 'Note' }),
+    title: Field.formula({ label: 'Title', returnType: 'text', expression } as never),
+    ...fields,
+  },
+} as never);
 
 const grantOn = (names: readonly string[], grant: Record<string, boolean>) =>
   Object.fromEntries(names.map((name) => [name, { allowRead: true, ...grant }]));
@@ -63,10 +84,13 @@ const rblStack = defineStack({
     rblObject('rbl_read', { read: [CAP] }),
     rblObject('rbl_update', { update: [CAP] }),
     rblObject('rbl_delete', { delete: [CAP] }),
-    rblObject('rbl_open'),
+    rblObject('rbl_open', undefined, { gated: gatedText() }),
     rblObject('rbl_detail_gated', { read: [CAP] }, master()),
     rblObject('rbl_detail_ungranted', undefined, master()),
     rblObject('rbl_detail_closed', undefined, master(), { apiEnabled: false }),
+    namedObject('rbl_named_by_field', 'record.gated', { gated: gatedText() }),
+    namedObject('rbl_named_by_related_field', "record.related.?gated.orValue('')", { related: Field.lookup('rbl_open', { label: 'Related' } as never) }),
+    namedObject('rbl_named_by_related_record', "record.related.?title.orValue('')", { related: Field.lookup('rbl_read', { label: 'Related' } as never) }),
   ],
   capabilities: [{ name: CAP, label: 'Open gated records', description: 'Opens the gated objects.' }],
   permissions: [
@@ -227,6 +251,51 @@ describe('the recycle bin\'s listings show an object only to a caller who may re
       modify_all: refused,
       manager_with_capability: { ...refused, rbl_detail_gated: 200 },
     });
+  });
+
+  it('an entry named by a formula shows the name only to a caller who may read what the formula reads', async () => {
+    const name = (object: string, n: number) => `NAME-${object}-${n}`;
+    const ids = {} as Record<string, string[]>;
+    for (const n of [1, 2]) {
+      const related = {
+        rbl_named_by_related_field: await create('rbl_open', { gated: name('rbl_named_by_related_field', n) }),
+        rbl_named_by_related_record: await create('rbl_read', { title: name('rbl_named_by_related_record', n) }),
+      } as Record<string, string>;
+      for (const object of NAMED) {
+        const { id } = await ql.insert(object, {
+          note: stored(object),
+          ...(related[object] ? { related: related[object] } : { gated: name(object, n) }),
+        }, SYSTEM);
+        (ids[object] ??= []).push(id);
+      }
+    }
+
+    const names = (rows: any[], object: string) => ids[object].map((id) => rows.find((r) => r.id === id)?.title ?? null);
+    const read = {} as Record<string, Record<string, unknown>>;
+    for (const caller of ['manager', 'manager_with_capability'] as const) {
+      read[caller] = {};
+      for (const object of NAMED) read[caller][object] = names((await call(caller, 'GET', `/data/${object}`)).json.records, object);
+    }
+    for (const object of NAMED) for (const id of ids[object]) await ql.delete(object, { where: { id }, ...SYSTEM });
+
+    for (const caller of ['manager', 'manager_with_capability'] as const) {
+      const overview = await call(caller, 'GET', '/data/recycle-bin?limit=100');
+      const shown = {} as Record<string, unknown>;
+      for (const object of NAMED) {
+        const bin = await call(caller, 'GET', `/data/${object}/recycle-bin`);
+        shown[object] = names(bin.json.data.entries.map((e: any) => e.rows[0].values), object);
+        const entries = overview.json.data.entries.filter((e: any) => e.object === object);
+        expect(names(entries.map((e: any) => e.rows[0].values), object), `${caller} ${object}`).toEqual(shown[object]);
+        // The rest of the row is served either way, so a missing name is the name withheld.
+        expect(bin.json.data.entries.map((e: any) => e.rows[0].values.note), object).toEqual([stored(object), stored(object)]);
+        if (caller === 'manager') expect(bin.text, object).not.toContain('NAME-');
+      }
+      if (caller === 'manager') expect(overview.text).not.toContain('NAME-');
+      // As the same caller's read of the records answered before the delete.
+      expect(shown, caller).toEqual(read[caller]);
+      expect(shown, caller).toEqual(Object.fromEntries(NAMED.map((object) =>
+        [object, caller === 'manager' ? [null, null] : [name(object, 1), name(object, 2)]])));
+    }
   });
 
   for (const caller of callers) {

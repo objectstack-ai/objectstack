@@ -363,12 +363,12 @@ function selfTest(): void {
   selfTestReachedVerdict = true;
 }
 
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (SELF_TEST) {
   selfTest();
   // The handshake. Without it a `return` above the verdict prints nothing and
-  // does not even stop: control reaches the audit below, which on a fresh dist
-  // prints its own green line and exits 0 — a self-test that never finished,
-  // reported as one that passed. `fail()`'s own exit code stays load-bearing;
+  // the process still ends with 0 — a self-test that never finished, reported
+  // as one that passed. `fail()`'s own exit code stays load-bearing;
   // this refuses to believe a SILENT success.
   if (!selfTestReachedVerdict) {
     console.error(
@@ -378,106 +378,109 @@ if (SELF_TEST) {
     );
     process.exit(1);
   }
-  process.exit(0);
+} else {
+  main();
 }
 
 // ── Audit ────────────────────────────────────────────────────────────────────
 
-// BEFORE a single `.d.ts` is read (#7181, adopting #7122's primitive). `--update`
-// is `generate`-shaped — it writes a tracked baseline — so it gets the writing
-// damage, and the plain run gets the false-green one. Placed after `--self-test`
-// on purpose: that path builds its own fixture in a temp dir and never reads
-// `dist/`, so refusing it on a stale dist would refuse a run that is unaffected.
-const freshness = inspectDistFreshness(
-  PKG_DIR,
-  UPDATE ? 'generate' : 'check',
-  UPDATE
-    ? 'pnpm --filter @objectstack/spec exec tsx scripts/check-dual-source-exports.ts --update'
-    : 'pnpm --filter @objectstack/spec check:dual-source-exports',
-);
-if (!freshness.fresh) {
-  // PREREQUISITE NOT MET, not a finding (#19227) — in BOTH modes. `--update` is
-  // the writing half, and a refusal there is still "nothing was measured": the
-  // baseline on disk is untouched, so no ratchet verdict exists to report.
-  console.error(
-    prerequisiteNotMetText(
-      UPDATE ? 'check-dual-source-exports.ts --update' : 'check:dual-source-exports',
-      freshness,
-    ),
+function main(): void {
+  // BEFORE a single `.d.ts` is read (#7181, adopting #7122's primitive). `--update`
+  // is `generate`-shaped — it writes a tracked baseline — so it gets the writing
+  // damage, and the plain run gets the false-green one. Placed after `--self-test`
+  // on purpose: that path builds its own fixture in a temp dir and never reads
+  // `dist/`, so refusing it on a stale dist would refuse a run that is unaffected.
+  const freshness = inspectDistFreshness(
+    PKG_DIR,
+    UPDATE ? 'generate' : 'check',
+    UPDATE
+      ? 'pnpm --filter @objectstack/spec exec tsx scripts/check-dual-source-exports.ts --update'
+      : 'pnpm --filter @objectstack/spec check:dual-source-exports',
   );
-  process.exit(EXIT_PREREQUISITE_NOT_MET);
+  if (!freshness.fresh) {
+    // PREREQUISITE NOT MET, not a finding (#19227) — in BOTH modes. `--update` is
+    // the writing half, and a refusal there is still "nothing was measured": the
+    // baseline on disk is untouched, so no ratchet verdict exists to report.
+    console.error(
+      prerequisiteNotMetText(
+        UPDATE ? 'check-dual-source-exports.ts --update' : 'check:dual-source-exports',
+        freshness,
+      ),
+    );
+    process.exit(EXIT_PREREQUISITE_NOT_MET);
+  }
+
+  const entries = collectEntries();
+  const { findings, names, reExports } = scan(makeProgram(Object.values(entries)), entries);
+
+  interface Baseline { _comment: string; entries: string[] }
+
+  const BASELINE_COMMENT =
+    'Accepted cross-entry DUAL-SOURCE exports of @objectstack/spec (#4446): names that two or more ' +
+    'public entry points export for DIFFERENT declarations, so which type a consumer gets depends on ' +
+    'the import path — the #4411 trap. Shrink-only ratchet, judged by symbol identity (a re-export of ' +
+    'one declaration from many entries is fine and not listed). A NEW name here fails ' +
+    'check:dual-source-exports: converge on one declaration and re-export it, or rename one side — ' +
+    'growing this list needs maintainer sign-off and shows up as this file in the diff. An entry that ' +
+    'stops being dual-source fails until its line is deleted. Regenerate with: ' +
+    'tsx scripts/check-dual-source-exports.ts --update (after pnpm build).';
+
+  if (UPDATE) {
+    const doc: Baseline = { _comment: BASELINE_COMMENT, entries: findings };
+    writeFileSync(BASELINE_PATH, JSON.stringify(doc, null, 2) + '\n');
+    console.log(`Wrote ${findings.length} dual-source entr${findings.length === 1 ? 'y' : 'ies'} to dual-source-exports.baseline.json — review the diff before committing.`);
+    return;
+  }
+
+  let baseline: Baseline;
+  try {
+    baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
+  } catch {
+    console.error(`No baseline at ${BASELINE_PATH}. Run \`tsx scripts/check-dual-source-exports.ts --update\` after a build and commit it.`);
+    process.exit(1);
+  }
+
+  const known = new Set(baseline.entries);
+  const current = new Set(findings);
+  const fresh = findings.filter((f) => !known.has(f));
+  const stale = baseline.entries.filter((e) => !current.has(e));
+
+  if (fresh.length === 0 && stale.length === 0) {
+    console.log(
+      `✅  no new dual-source exports: ${names} names across ${Object.keys(entries).length} entry points — ` +
+        `${reExports} re-exported (single declaration), ${findings.length} accepted dual-source (baseline).`,
+    );
+    return;
+  }
+
+  if (fresh.length > 0) {
+    console.error(`❌  ${fresh.length} NEW dual-source export name(s) — two entry points now export the same name for different declarations:\n`);
+    for (const f of fresh) console.error(`    • ${f}`);
+    console.error(
+      '\nWhich type a consumer gets now depends on nothing but the import path. An auto-import or a\n' +
+        'model completion resolves this by coin-flip, and because such shapes usually overlap, the wrong\n' +
+        'pick compiles and fails later at an edge value — the #4411 trap this gate exists to prevent\n' +
+        '(eleven names were declared twice across ./kernel and ./system, and the copy that LOOKED\n' +
+        'canonical was the dead one).\n\n' +
+        'Fix it at the declaration, not the ledger:\n' +
+        '  - if both should be one concept: keep ONE declaration and re-export it from the other entry\n' +
+        '    (the MetadataManagerConfig pattern — system re-exports kernel’s; a re-export is not flagged);\n' +
+        '  - if they are genuinely different concepts: one of them is misnamed — rename it.\n\n' +
+        'If a maintainer decides a new dual-source must stand, add the line to\n' +
+        'dual-source-exports.baseline.json — deliberately, in review, with the reason in the PR.',
+    );
+  }
+
+  if (stale.length > 0) {
+    console.error(`\n❌  ${stale.length} stale baseline entr${stale.length === 1 ? 'y' : 'ies'} — no longer dual-source, delete the line(s):\n`);
+    for (const e of stale) console.error(`    • ${e}`);
+    console.error(
+      '\nThe baseline is shrink-only. A stale line stays available to cover the NEXT same-name collision\n' +
+        "under the last one's justification, which is how a ratchet quietly stops ratcheting. (If the\n" +
+        'partition merely changed shape, the new form is reported above as a new finding — replace the\n' +
+        'line, deliberately.)',
+    );
+  }
+
+  process.exitCode = 1;
 }
-
-const entries = collectEntries();
-const { findings, names, reExports } = scan(makeProgram(Object.values(entries)), entries);
-
-interface Baseline { _comment: string; entries: string[] }
-
-const BASELINE_COMMENT =
-  'Accepted cross-entry DUAL-SOURCE exports of @objectstack/spec (#4446): names that two or more ' +
-  'public entry points export for DIFFERENT declarations, so which type a consumer gets depends on ' +
-  'the import path — the #4411 trap. Shrink-only ratchet, judged by symbol identity (a re-export of ' +
-  'one declaration from many entries is fine and not listed). A NEW name here fails ' +
-  'check:dual-source-exports: converge on one declaration and re-export it, or rename one side — ' +
-  'growing this list needs maintainer sign-off and shows up as this file in the diff. An entry that ' +
-  'stops being dual-source fails until its line is deleted. Regenerate with: ' +
-  'tsx scripts/check-dual-source-exports.ts --update (after pnpm build).';
-
-if (UPDATE) {
-  const doc: Baseline = { _comment: BASELINE_COMMENT, entries: findings };
-  writeFileSync(BASELINE_PATH, JSON.stringify(doc, null, 2) + '\n');
-  console.log(`Wrote ${findings.length} dual-source entr${findings.length === 1 ? 'y' : 'ies'} to dual-source-exports.baseline.json — review the diff before committing.`);
-  process.exit(0);
-}
-
-let baseline: Baseline;
-try {
-  baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
-} catch {
-  console.error(`No baseline at ${BASELINE_PATH}. Run \`tsx scripts/check-dual-source-exports.ts --update\` after a build and commit it.`);
-  process.exit(1);
-}
-
-const known = new Set(baseline.entries);
-const current = new Set(findings);
-const fresh = findings.filter((f) => !known.has(f));
-const stale = baseline.entries.filter((e) => !current.has(e));
-
-if (fresh.length === 0 && stale.length === 0) {
-  console.log(
-    `✅  no new dual-source exports: ${names} names across ${Object.keys(entries).length} entry points — ` +
-      `${reExports} re-exported (single declaration), ${findings.length} accepted dual-source (baseline).`,
-  );
-  process.exit(0);
-}
-
-if (fresh.length > 0) {
-  console.error(`❌  ${fresh.length} NEW dual-source export name(s) — two entry points now export the same name for different declarations:\n`);
-  for (const f of fresh) console.error(`    • ${f}`);
-  console.error(
-    '\nWhich type a consumer gets now depends on nothing but the import path. An auto-import or a\n' +
-      'model completion resolves this by coin-flip, and because such shapes usually overlap, the wrong\n' +
-      'pick compiles and fails later at an edge value — the #4411 trap this gate exists to prevent\n' +
-      '(eleven names were declared twice across ./kernel and ./system, and the copy that LOOKED\n' +
-      'canonical was the dead one).\n\n' +
-      'Fix it at the declaration, not the ledger:\n' +
-      '  - if both should be one concept: keep ONE declaration and re-export it from the other entry\n' +
-      '    (the MetadataManagerConfig pattern — system re-exports kernel’s; a re-export is not flagged);\n' +
-      '  - if they are genuinely different concepts: one of them is misnamed — rename it.\n\n' +
-      'If a maintainer decides a new dual-source must stand, add the line to\n' +
-      'dual-source-exports.baseline.json — deliberately, in review, with the reason in the PR.',
-  );
-}
-
-if (stale.length > 0) {
-  console.error(`\n❌  ${stale.length} stale baseline entr${stale.length === 1 ? 'y' : 'ies'} — no longer dual-source, delete the line(s):\n`);
-  for (const e of stale) console.error(`    • ${e}`);
-  console.error(
-    '\nThe baseline is shrink-only. A stale line stays available to cover the NEXT same-name collision\n' +
-      "under the last one's justification, which is how a ratchet quietly stops ratcheting. (If the\n" +
-      'partition merely changed shape, the new form is reported above as a new finding — replace the\n' +
-      'line, deliberately.)',
-  );
-}
-
-process.exit(1);

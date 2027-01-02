@@ -1221,7 +1221,7 @@ describe('conversion layer (ADR-0087 D2)', () => {
       expect(notices).toHaveLength(0);
     });
 
-    it('an authored `mongo` reaches defineStack as written and is refused naming `mongodb` and the release', () => {
+    it('an authored `mongo` reaches defineStack as written and is refused naming the release and the databases to use', () => {
       let refusal: unknown;
       try {
         defineStack({
@@ -1236,7 +1236,7 @@ describe('conversion layer (ADR-0087 D2)', () => {
       // the refusal is about the spelling alone.
       expect(issues.map((i) => i.path.join('.'))).toEqual(['datasources.0.driver']);
       expect(issues[0]!.message).toMatch(/^Datasource `driver: 'mongo'` was removed in @objectstack\/spec 18 \(ADR-0087 D2\)/);
-      expect(issues[0]!.message).toContain("Use `driver: 'mongodb'`");
+      expect(issues[0]!.message).toContain("use `driver: 'postgres'` or `driver: 'mysql'`");
       // Case and whitespace do not slip past it, and the canonical id is untouched.
       for (const driver of ['Mongo', ' MONGO ']) {
         const parsed = DatasourceSchema.safeParse({ name: 'events', driver, config: { url: 'mongodb://db/x' } });
