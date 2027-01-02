@@ -84,7 +84,6 @@ export const SUITE_PEAK_GB = Object.freeze({
   '@objectstack/driver-sqlite-wasm': 1.84,
   '@objectstack/platform-objects': 1.79,
   '@objectstack/service-push': 1.76,
-  '@objectstack/driver-memory': 1.68,
   '@objectstack/hono': 1.67,
   '@objectstack/core': 1.62,
   'create-objectstack': 1.58,

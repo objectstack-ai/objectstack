@@ -3494,23 +3494,31 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
    * {@link gridColumnVisibleWhenIssue}'s. Syntax and functions stay with
    * {@link check}, which gets no object: it would judge `record.FIELD` reads,
    * and this slot binds no `record`. [#46579] The two cell rules take
-   * {@link gridColumnCellWhenIssue}, which needs no header.
+   * {@link gridColumnCellWhenIssue}, [#47896] which reads the line too: a
+   * record of the child object the group's `relatedList` names.
    *
    * The keys of `gridColumn` are read LITERALLY so #5017's source scan checks
    * them against `InlineGridColumnSchema`.
    */
   const judgeGridColumns = (fieldGroup: AnyRec, headerName: string | undefined, locus: string): void => {
     const groupKey = typeof fieldGroup.key === 'string' ? fieldGroup.key : '?';
+    const header: GridColumnHeader = {
+      name: headerName,
+      fields: headerName ? fieldIndex.get(headerName) : undefined,
+      types: headerName ? fieldTypeIndex.get(headerName) : undefined,
+    };
+    const childName = typeof fieldGroup.relatedList === 'string' ? fieldGroup.relatedList.split('.')[0] : undefined;
+    const line = {
+      name: childName,
+      fields: childName ? fieldIndex.get(childName) : undefined,
+      columns: fieldGroup.formColumns,
+    };
     for (const gridColumn of recordsOf(fieldGroup.formColumns)) {
       const raw: unknown = gridColumn.visibleWhen;
       const columnName = typeof gridColumn.name === 'string' ? gridColumn.name : '?';
       const where = `${locus} · field group '${groupKey}' · column '${columnName}' visibleWhen`;
       const source = celSourceOf(raw);
-      const message = source && gridColumnVisibleWhenIssue(source, {
-        name: headerName,
-        fields: headerName ? fieldIndex.get(headerName) : undefined,
-        types: headerName ? fieldTypeIndex.get(headerName) : undefined,
-      });
+      const message = source && gridColumnVisibleWhenIssue(source, header);
       if (message) issues.push({ where, message, source, severity: 'error' });
       else check(where, raw, undefined, 'record');
       for (const [slot, cellRule] of [
@@ -3519,7 +3527,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       ] as const) {
         const cellWhere = `${locus} · field group '${groupKey}' · column '${columnName}' ${slot}`;
         const cellSource = celSourceOf(cellRule);
-        const cellMessage = cellSource && gridColumnCellWhenIssue(slot, cellSource);
+        const cellMessage = cellSource && gridColumnCellWhenIssue(slot, cellSource, { line, header });
         if (cellMessage) issues.push({ where: cellWhere, message: cellMessage, source: cellSource, severity: 'error' });
         else check(cellWhere, cellRule, undefined, 'record');
       }

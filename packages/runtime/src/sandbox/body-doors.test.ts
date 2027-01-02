@@ -21,7 +21,7 @@ import { APP_AUTOMATION_ELEVATION, isAskedByAWrite } from '@objectstack/core';
 
 const ANN: BodyDoorCaller = { userId: 'usr_ann', organizationId: 'org_acme', readContext: { userId: 'usr_ann', tenantId: 'org_acme' } };
 
-function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknown; noEmail?: boolean; noAudit?: boolean } = {}) {
+function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknown; noEmail?: boolean; noAudit?: boolean; noMessaging?: boolean; mandatory?: string[] } = {}) {
   const readable = new Set(opts.readable ?? ['crm_contact/c1', 'sys_email/e1']);
   const reads: Array<{ object: string; context: unknown }> = [];
   const counts: Array<{ where: unknown }> = [];
@@ -53,12 +53,21 @@ function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknow
       return { id: 'act_1' };
     },
   };
+  const notified: any[] = [];
+  const messaging = {
+    isMandatoryTopic: (topic: string) => (opts.mandatory ?? []).includes(topic),
+    async emit(input: any) {
+      notified.push(input);
+      return { notificationId: 'ntf_1', deduped: false, deliveries: [{ recipient: 'usr_kim' }], delivered: 0, enqueued: 2, failed: 0, suppressed: [] };
+    },
+  };
   const getService = (name: string) => {
+    if (name === 'messaging') return opts.noMessaging ? undefined : messaging;
     if (name === 'email') return opts.noEmail ? undefined : email;
     if (name === 'audit') return opts.noAudit ? undefined : audit;
     throw new Error(`no service '${name}'`);
   };
-  return { ql, getService, reads, counts, sent, appended };
+  return { ql, getService, reads, counts, sent, appended, notified };
 }
 
 function doors(
@@ -71,6 +80,7 @@ function doors(
     ql: w.ql,
     getService: w.getService,
     packageId: 'com.acme.crm',
+    callerPackageId: 'com.acme.crm',
     origin: { kind, name: 'send_quote' },
     caller,
     ...(openTransaction ? { openTransaction } : {}),
@@ -285,6 +295,110 @@ describe('a door and the transaction of the write that runs the body', () => {
       id: 'act_1',
     });
     expect(w.appended[0].options).toEqual({ transaction: 'trx_1' });
+  });
+});
+
+describe('ctx.notification.send hands one notification to the messaging service, as the caller', () => {
+  const notice = { recipients: 'position:finance_approver', title: 'Payout needs approval' };
+
+  it('stamps the actor, the organization and the package, and answers counts without the people reached', async () => {
+    const w = world();
+    const out = await doors(w).notification.send({
+      ...notice, message: 'Payout 7', severity: 'warning', topic: 'payout.review',
+      related: { object: 'crm_contact', id: 'c1' }, actionUrl: '/payouts/7',
+    });
+    expect(out).toEqual({ id: 'ntf_1', delivered: 0, enqueued: 2, failed: 0 });
+    expect(w.notified).toEqual([{
+      topic: 'payout.review',
+      audience: ['position:finance_approver'],
+      payload: { title: 'Payout needs approval', body: 'Payout 7', url: '/payouts/7' },
+      severity: 'warning',
+      channels: ['inbox'],
+      source: { object: 'crm_contact', id: 'c1' },
+      actorId: 'usr_ann',
+      organizationId: 'org_acme',
+      callerPackageId: 'com.acme.crm',
+    }]);
+  });
+
+  it('sends under the topic a flow\'s notify step has, with no actor for a job', async () => {
+    const w = world();
+    await doors(w, { userId: undefined, organizationId: 'org_acme', readContext: { isSystem: true } }, undefined, 'job').notification.send(notice);
+    expect(w.notified[0]).toMatchObject({ topic: 'notify', organizationId: 'org_acme' });
+    expect(w.notified[0]).not.toHaveProperty('actorId');
+  });
+
+  for (const key of ['actorId', 'organizationId', 'callerPackageId', 'source', 'payload', 'dedupKey']) {
+    it(`refuses a notification naming \`${key}\` and sends nothing`, async () => {
+      const w = world();
+      await expect(doors(w).notification.send({ ...notice, [key]: 'x' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', statusCode: 400 });
+      expect(w.notified).toHaveLength(0);
+    });
+  }
+
+  it('refuses an address and a phone number, alone, in a list and behind `user:`, and sends nothing', async () => {
+    const w = world();
+    for (const contact of ['pat@example.test', 'user:pat@example.test', 'user:user:pat@example.test', '+86 138-0000-0000', 'user:13800000000']) {
+      await expect(doors(w).notification.send({ ...notice, recipients: ['usr_kim', contact] }), contact).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR', message: expect.stringContaining('ctx.email.send'),
+      });
+    }
+    expect(w.notified).toHaveLength(0);
+  });
+
+  it('takes every audience a flow\'s notify step has', async () => {
+    const w = world();
+    const recipients = ['usr_kim', 'user:usr_lee', 'role:admin', 'position:support', 'team:t1', 'org:members', 'queue:intake', 'owner_of:crm_contact:c1', 'queue_of:crm_contact:c1'];
+    await doors(w).notification.send({ ...notice, recipients });
+    expect(w.notified[0].audience).toEqual(recipients);
+  });
+
+  it('reads the related record and the record of owner_of: and queue_of: in the caller\'s scope, and sends nothing about one it cannot read', async () => {
+    const w = world({ readable: [] });
+    for (const over of [
+      { related: { object: 'crm_contact', id: 'c1' } }, { recipients: 'owner_of:crm_contact:c1' }, { recipients: ['queue_of:crm_contact:c1'] },
+    ]) await expect(doors(w).notification.send({ ...notice, ...over })).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND', statusCode: 404 });
+    expect(w.reads).toEqual(Array(3).fill({ object: 'crm_contact', context: ANN.readContext }));
+    await expect(doors(w).notification.send({ ...notice, recipients: 'owner_of:crm_contact' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(w.notified).toHaveLength(0);
+  });
+
+  it('sends to the inbox only: a call that names channels is refused, from every kind of body, and one that names none names the inbox', async () => {
+    for (const kind of ['hook', 'action', 'job'] as const) {
+      const w = world();
+      for (const channels of [['email'], ['sms'], ['inbox', 'email'], ['inbox'], []]) {
+        await expect(doors(w, ANN, undefined, kind).notification.send({ ...notice, channels }), `${kind} ${channels}`).rejects.toMatchObject({
+          code: 'VALIDATION_ERROR', statusCode: 400, message: expect.stringContaining('sends to the inbox only'),
+        });
+      }
+      expect(w.notified).toHaveLength(0);
+      await doors(w, ANN, undefined, kind).notification.send(notice);
+      expect(w.notified.map((n) => n.channels)).toEqual([['inbox']]);
+    }
+  });
+
+  it('refuses a topic the deployment lists as mandatory, the default one included, and sends nothing', async () => {
+    const w = world({ mandatory: ['security.breach', 'notify'] });
+    for (const over of [{ topic: 'security.breach' }, {}]) {
+      await expect(doors(w, ANN, undefined, 'hook').notification.send({ ...notice, ...over })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR', statusCode: 400, message: expect.stringContaining('mandatory topic'),
+      });
+    }
+    expect(w.notified).toHaveLength(0);
+    await doors(w, ANN, undefined, 'hook').notification.send({ ...notice, topic: 'payout.review' });
+    expect(w.notified).toHaveLength(1);
+  });
+
+  it('refuses inside a transaction the engine\'s own does not hold, and sends nothing', async () => {
+    const w = world();
+    await expect(doors(w, ANN, () => ({ kind: 'separate', handle: 'trx_1' }), 'hook').notification.send(notice)).rejects.toMatchObject({
+      code: 'RESOURCE_CONFLICT', statusCode: 409,
+    });
+    expect(w.notified).toHaveLength(0);
+  });
+
+  it('answers NOT_IMPLEMENTED where the deployment has no messaging service', async () => {
+    await expect(doors(world({ noMessaging: true })).notification.send(notice)).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', statusCode: 501 });
   });
 });
 

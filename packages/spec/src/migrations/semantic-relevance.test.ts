@@ -116,6 +116,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-filter-on-formula-field-refused': ['datasets', 'dashboards', 'reports'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
+  '19:dataset-translation-description-length-judged': ['translations'],
+  '19:dataset-translation-label-synonym-judged': ['translations'],
   '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
@@ -152,6 +154,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
   '19:form-required-hidden-by-identity-visible-when': ['forms'],
   '19:form-required-in-gated-section': ['forms'],
+  '19:grid-column-cell-rule-unknown-field-refused': ['objects', 'objectExtensions', 'pages'],
   '19:grid-column-condition-root-refused': ['objects', 'objectExtensions', 'pages'],
   '19:hook-action-body-system-identity-assignment-update-by-id-refused': ['hooks', 'actions', 'objects'],
   '19:hook-action-text-key-optional-call-refused': ['hooks'],

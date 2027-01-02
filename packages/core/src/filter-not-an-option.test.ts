@@ -11,6 +11,7 @@ import {
   type FilterFieldDefinition,
   type ReferenceTargetReads,
 } from './filter-not-an-option.js';
+import { resolveFilterTokens } from './utils/filter-tokens.js';
 
 const STAGES = [
   { value: 'prospecting', label: 'Prospecting' },
@@ -110,10 +111,15 @@ describe('[#47764] referenceValuesCompared', () => {
     )).toEqual({ unit: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], 'owner.home': [7] });
   });
 
+  it('[#48317] answers the caller\'s own id as the placeholder that was sent', () => {
+    expect(compared({ unit: { $ne: '{current_user_id}' } }, { 'owner.home': { $contains: '{current_user_id}' } }))
+      .toEqual({ unit: ['{current_user_id}'], 'owner.home': ['{current_user_id}'] });
+  });
+
   it.each([
     ['another field', { title: 'a' }],
     ['no value', { unit: null, 'owner.home': { $in: ['', ' '] } }],
-    ['a token, a column reference, a bound and an existence test', { $and: [{ unit: '{current_user_id}' }, { unit: { $eq: { $field: 'title' } } }, { unit: { $gte: 'a' } }, { unit: { $exists: true } }] }],
+    ['a token that is no login, a column reference, a bound and an existence test', { $and: [{ unit: { $in: ['{current_org_id}', '{record_id}', '{today}', '{now}', '{3_days_ago}', '{current_iso_week}', '{nobody}'] } }, { unit: { $eq: { $field: 'title' } } }, { unit: { $gte: 'a' } }, { unit: { $exists: true } }] }],
     ['a condition nested on the related record', { unit: { name: 'Sales' } }],
   ])('answers nothing for %s', (_case, filter) => {
     expect(compared(filter)).toEqual({});
@@ -123,17 +129,25 @@ describe('[#47764] referenceValuesCompared', () => {
 describe('[#47902] the one judgement of a reference value, for the dataset tool and the object tools', () => {
   /** Two records share a name; `hidden` is there and out of the caller's sight, so no read returns it. */
   const VISIBLE = [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Twin' }, { id: 'd3', name: 'Twin' }, { id: 7, name: 'Seven' }];
-  const reads = (over: Partial<ReferenceTargetReads> = {}) => {
+  const LOGIN = 'usr_1';
+  const reads = (over: Partial<ReferenceTargetReads> = {}, visible: Array<Record<string, unknown>> = VISIBLE) => {
     const asked: string[] = [];
+    // The engine resolves a placeholder wherever a read holds one, by the platform's own resolver.
+    const resolved = <T>(filter: T): T => resolveFilterTokens(filter, { userId: LOGIN });
     const target: ReferenceTargetReads = {
-      async rowsBy(groupBy, condition) {
+      async rowsBy(groupBy, condition, mark) {
         asked.push(groupBy.join());
-        const [[column, { $in }]] = Object.entries(condition) as Array<[string, { $in: unknown[] }]>;
+        const [[column, { $in }]] = Object.entries(resolved(condition)) as Array<[string, { $in: unknown[] }]>;
         const groups = new Map<string, Record<string, unknown>>();
-        for (const row of VISIBLE as Array<Record<string, unknown>>) {
+        for (const row of visible) {
           if (!$in.includes(row[column]) && !$in.includes(String(row[column]))) continue;
           const key = JSON.stringify(groupBy.map((name) => row[name]));
-          groups.set(key, { ...Object.fromEntries(groupBy.map((name) => [name, row[name]])), _c: Number(groups.get(key)?._c ?? 0) + 1 });
+          const group = groups.get(key);
+          groups.set(key, {
+            ...Object.fromEntries(groupBy.map((name) => [name, row[name]])),
+            _c: Number(group?._c ?? 0) + 1,
+            ...(mark ? { _m: Number(group?._m ?? 0) + Number(row[column] === resolved(mark)[column]) } : {}),
+          });
         }
         return [...groups.values()];
       },
@@ -144,8 +158,8 @@ describe('[#47902] the one judgement of a reference value, for the dataset tool 
     };
     return { target, asked };
   };
-  const judge = async (filter: unknown, over?: Partial<ReferenceTargetReads>) => {
-    const { target, asked } = reads(over);
+  const judge = async (filter: unknown, over?: Partial<ReferenceTargetReads>, visible?: Array<Record<string, unknown>>) => {
+    const { target, asked } = reads(over, visible);
     const failed: string[] = [];
     const entries = await referenceValuesNotRecords([filter], {
       targetOf: (key) => (key === 'unit' || key === 'payer' ? 'department' : undefined),
@@ -172,6 +186,67 @@ describe('[#47902] the one judgement of a reference value, for the dataset tool 
     // A refused object: one answer whatever the value, and the object is not named.
     const refused = async () => { throw Object.assign(new Error('no'), { status: 403 }); };
     expect((await judge({ unit: { $in: ['d1', 'Sales'] } }, { rowsBy: refused })).entries).toEqual([{ field: 'unit', values: [{ value: 'd1' }, { value: 'Sales' }] }]);
+  });
+
+  it('[#48317] {current_user_id} is judged as the login id written out, in the same reads, and shown as sent', async () => {
+    const people = [{ id: 'e1', name: 'Mei' }, { id: 'e2', name: 'Bo' }];
+    const cases: Array<[string, Array<Record<string, unknown>>, Partial<ReferenceTargetReads>?]> = [
+      ['employees, none of which is the login', people],
+      ['a target that holds the login', [...people, { id: LOGIN, name: 'Mei Lin' }]],
+      ['an employee named by the login', [...people, { id: 'e3', name: LOGIN }]],
+      ['two of them', [{ id: 'e3', name: LOGIN }, { id: 'e4', name: LOGIN }]],
+      ['a numeric key', [{ id: 7, name: 'Seven' }], { idType: 'number' }],
+      ['a refused object', people, { rowsBy: async () => { throw Object.assign(new Error('no'), { status: 403 }); } }],
+    ];
+    const notes: string[] = [];
+    for (const [title, visible, over] of cases) {
+      for (const filterOf of [
+        (value: string) => ({ unit: value }),
+        (value: string) => ({ unit: { $ne: value } }),
+        // Beside values that are records, and one that is not.
+        (value: string) => ({ unit: { $in: ['e1', value, 'Bo', 'made up'] } }),
+      ]) {
+        const written = await judge(filterOf(LOGIN), over, visible);
+        const placeholder = await judge(filterOf('{current_user_id}'), over, visible);
+        expect(JSON.stringify(placeholder), title).toBe(JSON.stringify(written).replaceAll(LOGIN, '{current_user_id}'));
+        expect(placeholder.asked.length, title).toBeLessThanOrEqual(3);
+        notes.push(JSON.stringify(placeholder.entries));
+      }
+    }
+    expect(notes.slice(0, 2)).toEqual(Array(2).fill('[{"field":"unit","values":[{"value":"{current_user_id}"}],"reference":"department"}]'));
+    expect(notes.slice(3, 5), 'the login itself').toEqual(['[]', '[]']);
+    expect(notes[6], 'the one record it names').toContain('"storedValue":"e3"');
+    expect(notes.join()).not.toContain(LOGIN);
+    // The id and the placeholder in one filter.
+    expect((await judge({ unit: { $in: [LOGIN, '{current_user_id}'] } }, undefined, people)).entries[0].values)
+      .toEqual([{ value: LOGIN }, { value: '{current_user_id}' }]);
+  });
+
+  it('[#48317] both spellings of the placeholder are judged as the one id they stand for, each shown as sent', async () => {
+    const SPELLINGS = ['{current_user_id}', '${current_user_id}'];
+    const people = [{ id: 'e1', name: 'Mei' }];
+    const both = { $or: [{ unit: SPELLINGS[0] }, { payer: { $in: ['e1', SPELLINGS[1]] } }] };
+    // Two fields that hold the login: the filter is right, whichever spelling comes first.
+    for (const filter of [both, { unit: { $in: [...SPELLINGS].reverse() } }]) {
+      expect(await judge(filter, undefined, [...people, { id: LOGIN, name: 'Mei Lin' }])).toEqual({ entries: [], asked: ['id'], failed: [] });
+    }
+    // Two fields that hold an employee: one note, and where the login names a record, one id.
+    for (const [visible, offer] of [[people, {}], [[...people, { id: 'e3', name: LOGIN }], { storedValue: 'e3' }]] as const) {
+      const { entries, asked } = await judge(both, undefined, [...visible]);
+      expect(entries).toEqual([
+        { field: 'unit', values: [{ value: SPELLINGS[0], ...offer }], reference: 'department' },
+        { field: 'payer', values: [{ value: SPELLINGS[1], ...offer }], reference: 'department' },
+      ]);
+      expect(asked.length).toBeLessThanOrEqual(3);
+    }
+    // No other spelling is the token: the resolver refuses the query that holds one, so none is judged.
+    for (const other of ['{ current_user_id }', '{Current_User_Id}', '{current_user_id }', '$ {current_user_id}', '{{current_user_id}}']) {
+      const { entries } = await judge({ unit: { $in: [SPELLINGS[1], other] } }, undefined, [{ id: LOGIN }]);
+      let resolved: unknown = 'refused';
+      try { resolved = resolveFilterTokens({ unit: other }, { userId: LOGIN }).unit; } catch { /* refused */ }
+      expect(resolved, other).not.toBe(LOGIN);
+      expect(JSON.stringify(entries), other).not.toContain(SPELLINGS[1]);
+    }
   });
 
   it('a read that breaks makes no entry up, and one that breaks on the name costs the offer alone', async () => {

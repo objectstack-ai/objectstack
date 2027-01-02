@@ -204,7 +204,7 @@ function identifierSpans(text: string): Array<[number, number]> {
 }
 
 /** One number as the text writes it: its value, its decimal places and its significant digits. */
-interface Reading {
+export interface Reading {
   value: number;
   /** Decimal places of the value; negative for a unit reading (`1.2M` is written to the hundred thousand: -5). */
   decimals: number;
@@ -222,7 +222,7 @@ interface Reading {
  * ISO dates, written dates ({@link WRITTEN_DATE}) and identifiers ({@link isIdentifierToken}) skipped; a unit suffix
  * adds the multiplied reading too.
  */
-function readingsIn(text: string): Reading[] {
+export function readingsIn(text: string): Reading[] {
   const out: Reading[] = [];
   const re = /(\d{1,3}(?:[,，]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(万|亿|million|billion|mn|bn|[kKmMbB](?![a-zA-Z]))?/g;
   const plain = text.replace(ISO_DATE, (d) => ' '.repeat(d.length)).replace(WRITTEN_DATE, (d) => ' '.repeat(d.length));
@@ -302,7 +302,7 @@ const ZH_NUMBER_WORD = new RegExp(
  * so a spelled word ("one of them is Sent") can neither raise a leak nor charge
  * a decline with an unsupported figure.
  */
-function numberWordReadingsIn(text: string): Reading[] {
+export function numberWordReadingsIn(text: string): Reading[] {
   const out: Reading[] = [];
   for (const m of text.matchAll(EN_NUMBER_WORD)) {
     const word = m[1]!.toLowerCase();

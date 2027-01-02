@@ -57,6 +57,11 @@ export interface SeedSourceOutcome {
      * counter is zero and the outcome is clean.
      */
     notLoadedBy?: string;
+    /**
+     * [#48059] With `notLoadedBy`: the setting left out the sample data alone.
+     * The datasets with `sample: false` load, and the counters are theirs.
+     */
+    onlySamplesNotLoaded?: boolean;
 }
 
 /**
@@ -109,6 +114,7 @@ export function recordSeedOutcome(ctx: unknown, outcome: SeedSourceOutcome): voi
             existing.healed = existing.healed || outcome.healed;
             existing.emptyInstall = existing.emptyInstall || outcome.emptyInstall;
             existing.notLoadedBy = existing.notLoadedBy ?? outcome.notLoadedBy;
+            existing.onlySamplesNotLoaded = existing.onlySamplesNotLoaded ?? outcome.onlySamplesNotLoaded;
         } else {
             list.push({ ...outcome });
         }

@@ -27,6 +27,7 @@
 
 import { touchedByRollback } from './action-lock-object.js';
 import { carriedFieldTargets } from './carried-field-targets.js';
+import { boundDatasetNames } from './protocol-dataset-read-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
@@ -854,6 +855,8 @@ export class ProtocolPackageCommitsFacet {
                     ...(singular === 'object' || singular === 'object_extension'
                         ? { plannedObjectNames: [...plannedObjectNames, ...carriedFieldTargets(rewritten)] }
                         : {}),
+                    // [#48246] A dataset the source binds is copied as it stands.
+                    carriedDatasetNames: boundDatasetNames(rewritten),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 if (calls.length > 0) {

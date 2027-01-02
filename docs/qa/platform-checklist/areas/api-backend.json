@@ -1406,7 +1406,7 @@
       "title": "Filter comparand conformance: only the accepted comparand TYPES pass the where-door, a bigint past the exact-integer limit is refused, and a dotted head is classified rather than guessed",
       "since": "v17",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1446,7 +1446,7 @@
         {
           "clause": "the bigint exact-integer limit is enforced at the boundary — a value inside the limit narrows and is accepted, one past it is refused rather than silently losing precision. ⚠️ DOOR-SPECIFIC: assertable only at an IN-PROCESS door (objectql/engine, or a driver replaying the conformance table); it is structurally unreachable over REST",
           "oracle": "test",
-          "verify": "run packages/objectql/src/engine-comparand-type-door.test.ts (the engine door) plus the driver suites that replay FILTER_COMPARAND_TYPE_CASES (driver-memory / driver-sql / driver-sqlite-wasm / driver-mongodb / driver-turso, each `*-comparand-type-conformance.test.ts`), and cite the past-limit case by its name in the table: 'a bigint beyond ±2^53 is refused — precision loss must not answer silently' (packages/spec/src/data/filter-comparand-type-conformance.ts). ⛔ Do NOT score this over HTTP, and do NOT read a REST 200 as either a pass or a FAIL: the refusal arm is guarded by `typeof value === 'bigint'` (judgeLiteralComparand in filter-comparand-type.ts) and JSON.parse never yields a bigint at any magnitude, so no JSON body can reach it. Measured: the literal 9007199254740993 (2^53 + 1) parses to 9007199254740992, which IS FILTER_COMPARAND_BIGINT_EXACT_LIMIT and therefore also inside the inclusive `<=` bound — two independent reasons the REST arm cannot fail. The REST door's honest verdict for this clause is not-applicable, recorded as such",
+          "verify": "run packages/objectql/src/engine-comparand-type-door.test.ts (the engine door) plus the driver suites that replay FILTER_COMPARAND_TYPE_CASES (driver-sql / driver-sqlite-wasm / driver-turso, each `*-comparand-type-conformance.test.ts`), and cite the past-limit case by its name in the table: 'a bigint beyond ±2^53 is refused — precision loss must not answer silently' (packages/spec/src/data/filter-comparand-type-conformance.ts). ⛔ Do NOT score this over HTTP, and do NOT read a REST 200 as either a pass or a FAIL: the refusal arm is guarded by `typeof value === 'bigint'` (judgeLiteralComparand in filter-comparand-type.ts) and JSON.parse never yields a bigint at any magnitude, so no JSON body can reach it. Measured: the literal 9007199254740993 (2^53 + 1) parses to 9007199254740992, which IS FILTER_COMPARAND_BIGINT_EXACT_LIMIT and therefore also inside the inclusive `<=` bound — two independent reasons the REST arm cannot fail. The REST door's honest verdict for this clause is not-applicable, recorded as such",
           "evidence": "the engine-door + driver-conformance output naming the past-limit case; if a REST probe was issued at all, the parsed comparand value showing why its status proves nothing"
         },
         {
@@ -1518,6 +1518,12 @@
           "date": "2026-10-27",
           "change": "acceptance[0].verify and acceptance[3].verify say what a where-door request can and cannot reach. Checklist-accuracy findings of the 18.2.0 wave 2 (QA run #26476, release-18.2.0-w2-manual-api, at 756220c4; wave anchor #25807, slice A): 'one request per member' cannot be met over JSON for Date and bigint, which the run scored in process; and the null head class, which the classifier leaves unjudged, was refused by the driver with INVALID_FILTER while the item did not mention it. Re-read at base e4ba846f (packages/spec/src/data/filter-comparand-type.ts, filter-dotted-head.ts DottedFilterHeadClass). No clause's assertion changed",
           "ref": "#25807"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-01",
+          "change": "the driver suites to run are the three that are left: the MongoDB and in-memory drivers were deleted with their suites (#47615, #47616). No clause's assertion changed",
+          "ref": "#47616"
         }
       ]
     },

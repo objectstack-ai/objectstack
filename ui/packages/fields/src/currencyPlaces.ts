@@ -15,7 +15,9 @@
  * number must not be stored in its place without a word.
  */
 import { resolveFieldCurrency } from './currency.js';
+import { isUntouchedNewRow, lineIdOf, type ColumnCurrencies, type GridColumn, type LineFieldAccess } from './widgets/GridField.js';
 import { currencyDisplayWidth } from './widgets/number-format.js';
+import { sameValue } from './widgets/pickOverwriteRule.js';
 
 type CurrencyFieldDef = Parameters<typeof resolveFieldCurrency>[0];
 
@@ -87,4 +89,72 @@ export function amountRefusals({ fields, changes, saved, tenantCurrency, labelOf
     if (reason !== null) refused[name] = reason;
   }
   return Object.keys(refused).length > 0 ? refused : null;
+}
+
+/** One refused amount of a line table. */
+export interface LineAmountRefusal {
+  /** The line's position in `rows`, from 0. */
+  row: number;
+  /** The column the amount is in. */
+  field: string;
+  message: string;
+}
+
+export interface LineAmountRefusalsInput {
+  columns: readonly GridColumn[];
+  rows: readonly Record<string, unknown>[];
+  /** The lines as they are stored, matched to `rows` by id. */
+  storedRows: readonly Record<string, unknown>[] | undefined;
+  tenantCurrency: string | undefined;
+  /** As the line grid reads them (its props of these names). */
+  columnCurrencies: ColumnCurrencies | undefined;
+  columnFields: Readonly<Record<string, unknown>> | undefined;
+  fieldAccess: LineFieldAccess | undefined;
+  t: Translate;
+}
+
+/**
+ * {@link amountRefusals} on every line of a line table (objectstack#48064), for
+ * the grid that draws the lines and for the host that saves them: what the grid
+ * marks is what the save waits for. Not judged: a line the save skips
+ * untouched, an amount worked out, and one in a field the save leaves out
+ * ({@link LineFieldAccess}), which is not the person's to correct.
+ */
+export function lineAmountRefusals({
+  columns, rows, storedRows, tenantCurrency, columnCurrencies, columnFields, fieldAccess, t,
+}: LineAmountRefusalsInput): LineAmountRefusal[] {
+  const typed = columns.filter((c) => c.type === 'currency' && !c.computed);
+  if (typed.length === 0) return [];
+  // A column the host names a currency for is in that one; named with none, its
+  // document holds no code yet.
+  const fields = Object.fromEntries(typed.map((c) => {
+    if (!columnCurrencies || !Object.prototype.hasOwnProperty.call(columnCurrencies, c.name)) {
+      return [c.name, { ...(columnFields?.[c.name] as object | undefined), type: 'currency' }];
+    }
+    const code = columnCurrencies[c.name];
+    return [c.name, {
+      type: 'currency',
+      currencyConfig: code ? { currencyMode: 'fixed', defaultCurrency: code } : { currencyMode: 'record' },
+    }];
+  }));
+  const labelOf = (name: string) => typed.find((c) => c.name === name)?.label || name;
+  return rows.flatMap((line, row) => {
+    if (isUntouchedNewRow(line)) return [];
+    const id = lineIdOf(line);
+    const stored = id === undefined ? undefined : storedRows?.find((r) => sameValue(lineIdOf(r), id));
+    const amountsOf = (r: Record<string, unknown> | undefined) => Object.fromEntries(typed.map((c) => [c.name, r?.[c.name]]));
+    // The line as it stands names the currency; only its stored amounts are spared.
+    const saved = { ...line, ...amountsOf(stored) };
+    const refused = amountRefusals({ fields, changes: amountsOf(line), saved, tenantCurrency, labelOf, t });
+    return Object.entries(refused ?? {})
+      .filter(([field]) => fieldAccess?.mayWrite(field, id === undefined ? 'new' : 'stored') !== false)
+      .map(([field, message]) => ({ row, field, message }));
+  });
+}
+
+/** Refused lines in one text, each by its number: what a save that was not sent says. */
+export function refusedLinesText(refused: readonly LineAmountRefusal[], t: Translate): string {
+  return refused
+    .map(({ row, message }) => `${t('detail.bodyTableRow', { row: row + 1, defaultValue: 'Row {{row}}' })}: ${message}`)
+    .join('; ');
 }

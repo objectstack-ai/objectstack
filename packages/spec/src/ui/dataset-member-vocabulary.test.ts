@@ -15,8 +15,8 @@ import {
   DatasetDimensionSchema,
   DatasetMeasureSchema,
   DatasetSchema,
-  normalizeDatasetTerm,
 } from './dataset.zod';
+import { datasetSynonymHolder, normalizeDatasetTerm } from './dataset-term';
 
 const base = {
   name: 'sales_analysis',
@@ -188,5 +188,26 @@ describe('within one dataset, a word answers to one member', () => {
     expect(issuesOf(dataset('stage'))).toHaveLength(1);
     expect(issuesOf(dataset('营收'))).toEqual([]);
     expect(issuesOf({ ...dataset('营收'), name: 'finance_close' })).toEqual([]);
+  });
+});
+
+describe('datasetSynonymHolder', () => {
+  const dataset = {
+    dimensions: [{ name: 'stage', synonyms: ['etapa'] }, null, { name: 'region' }],
+    measures: [{ name: 'total_amount', synonyms: ['Gasto total', 7] }, { name: 'stage', synonyms: 'etapa' }],
+  };
+
+  it('names the other member that lists the word, once folded', () => {
+    expect(datasetSynonymHolder(dataset, 'dimensions', 'region', 'GASTO_TOTAL'))
+      .toEqual({ group: 'measures', name: 'total_amount', synonym: 'Gasto total' });
+    // A measure and a dimension of one name are two members.
+    expect(datasetSynonymHolder(dataset, 'measures', 'stage', 'Etapa')?.group).toBe('dimensions');
+  });
+
+  it('answers nothing for the member\'s own synonym, an unlisted word and an empty one', () => {
+    expect(datasetSynonymHolder(dataset, 'dimensions', 'stage', 'Etapa')).toBeUndefined();
+    expect(datasetSynonymHolder(dataset, 'dimensions', 'region', 'Gasto')).toBeUndefined();
+    expect(datasetSynonymHolder(dataset, 'dimensions', 'region', ' - ')).toBeUndefined();
+    expect(datasetSynonymHolder({}, 'dimensions', 'region', 'Etapa')).toBeUndefined();
   });
 });

@@ -336,6 +336,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the objects it stores',
   },
+  '19:dataset-outside-closure-refused-at-publish': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the charts and reports it stores',
+  },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the webhooks it stores',
@@ -490,6 +494,7 @@ const FIELD = [
 const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'grid-column-condition-root-refused',
+  'grid-column-cell-rule-unknown-field-refused',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
   'placing-group-entry-and-total-columns-plain-child-field',
@@ -571,7 +576,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', validations: [{ name: 'v' }] }] },
     entries: VALIDATION,
   },
-  { site: 'pages[] components (the columns of a line grid)', stack: { pages: [{ name: 'p' }] }, entries: ['grid-column-condition-root-refused'] },
+  { site: 'pages[] components (the columns of a line grid)', stack: { pages: [{ name: 'p' }] }, entries: ['grid-column-condition-root-refused', 'grid-column-cell-rule-unknown-field-refused'] },
   { site: 'pages[] components (the node\'s own keys)', stack: { pages: [{ name: 'p' }] }, entries: ['page-component-events-retired'] },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: ['address-part-read-refused', 'system-work-names-the-organization-day', ...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused', 'injected-column-field-type-judged'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused', 'view-container-bound-by-its-list-views'] },
@@ -688,7 +693,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['dataset-translation-description-length-judged', 'dataset-translation-label-synonym-judged', 'refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['package-run-resolves-the-whole-artifact', 'incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only', 'sourced-mapping-judged-at-the-door'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },

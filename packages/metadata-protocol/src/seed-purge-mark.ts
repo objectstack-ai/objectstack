@@ -38,9 +38,21 @@ function markedPackage(seedKey: unknown): string | undefined {
   }
 }
 
+/** One package's purge, as its marks say it. */
+export interface PurgeMark {
+  /** The ids of its marks: two purges at once can write two. */
+  readonly ids: readonly string[];
+  /** When the (latest) purge was recorded, in milliseconds; `NaN` when the store says no time. */
+  readonly at: number;
+}
+
+/** A stored time in milliseconds; `NaN` for none, which compares false with every time. */
+export function storedTime(value: unknown): number {
+  return value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(String(value ?? ''));
+}
+
 /**
- * The packages whose samples `organizationId` purged, each with the ids of its
- * marks (two purges at once can write two). A table not provisioned yet holds
+ * The packages whose samples `organizationId` purged. A table not provisioned yet holds
  * none; any other failed read propagates, because "none" would load samples
  * somebody purged.
  */
@@ -48,17 +60,20 @@ export async function readPurgeMarks(
   engine: Pick<IDataEngine, 'find'>,
   recordObject: string,
   organizationId: string,
-): Promise<Map<string, string[]>> {
-  const marks = new Map<string, string[]>();
+): Promise<Map<string, PurgeMark>> {
+  const marks = new Map<string, PurgeMark>();
   try {
     const rows = await engine.find(recordObject, {
       where: { organization_id: organizationId, object_name: recordObject },
-      fields: ['id', 'seed_key'],
+      fields: ['id', 'seed_key', 'created_at'],
       context: { isSystem: true },
     });
-    for (const row of (rows ?? []) as Array<{ id?: unknown; seed_key?: unknown }>) {
+    for (const row of (rows ?? []) as Array<{ id?: unknown; seed_key?: unknown; created_at?: unknown }>) {
       const packageId = markedPackage(row.seed_key);
-      if (packageId !== undefined) marks.set(packageId, [...(marks.get(packageId) ?? []), String(row.id)]);
+      if (packageId === undefined) continue;
+      const at = storedTime(row.created_at);
+      const other = marks.get(packageId);
+      marks.set(packageId, other ? { ids: [...other.ids, String(row.id)], at: Math.max(other.at, at) } : { ids: [String(row.id)], at });
     }
   } catch (error) {
     if (!isMissingTableError(error, recordObject)) throw error;

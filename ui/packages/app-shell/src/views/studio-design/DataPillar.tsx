@@ -54,6 +54,7 @@ import {
 } from './objectDesignerTabs.js';
 import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
+import { OwnTextsUnread } from '../OwnTextsUnread.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
 import {
@@ -125,7 +126,7 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
-import { holdsTexts, pendingMatches, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
+import { holdsTexts, pendingMatches, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
 import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
@@ -1714,7 +1715,11 @@ export function DataPillar({
           order: 0,
           dirty,
           held: objSaveHeld,
-          save: () => doSave(),
+          // objectstack#47973 — refused before the object is written: its names and their translations stay as they were.
+          save: async () =>
+            (await fieldTranslations.blocked(client)) || (await ownTexts.blocked(client))
+              ? { kind: 'refused', reason: t('designer.field.translationPendingDraft', locale) }
+              : doSave(),
           cancel: () => {
             setDestructive(null);
             reloadObjDraft();
@@ -2512,11 +2517,7 @@ export function DataPillar({
                     <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
                   </div>
                 ) : (
-                  <StudioRefusalStrip
-                    refusal={{ message: textsUnreadSentence(current.name, ownTexts.unread, locale) }}
-                    locale={locale}
-                    className={cn('my-3 px-3 py-2 text-xs', bodyFlush && 'mx-6')}
-                  />
+                  <OwnTextsUnread name={current.name} texts={ownTexts} locale={locale} className={cn('my-3', bodyFlush && 'mx-6')} />
                 )
               ) : viewMode === 'rules' ? (
                 <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
@@ -2918,6 +2919,7 @@ export function DataPillar({
                     onClose={() => setFieldSel(null)}
                     readOnly={readOnly && !layoutWritable}
                     locale={locale}
+                    objectForm={typeForms.object}
                   />
                   </InspectorShellHostProvider>
                 ) : inspector ? (

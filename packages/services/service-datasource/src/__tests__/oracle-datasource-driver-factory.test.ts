@@ -7,15 +7,11 @@
  * Oracle server is needed for these pins.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 // The factory reaches the SQL driver through a lazy `await import()`; its
 // first load is paid here, at collection, never inside a clocked case.
 import '@objectstack/driver-sql';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
-
-// No case here builds a memory datasource; the factory's lazy memory arm is
-// stubbed rather than loaded.
-vi.mock('@objectstack/driver-memory', () => ({}));
 
 const factory = () => createDefaultDatasourceDriverFactory({ dev: false });
 

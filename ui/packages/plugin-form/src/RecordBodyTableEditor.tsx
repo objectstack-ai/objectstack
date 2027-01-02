@@ -37,7 +37,7 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchTransactionOperation, GridFieldMetadata } from '@object-ui/types';
 import { relatedCreateVisible, resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { computeRow, lineAmountRefusals, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn, type LineAmountRefusal } from '@object-ui/fields';
 import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -96,6 +96,11 @@ export interface BodyTableEditHandle {
   id: string;
   /** `null` while the table's rows or schema are still loading — the host does not save then. */
   snapshot(): BodyTableSnapshot | null;
+  /**
+   * The amounts that hold up a save: more decimal places than their currency
+   * has (objectstack#48064). The grid says each under its own line.
+   */
+  refusedAmounts(): LineAmountRefusal[];
   /** Show (or clear, with `null`) the server's reasons about this table's lines. */
   setErrors(rows: BodyTableRowError[] | null, table?: string[] | null): void;
 }
@@ -444,12 +449,25 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     ? { childObject: objectName, relationshipField, rows, original, childSchema, perms }
     : null;
 
+  const refusedAmountsRef = useRef<() => LineAmountRefusal[]>(() => []);
+  refusedAmountsRef.current = () => lineAmountRefusals({
+    columns: derived?.columns as GridColumn[] | undefined ?? [],
+    rows: rows ?? [],
+    storedRows: original,
+    tenantCurrency: homeCurrency,
+    columnCurrencies: followedCurrencies,
+    columnFields: lineCurrencyFields,
+    fieldAccess: derived?.fieldAccess,
+    t,
+  });
+
   const register = session?.register;
   useEffect(() => {
     if (!register) return;
     return register({
       id,
       snapshot: () => snapshotRef.current,
+      refusedAmounts: () => refusedAmountsRef.current(),
       setErrors: (r, tbl) => {
         setRowErrors(r && r.length > 0 ? r : null);
         setTableErrors(tbl && tbl.length > 0 ? tbl : null);
