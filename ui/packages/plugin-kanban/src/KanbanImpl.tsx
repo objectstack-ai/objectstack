@@ -25,7 +25,6 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { Avatar, AvatarFallback, AvatarImage, Badge, Card, CardHeader, CardTitle, CardDescription, CardContent, ScrollArea, Button, Input, useResizeObserver, DataEmptyState, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@object-ui/components"
-import { countryFieldText } from "@object-ui/fields"
 import { useHasDndProvider, useDnd, usePredicateScope } from "@object-ui/react"
 import { groupingLevelEmptyLabel, groupingLevelLabel, resolveConditionalFormatting, type GroupingLevelText } from "@object-ui/core"
 import type { KanbanConditionalFormattingRule } from "@object-ui/types"
@@ -40,6 +39,7 @@ import { laneCount, useKanbanLanePaging } from './KanbanLanePaging'
 import { readCollapsedLanes, useKanbanLaneMenu, writeCollapsedLanes } from './KanbanLaneMenu'
 import { ownerInitials, type KanbanCardOwner } from './KanbanCardOwner'
 import { createKanbanDndAnnouncer } from './kanbanDndAnnouncements'
+import { laneCodeText } from './kanbanLaneText'
 import { laneKeyOf, lanesFromRecords } from './kanbanReferenceLanes'
 
 // Utility function to merge class names (inline to avoid external dependency)
@@ -1665,7 +1665,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardGrab, onCardClick, classN
   // Compute swimlane rows when swimlaneField is provided: one per lane key
   // (`swimlaneKeyOf`), sorted by that key, each titled by the referenced
   // record's name when the value is an expanded reference (`lanesFromRecords`,
-  // the column lanes' titling), by the country's name when it is a country code,
+  // the column lanes' titling), by its name when it is a country or currency code,
   // else by the key itself.
   const swimlaneDisplayField = swimlaneField ? swimlaneDisplayFieldOf(objectFields, swimlaneField) : undefined
   const displayLocale = useDisplayLocale()
@@ -1680,7 +1680,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardGrab, onCardClick, classN
     allCards.forEach(card => keys.add(swimlaneKeyOf(card[swimlaneField])))
     return Array.from(keys).sort().map(key => ({
       key,
-      title: countryFieldText(swimlaneDef, key, displayLocale) ?? titles.get(key) ?? key,
+      title: laneCodeText(swimlaneDef, key, displayLocale) ?? titles.get(key) ?? key,
     }))
   }, [boardColumns, objectFields, displayLocale, swimlaneField, swimlaneTargetDef, swimlaneDisplayField])
   const swimlaneOf = (card: KanbanCard) => swimlaneKeyOf(card[swimlaneField!])

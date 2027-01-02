@@ -34,7 +34,7 @@ import {
   toast,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { createSafeTranslation } from '@object-ui/i18n';
+import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { Lock } from 'lucide-react';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -112,6 +112,7 @@ import {
 import { resolveCardOwner, type KanbanCardOwner } from './KanbanCardOwner';
 import { lanesFromOptions, type LaneLifecycleKind } from './kanbanLaneLifecycle';
 import { laneKeyOf, lanesFromRecords, laneValueOf } from './kanbanReferenceLanes';
+import { laneCodeText } from './kanbanLaneText';
 import {
   LANE_COUNT_ALIAS,
   compileLaneReadQuery,
@@ -1703,6 +1704,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     });
   }, [boardData, schema, objectDef, ownerField, ownerReadable, ownerPersonObject, perms, predicateScope, resolveTitle, titlesReady]);
 
+  const displayLocale = useDisplayLocale();
   // Generate columns if missing but groupBy is present
   const effectiveColumns = useMemo(() => {
     // Localize the column title against the groupBy picklist's option labels
@@ -1764,13 +1766,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // lane per distinct value. A reference value is expanded (the referenced
     // record), so its lane is keyed by the foreign key and titled by the
     // record's name (objectstack#36430); before, it was stringified to
-    // "[object Object]" for both.
+    // "[object Object]" for both. A country or currency code is titled by its
+    // name (`laneCodeText`).
     if (schema.groupBy && effectiveData.length > 0) {
-        return lanesFromRecords(effectiveData, schema.groupBy, laneTargetDef ?? undefined, laneDisplayField);
+        return lanesFromRecords(effectiveData, schema.groupBy, laneTargetDef ?? undefined, laneDisplayField)
+          .map((lane) => ({ ...lane, title: laneCodeText(laneFieldDef, lane.id, displayLocale) ?? lane.title }));
     }
 
     return [];
-  }, [schema.columns, schema.groupBy, schema.objectName, effectiveData, objectDef, translateOptions, laneTargetDef, laneDisplayField]);
+  }, [schema.columns, schema.groupBy, schema.objectName, effectiveData, objectDef, translateOptions, laneTargetDef, laneDisplayField, laneFieldDef, displayLocale]);
 
   /**
    * objectui#11629 — the lane total each column header paints, from the
@@ -2088,7 +2092,8 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    * (`laneTargetObject`): a reference's group key is its foreign key, the
    * value `laneKeyOf` keys a card by. And over a text lane field
    * (`laneIsText`, objectstack#38506): a text value is its own group key, so
-   * the lane is titled by the key itself and no title is read. Any other lane
+   * the lane is titled by the key itself, or the name of the country or
+   * currency it codes, and no title is read. Any other lane
    * field without options (a number, boolean or date field) draws the page's
    * lanes only, since the aggregate need not spell its key as a `find` row
    * spells the value. A board drawn in swimlanes draws the page's lanes only
@@ -2286,8 +2291,8 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   const boardColumns = useMemo(() => {
     if (extraLaneIds.length === 0) return effectiveColumns;
     const titles = extraLaneTitles && extraLaneTitles.key === `${laneTargetObject}:${extraLaneIdsKey}` ? extraLaneTitles.titles : {};
-    return [...effectiveColumns, ...extraLaneIds.map((id) => ({ id, title: titles[id] ?? id }))];
-  }, [effectiveColumns, extraLaneIds, extraLaneIdsKey, extraLaneTitles, laneTargetObject]);
+    return [...effectiveColumns, ...extraLaneIds.map((id) => ({ id, title: titles[id] ?? laneCodeText(laneFieldDef, id, displayLocale) ?? id }))];
+  }, [effectiveColumns, extraLaneIds, extraLaneIdsKey, extraLaneTitles, laneTargetObject, laneFieldDef, displayLocale]);
   const columnSummary = useMemo<KanbanColumnSummary | null>(() => {
     const words: Record<KanbanLaneStatisticType, string> = {
       count: tt('grid.summary.count', 'Count'),
