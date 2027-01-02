@@ -63,7 +63,7 @@ describe('#48491 — a shipped body observes ctx.referentialFieldRestore across 
     for (const object of [CONTACT, QUOTE, BIN]) engine.registry.registerObject(object as any, 'probe');
 
     const seen: any[] = [];
-    const logger = { debug: () => {}, info: (msg: string, meta?: any) => { if (msg === 'probe') seen.push(meta); }, warn: () => {}, error: () => {} };
+    const logger = { debug: () => {}, info: (_msg: string, meta?: any) => { if (meta?.event) seen.push(meta); }, warn: () => {}, error: () => {} };
     engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'probe', logger }));
     bindHooksToEngine(engine, [{
       name: 'probe_referential_field_restore',
