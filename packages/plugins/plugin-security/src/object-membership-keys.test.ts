@@ -324,6 +324,13 @@ describe('[#25234 A] every miss fails closed', () => {
     expect(await ids('qa_po', principal([PORTAL.name]))).toEqual(['qa_po:S-1']);
   });
 
+  it('[#47569] a filter that is a yes/no field alone keeps the active rows; one that is a text field resolves nothing', async () => {
+    const bare = await boot({ keys: { [KEY]: { ...DECLARATION, filter: 'active' } } });
+    expect(await bare.ids('qa_po', principal([PORTAL.name]))).toEqual(['qa_po:S-1']);
+    const text = await boot({ keys: { [KEY]: { ...DECLARATION, filter: 'name' } } });
+    expect(await text.ids('qa_po', principal([PORTAL.name]))).toEqual([]);
+  });
+
   it('a filter that reads `current_user.*` does not compile for the roster, so the key is unresolved', async () => {
     const { ids } = await boot({ keys: { [KEY]: { ...DECLARATION, filter: 'user == current_user.id' } } });
     expect(await ids('qa_po', principal([PORTAL.name]))).toEqual([]);

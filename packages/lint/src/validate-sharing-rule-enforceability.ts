@@ -20,7 +20,8 @@
  *   `createDeclaredSharingRuleSource` (plugin-sharing — the registry read
  *   enforcement uses since ADR-0131 D2 retired the boot seeder), and the ONLY
  *   thing it does with the key is hand it to `compileCelToFilter(condition,
- *   { variables: {} })`. A condition that does not lower is not degraded, not
+ *   { variables: {}, fields })`, `fields` being the columns the object declares.
+ *   A condition that does not lower is not degraded, not
  *   partially applied and not deferred — the rule is SKIPPED (ADR-0049: never
  *   served as a permissive match-all), so enforcement never reads it and it
  *   grants nothing at all. The only trace is one WARN line.
@@ -205,6 +206,7 @@ import { indexObjectGraph, objectsAsServed, objectsWithoutTiedFields, recordsOf,
 import {
   crossClassComparisons,
   crossClassVerdict,
+  declaredFieldTypes,
   listHoldingComparisons,
   listHoldingVerdict,
   refusalVerdict,
@@ -689,10 +691,9 @@ export function validateSharingRuleEnforceability(stack: unknown): SharingRuleEn
   }
   // [#19886] The served field map of a rule's ANCHOR, for the list-holding
   // arm — the only object a lowered sharing criterion can address (a
-  // cross-object path does not lower). Built lazily, once per anchor, and only
-  // for a condition that lowered, so a stack this arm never judges is indexed
-  // exactly as before and the anchor arm's own refusal of an unreadable carrier
-  // keeps its precedence.
+  // cross-object path does not lower) — and for the declared type of a field
+  // that stands alone. Built lazily, once per anchor, after the anchor arm, so
+  // that arm's own refusal of an unreadable carrier keeps its precedence.
   const graphs = new Map<string, ObjectGraph>();
   const anchorGraph = (object: string): ObjectGraph | null => {
     const target = judgedByName.get(object);
@@ -718,15 +719,18 @@ export function validateSharingRuleEnforceability(stack: unknown): SharingRuleEn
     const where = `sharing rule "${name}"${object ? ` on object "${object}"` : ''}`;
     const path = `sharingRules[${index}].condition`;
 
-    // The seeder's exact call: `compileCelToFilter(r.condition, { variables: {} })`
+    // The seeder's exact call: `compileCelToFilter(r.condition, { variables: {}, fields })`
     // in plugin-sharing's `declared-sharing-rules.ts`. Same function, same options —
     // so `ok === false` here means "this rule will be skipped at boot", not
-    // "this rule looks suspicious".
-    const result = compileCelToFilter(input, { variables: {} });
+    // "this rule looks suspicious". [#47569] `fields` are the anchor's served
+    // columns, by which a yes/no field may stand alone. An object this stack does
+    // not declare, or a field two packages tie on, has no type known here, so a
+    // bare field on it stays refused.
+    const graph = object ? anchorGraph(object) : null;
+    const result = compileCelToFilter(input, { variables: {}, fields: graph ? declaredFieldTypes(graph, object) : undefined });
     if (result.ok) {
       // [#19886] Seeded — and refused by the driver on every criteria query
       // when it compares with a list- or object-holding field (file header).
-      const graph = object ? anchorGraph(object) : null;
       const listHolding = graph
         ? listHoldingFinding(graph, object, result.filter as Record<string, unknown>, { where, path })
         : null;

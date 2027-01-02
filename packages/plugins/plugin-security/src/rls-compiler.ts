@@ -212,6 +212,11 @@ export interface RlsFieldGuard {
    * engine's `where` door refuses it, and an accepted spelling is narrowed to
    * its boolean. Each verdict decides which columns it judges; the two classes
    * are disjoint.
+   *
+   * [#47569] It is also what says that a field standing alone in a predicate
+   * (`active`, `!record.active`) is a yes/no field, so that it compiles to
+   * `{ active: true }` / `{ active: false }`. Absent, or for a column of any
+   * other type, such a predicate does not compile and its policy is dropped.
    */
   number?: ReadonlyMap<string, NumberComparandDoorFieldMeta>;
 }
@@ -1024,7 +1029,7 @@ export class RLSCompiler {
     executionContext?: ExecutionContext,
     fieldGuard?: RlsFieldGuard,
   ): RlsRowPredicateOutcome {
-    const outcome = this.compileExpressionOutcome(expression, RLSCompiler.userContextOf(executionContext));
+    const outcome = this.compileExpressionOutcome(expression, RLSCompiler.userContextOf(executionContext), fieldGuard);
     if (!outcome.filter) return outcome;
     if (fieldGuard) {
       const verdict = judgeCompiledFields(outcome.filter, fieldGuard);
@@ -1100,7 +1105,7 @@ export class RLSCompiler {
       // WITHOUT counting it toward the fail-closed deny below.
       if (!predicate) continue;
       applicable++;
-      const outcome = this.compileExpressionOutcome(predicate, userCtx);
+      const outcome = this.compileExpressionOutcome(predicate, userCtx, fieldGuard);
       if (outcome.filter) {
         // Field existence, judged on the COMPILED tree so no negation spelling
         // can route around it. A policy naming an undeclared column joins
@@ -1125,7 +1130,7 @@ export class RLSCompiler {
             deniedBy.push({ policy, cause: { reason: 'refused-comparand', detail: comparands.detail } });
           }
         }
-      } else if (!isSupportedRlsExpression(predicate)) {
+      } else if (!isSupportedRlsExpression(predicate, { fields: fieldGuard?.number })) {
         // ADR-0056 D4: an UNSUPPORTED-SHAPE predicate (e.g. arithmetic, functions,
         // subqueries) compiles to nothing and would silently vanish, leaving the
         // object unprotected. Surface it instead of dropping in silence. This
@@ -1251,7 +1256,8 @@ export class RLSCompiler {
    */
   private compileExpressionOutcome(
     expression: string,
-    userCtx: RLSUserContext
+    userCtx: RLSUserContext,
+    fieldGuard?: RlsFieldGuard,
   ): RlsCompileOutcome {
     if (!expression) return { filter: null, cause: { reason: 'parse-error', detail: 'empty expression' } };
     // [ADR-0058 D1] CEL is canonical. The legacy SQL-ish form still compiles via
@@ -1266,6 +1272,7 @@ export class RLSCompiler {
     }
     const result = compileCelToFilter(cel, {
       variables: { current_user: userCtx as Record<string, unknown> },
+      fields: fieldGuard?.number,
     });
     // Any fault — unsupported shape, parse error, or an unresolved/null
     // `current_user.*` variable — drops the policy. With a single applicable
