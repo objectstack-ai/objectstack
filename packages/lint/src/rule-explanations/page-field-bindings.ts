@@ -18,7 +18,8 @@ export const PAGE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'group totals, column footer and `searchableFields`, a metric\'s aggregate, the tab ' +
       'filters of a kanban, calendar, gantt, timeline, gallery, map, timesheet or tree list, and of a list page, whose ' +
       '`userFilters.element` is `tabs`, the same filters and the `searchableFields` of a grid list on a page that groups its rows ' +
-      '(one that does not group shows no tabs and no search box), and the relationship field a related list, line panel, reference rail or ' +
+      '(a warning for both in one that does not group, which shows no tabs and no search box, and for the `searchableFields` ' +
+      'of one with `userActions.search: false`), and the relationship field a related list, line panel, reference rail or ' +
       'editing master-detail form reads by. The server answers an unknown name there with ' +
       '`400 INVALID_FIELD`, so the block shows an error and no records, and the page save is refused. It is a ' +
       'warning where only the renderer looks the name up (a card title, a lane, a calendar or map binding, a ' +
