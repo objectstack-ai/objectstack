@@ -770,12 +770,51 @@ no entry. People who only read the record do not wait.
   records. SQLite has no record locks, and the same body runs there unchanged:
   one server's transactions take turns. If another process writes to the same
   file in between, the next write of your transaction fails, so a change is
-  never overlooked. MongoDB, the in-memory driver and Turso's remote transport cannot
-  hold a record, and the read is refused (`501 NOT_IMPLEMENTED`).
+  never overlooked. MongoDB and the in-memory driver cannot hold a record, and the
+  read is refused (`501 NOT_IMPLEMENTED`). Turso's remote transport is the next
+  section.
 
 Keep the time short: whoever saves one of the records waits until your body and
 its write are done. To change the record on a condition, you need no lock; an
 `update` with the condition in `where` does it in one step.
+
+#### On Turso's remote transport
+
+There a record can be held only inside a short transaction, which needs
+`shortTransactions: true` on the driver. Without it every held read is refused
+(`501 NOT_IMPLEMENTED`). With it:
+
+- **An action holds records inside `ctx.api.transaction`.** Put the read and every
+  write that depends on it into the one callback:
+
+  ```js
+  await ctx.api.transaction(async (tx) => {
+    const order = await tx.object('sale_order').findOne({
+      where: { id: ctx.input.order },
+      lockRows: true,
+    });
+    if (!order || order.state !== 'draft') {
+      throw new Error('Lines can only be added to a draft order.');
+    }
+    await tx.object('sale_order_line').insert({ order: order.id, product: ctx.input.product });
+  });
+  ```
+
+- **A `before*` hook of a single save cannot hold a record.** A save of one record
+  opens no transaction there, so the hook shown at the top of this section is
+  refused, and the save with it. `ctx.api.transaction` in the hook does not help: it
+  ends before the record is written, so a held read in it is refused too. The same
+  hook works when the save runs in an action's `ctx.api.transaction` or in an atomic
+  batch.
+- **Read inside, also what you have read before.** The hold begins with the first
+  statement of the transaction. A value from before it may be out of date, so read
+  the record again inside, with `lockRows`.
+- **Everybody waits.** The database has one write lock. While the transaction is
+  open, every other write to that database waits, not only writes to the held
+  records. Call no other service inside.
+- **It ends after 5 seconds.** Every later call and the commit are then refused
+  (`409 ERR_TRANSACTION_TIME_LIMIT`), and nothing is stored. A mail or a call to
+  another service made meanwhile is not undone.
 
 ### `async: true` after hooks run after the commit
 
