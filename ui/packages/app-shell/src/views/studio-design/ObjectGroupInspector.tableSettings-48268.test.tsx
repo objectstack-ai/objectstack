@@ -11,6 +11,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The form's widgets reach these through `import()`: pay their first load at
+// collection, not inside a test's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { z } from 'zod';
 import { describe, it, expect, afterEach } from 'vitest';
