@@ -330,6 +330,8 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     packaging: CODE,
     integrity: CODE,
     devPlugins: CODE,
+    // Each script's function or its text.
+    upgradeScripts: CODE,
 
     // Read by the start of the server that declares them, by no install. The
     // mail, SMS and push blocks describe accounts, and `devLogins` holds
