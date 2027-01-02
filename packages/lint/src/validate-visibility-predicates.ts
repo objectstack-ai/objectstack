@@ -369,7 +369,9 @@
  * so `type(record.x) == string` and `record.a + 'x' == 'ax'` stay accepted, and
  * `type == 'grid'`, `1 + 'a'`, `upper(1, 2)` and `record.?a > 1` are refused.
  * The one family `compile` refuses and the engine still answers (a bare type
- * name `==` / `!=` a time, a constant) is accepted.
+ * name `==` / `!=` a time, a constant) is accepted. A function handed an optional
+ * read with no default (`isBlank(record.?a)`) is refused although a predicate
+ * around it may answer for some records (#48174), and its finding says so.
  *
  * ⚠️ A metadata-editing form (`{ provider: 'schema', schemaId }`) is not judged
  * here. The ruling's ground is that the engine can never evaluate the source, and
@@ -1020,8 +1022,12 @@ function typeFaultFinding(
     path,
     // The engine's words can be long, and with them the `path` is enough to
     // find the predicate, so it is not quoted ([#22161] one short line).
-    message: `visibility predicate is refused by the engine: ${refusal.detail}, ${consequence}`,
-    hint: refusal.optional
+    // [#48174] A refused call fails where it is reached, and the predicate may answer without it.
+    message: refusal.call
+      ? `visibility predicate hands a function an optional value, \`${refusal.call.name}\`, which the engine refuses, `
+        + consequence.replace('it never evaluates and', 'where it needs that call')
+      : `visibility predicate is refused by the engine: ${refusal.detail}, ${consequence}`,
+    hint: refusal.call ? refusal.call.remedy : refusal.optional
       ? '`a.?b` is an optional read, not a value: write a plain read behind a guard, e.g. '
         + `\`has(${root}.total) && ${root}.total != null && ${root}.total > 1\``
       : `Compare and combine values of one type only, e.g. \`${example}\``,

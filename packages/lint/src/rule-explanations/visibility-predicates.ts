@@ -127,6 +127,11 @@ export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
       '(`data` in place of `record` for what a navigation entry\'s `dataSource` reads).',
     'Only what is certain from the text is reported. A fault that depends on a value, such as a field that ' +
       'is null on one record, is not.',
+    'A function handed an optional read with no default is reported too: `isBlank(record.?a)`. The call fails ' +
+      'wherever it is reached. The condition around it may still answer for some records, as ' +
+      '`has(record.a) || isBlank(record.?a)` does where the field is there, and it is refused all the same. Give ' +
+      'the read a default, `isBlank(record.?a.orValue(null))`, or write the plain read, `isBlank(record.a)`, where ' +
+      'the record always carries the key.',
   ],
 };
 

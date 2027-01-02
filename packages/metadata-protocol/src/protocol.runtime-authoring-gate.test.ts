@@ -3685,6 +3685,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     it.each([
         ['1 + "x" > 2', 'visibility-predicate-type-fault'],
         ['data.?total > 1', 'visibility-predicate-type-fault'],
+        ['isBlank(data.?total)', 'visibility-predicate-type-fault'],
         ['nope(1) > 2', 'visibility-predicate-unknown-function'],
     ])('[#46879] REFUSES an active app save whose nav `visible` is %s, which never evaluates, with the build\'s finding; nothing stored', async (visible, rule) => {
         const { protocol, rows } = makeProtocol();
@@ -3727,7 +3728,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     } as const;
 
     it.each(Object.entries(withCondition))('[#46879] REFUSES an active save whose %s `visibleWhen` never evaluates for its types, with the build\'s finding; nothing stored', async (_site, { type, name, path, item }) => {
-        for (const source of ['1 + "x" > 2', 'record.?total > 1']) {
+        for (const source of ['1 + "x" > 2', 'record.?total > 1', 'isBlank(record.?total)']) {
             const { protocol, rows } = makeProtocol();
             const body = item(source);
 
