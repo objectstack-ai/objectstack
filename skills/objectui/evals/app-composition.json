@@ -22,17 +22,19 @@
     {
       "id": 2,
       "prompt": "In our app I want a menu item 'My Open Tickets' that shows the ticket object filtered to the current user's open tickets. Should I build a custom page for it? Generate the metadata.",
-      "expected_output": "No custom page and no second menu entry: 'My Open Tickets' is a named list view of the ticket object (e.g. `my_open`, filtered to the current user's open tickets), reached from the app's one Tickets entry, where the list switches between its views. Emits the view, and the ticket entry as a bare object entry if the app has none yet. Says that one object gets one entry, so a 'My' list beside an 'All' list is a second view and not a second entry with `viewName`, and that a page wrapping a single object view loses the ObjectView shell.",
+      "expected_output": "No custom page and no second menu entry: 'My Open Tickets' is a named list view of the ticket object (e.g. `my_open`, filtered by the current-user variable to that person's open tickets), reached from the app's one Tickets entry, where the list switches between its views. Emits the view, and the ticket entry as a bare object entry if the app has none yet. Says that one object gets one entry, so a 'My' list beside an 'All' list is a second view and not a second entry with `viewName`, and that a page wrapping a single object view loses the ObjectView shell.",
       "files": [],
       "assertions": {
         "must_contain": [
           "view",
-          "filter"
+          "current_user"
         ],
         "must_not_contain": [
           "pageName:", "\"pageName\":",
-          "viewName:", "\"viewName\":",
           "\"path\":"
+        ],
+        "must_not_contain_in_code": [
+          "viewName:", "\"viewName\":"
         ]
       }
     },

@@ -20,7 +20,7 @@ Audiences sharing a product stay `requiredPermissions`-gated groups
   person's daily work whose menu lacks the object. Different
   views for different people: two entries, one label, opposite `visible`.
 - **None for a child object** reached from its parent's record page, **nor for
-  the platform's** approvals, notifications and tasks (`sys_task`): Home and
+  the platform's** approvals, notifications and `sys_task` tasks: Home and
   the workbench menu have them. An app's own task object keeps its entry.
 - **Groups**: none under about six entries; then one per business area, not
   per module, never for one entry.
@@ -105,11 +105,11 @@ export default defineStack({
   tiles, App Switcher and `app:launcher` block: `GET /api/v1/me/apps` drops it,
   `/api/v1/meta/app` still serves it and its URL still opens. Not an access
   gate. Held sets merge per app, highest wins: `hidden` < `default_off` <
-  `visible` < `default_on`, so the set everyone holds carries no
+  `visible` < `default_on`, so the set everyone holds must carry no
   `tabPermissions` entry for it.
 - **Access.** App `requiredPermissions: ['crm.access']` plus `systemPermissions:
   ['crm.access']` on the holders' permission set. Nobody else is served the app
-  (by name: `403`), admins included until a set grants it.
+  (by name: `403`), admins included until a set grants the capability.
 - **Everyone.** App `hidden: true` keeps it off the App Switcher, still
   routable, permission-checked; the shell surfaces it (e.g. `account`) from
   the avatar menu.
@@ -194,14 +194,14 @@ record-page `columns` ceiling): the client's screen derives them.
   in a modal).
 - **Column count.** Not authored on those forms: the grid follows its **rendered
   width**, 1 column in a narrow drawer to 4 on a wide page. On a named or
-  public form, per section: `columns: 2` (1–4; 1 on phones). The form page ignores a form's own `columns`.
+  public form, per section: `columns: 2` (1–4; 1 on phones). The form page ignores the form's `columns`.
 - **`sections` come last.** New and Edit
   never read them ([Forms](./list-views.md#forms)); a named or
   public form and a page's `record:details` or form block do. The ladder:
-  (1) **derive** — declare `fieldGroups`, author no `sections`;
+  (1) **derive** — declare `fieldGroups`, no `sections`;
   (2) **reference**, refused on public forms — a section names a declared group,
   `{ group: 'contact_info' }`,
-  inheriting its members, label and presentation (restating a group's key is
+  inheriting its members, label and presentation (restating a group's key:
   refused); (3) **enumerate** — `{ label, fields: [...] }` only for a
   named-customer requirement no group reference expresses (a cross-group
   combination, a wizard's steps, public forms), the reason in a comment.
