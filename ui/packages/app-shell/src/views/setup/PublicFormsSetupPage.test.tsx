@@ -217,6 +217,19 @@ describe('PublicFormsSetupPage', () => {
     const from = '/studio/crm/metadata/form/web_to_lead';
     render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], `/?studio=${encodeURIComponent(from)}`) });
     await waitFor(() => expect(screen.getByTestId('studio-return')).toHaveAttribute('data-target', from));
+    // The way back stands in place of the way in, as an arrow (objectstack#47693).
+    expect(screen.getByTestId('studio-return').querySelector('.lucide-arrow-left')).not.toBeNull();
+    expect(screen.queryByTestId('public-forms-new-in-studio')).toBeNull();
+    // A row's own link opens that form's editor, which is another place.
+    expect(screen.getByTestId('public-form-design-web_to_lead')).toBeInTheDocument();
+  });
+
+  it('an empty page Studio opened has the way back alone', async () => {
+    fake.items = [];
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], '/?studio=%2Fstudio%2F~all%2Fmetadata%2Fform') });
+    await waitFor(() => expect(screen.getByTestId('studio-return')).toBeInTheDocument());
+    expect(screen.getByTestId('public-forms-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-forms-empty-studio')).toBeNull();
   });
 
   it('names a form with no label or title by its object, not its first section', async () => {

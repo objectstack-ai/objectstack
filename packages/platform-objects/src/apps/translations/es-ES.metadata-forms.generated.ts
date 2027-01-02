@@ -5095,6 +5095,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Herramientas",
         helpText: "Nombres de herramienta, uno por entrada (una acción de un objeto como action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "Herramientas opcionales",
+        helpText: "Herramientas de la lista anterior de las que esta habilidad puede prescindir. Una conexión MCP a la que le falte una sigue recibiendo la habilidad, así que las instrucciones deben decir qué hacer sin ella"
+      },
       context: {
         label: "Paquete de contexto",
         helpText: "Paquete de contexto con el que trabaja esta habilidad (su nombre). Requiere get_record_context en Herramientas. Por MCP, el prompt acepta entonces un ID de registro opcional"

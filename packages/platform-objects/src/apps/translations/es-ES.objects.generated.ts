@@ -3493,6 +3493,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Tema",
         help: "Tema de la notificación, p. ej., task.assigned o collab.mention."
       },
+      title: {
+        label: "Título",
+        help: "El título con el que se envió la notificación, o su tema si se envió sin título."
+      },
       payload: {
         label: "Carga útil",
         help: "Entradas de plantilla que se envían a los canales (title/body/url/actor/source/…)."
@@ -4024,6 +4028,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tareas que fallan"
+      },
       run_again: {
         label: "Volver a ejecutar",
         confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
@@ -5110,6 +5117,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Clave de semilla",
         help: "Identifica una fila de los datos iniciales: los campos con los que se buscó y sus valores, en JSON, por ejemplo `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "ID del registro",
+        help: "El registro que crearon los datos iniciales. Vacío si ya existía un registro con la misma clave o si se cargó antes de que se guardara este dato."
+      },
       organization_id: {
         label: "Organización",
         help: "La organización en la que se cargó la fila de semilla. Al eliminar la organización se eliminan sus filas."
@@ -5242,6 +5253,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           title: "Aún no hay unidades de medida",
           message: "Las unidades estándar, como el kilogramo (KGM) y la pieza (H87), ya están disponibles. Añada aquí una unidad solo cuando su organización necesite una que no cubran."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Decimales de unidades estándar"
       }
     },
     _validations: {
@@ -5435,7 +5451,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Fuente",
-        help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
+        help: "El nombre de la fuente: es lo que se escribe donde se pide una fuente de conocimiento, por ejemplo en un término de búsqueda."
       },
       source_label: {
         label: "Nombre de la fuente",
@@ -5589,7 +5605,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fuente de conocimiento",
-        help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."
+        help: "La única fuente de conocimiento a la que se aplica el término, con el nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Vacío: todas las fuentes de conocimiento de la implementación."
       },
       enabled: {
         label: "Habilitado",
@@ -5619,7 +5635,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fuente de conocimiento",
-            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+            helpText: "El nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Si se indica, se aplican los términos de búsqueda propios de esa fuente y se cuentan allí los pasajes de cada término."
           }
         },
         resultDialog: {

@@ -621,7 +621,8 @@ const zhHant = {
       notAllowed: "開啟訪問總覽需要 {{capability}} 權限。",
       explain: {
         title: "查某個人能否訪問",
-        person: "選擇人員…", object: "選擇物件…", operation: "操作", record: "具體記錄（可選）",
+        person: "選擇人員…", object: "選擇物件…", operation: "操作", record: "記錄 ID（可選）",
+        pickRecord: "選擇記錄", recordId: "記錄 ID", enterRecord: "按回車鍵查這條記錄。", clearRecord: "清除記錄",
         op: { read: "檢視", create: "建立", update: "編輯", delete: "刪除", export: "匯出" },
         verb: { read: "檢視", create: "建立", update: "編輯", delete: "刪除", export: "匯出" },
         pick: "選好人員和物件，這裡會回答能不能。",
@@ -1040,6 +1041,9 @@ const zhHant = {
       deleteTitle: "刪除資料來源“{{item}}”？", deleteBody: "連線 {{name}} 將被移除。此操作不可撤銷。", delete: "刪除",
       deleteBoundBody: "以下物件仍在使用 {{name}}，暫時無法刪除。請先刪除這些物件，或把它們改到其他資料來源：",
       deleteBoundRefused: "未刪除 {{name}}：{{objects}} 仍在使用它。請先刪除這些物件或把它們改到其他資料來源，再刪除 {{name}}。",
+      deleteBoundPackages: "它是這些軟體包的預設資料來源：{{packages}}。應用請先解除安裝；平台自帶的軟體包在停用該資料來源後就不再使用它。其他物件請刪除，或改到其他資料來源。",
+      deleteHeldBody: "以下物件仍在使用 {{name}}，暫時無法刪除：",
+      deleteHeldRefused: "未刪除 {{name}}：{{objects}} 仍在使用它。",
       boundObjectSeparator: "、", title: "資料來源", subtitle: "連線外部資料庫，並將其中的表同步為物件。", refresh: "重新整理",
       new: "新建資料來源", loading: "載入中…", empty: "還沒有資料來源。點選{{action}}連線一個。", test: "測試", sync: "同步物件",
       edit: "編輯", statusOk: "已連線", statusError: "連線失敗", statusBlocked: "被策略阻止", statusUnvalidated: "未連線",
@@ -1170,6 +1174,16 @@ const zhHant = {
     studioCounterpart: {
       approvals: "審批流程在應用搭建中設計。",
       assignmentRule: "應用自帶的規則都在應用搭建中設計。",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "未知人員",
+      unknownTarget: "未知的人員或職位",
+      handOver: "轉給{{to}}",
+      notify: "提醒審批人",
+      notifyWith: "提醒審批人和{{to}}",
+      autoApprove: "自動通過",
+      autoReject: "自動拒絕",
     },
   },
 };

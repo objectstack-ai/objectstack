@@ -39,6 +39,7 @@ const served = vi.hoisted(() => ({ objects: [] as Array<{ name: string }> }));
 const CLIENT = {
   list: async (type: string) =>
     type === 'package' ? [{ manifest: { id: PKG, scope: 'project', name: 'CRM' } }] : (ROWS[type] ?? []),
+  withPreviewDrafts: () => CLIENT,
 };
 
 const entry = (type: string, domain: string) => ({

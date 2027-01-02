@@ -20,7 +20,7 @@ import {
   ScrollArea,
 } from '@object-ui/components';
 import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'lucide-react';
-import { useObjectTranslation } from '@object-ui/react';
+import { useObjectTranslation, usePredicateScope } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
 import { getLazyFieldWidget } from '@object-ui/fields';
@@ -42,7 +42,7 @@ import {
 } from './bulkParamToField';
 import { GridRangeStrings } from '../objectGridRangeSave';
 import { useGridRangeTranslation } from '../objectGridTranslations';
-import { unresolvedFieldOf } from '../resolveBulkActions';
+import { unresolvedFieldOf, visibleBulkParams } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
 import { BulkAggregateMessage } from './BulkAggregateMessage';
 
@@ -184,7 +184,11 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
   const displayLocale = useDisplayLocale();
   const { currency: tenantCurrency } = useLocalization();
-  const params = def?.params ?? [];
+  // A param its `visible` hides is not asked for, does not hold back the run
+  // and is not sent (objectstack#48007): `params` is what this dialog asks.
+  const predicateScope = usePredicateScope();
+  const declaredParams = def?.params ?? [];
+  const params = useMemo(() => visibleBulkParams(def, predicateScope), [def, predicateScope]);
 
   // Effective multi-value semantics for an `update` param: an explicit
   // `param.multiple` wins; when the author omitted it, fall back to the
@@ -199,15 +203,23 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   }, [def?.operation, objectFields]);
   const initialParamValues = useMemo<Record<string, unknown>>(() => {
     const v: Record<string, unknown> = {};
-    for (const p of params) {
+    for (const p of declaredParams) {
       if (p.default !== undefined) v[p.name] = p.default;
     }
     return v;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [def?.name]);
 
-  const [step, setStep] = useState<Step>('params');
-  const [values, setValues] = useState<Record<string, unknown>>(initialParamValues);
+  const [reached, setStep] = useState<Step>('params');
+  // Skip params step when nothing to collect.
+  const step: Step = open && reached === 'params' && params.length === 0 ? 'confirm' : reached;
+  const [entered, setValues] = useState<Record<string, unknown>>(initialParamValues);
+  // What was entered stays in `entered` while a param is hidden; `values`, which
+  // everything below reads and the run sends, leaves it out.
+  const values = useMemo(() => {
+    const asked = new Set(params.map(p => p.name));
+    return Object.fromEntries(Object.entries(entered).filter(([name]) => asked.has(name)));
+  }, [entered, params]);
   // Confirm-step display labels for picker params: param name → id → label.
   // Resolved lazily (findOne per selected id) when the user reaches the
   // confirm step — the params step needs no preloaded option list because the
@@ -249,9 +261,8 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     setUndoneAt(null);
     setUndoing(false);
     setRetrying(null);
-    // Skip params step when nothing to collect.
-    setStep(params.length === 0 ? 'confirm' : 'params');
-  }, [open, def?.name, initialParamValues, params.length, reset]);
+    setStep('params');
+  }, [open, def?.name, initialParamValues, declaredParams.length, reset]);
 
   // Resolve picker-param ids into display labels for the confirm step. The
   // widgets show labels while picking, but the committed value is just id(s);
@@ -505,7 +516,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           )}
           {step === 'confirm' && !(noEligibleRows && skipNotices) && (
             <DialogDescription>
-              {bulkConfirmText(def.confirmText, { count: rows.length, params, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
+              {bulkConfirmText(def.confirmText, { count: rows.length, params: declaredParams, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
             </DialogDescription>
           )}
         </DialogHeader>

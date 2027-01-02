@@ -16,6 +16,9 @@
  * and run-log bound, and its run log writer; and the engine's logger, off the
  * collaborators holder the engine hands it by reference (#38905 item 6).
  *
+ * The claims of runs that pause are kept by {@link PausedDispatches}
+ * (./paused-dispatches.ts), over the ledger here.
+ *
  * {@link slotKeyedRunStore} is not dispatch state: it is the run store's view,
  * kept in this file as a free function until the suspension cluster moves.
  *
@@ -33,7 +36,9 @@ import { flowSlotRunStore } from './flow-slot-run-store.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { buildRunTrigger, missedRunId } from './engine-run-trigger.js';
 import type { SuspendedRunStore } from './engine-resume.js';
-import type { AutomationEngineOptions, ExecutionLogEntry } from './engine-run-log.js';
+import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
+import type { AutomationEngineOptions } from './engine-run-log.js';
 import {
     IN_PROCESS_DISPATCH_CLAIM_TTL_MS,
     type FlowDispatchStore,
@@ -41,7 +46,10 @@ import {
     type FlowDispatchOutcome,
     type MissedScheduledRun,
     type MissedRunOutcome,
+    type PausedDispatchFailure,
+    type PausedRunState,
 } from './engine-dispatch-store.js';
+import { PausedDispatches, pausedRunChange, releasedClaim } from './paused-dispatches.js';
 
 /** The dispatch claims of one `AutomationEngine`, and the state they read. */
 export class DispatchModule {
@@ -62,8 +70,10 @@ export class DispatchModule {
      */
     private readonly inProcessDispatchClaims = new Map<
         string,
-        { at: number; outcome: FlowDispatchOutcome | null }
+        { at: number; outcome: PausedRunState | null; runId?: string | null }
     >();
+    /** What the claims of runs that pause say: see ./paused-dispatches.ts. */
+    readonly paused: PausedDispatches;
     /**
      * Whether this engine has already said its dispatch dedup is in-process
      * only (#10220). Once per instance: a silent fallback hides a permanently
@@ -92,19 +102,33 @@ export class DispatchModule {
      * @param options the engine's construction options; only `scheduledWorkPolicy` is read.
      * @param collaborators the engine's holder of its logger, read when a claim says something.
      * @param flows the engine's registered flows, read when a missed run is recorded.
-     * @param store the engine's run store, read when the missed-run bound is asked.
-     * @param maxLogSize the engine's run-log bound, read when the store declares no cap.
-     * @param recordLog the engine's run log writer, which records a missed run.
+     * @param suspension the engine's suspensions: the run store, read when the missed-run bound is asked, and whether a run is parked, in the store or in this process alone.
+     * @param runs the engine's runs: the run-log bound, read when the store declares no cap; the run log writer, which records a missed run; and the run reader, asked for the status of a run that is not parked.
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'scheduledWorkPolicy'> | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
-        private readonly store: () => SuspendedRunStore | undefined,
-        private readonly maxLogSize: () => number,
-        private readonly recordLog: (entry: ExecutionLogEntry, context?: AutomationContext) => unknown,
+        private readonly suspension: () => Pick<SuspensionModule, 'readStore' | 'hasSuspendedRun'>,
+        private readonly runs: () => Pick<RunModule, 'readMaxLogSize' | 'recordLog' | 'getRun'>,
     ) {
         this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
+        this.paused = new PausedDispatches({
+            recordsPauses: () => this.recordsPauses(),
+            claim: (key) => this.claim(key),
+            settlePausedRun: (...a) => this.settlePausedRun(...a),
+            releasePausedRun: (...a) => this.releasePausedRun(...a),
+            readClaim: (key) => this.readClaim(key),
+            readPausedClaims: (...a) => this.readPausedClaims(...a),
+            parkedRuns: (runIds) => this.parkedRuns(runIds),
+            runStatus: async (runId) => (await this.runs().getRun(runId, { strict: true }))?.status,
+            reportUnread: (err) => this.logger().warn(
+                '[automation] what became of runs that paused could not be read or written against the dispatch claims, ' +
+                    'so a claim may still say that its run waits. The next read of the claim tries again. The failure is ' +
+                    "in this record's meta.",
+                describeThrownForLog(err),
+            ),
+        });
     }
 
     /** The engine's logger, off the collaborators holder. */
@@ -172,11 +196,11 @@ export class DispatchModule {
         return true;
     }
 
-    /** Drop the in-process claims older than {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS} at `now`. */
+    /** Drop the in-process claims older than {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS} at `now`; one that stands for a paused run stays. */
     private pruneInProcessDispatchClaims(now: number): void {
         const cutoff = now - IN_PROCESS_DISPATCH_CLAIM_TTL_MS;
         for (const [k, rec] of this.inProcessDispatchClaims) {
-            if (rec.at < cutoff) this.inProcessDispatchClaims.delete(k);
+            if (rec.at < cutoff && !rec.runId) this.inProcessDispatchClaims.delete(k);
         }
     }
 
@@ -202,12 +226,66 @@ export class DispatchModule {
         // shut. Kept here rather than imported so the engine stays free of a
         // dependency on the store module it merely drives.
         if (existing && !(existing.outcome === 'succeeded' && outcome === 'failed')) {
-            this.inProcessDispatchClaims.set(key, { ...existing, outcome });
+            this.inProcessDispatchClaims.set(key, { ...existing, outcome, runId: null });
         }
+    }
+
+    /** Whether the ledger in use can say that a run waits: an attached one that has every member it takes, or the fallback. */
+    private recordsPauses(): boolean {
+        const store = this.flowDispatchStore;
+        return !store || !!(store.settlePausedRun && store.releasePausedRun && store.readPausedClaims && store.read);
+    }
+
+    /** {@link FlowDispatchStore.settlePausedRun}, against the ledger and the in-process fallback. */
+    private async settlePausedRun(key: string, state: PausedRunState, runId: string): Promise<void> {
+        try {
+            await this.flowDispatchStore?.settlePausedRun?.(key, state, runId);
+        } catch (err) {
+            this.logger().warn(
+                `[automation] flow-dispatch claim '${key}' could not record that run '${runId}', which paused, is ` +
+                    `'${state}' — the claim keeps what it said before. ` +
+                    (state === 'waiting'
+                        ? 'It has no result while the run waits, so a replay may start a second run beside it. '
+                        : 'The next read of the claim looks at the run and tries again. ') +
+                    "The store failure is in this record's meta.",
+                describeThrownForLog(err),
+            );
+        }
+        const existing = this.inProcessDispatchClaims.get(key);
+        const change = existing && pausedRunChange(existing, state, runId);
+        if (change) this.inProcessDispatchClaims.set(key, { ...existing, ...change });
+    }
+
+    private async releasePausedRun(key: string, runId: string): Promise<void> {
+        await this.flowDispatchStore?.releasePausedRun?.(key, runId);
+        const existing = this.inProcessDispatchClaims.get(key);
+        const change = existing && releasedClaim(existing, runId);
+        if (change) this.inProcessDispatchClaims.set(key, { ...existing, ...change });
+    }
+
+    private async readPausedClaims(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]> {
+        const kept = await this.flowDispatchStore?.readPausedClaims?.(which, keyPrefixes) ?? [];
+        const held = [...this.inProcessDispatchClaims]
+            .filter(([, rec]) => rec.runId && (rec.outcome === 'waiting') === (which === 'waiting'))
+            .map(([key, rec]) => inProcessClaim(key, rec));
+        return [...kept, ...held];
+    }
+
+    /** Which runs are parked: one read of ids where the store can, and a read of each run it does not hold. */
+    private async parkedRuns(runIds: readonly string[]): Promise<ReadonlySet<string>> {
+        const parked = new Set(await this.suspension().readStore()?.parkedIds?.(runIds) ?? []);
+        for (const runId of runIds) if (!parked.has(runId) && await this.suspension().hasSuspendedRun(runId)) parked.add(runId);
+        return parked;
     }
 
     /** `AutomationEngine#readDispatch`; the method's docblock there is its contract. */
     async readDispatch(key: string): Promise<FlowDispatchClaim | null> {
+        const claim = await this.readClaim(key);
+        return claim && (await this.paused.resolve([claim]))[0];
+    }
+
+    /** One claim as it is stored. */
+    private async readClaim(key: string): Promise<FlowDispatchClaim | null> {
         const store = this.flowDispatchStore;
         if (store && typeof store.read === 'function') {
             try {
@@ -236,17 +314,17 @@ export class DispatchModule {
         }
         this.pruneInProcessDispatchClaims(Date.now());
         const rec = this.inProcessDispatchClaims.get(key);
-        if (!rec) return null;
-        return {
-            key,
-            claimedAt: new Date(rec.at).toISOString(),
-            outcome: rec.outcome,
-            settledAt: null,
-        };
+        return rec ? inProcessClaim(key, rec) : null;
     }
 
     /** `AutomationEngine#readDispatches`; the method's docblock there is its contract. */
     async readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
+        const claims = await this.readClaims(keys);
+        return claims && this.paused.resolve(claims);
+    }
+
+    /** {@link readDispatches}, as the claims are stored. */
+    private async readClaims(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         const store = this.flowDispatchStore;
         // Without `settle` its claims hold no outcome, and without a read nobody can ask.
         if (store && !(store.settle && (store.readMany || store.read))) return null;
@@ -254,7 +332,7 @@ export class DispatchModule {
             if (store?.readMany) return await store.readMany(keys);
             const claims: FlowDispatchClaim[] = [];
             for (const key of keys) {
-                const claim = store?.read ? await store.read(key) : await this.readDispatch(key);
+                const claim = store?.read ? await store.read(key) : await this.readClaim(key);
                 if (claim) claims.push(claim);
             }
             return claims;
@@ -268,12 +346,24 @@ export class DispatchModule {
         }
     }
 
+    /**
+     * The body of `AutomationEngine#takePausedRunFailures`: the runs that
+     * failed after a pause and that no job run has named yet, among the
+     * dispatches whose claim key `isOwn` accepts; `keyPrefixes` are what such a
+     * key can begin with, and only those claims are read. A run that fails at once
+     * fails the job run that started it; one that fails later has none, so the
+     * next job run of its flow asks here and names it. Each is answered once.
+     */
+    takePausedRunFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]): Promise<PausedDispatchFailure[]> {
+        return this.paused.takeFailures(isOwn, keyPrefixes);
+    }
+
     /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */
     missedRunLimit(): number | null {
         const ledger = this.flowDispatchStore;
         if (!ledger || typeof ledger.read !== 'function') return null;
-        const cap = this.store()?.maxTerminalRunsPerFlow;
-        return typeof cap === 'number' && cap > 0 ? cap : this.maxLogSize();
+        const cap = this.suspension().readStore()?.maxTerminalRunsPerFlow;
+        return typeof cap === 'number' && cap > 0 ? cap : this.runs().readMaxLogSize();
     }
 
     /** `AutomationEngine#recordMissedRun`; the method's docblock there is its contract. */
@@ -299,7 +389,7 @@ export class DispatchModule {
             event: 'schedule',
             ...(missed.organization ? { tenantId: missed.organization } : {}),
         };
-        this.recordLog(
+        this.runs().recordLog(
             {
                 id: missedRunId(missed.flowName, missed.dueAt),
                 flowName: missed.flowName,
@@ -318,12 +408,18 @@ export class DispatchModule {
     /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
     noteRunStarted(context: AutomationContext | undefined, runId: string): void {
         if (context && typeof context === 'object') this.runsStartedByContext.set(context, runId);
+        this.paused.runStarted(context, runId);
     }
 
     /** `AutomationEngine#runStartedFor`; the method's docblock there is its contract. */
     runStartedFor(context: AutomationContext): string | undefined {
         return this.runsStartedByContext.get(context);
     }
+}
+
+/** An in-process claim, as a reader sees it. */
+function inProcessClaim(key: string, rec: { at: number; outcome: PausedRunState | null; runId?: string | null }): FlowDispatchClaim {
+    return { key, claimedAt: new Date(rec.at).toISOString(), outcome: rec.outcome, settledAt: null, runId: rec.runId ?? null };
 }
 
 /**

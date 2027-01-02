@@ -13,9 +13,14 @@
  * `id` as a rule: the CRM example's 28 records key by `name`, `email` and
  * `subject` and declare no id at all, so an id-keyed purge matched nothing.
  * This module keys the database rows the way the loader keys them for an
- * upsert, and a row is the seed's ONLY when its key equals a key a seed record
- * declares. A row whose key no seed record declares (a user-authored row,
- * including one in a seeded object) is never read as a seed row.
+ * upsert. A row whose key no seed record declares is never read as a seed row.
+ *
+ * The key finds the row, and does not yet say the seed created it: a person can
+ * enter the same key after deleting the sample, or before an upgrade ships it.
+ * {@link readSampleOrigins} (`marketplace-install-local-sample-origin.ts`) tells
+ * them apart. A row somebody else created is not a seed row: it is not deleted,
+ * not counted, and is no sample data in the listing. A row neither can be shown
+ * for is left in place and answered under `kept`, as `unclear`.
  *
  * Reference fields in a key (the composite key of a join table, framework#3434)
  * are stored as the PARENT ROW'S id, so the authored natural key is translated
@@ -75,6 +80,7 @@
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { SeedSchema, type ObjectDependencyGraphParsed } from '@objectstack/spec/data';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
+import { readSampleOrigins, type SampleCandidate, type SampleOriginEngine } from './marketplace-install-local-sample-origin.js';
 import {
     asRegistered,
     recordsDeletedWith,
@@ -107,8 +113,8 @@ export function seedDatasetOfReceiptItem(body: unknown): PurgeSeedDataset | unde
 }
 
 /**
- * The sample rows a purge leaves in place so that no record the seed did not
- * create is deleted, counted by reason. `count` is their sum.
+ * The rows a purge leaves in place so that no record the seed did not create is
+ * deleted, counted by reason. `count` is their sum.
  */
 export interface KeptSampleRows {
     count: number;
@@ -116,6 +122,8 @@ export interface KeptSampleRows {
     holdingRecords: number;
     /** These hold none, and a record that stays requires them. */
     needed: number;
+    /** These carry a sample's key, and nothing shows whether the seed or somebody else created them. Absent when none does. */
+    unclear?: number;
 }
 
 /** The per-record outcome counts the purge route answers with. */
@@ -153,11 +161,13 @@ export interface MatchedSeedRow {
  *   - `externalId`: the dataset's `externalId` does not parse (every record of it);
  *   - `read`: the dataset's rows in scope could not be read (every record of it);
  *   - `unidentifiable`: the record names no usable key (`detail` says why);
- *   - `ambiguous`: `rows` rows in scope carry the key `detail`.
+ *   - `ambiguous`: `rows` rows in scope carry the key `detail`;
+ *   - `unclear`: a row was found for each record, and who created it cannot be
+ *     shown (`detail` says what could not be read). Not counted in `unidentified`.
  */
 export interface SeedMatchProblem {
     object: string;
-    kind: 'externalId' | 'read' | 'unidentifiable' | 'ambiguous';
+    kind: 'externalId' | 'read' | 'unidentifiable' | 'ambiguous' | 'unclear';
     /** The seed records the problem covers. */
     records: number;
     detail: string;
@@ -167,16 +177,21 @@ export interface SeedMatchProblem {
 
 /** What {@link matchSeedRows} found. */
 export interface SeedRowMatch {
-    /** The rows identified as the seed's, each once, in the loader's insert order (parents first). */
+    /** The rows the seed created, each once, in the loader's insert order (parents first). */
     rows: MatchedSeedRow[];
-    /** Seed records no row in scope carries, or naming a row an earlier record already matched. */
+    /** The rows that carry a seed record's key and may be the seed's or somebody's: never to be deleted. */
+    unclear: MatchedSeedRow[];
+    /**
+     * Seed records no row in scope carries, naming a row an earlier record
+     * already matched, or whose key only a row somebody else created carries.
+     */
     absent: number;
     /** Seed records no row could be identified for, each reported through `report`. */
     unidentified: number;
 }
 
 export interface SeedRowMatchInput {
-    engine: Pick<IObjectQLEngine, 'find'>;
+    engine: SampleOriginEngine;
     datasets: ReadonlyArray<PurgeSeedDataset>;
     /** The loader's dependency graph over the datasets' objects. */
     graph: Pick<ObjectDependencyGraphParsed, 'nodes' | 'insertOrder'>;
@@ -185,9 +200,10 @@ export interface SeedRowMatchInput {
     /** Where a record that could not be matched is reported. */
     report: (problem: SeedMatchProblem) => void;
     /**
-     * Stop at the first identified row: for a caller asking only whether ANY
-     * seed row is in scope. The counts are then partial; `rows` is empty
-     * exactly when no seed row is in scope (or none could be identified).
+     * Stop at the first object that holds one: for a caller asking only whether
+     * ANY seed row is in scope. The counts are then partial; `rows` and
+     * `unclear` are both empty exactly when no seed row is in scope (or none
+     * could be identified).
      */
     firstOnly?: boolean;
 }
@@ -213,7 +229,7 @@ function keyOf(parts: readonly string[]): string {
  */
 export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMatch> {
     const { engine, datasets, graph, organizationId, report, firstOnly } = input;
-    const match: SeedRowMatch = { rows: [], absent: 0, unidentified: 0 };
+    const match: SeedRowMatch = { rows: [], unclear: [], absent: 0, unidentified: 0 };
 
     // Datasets per object, in the loader's insert order (parents first); an
     // object the graph did not order keeps its dataset order, after the rest.
@@ -235,12 +251,13 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
     // Authored single-field key value → matched row id, per object: how a
     // reference inside a CHILD's key is translated to the id it stores.
     const matchedIdByKey = new Map<string, Map<string, string>>();
-    const plannedIds = new Map<string, Set<string>>(); // object → row ids already matched
 
     for (const object of order) {
         const refs = referenceTargets.get(object) ?? new Map<string, string>();
         const matched = new Map<string, string>();
         matchedIdByKey.set(object, matched);
+        // The rows that carry a seed record's key, and the records that name it.
+        const candidates = new Map<string, Required<SampleCandidate>>();
 
         for (const ds of byObject.get(object)!) {
             let keyFields: string[];
@@ -326,14 +343,31 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
                 const id = ids[0];
                 if (keyFields.length === 1) matched.set(parts[0], id);
                 // Two seed records naming the same key resolve to one row.
-                const seen = plannedIds.get(object) ?? new Set<string>();
-                plannedIds.set(object, seen);
-                if (seen.has(id)) { match.absent++; continue; }
-                seen.add(id);
-                match.rows.push({ object, id });
-                if (firstOnly) return match;
+                const candidate = candidates.get(id);
+                if (candidate) match.absent++;
+                else candidates.set(id, { id, seeds: [] });
+                candidates.get(id)!.seeds.push({ record: rec, keyFields, keyValues: parts });
             }
         }
+
+        const { origins, unread } = await readSampleOrigins({
+            engine,
+            object,
+            candidates: [...candidates.values()],
+            references: new Set(refs.keys()),
+            referencedId: (field, naturalKey) => matchedIdByKey.get(refs.get(field) ?? '')?.get(naturalKey),
+            organizationId,
+        });
+        let unclear = 0;
+        for (const [id, origin] of origins) {
+            if (origin === 'sample') match.rows.push({ object, id });
+            else if (origin === 'not-sample') match.absent++;
+            else { match.unclear.push({ object, id }); unclear++; }
+        }
+        if (unclear > 0) {
+            report({ object, kind: 'unclear', records: unclear, detail: unread ?? 'neither the record of loaded sample rows nor the audit log shows it' });
+        }
+        if (firstOnly && origins.size > 0 && match.rows.length + match.unclear.length > 0) return match;
     }
     return match;
 }
@@ -349,13 +383,20 @@ function keptSampleRows(reasons: Iterable<SeedRowKeepReason>): KeptSampleRows | 
     return kept.count > 0 ? kept : undefined;
 }
 
+/** `kept` with the rows nobody's creation could be shown for. */
+function withUnclear(kept: KeptSampleRows | undefined, unclear: number): KeptSampleRows | undefined {
+    if (unclear === 0) return kept;
+    const { count, holdingRecords, needed } = kept ?? { count: 0, holdingRecords: 0, needed: 0 };
+    return { count: count + unclear, holdingRecords, needed, unclear };
+}
+
 /** What {@link countSeedRows} answers: the purge's own reading, before it deletes. */
 export interface SampleDataCount {
     /**
      * The rows a purge run now would delete: the seed rows identified in
-     * scope, each once, less the `kept` ones. A user-authored row is not one,
-     * and neither is a seed row whose key field was edited (its key is no
-     * longer a seed record's).
+     * scope, each once, less the `kept` ones. A row somebody else created is
+     * not one, also under a seed record's key, and neither is a seed row whose
+     * key field was edited (its key is no longer a seed record's).
      */
     count: number;
     /**
@@ -387,7 +428,7 @@ export async function countSeedRows(input: SampleDataCountInput): Promise<Sample
     const match = await matchSeedRows({ engine, datasets, graph, organizationId, report });
     const { keep, unread } = await seedRowsToKeep({ engine, rows: asRegistered(engine, match.rows), report: warn });
     for (const [row, why] of unread) warn?.(`${row}: what its delete would take along could not be read (${why})`);
-    const kept = keptSampleRows(keep.values());
+    const kept = withUnclear(keptSampleRows(keep.values()), match.unclear.length);
     return {
         count: match.rows.length - keep.size - unread.size,
         unidentified: match.unidentified + unread.size,
@@ -406,6 +447,8 @@ function describePurgeProblem(p: SeedMatchProblem): string {
             return `purge ${p.object}: ${p.detail}, so no row is identifiable as its — not purged`;
         case 'ambiguous':
             return `purge ${p.object}: ${p.rows} rows in scope carry the seed key ${p.detail}; the seed's row cannot be told from a user-authored one, so none is deleted`;
+        case 'unclear':
+            return `purge ${p.object}: ${p.records} row(s) carry a seed key, and whether the seed or somebody else created them cannot be shown (${p.detail}) — left in place`;
     }
 }
 
@@ -427,7 +470,13 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
         report: (problem) => warn(describePurgeProblem(problem)),
     });
     const outcome = await deleteSampleRows({ engine, rows: match.rows, warn });
-    return { ...outcome, skipped: outcome.skipped + match.absent, errors: outcome.errors + match.unidentified };
+    const kept = withUnclear(outcome.kept, match.unclear.length);
+    return {
+        ...outcome,
+        skipped: outcome.skipped + match.absent,
+        errors: outcome.errors + match.unidentified,
+        ...(kept ? { kept } : {}),
+    };
 }
 
 export interface DeleteSampleRowsInput {

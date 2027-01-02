@@ -16,8 +16,9 @@
  *
  * ## What is judged on a nav entry, and what is not
  *
- * The front end's refusal only — syntax here, size since #28726 (below) —
- * the one judgment every predicate surface shares.
+ * The front end's refusal — syntax here, size since #28726 (below) — and
+ * since #46879 what the engine refuses on every evaluation
+ * (`visibility-engine-refusal-46879.test.ts`).
  * The family's other ids judge references against the roots a view or page
  * binds (`record`, `current_user`, `page`); a navigation entry binds a
  * different set (`current_user`, `user`, `ctx.user`, `os.user`, `features`,
@@ -207,7 +208,7 @@ describe('#28726 — an app nav `visible` over the CEL parse budget is refused a
     expect(f!.hint).not.toContain('record.');
   });
 
-  it('a page `visibleWhen` of the same size keeps its own finding, unchanged (falls open, record-rooted remedy)', () => {
+  it('a page `visibleWhen` of the same size keeps its own finding (the component is hidden, record-rooted remedy)', () => {
     const page = {
       name: 'qa_page',
       label: 'QA',
@@ -216,7 +217,7 @@ describe('#28726 — an app nav `visible` over the CEL parse budget is refused a
     };
     const errs = overBudget(runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: [] } }).errors);
     expect(errs).toHaveLength(1);
-    expect(errs[0]!.message).toContain('always renders');
+    expect(errs[0]!.message).toContain('the component is hidden from every viewer');
     expect(errs[0]!.hint).toContain('record.f in');
   });
 });

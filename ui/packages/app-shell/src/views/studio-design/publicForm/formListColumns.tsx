@@ -27,6 +27,7 @@ import * as React from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/browser-safe';
+import { objectCell } from '../../metadata-admin/objectCell.js';
 import type { MetadataResourceConfig } from '../../metadata-admin/registry.js';
 
 type Row = Record<string, unknown>;
@@ -98,7 +99,8 @@ export const FORM_LIST_COLUMNS: NonNullable<MetadataResourceConfig['listColumns'
     render: (value, item) => (!text(item.label) && text(item.title) ? text(item.title) : String(value ?? '')),
   },
   { key: 'label', label: 'Label' },
-  { key: 'object', label: 'Object', width: '18%' },
+  // Its label, as the view list beside it names one; the cell's reader loads on first draw.
+  { key: 'object', label: 'Object', width: '18%', render: objectCell },
   {
     key: 'publicAddress',
     label: 'Public address',

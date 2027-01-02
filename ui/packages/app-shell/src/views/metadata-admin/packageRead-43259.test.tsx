@@ -7,7 +7,9 @@
  * in Setup to keep an id and a name per row.
  *
  *  - under Studio's area (a package's, and the cross-package leg) and in the
- *    environment scope: no package read at all;
+ *    environment scope: no package read at all, but for the directory of a
+ *    package's area, which asks the summary once whether the package has a
+ *    `.custom` pair to count (objectstack#47802);
  *  - on Setup's list and directory: one read of the package summary, and the
  *    address is still repaired to a project package;
  *  - on leaving the environment scope for the package scope: the read starts
@@ -162,7 +164,6 @@ const NO_PACKAGE_READ: Array<[string, () => void, () => Promise<unknown>]> = [
   ['a list in a package\'s area, the address naming the package', () => mount(AREA, `/studio/${HR}/metadata/${TYPE}?package=${HR}`, list), rowDrawn],
   ['a list on the cross-package leg', () => mount(ALL_LEG, `/studio/~all/metadata/${TYPE}`, list), rowDrawn],
   ['a list in Setup\'s environment scope', () => mount(null, `/apps/setup/metadata/${TYPE}?scope=environment`, list), rowDrawn],
-  ['the directory in a package\'s area', () => mount(AREA, `/studio/${HR}/metadata`, <MetadataDirectoryPage />), tileDrawn],
   ['the directory on the cross-package leg', () => mount(ALL_LEG, '/studio/~all/metadata', <MetadataDirectoryPage />), tileDrawn],
 ];
 
@@ -171,6 +172,15 @@ describe('no package read where the package is supplied (objectstack#43259)', ()
     open();
     await drawn();
     expect(packageRequests).toEqual([]);
+    expect(listed).not.toContain('package');
+  });
+});
+
+describe('the directory in a package\'s area (objectstack#47802)', () => {
+  it('asks the summary once, for the pair, and never the package collection', async () => {
+    mount(AREA, `/studio/${HR}/metadata`, <MetadataDirectoryPage />);
+    await tileDrawn();
+    expect(packageRequests).toEqual(SUMMARY_ONCE);
     expect(listed).not.toContain('package');
   });
 });

@@ -36,6 +36,7 @@ function server(navigation: Menu, zh: Labels = {}, contributed: Menu = []) {
     },
     readLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' }),
     client: {
+      list: async () => [live.translation],
       layered: async (type) => ({ code: live[type], effective: live[type] }),
       save: async (type, _name, body) => {
         drafts[type] = body;

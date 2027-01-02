@@ -901,7 +901,8 @@ async function selfTest() {
     const text = readFileSync(WORKFLOW_FILE, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
     const row = OPS.pr_dequeue;
     const minted = Object.fromEntries([...text.matchAll(/^\s+permission-([\w-]+): (\w+)/gm)].map((m) => [m[1], m[2]]));
-    t(B, 'the App token carries what the relay\'s row declares, and reads pull requests', same(Object.keys(minted).sort(), [row.permission, ...row.alsoSpends, 'pull-requests'].sort()) && minted['pull-requests'] === 'read');
+    const due = [row.permission, ...row.alsoSpends].map((name) => [name, 'write']);
+    t(B, 'the App token carries every grant the relay\'s row spends, at write, and no other', same(Object.entries(minted).sort(), due.sort()));
     t(B, 'the App token reaches this repository only', text.includes('repositories: ${{ github.event.repository.name }}'));
     t(B, 'the token is minted only after a look that found a removal', text.split(/^ {6}- /m).filter((s) => /create-github-app-token|eject-own-failure\.mjs remove/.test(s)).every((s) => s.includes("if: steps.look.outputs.remove == 'true'")));
     t(B, 'the workflow\'s own token writes nothing', /^permissions: \{\}$/m.test(text) && !/^ {6}[\w-]+: write/m.test(text));

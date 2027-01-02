@@ -12,7 +12,7 @@ import {
   FailingJobNotice,
   type AdministratorNoticeService,
 } from './failing-job-notice.js';
-import { FAILING_JOBS_NAV_CONTRIBUTION, describeFailingJobs } from './failing-job-setup.js';
+import { describeFailingJobs } from './failing-job-setup.js';
 
 /**
  * Configuration options for the JobServicePlugin.
@@ -50,6 +50,15 @@ export interface JobServicePluginOptions {
   /** Whether to also wire CronJobAdapter for cron schedules (default: true when available) */
   enableCron?: boolean;
 }
+
+/**
+ * `sys_job_run` where an in-memory adapter runs the jobs: it counts no runs, so
+ * there is no Failing Jobs page for the list's button to open.
+ */
+const JOB_RUN_WITHOUT_NOTICE_SETTINGS: typeof SysJobRun = {
+  ...SysJobRun,
+  actions: SysJobRun.actions?.filter((action) => action.name !== 'open_failing_jobs'),
+};
 
 /**
  * JobServicePlugin — Production IJobService implementation.
@@ -104,9 +113,7 @@ export class JobServicePlugin implements Plugin {
         scope: 'system',
         defaultDatasource: 'cloud',
         namespace: 'sys',
-        objects: [SysJob, SysJobRun],
-        // The in-memory adapters count no runs, so they have no such page.
-        navigationContributions: choice === 'interval' || choice === 'cron' ? [] : [FAILING_JOBS_NAV_CONTRIBUTION],
+        objects: [SysJob, choice === 'interval' || choice === 'cron' ? JOB_RUN_WITHOUT_NOTICE_SETTINGS : SysJobRun],
       });
     } catch (err) {
       ctx.logger.warn('JobServicePlugin: manifest service unavailable; sys_job/sys_job_run not registered', err as any);

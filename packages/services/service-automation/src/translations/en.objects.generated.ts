@@ -347,15 +347,20 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Outcome",
-        help: "What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
+        help: "What the dispatch turned into: waiting (the run has paused; no second run is started until it ends), succeeded (done, and a plain replay does not do it again) or failed (the run failed, at once or after a pause; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
         options: {
+          waiting: "waiting",
           succeeded: "succeeded",
           failed: "failed"
         }
       },
       settled_at: {
         label: "Settled At",
-        help: "When the outcome was recorded (immediately after the flow launch this row deduplicates returned). Null wherever outcome is."
+        help: "When the outcome was recorded: as soon as the run started here paused or ended. Null wherever outcome is."
+      },
+      paused_run_id: {
+        label: "Paused Run",
+        help: "The run that is waiting. If it fails later, it stays here until the next job run of the flow has named the failure. Empty otherwise."
       },
       created_at: {
         label: "Created At"

@@ -21,10 +21,6 @@
  * neither splits, merges, adds nor drops a group: each measure is the same
  * aggregate over the same rows, whatever the aggregate.
  *
- * Read in parallel, PostgreSQL adds doubles in no fixed order, so the last
- * digits of a sum of fractions may differ from one run to the next, as they do
- * in every statement it reads in parallel.
- *
  * Every other query keeps its one `SELECT`:
  *
  * - a related column whose lookup is NOT a dimension: two records with one

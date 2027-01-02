@@ -101,13 +101,15 @@ import {
   type CloudInstallationInfo,
   type CloudUnmanagedCopyInfo,
   type EarlierSampleData,
+  type KeptSampleRows,
   type OpenAddress,
 } from './marketplaceApi.js';
+import { keptSampleTexts } from './keptSampleTexts.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
 import { useInstallCheck } from './installCheck.js';
-import { InstallRefusalText, VersionUnfitBadge, VersionUnfitNote } from './InstallRefusalNote.js';
+import { InstallRefusalText, PlatformUnmetNote, VersionUnfitBadge, VersionUnfitNote } from './InstallRefusalNote.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
@@ -464,9 +466,9 @@ function MarketplacePackagePageBody() {
   // local purge is read when it is drawn (`localSampleCount` below), so a
   // count the runtime answers while it is open still reaches it.
   const [purgeConfirm, setPurgeConfirm] = useState<{ target: 'local' | 'cloud' } | null>(null);
-  // objectstack#43160 — the sample rows a purge would leave, because records
-  // people added depend on them, from the same read as the count.
-  const [keptSamples, setKeptSamples] = useState<{ manifestId: string; count: number } | null>(null);
+  // objectstack#43160 — the rows a purge would leave, by reason, from the same
+  // read as the count.
+  const [keptSamples, setKeptSamples] = useState<(KeptSampleRows & { manifestId: string }) | null>(null);
   // objectstack#30616 — bumped when the runtime's count of this page's local
   // install's sample rows lands in the session record, so the page draws it.
   const [, setSampleCountReads] = useState(0);
@@ -1270,7 +1272,7 @@ function MarketplacePackagePageBody() {
         const removed = r.deleted ?? 0;
         const texts: string[] = [];
         if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
-        if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+        texts.push(...keptSampleTexts(t, r.kept));
         setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
       } else if (errorCodeIs(r, 'ENVIRONMENT_KERNEL_UNAVAILABLE')) {
         setCloudSampleDataRefused(true);
@@ -1338,7 +1340,7 @@ function MarketplacePackagePageBody() {
         const purged = await purgeLocalSampleData(prompt.manifestId);
         forgetSampleData(prompt.manifestId);
         texts.push(t('marketplace.detail.purgeSuccess', { count: purged.deleted ?? 0 }));
-        if (purged.kept) texts.push(t('marketplace.detail.purgeKept', { count: purged.kept.count }));
+        texts.push(...keptSampleTexts(t, purged.kept));
       }
       const r = await reseedLocalSampleData(prompt.manifestId);
       setLocalInstalls((prev) => prev.map((i) => {
@@ -1374,7 +1376,7 @@ function MarketplacePackagePageBody() {
       const removed = r.deleted ?? 0;
       const texts: string[] = [];
       if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
-      if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+      texts.push(...keptSampleTexts(t, r.kept));
       setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
     } catch (err: any) {
       setSampleDataMsg({ ok: false, text: err?.message || 'Purge failed' });
@@ -1481,7 +1483,7 @@ function MarketplacePackagePageBody() {
       const served = await countLocalSampleData(manifestId);
       if (cancelled || !served) return;
       const name = data?.package ? localizePackage(data.package as any, language).displayName : runningName ?? manifestId;
-      setKeptSamples(served.kept ? { manifestId, count: served.kept.count } : null);
+      setKeptSamples(served.kept ? { manifestId, ...served.kept } : null);
       noteServedSampleCount({ manifestId, name, count: served.count, path: `${basePath}/system/marketplace/${packageId}` }, generation);
       setSampleCountReads((n) => n + 1);
     })();
@@ -1635,13 +1637,13 @@ function MarketplacePackagePageBody() {
   // too, but answers their count only after the purge, so a cloud purge is
   // confirmed in its own words, without a number.
   const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
-    ? keptSamples.count
+    ? keptSamples
     : null;
   const purgeConfirmLines = [
     purgeConfirmCount != null
       ? t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })
       : purgeConfirmKept != null && t('marketplace.detail.purgeConfirmNone'),
-    purgeConfirmKept != null && t('marketplace.detail.purgeKept', { count: purgeConfirmKept }),
+    ...keptSampleTexts(t, purgeConfirmKept),
     purgeConfirm?.target === 'cloud' ? t('marketplace.detail.purgeConfirmCloud') : t('marketplace.detail.purgeConfirm'),
   ].filter((line): line is string => typeof line === 'string');
   // objectstack#39798 — sample data deliberately not loaded, with the one-click load.
@@ -1652,6 +1654,10 @@ function MarketplacePackagePageBody() {
       onLoad={() => { void doReseedLocalSampleData(); }}
     />
   ) : null;
+  // objectstack#47767 — the app runs on a release it does not declare.
+  const platformUnmetNotice = localInstall && !localInstall.notLoaded
+    ? <PlatformUnmetNote platformUnmet={localInstall.platformUnmet} />
+    : null;
   // objectstack#43415 — the addresses the installed app opens to callers who
   // are not signed in, from the installed-apps listing. The result of an
   // install just made says its own: a list, or that it could not be read, in
@@ -1928,6 +1934,7 @@ function MarketplacePackagePageBody() {
           </div>
         </div>
       )}
+      {platformUnmetNotice}
       {notLoadedNotice}
       {openAddressesNow}
       {marketplaceEnabled && hereId && hostedOpenAddresses}
@@ -2385,6 +2392,7 @@ function MarketplacePackagePageBody() {
 
       {/* Not beside the refusal of an install just tried, which says the same. */}
       {unfitVersion && !localResult?.refusal && <VersionUnfitNote refusal={unfitVersion} />}
+      {platformUnmetNotice}
       {notLoadedNotice}
       {openAddressesNow}
       {!installOpen && hostedOpenAddresses}

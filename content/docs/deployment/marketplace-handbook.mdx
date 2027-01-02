@@ -149,6 +149,37 @@ retired it: delete it.) See
 [Validating metadata](/docs/deployment/validating-metadata) for what the checks
 cover.
 
+### State the release your app needs [#platform-release]
+
+`engines.protocol` compares majors only, so 19.0 and 19.1 are the same to it. If
+your app uses something a later release added, state that release too, in
+`engines.platform`:
+
+```ts
+engines: { protocol: '^19', platform: '>=19.3.0' },
+```
+
+Every install and update compares it with the release the system runs, minor and
+patch included. A system on 19.2.0 marks the app in the marketplace list, holds
+**Install** on its page with "It needs ObjectStack 19.3.0 or later, and this
+system runs 19.2.0", and answers `422 OS_PLATFORM_INCOMPATIBLE`.
+`os package install` prints both versions.
+
+Systems enforce the range from 19.2.0 on. An older one installs the app whatever
+the range says, so write in your release notes too which release the app needs.
+
+- **Put the range on the app itself.** In an app of several packages the range of
+  every package counts at the install and on the app's page, but the marketplace
+  list only reads the range of the app.
+- A preview counts as its release: `19.3.0-next.3` meets `>=19.3.0`.
+- A range that cannot be read, such as `latest` or `>=19.3.0-next.3`, is not
+  enforced. `os validate` and `os build` name it.
+- The release is the version of the installed `@objectstack/*` packages, not the
+  `OS_RUNTIME_VERSION` label.
+- An app that is installed already keeps running when the platform no longer meets
+  its range. The server logs a line at the start, and the app's page says so.
+  A server that starts from a pinned artifact logs the line too.
+
 ## Publish and submit for review
 
 Sign in to the control plane once with `os cloud login` (it writes
@@ -227,11 +258,12 @@ the detail.
    records your seed created and never a record somebody added. A sample record
    stays when deleting it would delete an added record with it (a line item
    under a sample order) or when an added record requires it, and so do the
-   sample records it needs itself. The confirm says how many records go and how
-   many stay, and the result says it again
+   sample records it needs itself. A record under a sample's name that
+   nothing shows to be a sample stays too. The confirm says how
+   many records go and how many stay, and the result says it again
    ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment the purge keeps the same records; the confirm gives no
-   numbers there, and the result does. Behind the actions are
+   a hosted environment the purge also keeps the sample records that added ones
+   depend on; the confirm gives no numbers there, and the result does. Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they

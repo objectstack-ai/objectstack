@@ -337,6 +337,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "すべてのメンバー"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "API 名は半角小文字で始め、半角小文字、数字、アンダースコアだけを使ってください（例: after_sales）。レコード、割り当てルール、承認、共有ルールはこの名前でキューを参照します。"

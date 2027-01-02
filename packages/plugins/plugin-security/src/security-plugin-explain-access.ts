@@ -75,7 +75,7 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
-import { explainCompanies } from './explain-company.js';
+import { explainStory } from './explain-company.js';
 import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
 import {
@@ -692,10 +692,11 @@ async function explainForCallerSettledOnce(
       ...(this.resolveKernelService
         ? { hierarchyResolverMounted: () => this.resolveKernelService?.('hierarchy-scope-resolver') != null }
         : {}),
-      // [ADR-0117 D7] The companies behind the answer: for a person who explains
-      // ANOTHER person about one record, from the row that person reads.
-      ...(rid && explainsAnotherUser && !recordIds
-        ? { explainCompanies: (story) => explainCompanies({ ql: this.ql, permissionEvaluator: this.permissionEvaluator, companyDepth: this.companyDepth, askerContext: callerContext, askerRow }, story) }
+      // The reason of the answer about one record, and [ADR-0117 D7] the
+      // companies behind it: those from the row the asker reads, which is kept
+      // only where they explain ANOTHER person.
+      ...(rid && !recordIds
+        ? { explainStory: (story) => explainStory({ ql: this.ql, permissionEvaluator: this.permissionEvaluator, companyDepth: this.companyDepth, askerContext: callerContext, askerRow }, story) }
         : {}),
       // [ADR-0090 Addendum] How a hierarchy depth is applied: asked of the
       // service that applies it, never read off the resolver a second time here.

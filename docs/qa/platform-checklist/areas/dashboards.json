@@ -204,7 +204,7 @@
       "title": "Report drill-through scopes the drilled list to the exact bucket range",
       "since": "v16",
       "status": "active",
-      "revision": 3,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -218,11 +218,11 @@
         ]
       },
       "steps": [
-        "establish ground truth first: query showcase_task via /api/v1/data with a status aggregate and a created_at month aggregate, recording each bucket's count",
+        "establish ground truth first: query showcase_task via /api/v1/data with a status aggregate and a created_at month aggregate, recording each bucket's count. For a widget whose measure aggregates a column, count only the records where that column is set: Hours by Status sums estimate_hours, so its ground truth is the tasks of that status with an estimate",
         "open the report showcase_hours_by_status (nav 'Hours by Status'), click a status bucket cell, and capture the drilled list's network request",
         "open the Chart Gallery dashboard and click a month bucket on the line_created widget (dataset-bound widgets drill through the semantic layer — the drill target and filter derive from the clicked dataset row, per the ADR-0021 note in dashboard.zod.ts)",
         "capture the drill request for the month click, including its date bounds",
-        "count the rows in each drilled list (page through if paginated) and compare to the bucket's aggregate",
+        "count the rows in each drilled list (page through if paginated) and compare to the bucket's count inside the measure's scope (steps[0])",
         "click a cell in showcase_status_priority_matrix (status × priority) and verify the drilled list is scoped by BOTH dimensions",
         "screenshot the drill dialog each time (on a desktop a report or dataset-widget drill opens a centred, non-modal dialog over the standard list, its conditions as labelled chips — objectstack#36256, objectstack#36461; ReportView.tsx and DatasetWidget.tsx pass target \"dialog\", whatever chart.zod.ts's drill target default reads)"
       ],
@@ -234,15 +234,15 @@
           "evidence": "the captured drill query"
         },
         {
-          "clause": "the drilled row count equals the clicked bucket's aggregate",
+          "clause": "the drilled row count equals the number of records the clicked bucket's measure aggregated",
           "oracle": "api",
-          "verify": "count of drilled rows == the bucket count from the pre-established aggregate query, for both the status drill and the month drill",
+          "verify": "count of drilled rows == the bucket count from the pre-established aggregate query, taken inside the measure's drill scope (its filter, and its column holding a value: packages/services/service-analytics/src/drill-scope.ts#measureDrillScopes), for both the status drill and the month drill",
           "evidence": "count comparison table"
         },
         {
           "clause": "a matrix cell drill is scoped by BOTH the row and column dimensions",
           "oracle": "network",
-          "verify": "the drill request from a status × priority cell carries both filters; row count matches that cell's value",
+          "verify": "the drill request from a status × priority cell carries both filters; the cell shows a sum of estimate_hours (examples/app-showcase/src/ui/reports/index.ts#StatusPriorityMatrixReport), so the row count equals the number of tasks of that status and priority with an estimate, and the estimate_hours of the drilled rows add up to the cell's value",
           "evidence": "the captured query + count"
         },
         {
@@ -290,6 +290,18 @@
           "date": "2026-11-24",
           "change": "steps[6], the clause acceptance[4] and the chart.zod.ts source line follow #36256 and #36461: on a desktop a report or dataset-widget drill opens a centred, non-modal dialog over the standard list with the drill's conditions as labelled chips, not the side drawer the clause read (milestone acceptance #37022 found the dialog on main 305fe60e; ReportView.tsx and DatasetWidget.tsx pass target 'dialog', DrillDownDrawer.tsx draws it). The source line no longer names chart.zod.ts's drawer default as what this drill opens",
           "ref": "#37035"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-01",
+          "change": "steps[0], steps[4] and acceptance[1]: the drilled list is the records the clicked measure aggregated. Hours by Status sums estimate_hours, so a task with no estimate is in the status but rightly not in the list; the old text compared with the plain status count. Read in packages/services/service-analytics/src/drill-scope.ts. The equality itself is unchanged, and the scope is now exact. Not re-run.",
+          "ref": "#46637"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-01",
+          "change": "acceptance[2]: the matrix cell is a sum of hours, not a count, so the old text compared two different things. The drilled rows are now counted inside the measure's scope and their hours are added up against the cell. Read in examples/app-showcase/src/ui/reports/index.ts and packages/services/service-analytics/src/drill-scope.ts. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -724,7 +736,7 @@
       "title": "Dashboard-level dateRange + global filters re-scope every bound widget through its OWN field mapping; opted-out widgets stay fixed; and the Studio widget inspector AUTHORS those filterBindings",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -735,7 +747,7 @@
         "requires": [
           "the Revenue Pulse dashboard (showcase_revenue_pulse) — the framework#2501 acceptance fixture: one dateRange (default field issued_on) + one region filter (default field region) driving invoice AND account widgets, account widgets re-mapping via filterBindings (dateRange→signed_on, region→sales_region), one KPI opted out of both (filterBindings false) as the all-time reference",
           "seeded accounts spread across sales_region amer/emea/apac with signed_on dates (src/data/seed/index.ts)",
-          "for D2 and D3 a SCRATCH dashboard, because no stock dashboard serves either leg (QA run #23163 scored both on runtime scratch dashboards): D2's Studio authoring round-trip needs a dashboard in a WRITABLE package to publish into — create a scratch package (POST /api/v1/packages with the body {id, name, version: '0.1.0', type: 'app'}: the manifest is strict, so a `label` key is refused as unrecognized, and `type` is required) and author the dashboard there, since the showcase package is read-only in Studio — AND author an app in that package whose navigation carries the dashboard (PUT /api/v1/meta/app/NAME?package=PKG), so the dashboard opens in the running app, where its design mode is the authoring door since Studio's Interfaces pillar (which reached a dashboard only through an app's navigation, QA run #24573) retired with #36502; D3's dataset-sourced option half needs a globalFilter whose options come from `optionsFrom` ({object, valueField, labelField} — GlobalFilterOptionsFromSchema in packages/spec/src/ui/dashboard.zod.ts), which NO stock dashboard declares (Revenue Pulse's region filter lists static options). D3's {value,label} render half still reads on Revenue Pulse. negative[3]'s truncated list needs an object with more than 1000 distinct values behind `optionsFrom`: no stock object has them (14 accounts), so seed a scratch object, or record that half blocked(fixture). A scratch dashboard that carries Revenue Pulse's global filters gives each account-bound widget a filterBindings for them (e.g. dateRange→signed_on, region: false) before its first save: a widget the issued_on / region defaults cannot reach is refused 422 dashboard-filter-field-unknown. Delete the scratch package at teardown"
+          "for D2 and D3 a SCRATCH dashboard, because no stock dashboard serves either leg (QA run #23163 scored both on runtime scratch dashboards): D2's Studio authoring round-trip needs a dashboard in a WRITABLE package to publish into — call POST /api/v1/packages/com.example.showcase/ensure-customization and author the dashboard in com.example.showcase.custom, since the showcase package is read-only in Studio, and open it in the showcase app. A scratch package of its own does not serve: the showcase datasets lie outside its declared dependencies, so every widget's query answers 409 RESOURCE_CONFLICT (QA record of 2026-12-31, #46582). The dashboard opens in the running app, where its design mode is the authoring door since Studio's Interfaces pillar (which reached a dashboard only through an app's navigation, QA run #24573) retired with #36502; D3's dataset-sourced option half needs a globalFilter whose options come from `optionsFrom` ({object, valueField, labelField} — GlobalFilterOptionsFromSchema in packages/spec/src/ui/dashboard.zod.ts), which NO stock dashboard declares (Revenue Pulse's region filter lists static options). D3's {value,label} render half still reads on Revenue Pulse. negative[3]'s truncated list needs an object with more than 1000 distinct values behind `optionsFrom`: the list opens with 1000 (DATASET_PAGE_SIZE, ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx) and its search asks the server for the rest (filterOptionQuery.ts beside it), or says that it is cut, and neither is a silent truncation: no stock object has them (14 accounts), so seed a scratch object, or record that half blocked(fixture). A scratch dashboard that carries Revenue Pulse's global filters gives each account-bound widget a filterBindings for them (e.g. dateRange→signed_on, region: false) before its first save: a widget the issued_on / region defaults cannot reach is refused 422 dashboard-filter-field-unknown. Delete the scratch dashboard at teardown"
         ]
       },
       "steps": [
@@ -866,7 +878,13 @@
           "ref": "#34016"
         },
         { "revision":  7, "date":  "2026-11-24", "change":  "fixtures.requires[2]: D2's authoring door is the running app's design mode, since Studio's Interfaces pillar retired with #36502; the app that carries the dashboard stays, now to open it in the app. No clause changed", "ref":  "#36502" },
-        { "revision": 8, "date": "2026-12-22", "change": "fixtures.requires[2]: no stock object holds more than 1000 distinct values, so the truncated-options half of negative[3] needs one the run makes. QA record #42815 read it. Not re-run", "ref": "#42853" }
+        { "revision": 8, "date": "2026-12-22", "change": "fixtures.requires[2]: no stock object holds more than 1000 distinct values, so the truncated-options half of negative[3] needs one the run makes. QA record #42815 read it. Not re-run", "ref": "#42853" },
+        {
+          "revision": 9,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: the scratch dashboard goes into the showcase's customization package. A scratch package of its own answers 409 on every showcase dataset (QA record of 2026-12-31, #46582). It also says how a list of more than 1000 options behaves: server search, or a stated cut. Read in ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx and filterOptionQuery.ts. No clause changed. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {

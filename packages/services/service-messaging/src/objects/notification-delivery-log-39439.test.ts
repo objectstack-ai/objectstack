@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → Notifications → Delivery Log answers "did the approver get the
+ * Setup → Audit & Data → Delivery Log answers "did the approver get the
  * email?" (#39439, item 5).
  *
  * The entry used to open `sys_notification`'s `recent` list: one row per
@@ -81,6 +81,12 @@ describe('sys_notification_delivery: the recent list names who, by which channel
     expect(def.highlightFields).not.toContain('recipient_id');
   });
 
+  it('declares the faces that name the topic and the channel, over the text each stores (objectstack#47693)', () => {
+    const fields = NotificationDelivery.fields as Record<string, { type?: string; widget?: string }>;
+    expect(fields.topic).toMatchObject({ type: 'text', widget: 'notification-topic' });
+    expect(fields.channel).toMatchObject({ type: 'text', widget: 'notification-channel' });
+  });
+
   it('every column is a field this object declares', () => {
     const fields = Object.keys(def.fields ?? {});
     for (const name of columnNames()) expect(fields, `column ${name}`).toContain(name);
@@ -111,7 +117,7 @@ describe('Setup → Delivery Log opens the delivery list', () => {
   it('keeps its label, group and gate', () => {
     expect(deliveryLogEntry()).toMatchObject({
       label: 'Delivery Log',
-      group: 'group_notifications',
+      group: 'group_audit_data',
       requiredPermissions: ['manage_platform_settings'],
     });
   });

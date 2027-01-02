@@ -624,7 +624,8 @@ const zh = {
       notAllowed: "打开访问总览需要 {{capability}} 权限。",
       explain: {
         title: "查某个人能否访问",
-        person: "选择人员…", object: "选择对象…", operation: "操作", record: "具体记录（可选）",
+        person: "选择人员…", object: "选择对象…", operation: "操作", record: "记录 ID（可选）",
+        pickRecord: "选择记录", recordId: "记录 ID", enterRecord: "按回车键查这条记录。", clearRecord: "清除记录",
         op: { read: "查看", create: "创建", update: "编辑", delete: "删除", export: "导出" },
         verb: { read: "查看", create: "创建", update: "编辑", delete: "删除", export: "导出" },
         pick: "选好人员和对象，这里会回答能不能。",
@@ -1043,6 +1044,9 @@ const zh = {
       deleteTitle: "删除数据源“{{item}}”？", deleteBody: "连接 {{name}} 将被移除。此操作不可撤销。", delete: "删除",
       deleteBoundBody: "以下对象仍在使用 {{name}}，暂时无法删除。请先删除这些对象，或把它们改到其他数据源：",
       deleteBoundRefused: "未删除 {{name}}：{{objects}} 仍在使用它。请先删除这些对象或把它们改到其他数据源，再删除 {{name}}。",
+      deleteBoundPackages: "它是这些软件包的默认数据源：{{packages}}。应用请先卸载；平台自带的软件包在停用该数据源后就不再使用它。其他对象请删除，或改到其他数据源。",
+      deleteHeldBody: "以下对象仍在使用 {{name}}，暂时无法删除：",
+      deleteHeldRefused: "未删除 {{name}}：{{objects}} 仍在使用它。",
       boundObjectSeparator: "、", title: "数据源", subtitle: "连接外部数据库，并将其中的表同步为对象。", refresh: "刷新",
       new: "新建数据源", loading: "加载中…", empty: "还没有数据源。点击{{action}}连接一个。", test: "测试", sync: "同步对象",
       edit: "编辑", statusOk: "已连接", statusError: "连接失败", statusBlocked: "被策略阻止", statusUnvalidated: "未连接",
@@ -1173,6 +1177,16 @@ const zh = {
     studioCounterpart: {
       approvals: "审批流程在应用搭建中设计。",
       assignmentRule: "应用自带的规则都在应用搭建中设计。",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "未知人员",
+      unknownTarget: "未知的人员或岗位",
+      handOver: "转给{{to}}",
+      notify: "提醒审批人",
+      notifyWith: "提醒审批人和{{to}}",
+      autoApprove: "自动通过",
+      autoReject: "自动拒绝",
     },
   },
 };

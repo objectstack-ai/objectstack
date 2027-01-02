@@ -641,7 +641,8 @@ const es = {
       notAllowed: "Para abrir el resumen de acceso se necesita el permiso {{capability}}.",
       explain: {
         title: "Comprobar si alguien tiene acceso",
-        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "Registro (opcional)",
+        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "ID del registro (opcional)",
+        pickRecord: "Elegir un registro", recordId: "ID del registro", enterRecord: "Pulse Intro para comprobar este registro.", clearRecord: "Quitar el registro",
         op: { read: "Ver", create: "Crear", update: "Editar", delete: "Eliminar", export: "Exportar" },
         verb: { read: "ver", create: "crear", update: "editar", delete: "eliminar", export: "exportar" },
         pick: "Elija una persona y un objeto para ver si tiene acceso.",
@@ -1108,6 +1109,9 @@ const es = {
       deleteBody: "Se quita la conexión {{name}}. Esta acción no se puede deshacer.", delete: "Eliminar",
       deleteBoundBody: "Estos objetos todavía usan {{name}}, así que la fuente de datos aún no se puede eliminar. Elimine primero cada objeto o páselo a otra fuente de datos:",
       deleteBoundRefused: "No se eliminó {{name}}. Todavía lo usan: {{objects}}. Elimine estos objetos o páselos a otra fuente de datos y vuelva a eliminar {{name}}.",
+      deleteBoundPackages: "Es la fuente de datos predeterminada de estos paquetes: {{packages}}. Si es una aplicación, desinstálela primero. Los paquetes propios de la plataforma dejan de usarla cuando está desactivada. Elimine los demás objetos o páselos a otra fuente de datos.",
+      deleteHeldBody: "Estos objetos todavía usan {{name}}, así que la fuente de datos aún no se puede eliminar:",
+      deleteHeldRefused: "No se eliminó {{name}}. Todavía lo usan: {{objects}}.",
       boundObjectSeparator: ", ", title: "Fuentes de datos",
       subtitle: "Conecte bases de datos externas y sincronice sus tablas como objetos.",
       refresh: "Actualizar", new: "Nueva fuente de datos", loading: "Cargando…",
@@ -1268,6 +1272,16 @@ const es = {
     studioCounterpart: {
       approvals: "Los flujos de aprobación se diseñan en App Studio.",
       assignmentRule: "Las reglas de asignación que incluyen las aplicaciones se diseñan en App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "una persona desconocida",
+      unknownTarget: "una persona o un puesto desconocidos",
+      handOver: "Reasignar a {{to}}",
+      notify: "Avisar a los aprobadores",
+      notifyWith: "Avisar a los aprobadores y a {{to}}",
+      autoApprove: "Aprobar automáticamente",
+      autoReject: "Rechazar automáticamente",
     },
   },
 };

@@ -21,6 +21,7 @@
 import { useCallback } from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useDependencyMissingText } from './dependencyMissing.js';
+import { platformUnmetText, readPlatformUnmet } from './platformRelease.js';
 
 /** A refused install as a page draws it. */
 export interface InstallRefusal {
@@ -130,6 +131,11 @@ export function installRefusalOf(
       'version',
       t(`${K}.unfitTitle`),
     );
+  }
+  // `engines.platform` is not met (objectstack#47767): the two versions.
+  if (code === 'OS_PLATFORM_INCOMPATIBLE') {
+    const unmet = readPlatformUnmet(details);
+    return refusal(unmet ? platformUnmetText(t, unmet) : t(`${K}.unfit`), 'version', t(`${K}.unfitTitle`));
   }
   if (code !== null && CONTENT_CODES.has(code)) {
     return installedHere && RESOLVER_CODES.has(code)

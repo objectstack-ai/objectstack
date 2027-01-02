@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
+import { createSecurityCatalogReader, positionGrantedSetsByName } from '@objectstack/core';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
@@ -383,5 +384,110 @@ describe('changing a right in Setup', () => {
     expect(stored.item.objects).toEqual(NO_EDIT.objects);
     expect(await changePosition({ removeSets: ['buy_finance_set'] })).toEqual({ published: 'written' });
     expect(unjudged()).toHaveLength(2);
+  });
+});
+
+describe('two packages hold a permission set of one name (#45788)', () => {
+  /** The customer's own package holds a set named as the app's finance set. */
+  const withNamesake = async (finance: Record<string, unknown>, ours: Record<string, unknown>) => {
+    const booted = await boot(finance);
+    const saved = await booted.save('permission', set('buy_finance_set', ours));
+    return { ...booted, savedNamesake: saved.warned };
+  };
+
+  it('judges the app\'s position by the app\'s own set, not by the customer\'s', async () => {
+    const { save } = await withNamesake(EDIT, READ);
+    expect((await save('flow', approval())).warned).toEqual([]);
+  });
+
+  it('warns when only the customer\'s set may edit', async () => {
+    const { save } = await withNamesake(READ, EDIT);
+    expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
+  });
+
+  it('answers the same with one set of the name', async () => {
+    expect((await (await boot(READ)).save('flow', approval())).warned).toEqual(['buy_finance']);
+    expect((await (await boot(EDIT)).save('flow', approval())).warned).toEqual([]);
+  });
+
+  it('does not blame the customer\'s set for a right it never gave, first saved or saved again', async () => {
+    const { save } = await boot(EDIT);
+    await save('flow', approval());
+    expect((await save('permission', set('buy_finance_set', EDIT))).warned).toEqual([]);
+    expect((await save('permission', set('buy_finance_set', READ))).warned).toEqual([]);
+  });
+
+  it('reads the app\'s set as it is in force when the customer saves a set of its name', async () => {
+    const { save, changeSet } = await boot(READ);
+    await changeSet('buy_finance_set', { objects: { buy_request: { allowEdit: true } } });
+    await save('flow', approval());
+    expect((await save('permission', set('buy_finance_set', READ))).warned).toEqual([]);
+  });
+
+  it.each([
+    ['the customer\'s, which may edit', READ, EDIT, OURS, []],
+    ['the customer\'s, which may not', EDIT, READ, OURS, ['buy_finance']],
+    ['the app\'s, which may edit', EDIT, READ, BUYING, []],
+    ['the app\'s, which may not', READ, EDIT, BUYING, ['buy_finance']],
+  ])('reads a set added in Setup by name and package: %s', async (_which, finance, ours, added, warned) => {
+    const { engine, save, changePosition } = await withNamesake(finance, ours);
+    // The position names no set of the app's, so the added one decides.
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_member'] } as any, 'name' as any, BUYING);
+    await changePosition({ addSets: [{ name: 'buy_finance_set', package: added }] });
+    expect((await save('flow', approval())).warned).toEqual(warned);
+  });
+
+  it('answers the same when Setup makes the change', async () => {
+    const { engine, save, changePosition } = await withNamesake(EDIT, READ);
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_editor_set'] } as any, 'name' as any, BUYING);
+    await save('flow', approval());
+    const added = (package_: string) => changePosition({ removeSets: ['buy_editor_set'], addSets: [{ name: 'buy_finance_set', package: package_ }] });
+    expect(((await added(OURS)).advisories ?? []).map((a: any) => a.rule)).toEqual([RULE]);
+    expect((await added(BUYING)).advisories ?? []).toEqual([]);
+  });
+
+  it('finds the set the run\'s own catalog finds', async () => {
+    const { engine, changePosition, save } = await boot(READ);
+    // Added with no package while one package held the name.
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_member'] } as any, 'name' as any, BUYING);
+    await changePosition({ addSets: [{ name: 'buy_finance_set' }] });
+    const catalog = createSecurityCatalogReader({
+      registry: engine.registry as never,
+      metadata: { get: async () => undefined, list: async () => [] } as never,
+    });
+    const runGives = async () => {
+      const { granted } = (await positionGrantedSetsByName(catalog, 'buy_finance'))!;
+      return Promise.all(granted.sets.map(async ({ name, scope }) => (await catalog.resolve('permission', name, scope))?.packageId));
+    };
+    expect(await runGives()).toEqual([BUYING, BUYING]);
+    expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
+    // A save of a second holder is refused now. Where one is there all the same, the run
+    // refuses the name, and the save of the flow does not guess.
+    engine.registry.registerItem('permission', set('buy_finance_set', READ) as any, 'name' as any, OURS);
+    expect(await runGives()).toEqual([BUYING, undefined]);
+    expect((await save('flow', approval({ label: 'Second' }))).warned).toEqual([]);
+    // Each holder by its package, and the app's own set for the app's own position.
+    for (const holder of [OURS, BUYING]) {
+      await changePosition({ addSets: [{ name: 'buy_finance_set', package: holder }] });
+      expect(await runGives()).toEqual([BUYING, holder]);
+      expect((await save('flow', approval({ label: holder }))).warned).toEqual(['buy_finance']);
+    }
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_finance_set'] } as any, 'name' as any, BUYING);
+    await changePosition(null);
+    expect(await runGives()).toEqual([BUYING]);
+  });
+
+  it('judges "Publish all" of the customer\'s package by the app\'s own set', async () => {
+    const published = async (finance: Record<string, unknown>, ours: Record<string, unknown>) => {
+      const { protocol } = await boot(finance);
+      for (const [type, item] of [['permission', set('buy_finance_set', ours)], ['flow', approval()]] as const) {
+        await protocol.saveMetaItem({ type, name: item.name, item, packageId: OURS, mode: 'draft' });
+      }
+      const answer = await protocol.publishPackageDrafts({ packageId: OURS });
+      expect(answer.published).toHaveLength(2);
+      return answer.published.flatMap((p: any) => p.advisories ?? []).filter((a: any) => a.rule === RULE).map((a: any) => a.path);
+    };
+    expect(await published(EDIT, READ)).toEqual([]);
+    expect(await published(READ, EDIT)).toEqual(['flows[0].nodes[2]']);
   });
 });

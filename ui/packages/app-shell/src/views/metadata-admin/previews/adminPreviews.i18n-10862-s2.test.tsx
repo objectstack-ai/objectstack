@@ -543,7 +543,7 @@ describe('TranslationPreview reads the designer locale (objectui#10862)', () => 
         { key: 'engine.translationPreview.keyCountOne', vars: { count: 1 } },
       ]);
       // The bundle's own locale is author data, not the designer's language.
-      expectAsWritten(['French', 'fr-FR', 'account', '"Un"', '2/22 (9%)', translateMetadataType('capability', LOCALE[lang]), translateMetadataType('queue', LOCALE[lang]), translateMetadataType('knowledge_source', LOCALE[lang])]);
+      expectAsWritten(['French', 'fr-FR', 'account', '"Un"', '2/23 (9%)', translateMetadataType('capability', LOCALE[lang]), translateMetadataType('sharing_rule', LOCALE[lang]), translateMetadataType('queue', LOCALE[lang]), translateMetadataType('knowledge_source', LOCALE[lang])]);
     });
   }
 });

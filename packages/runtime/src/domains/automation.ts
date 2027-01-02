@@ -5136,7 +5136,12 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         //   INVALID_SIGNAL     → 400, the signal wrote the engine's `$` variable
         //                        namespace (#3853 follow-up), or named a key
         //                        whose name or any dot-separated part of it is
-        //                        `__proto__`, `constructor` or `prototype`
+        //                        `__proto__`, `constructor` or `prototype`, or
+        //                        named a branch no out-edge of the parked node
+        //                        carries while its out-edges carry labels, or
+        //                        supplied data or a branch the step does not
+        //                        ask for, or an `output` key with too many
+        //                        parts or whose place the run already holds
         //   INVALID_SCREEN_INPUT → 400, the bag violates the suspended screen's
         //                        declared field contract — a required field the
         //                        caller was asked for is missing, or an

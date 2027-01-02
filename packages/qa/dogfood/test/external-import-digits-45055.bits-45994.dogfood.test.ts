@@ -116,6 +116,42 @@ for (const dialect of DIALECTS) {
       expect([refused.status, refused.body.code], JSON.stringify(refused.body)).toEqual([422, 'EXTERNAL_WRITE_REFUSED']);
     });
 
+    it('a text that is not the digits of the column is refused by every door, and nothing of it is stored', async () => {
+      const { name } = await importParts({ name: 'fed45994_custom_doors' });
+      const before = await query(name, {});
+      const named = (answer: { body: any }) => expect(JSON.stringify(answer.body)).toContain('flags');
+      for (const wrong of ['', 'B1', 'x05', '000000101']) {
+        for (const answer of [
+          await call('POST', `/data/${name}`, { id: 'z', flags: wrong }),
+          await call('PATCH', `/data/${name}/a`, { flags: wrong }),
+        ]) {
+          expect([answer.status, answer.body.code], `${wrong}: ${JSON.stringify(answer.body)}`).toEqual([422, 'EXTERNAL_WRITE_REFUSED']);
+          named(answer);
+        }
+      }
+      for (const writeMode of ['insert', 'upsert']) {
+        const loaded = await call('POST', `/data/${name}/import`, {
+          format: 'json', writeMode, ...(writeMode === 'upsert' ? { matchFields: ['id'] } : {}), rows: [{ id: writeMode === 'upsert' ? 'a' : 'z', flags: 'x05' }],
+        });
+        expect(loaded.status, JSON.stringify(loaded.body)).toBe(200);
+        expect(loaded.body.results.map((row: any) => row.ok), JSON.stringify(loaded.body)).toEqual([false]);
+        named(loaded);
+      }
+
+      // What a hook makes of the value is judged as well: the driver sees what would be stored.
+      const ql: any = await stack.kernel.getServiceAsync('objectql');
+      const packageId = 'bits-45994-hook';
+      ql.registerHook('beforeUpdate', async (ctx: any) => { ctx.input.data.flags = 'x05'; }, { object: name, packageId });
+      try {
+        const hooked = await call('PATCH', `/data/${name}/a`, { flags: '00000111' });
+        expect([hooked.status, hooked.body.code], JSON.stringify(hooked.body)).toEqual([422, 'EXTERNAL_WRITE_REFUSED']);
+        named(hooked);
+      } finally {
+        ql.unregisterHooksByPackage(packageId);
+      }
+      expect(await query(name, {})).toEqual(before);
+    });
+
     it('an object that has the column as a yes/no keeps it on a new import, and reads the bits once it is saved as text', async () => {
       const name = 'fed45994_custom_earlier';
       const { definition } = await importParts({ name });

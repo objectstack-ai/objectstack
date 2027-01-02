@@ -21,13 +21,19 @@ const DECIDING_KEYS = ['type', 'kind', 'language', 'operator', 'reference'];
 
 const CONFLICT = Symbol('conflict');
 
+/** The side whose version a conflict takes. */
+export type Side = 'ours' | 'theirs';
+
 /**
  * `ours` with what `theirs` changed since `base`, or null when both changed
  * one value, both put one list or the same fields in another order, or one
- * side made another thing of what the other side changed.
+ * side made another thing of what the other side changed. With a `taken` side
+ * each of those places is as that side has it, and the result is never null.
  */
-export function mergeValues(base: Record<string, unknown>, ours: Record<string, unknown>, theirs: Record<string, unknown>): Record<string, unknown> | null {
-  const merged = merge(base, ours, theirs, []);
+export function mergeValues(base: Record<string, unknown>, ours: Record<string, unknown>, theirs: Record<string, unknown>): Record<string, unknown> | null;
+export function mergeValues(base: Record<string, unknown>, ours: Record<string, unknown>, theirs: Record<string, unknown>, taken: Side): Record<string, unknown>;
+export function mergeValues(base: Record<string, unknown>, ours: Record<string, unknown>, theirs: Record<string, unknown>, taken?: Side): Record<string, unknown> | null {
+  const merged = merge(base, ours, theirs, [], taken);
   return merged === CONFLICT ? null : (merged as Record<string, unknown>);
 }
 
@@ -35,17 +41,18 @@ export function mergeValues(base: Record<string, unknown>, ours: Record<string, 
 const same = (a: unknown, b: unknown, path: Path): boolean => sameValue(a, b) && (!isOrderedMap(path) || sameOrder(a, b));
 const sameOrder = (a: unknown, b: unknown): boolean => !isRecord(a) || !isRecord(b) || Object.keys(a).join('\n') === Object.keys(b).join('\n');
 
-function merge(base: unknown, ours: unknown, theirs: unknown, path: Path): unknown {
-  if (isRecord(base) && isRecord(ours) && isRecord(theirs)) {
-    const merged = mergeEntries(new Map(Object.entries(base)), new Map(Object.entries(ours)), new Map(Object.entries(theirs)), path, isOrderedMap(path) ? 'map' : 'record');
+function merge(base: unknown, ours: unknown, theirs: unknown, path: Path, taken: Side | undefined): unknown {
+  // What both sides made is put together key by key too.
+  if ((base === undefined || isRecord(base)) && isRecord(ours) && isRecord(theirs)) {
+    const merged = mergeEntries(new Map(Object.entries(base ?? {})), new Map(Object.entries(ours)), new Map(Object.entries(theirs)), path, isOrderedMap(path) ? 'map' : 'record', taken);
     return merged === CONFLICT ? CONFLICT : Object.fromEntries(merged);
   }
   if (same(ours, theirs, path) || same(base, theirs, path)) return ours;
   if (same(base, ours, path)) return theirs;
   const lists = [base, ours, theirs].map(namedElements);
-  if (lists.includes(undefined)) return CONFLICT;
-  const merged = mergeEntries(...(lists as [Entries, Entries, Entries]), path, 'list');
-  return merged === CONFLICT ? CONFLICT : [...merged.values()];
+  const merged = lists.includes(undefined) ? CONFLICT : mergeEntries(...(lists as [Entries, Entries, Entries]), path, 'list', taken);
+  if (merged !== CONFLICT) return [...merged.values()];
+  return taken === undefined ? CONFLICT : taken === 'ours' ? ours : theirs;
 }
 
 /**
@@ -53,40 +60,43 @@ function merge(base: unknown, ours: unknown, theirs: unknown, path: Path): unkno
  * fields and list views do: each side may add to it. In a `list` the order says
  * more, such as what is sorted by first, so only one side may add, take away or move.
  */
-function mergeEntries(base: Entries, ours: Entries, theirs: Entries, path: Path, kind: 'record' | 'map' | 'list'): Entries | typeof CONFLICT {
+function mergeEntries(base: Entries, ours: Entries, theirs: Entries, path: Path, kind: 'record' | 'map' | 'list', taken: Side | undefined): Entries | typeof CONFLICT {
   const changed = (side: Entries): string[] => [...new Set([...base.keys(), ...side.keys()])].filter((key) => base.has(key) !== side.has(key) || !same(base.get(key), side.get(key), [...path, key]));
   const [here, there] = [changed(ours), changed(theirs)];
-  if (kind === 'record' && here.length > 0 && there.length > 0 && [...here, ...there].some((key) => DECIDING_KEYS.includes(key) && !same(ours.get(key), theirs.get(key), [...path, key]))) return CONFLICT;
+  const whole = taken && { ours, theirs }[taken];
+  if (kind === 'record' && here.length > 0 && there.length > 0 && [...here, ...there].some((key) => DECIDING_KEYS.includes(key) && !same(ours.get(key), theirs.get(key), [...path, key]))) return whole ?? CONFLICT;
 
   const out = new Map<string, unknown>();
   for (const key of new Set([...ours.keys(), ...theirs.keys()])) {
     const [was, mine, other] = [base, ours, theirs].map((side) => side.has(key));
     if (mine && other) {
-      const value = merge(base.get(key), ours.get(key), theirs.get(key), [...path, key]);
+      const value = merge(base.get(key), ours.get(key), theirs.get(key), [...path, key], taken);
       if (value === CONFLICT) return CONFLICT;
       out.set(key, value);
     } else if (!was) out.set(key, (mine ? ours : theirs).get(key));
     // Gone on one side: gone, unless the other side changed it.
-    else if ((mine ? here : there).includes(key)) return CONFLICT;
+    else if ((mine ? here : there).includes(key)) {
+      if (!whole) return CONFLICT;
+      if (whole.has(key)) out.set(key, whole.get(key));
+    }
   }
   if (kind === 'record') return out;
 
-  const order = mergeOrder([...base.keys()], [...ours.keys()], [...theirs.keys()], kind);
-  return order === CONFLICT ? CONFLICT : new Map(order.filter((key) => out.has(key)).map((key) => [key, out.get(key)]));
+  const order = mergeOrder(out, [...base.keys()], [...ours.keys()], [...theirs.keys()], kind, taken);
+  // Of a list whose entries both sides moved, added or took away, no part stands on its own.
+  return order === CONFLICT ? whole ?? CONFLICT : new Map(order.map((key) => [key, out.get(key)]));
 }
 
-/** The keys of both sides in the order of the side that moved some, each key the other side added behind the one it follows there. */
-function mergeOrder(base: string[], ours: string[], theirs: string[], kind: 'map' | 'list'): string[] | typeof CONFLICT {
+/** The keys of `kept` in the order of the side that moved some, each that only the other side has behind the one it follows there. */
+function mergeOrder(kept: Entries, base: string[], ours: string[], theirs: string[], kind: 'map' | 'list', taken: Side | undefined): string[] | typeof CONFLICT {
   const equal = (a: string[], b: string[]): boolean => a.join('\n') === b.join('\n');
-  if (equal(ours, theirs) || equal(base, theirs)) return ours;
-  if (equal(base, ours)) return theirs;
-  if (kind === 'list') return CONFLICT;
   const moved = (side: string[]): boolean => !equal(base.filter((key) => side.includes(key)), side.filter((key) => base.includes(key)));
-  if (moved(ours) && moved(theirs)) return CONFLICT;
-  const [frame, other] = moved(theirs) ? [theirs, ours] : [ours, theirs];
-  const out = [...frame];
+  const both = !equal(ours, theirs) && (kind === 'list' ? !equal(base, ours) && !equal(base, theirs) : moved(ours) && moved(theirs));
+  if (both && (kind === 'list' || !taken)) return CONFLICT;
+  const [frame, other] = (both ? taken === 'theirs' : moved(theirs)) ? [theirs, ours] : [ours, theirs];
+  const out = frame.filter((key) => kept.has(key));
   for (const [i, key] of other.entries()) {
-    if (out.includes(key) || base.includes(key)) continue;
+    if (!kept.has(key) || out.includes(key)) continue;
     const before = other.slice(0, i).reverse().find((k) => out.includes(k));
     let at = before === undefined ? 0 : out.indexOf(before) + 1;
     // Behind what this side added there itself.

@@ -31,6 +31,15 @@
  * served field, where a slot the pair's patch changed reads the patch, not
  * the base's translation. A field description has no translation key.
  *
+ * A field of a package that can be written is its author's own, and its text
+ * is stored as typed, unless a translation STORED in that package covers it
+ * (objectstack#47973). An app installed as an editable copy holds every
+ * language it shipped with that way, so a new name was shown in no language.
+ * There a name typed in the source language changes the field's own text and
+ * the stored translation together; one typed in another language changes that
+ * language's stored translation alone. A text no stored translation covers is
+ * written as before.
+ *
  * Outside a host that provides the buffer ({@link FieldDisplayTranslationContext}),
  * nothing here changes what the inspector writes.
  *
@@ -48,7 +57,16 @@ import {
   type DeploymentLocales,
 } from '../../../layout/designModeMenuSave.js';
 import { showTranslatedNames } from '../../../layout/designModeFieldEdits.js';
-import { isRecord, translationItemName, writeTranslationItem } from '../translationItemWrite.js';
+import type { TextPath } from '../../itemTextSlots.js';
+import {
+  isRecord,
+  planTranslationItems,
+  storedTextAt,
+  translationItemName,
+  translationItemsIn,
+  writeTranslationItem,
+  type TranslationText,
+} from '../translationItemWrite.js';
 import { t, tFormat, type SupportedLocale } from '../i18n.js';
 import { readFields } from '../previews/object-fields-io.js';
 import { useStudioSaveEntry, type StudioSaveResult } from '../../studio-design/studioSaveBar.js';
@@ -81,6 +99,12 @@ export interface FieldDisplayTranslationSink {
    * made the two differ, and the rest of the name went to the translation.
    */
   readonly savedLabel?: (fieldName: string, option?: string) => string | undefined;
+  /**
+   * Given for an object of a package that can be written (objectstack#47973):
+   * the text a translation stored in that package shows for the field, or for
+   * one of its options, in {@link language}; `undefined` where none covers it.
+   */
+  readonly storedText?: (objectName: string, fieldName: string, option?: string) => string | undefined;
   /** Merge `edit` into the field's pending translation. */
   readonly stage: (objectName: string, fieldName: string, edit: FieldTranslationEdit) => void;
 }
@@ -138,9 +162,39 @@ export interface FieldTranslationTexts {
   readonly pendingDraft: string;
 }
 
+/** Where a field's label, or that of one of its options, stands in a translation item. */
+function fieldTextPath(objectName: string, fieldName: string, option?: string): TextPath {
+  const field = ['objects', objectName, 'fields', fieldName];
+  return option === undefined ? [...field, 'label'] : [...field, 'options', option];
+}
+
+/** One text of a field edit, with the edit that writes it alone. */
+interface FieldText extends TranslationText {
+  readonly field: string;
+  readonly option?: string;
+}
+
+function fieldTextsOf(objectName: string, fields: Readonly<Record<string, FieldTranslationEdit>>): FieldText[] {
+  return Object.entries(fields).flatMap(([field, { label, options }]) => [
+    ...(label !== undefined ? [{ field, text: label, path: fieldTextPath(objectName, field) }] : []),
+    ...Object.entries(options ?? {}).map(([option, text]) => ({ field, option, text, path: fieldTextPath(objectName, field, option) })),
+  ]);
+}
+
+function fieldEditsOf(texts: readonly FieldText[]): Record<string, FieldTranslationEdit> {
+  const fields: Record<string, { label?: string | null; options?: Record<string, string | null> }> = {};
+  for (const { field, option, text } of texts) {
+    const edit = (fields[field] ??= {});
+    if (option === undefined) edit.label = text;
+    else edit.options = { ...edit.options, [option]: text };
+  }
+  return fields;
+}
+
 /**
  * Write `fields` as the `locale` translation of the object `objectName` in the
- * package `target`, and publish it ({@link writeTranslationItem}).
+ * package `target`, and publish it: each text to the item that holds it, else
+ * to the object's own ({@link planTranslationItems}, {@link writeTranslationItem}).
  */
 export async function writeFieldTranslations(
   write: { readonly objectName: string; readonly locale: string; readonly fields: Readonly<Record<string, FieldTranslationEdit>> },
@@ -148,16 +202,20 @@ export async function writeFieldTranslations(
   texts: FieldTranslationTexts,
   doors: Pick<AppMenuSaveDoors, 'client'>,
 ): Promise<void> {
-  await writeTranslationItem(
-    {
-      name: fieldTranslationName(write.objectName, write.locale),
-      locale: write.locale,
-      apply: (stored) => withFieldTranslations(stored, write.objectName, write.fields),
-    },
-    target,
-    texts,
-    doors,
-  );
+  const { objectName, locale, fields } = write;
+  const own = { name: fieldTranslationName(objectName, locale), locale };
+  for (const item of await planTranslationItems(doors.client, target, own, fieldTextsOf(objectName, fields))) {
+    await writeTranslationItem(
+      {
+        name: item.name,
+        locale: item.locale,
+        apply: (stored) => withFieldTranslations(stored, objectName, fieldEditsOf(item.texts)),
+      },
+      target,
+      texts,
+      doors,
+    );
+  }
 }
 
 /** The name of the language `locale`, in the language `reader`; the tag itself where the runtime names none. */
@@ -167,6 +225,34 @@ export function languageName(locale: string, reader: string): string {
   } catch {
     return locale;
   }
+}
+
+/**
+ * The part of `edited` the object `fields` as saved still has a place for
+ * (objectstack#47973): the text of a field or an option removed since is left
+ * out. `unsaved` when a name typed in the source language, which is the
+ * field's own too, is not the one saved.
+ */
+function savedTexts(
+  edited: Readonly<Record<string, FieldTranslationEdit>>,
+  fields: unknown,
+  source: boolean,
+): { readonly fields: Readonly<Record<string, FieldTranslationEdit>>; readonly unsaved: boolean } {
+  const saved = new Map(readFields(fields).entries.map((entry) => [entry.name, entry.def]));
+  const kept: Record<string, FieldTranslationEdit> = {};
+  let unsaved = false;
+  const differs = (label: unknown, text: string | null) => source && (typeof label === 'string' ? label : '').trim() !== (text ?? '').trim();
+  for (const [name, { label, options }] of Object.entries(edited)) {
+    const def = saved.get(name);
+    if (!def) continue;
+    if (label !== undefined && differs(def.label, label)) unsaved = true;
+    const rows = new Map((Array.isArray(def.options) ? def.options : []).filter(isRecord).map((row) => [row.value, row]));
+    const texts = Object.entries(options ?? {}).filter(([value]) => rows.has(value));
+    if (texts.some(([value, text]) => differs(rows.get(value)?.label, text))) unsaved = true;
+    if (label === undefined && texts.length === 0) continue;
+    kept[name] = { ...(label !== undefined ? { label } : {}), ...(texts.length > 0 ? { options: Object.fromEntries(texts) } : {}) };
+  }
+  return { fields: kept, unsaved };
 }
 
 /** The host's side of the buffer: what it provides to the inspector, and what its Save registers. */
@@ -194,6 +280,12 @@ export function useFieldDisplayTranslationBuffer(options: {
   readonly locale: SupportedLocale;
   /** The open object's `fields` as saved ({@link FieldDisplayTranslationSink.savedLabel}). */
   readonly savedFields?: unknown;
+  /**
+   * Given for an object of a package that can be written (objectstack#47973):
+   * the package, whose stored translations are edited, and its object's
+   * `fields` as last saved, read after the object's own save.
+   */
+  readonly own?: { readonly packageId: string; readonly fieldsNow: () => unknown } | null;
   readonly readLocales?: () => Promise<DeploymentLocales | null>;
 }): FieldDisplayTranslationBuffer {
   const { active, label, order, pairFor, client, locale, savedFields } = options;
@@ -221,7 +313,34 @@ export function useFieldDisplayTranslationBuffer(options: {
       live = false;
     };
   }, [active, session, readLocales]);
-  const language = active && read?.session === session ? read.language : null;
+  const spoken = active && read?.session === session ? read.language : null;
+  // objectstack#47973: what the package itself stores in that language. Until
+  // it is read, no language is answered and a name is the field's own.
+  const own = options.own ?? null;
+  const ownPackage = own?.packageId;
+  const spokenLocale = spoken?.locale;
+  const [stored, setStored] = React.useState<{ of: string; items: readonly unknown[] } | null>(null);
+  const [storedReads, setStoredReads] = React.useState(0);
+  const storedKey = JSON.stringify([ownPackage, spokenLocale]);
+  React.useEffect(() => {
+    if (!ownPackage || !spokenLocale) return;
+    let live = true;
+    void translationItemsIn(client, ownPackage, spokenLocale).then(
+      (items) => {
+        if (live) setStored({ of: storedKey, items });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, ownPackage, spokenLocale, storedKey, storedReads]);
+  const ownItems = ownPackage && stored?.of === storedKey ? stored.items : null;
+  const language = ownPackage && !ownItems ? null : spoken;
+  const ownRef = React.useRef(own);
+  React.useLayoutEffect(() => {
+    ownRef.current = own;
+  });
   const [pending, setPending] = React.useState<FieldTranslationEdits>({});
   const stage = React.useCallback((objectName: string, fieldName: string, edit: FieldTranslationEdit) => {
     setPending((prev) => {
@@ -246,8 +365,16 @@ export function useFieldDisplayTranslationBuffer(options: {
     try {
       const target = await pairFor();
       let dropped = false;
-      for (const [objectName, fields] of Object.entries(held)) {
-        if (Object.keys(fields).length === 0) continue;
+      let waiting = false;
+      for (const [objectName, edited] of Object.entries(held)) {
+        if (Object.keys(edited).length === 0) continue;
+        const now = ownRef.current ? savedTexts(edited, ownRef.current.fieldsNow(), language.source) : { fields: edited, unsaved: false };
+        // The object's own save was refused: its new names are not live, so their translation waits too.
+        if (now.unsaved) {
+          waiting = true;
+          continue;
+        }
+        const { fields } = now;
         await writeFieldTranslations(
           { objectName, locale: language.locale, fields },
           target,
@@ -260,13 +387,15 @@ export function useFieldDisplayTranslationBuffer(options: {
         dropped ||= Object.values(fields).some(({ label, options }) =>
           label === null || Object.values(options ?? {}).includes(null));
         setPending((prev) => {
-          if (prev[objectName] !== fields) return prev;
+          if (prev[objectName] !== edited) return prev;
           const { [objectName]: _saved, ...rest } = prev;
           return rest;
         });
       }
       // Under a text taken off, the package's own may show again: only the server knows it.
       if (dropped) await reloadAppTranslations(session);
+      if (waiting) return { kind: 'declined' };
+      if (ownRef.current) setStoredReads((n) => n + 1);
       emitMetadataRefresh();
       // A reader of the source language sees the served text (objectstack#46634),
       // which is still the one read before this save. The save is done: it does
@@ -294,8 +423,16 @@ export function useFieldDisplayTranslationBuffer(options: {
     [saved],
   );
   const sink = React.useMemo<FieldDisplayTranslationSink>(
-    () => ({ language: active ? language : null, pending, savedLabel, stage }),
-    [active, language, pending, savedLabel, stage],
+    () => ({
+      language: active ? language : null,
+      pending,
+      savedLabel,
+      stage,
+      ...(ownPackage
+        ? { storedText: (objectName, fieldName, option) => storedTextAt(ownItems ?? [], fieldTextPath(objectName, fieldName, option)) }
+        : {}),
+    }),
+    [active, language, pending, savedLabel, stage, ownPackage, ownItems],
   );
   return { sink, dirty, save, cancel };
 }
@@ -304,14 +441,21 @@ export function useFieldDisplayTranslationBuffer(options: {
 export interface RoutedFieldLabel {
   readonly value: string;
   readonly commit: (next: string) => void;
-  readonly note: string;
+  /** `null` where the new name is the field's own too: nothing is particular to one language. */
+  readonly note: string | null;
+  /** The name typed is the field's own text too, and is written there as well (objectstack#47973). */
+  readonly writesOwn: boolean;
+  /** A new name is typed and not saved yet. */
+  readonly staged: boolean;
 }
 
 /**
  * The Label input of a base field, routed to the session language's
  * translation, or `null` where it edits the field's own label as before: no
  * host buffer, not display-patch mode, the languages not read yet, or the
- * source language with no translation shown over the label.
+ * source language with no translation shown over the label. In a package that
+ * can be written, where no stored translation covers the label
+ * ({@link FieldDisplayTranslationSink.storedText}).
  */
 export function useRoutedFieldLabel(options: {
   readonly active: boolean;
@@ -327,9 +471,11 @@ export function useRoutedFieldLabel(options: {
   const translated = objectName && fieldName ? fieldLabel(objectName, fieldName, '') : '';
   const language = sink?.language ?? null;
   const savedLabel = sink?.savedLabel?.(fieldName) ?? sourceLabel;
-  const routed = active && !!sink && !!language && !!fieldName && (!language.source || (!!translated && translated !== savedLabel));
+  const stored = sink?.storedText?.(objectName, fieldName);
+  const covered = sink?.storedText ? stored !== undefined : !language?.source || (!!translated && translated !== savedLabel);
+  const routed = active && !!sink && !!language && !!fieldName && covered;
   const pendingLabel = routed ? sink!.pending[objectName]?.[fieldName]?.label : undefined;
-  const shown = translated || sourceLabel;
+  const shown = stored ?? (translated || sourceLabel);
   const commit = React.useCallback(
     (next: string) => {
       if (!sink) return;
@@ -340,11 +486,14 @@ export function useRoutedFieldLabel(options: {
     [sink, objectName, fieldName],
   );
   if (!routed || !language) return null;
+  if (sink?.storedText && language.source) return { value: sourceLabel, commit, note: null, writesOwn: true, staged: pendingLabel !== undefined };
   const reader = typeof i18n?.language === 'string' && i18n.language ? i18n.language : language.locale;
   return {
     value: pendingLabel === null ? '' : pendingLabel ?? shown,
     commit,
     note: tFormat('designer.field.translatedIn', locale, { language: languageName(language.locale, reader) }),
+    writesOwn: false,
+    staged: pendingLabel !== undefined,
   };
 }
 
@@ -362,21 +511,27 @@ interface RoutableOptionRow {
  * option shows the label its readers see in that language, and a label edit
  * is staged as that option's translation; the options themselves are never
  * written, as only labels are editable on a base field.
+ *
+ * In a package that can be written, `toOwn` turns the rows edited into those
+ * the field stores (objectstack#47973): an option whose stored translation is
+ * shown keeps its own label there, and every other edit of it is the field's.
  */
 export function useRoutedOptionLabels<R extends RoutableOptionRow>(options: {
   readonly active: boolean;
   readonly objectName: string;
   readonly fieldName: string;
   readonly rows: readonly R[];
-}): { readonly rows: R[]; readonly onChange: (next: R[]) => void } | null {
+}): { readonly rows: R[]; readonly onChange: (next: R[]) => void; readonly toOwn?: (next: R[]) => R[] } | null {
   const { active, objectName, fieldName, rows } = options;
   const sink = React.useContext(FieldDisplayTranslationContext);
   const { fieldOptionLabel } = useSafeFieldLabel();
   const language = sink?.language ?? null;
+  const storedText = sink?.storedText;
   const translatedOf = (row: R) =>
     row.kind === 'option' && row.option && objectName && fieldName
       ? fieldOptionLabel(objectName, fieldName, row.option.value, '')
       : '';
+  if (storedText) return active && language && fieldName ? ownOptionLabels(sink!, storedText, language, { objectName, fieldName, rows }) : null;
   const routed =
     active &&
     !!sink &&
@@ -406,4 +561,50 @@ export function useRoutedOptionLabels<R extends RoutableOptionRow>(options: {
     if (Object.keys(edits).length > 0) sink.stage(objectName, fieldName, { options: edits });
   };
   return { rows: shownRows, onChange };
+}
+
+/** {@link useRoutedOptionLabels} for a field of a package that can be written, or `null` where no stored translation covers an option. */
+function ownOptionLabels<R extends RoutableOptionRow>(
+  sink: FieldDisplayTranslationSink,
+  storedText: NonNullable<FieldDisplayTranslationSink['storedText']>,
+  language: FieldEditLanguage,
+  { objectName, fieldName, rows }: { readonly objectName: string; readonly fieldName: string; readonly rows: readonly R[] },
+): { readonly rows: R[]; readonly onChange: (next: R[]) => void; readonly toOwn: (next: R[]) => R[] } | null {
+  const pending = sink.pending[objectName]?.[fieldName]?.options ?? {};
+  const coveredText = (value: string): string | undefined =>
+    value in pending ? (pending[value] ?? '') : storedText(objectName, fieldName, value);
+  if (!rows.some((row) => row.kind === 'option' && row.option && coveredText(row.option.value) !== undefined)) return null;
+  const withLabel = (row: R, label: string | undefined): R => ({ ...row, option: { ...row.option, label } }) as R;
+  /** The row an edited one was: by its value, else in its place when its value is what changed. */
+  const before = (row: R, at: number, next: readonly R[]): R | undefined =>
+    rows.find((r) => r.kind === 'option' && r.option?.value === row.option!.value) ??
+    (next.length === rows.length && rows[at]?.kind === 'option' ? rows[at] : undefined);
+  return {
+    rows: rows.map((row) => {
+      const text = language.source || row.kind !== 'option' || !row.option ? undefined : coveredText(row.option.value);
+      return text === undefined ? row : withLabel(row, text);
+    }),
+    onChange: (next) => {
+      const edits: Record<string, string | null> = {};
+      next.forEach((row, at) => {
+        const was = row.kind === 'option' && row.option ? before(row, at, next) : undefined;
+        if (!was) return;
+        const covered = coveredText(was.option!.value);
+        if (covered === undefined) return;
+        const label = row.option!.label ?? '';
+        // The value changed and not the name: the name follows it.
+        const moved = row.option!.value !== was.option!.value && !language.source;
+        if (!moved && (language.source ? (was.option!.label ?? '') : covered) === label) return;
+        edits[row.option!.value] = label.trim() === '' ? null : label;
+      });
+      if (Object.keys(edits).length > 0) sink.stage(objectName, fieldName, { options: edits });
+    },
+    toOwn: (next) =>
+      language.source
+        ? next
+        : next.map((row, at) => {
+            const was = row.kind === 'option' && row.option ? before(row, at, next) : undefined;
+            return was && coveredText(was.option!.value) !== undefined ? withLabel(row, was.option!.label) : row;
+          }),
+  };
 }

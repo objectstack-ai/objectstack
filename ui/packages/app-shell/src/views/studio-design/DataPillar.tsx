@@ -1736,12 +1736,20 @@ export function DataPillar({
   );
   // objectstack#39470 — a base field's label typed outside the source
   // language, staged as that language's translation in the pair and written
-  // by the same Save, after the extension.
+  // by the same Save, after the extension. objectstack#47973 — on an object of
+  // a package that can be written, a name that a translation stored in that
+  // package covers, after the object.
   const fieldTranslations = useFieldDisplayTranslationBuffer({
-    active: !!current && extWritable,
+    active: !!current && (extWritable || (objLoaded && !readOnly)),
     label: current ? current.label || current.name : '',
     order: 2,
-    pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
+    pairFor: () =>
+      !readOnly
+        ? Promise.resolve(packageId)
+        : customization
+          ? extPairFor(customization)
+          : Promise.reject(new Error('no customization pair')),
+    own: readOnly ? null : { packageId, fieldsNow: () => objStoredRef.current?.fields },
     client,
     locale,
     savedFields: objDraft.fields,

@@ -284,9 +284,9 @@ for (const cell of CELLS) {
         const { res, statements } = await ask('native', query);
         expect(statements).toHaveLength(1);
         const [sql] = statements;
-        expect(sql).toMatch(/COALESCE\(SUM\(.*?\), 0\) AS "total"/);
+        expect(sql).toMatch(/COALESCE\((?:round\()?SUM\(.*?\), 0\) AS "total"/);
         // No identity: the NULL stays the answer.
-        expect(sql).toMatch(/, AVG\(.*?\) AS "avg_score"/);
+        expect(sql).toMatch(cell.id === 'pg' ? /, AVG\(.*?\) AS "avg_score"/ : /, round\(SUM\(.*?\) AS "avg_score"/);
         expect(sql).not.toMatch(/COALESCE\((AVG|MIN)\(/);
         expect(sql.endsWith('ORDER BY "total" ASC NULLS LAST, "avg_score" DESC NULLS LAST LIMIT 2'), sql).toBe(true);
         expect(res.sql).toBe(sql);
