@@ -1,5 +1,5 @@
 ---
-'@objectstack/lint': minor
+'@objectstack/lint': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/spec': patch
 ---
