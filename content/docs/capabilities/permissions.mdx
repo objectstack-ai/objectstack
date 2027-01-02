@@ -32,6 +32,6 @@ People sit in a **business-unit tree** and hold **positions**; reporting lines d
   The response names the deciding rule at each layer. An object name that is not declared on the runtime answers `404 OBJECT_NOT_FOUND` — a typo is never reported as a permission decision.
 - **Sign-in hardening** is part of the open-source edition: single sign-on with your own identity provider (OIDC and SAML 2.0), enforced MFA, password policy with breached-password checks, and account lockout. Single sign-on is off until the deployment sets `OS_SSO_ENABLED=true`; the rest are settings an administrator turns on. See [Social & Enterprise SSO](/docs/permissions/sso) and [Authentication Hardening](/docs/permissions/authentication#enterprise-authentication-hardening-adr-0069).
 
-> **In HotCRM**: ready-made permission sets for each job — system admin, sales manager, sales rep, marketing, service agent, project manager, finance controller and more, and a guest portal one that can only submit the public form — plus sharing rules on accounts, opportunities, cases, campaigns, projects and expenses, and a ladder of positions. Start from these and adjust.
+> **In HotCRM**: ready-made permission sets for each job — system admin, sales leadership, sales manager, sales rep and more, and a guest portal one that can only submit the public form — plus sharing rules on accounts, opportunities and other records, and a set of positions. Start from these and adjust.
 
 **For developers**: the full model in [Permissions & Identity](/docs/permissions).

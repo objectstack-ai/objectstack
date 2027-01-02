@@ -230,40 +230,42 @@ export const TodoSeedData = [tasks];
 
 **Repo:** [github.com/objectstack-ai/hotcrm](https://github.com/objectstack-ai/hotcrm)
 
-A production-grade CRM demonstrating every ObjectStack feature. Use this as a reference for building real enterprise apps. It lives in a dedicated repository so it can evolve independently of the framework.
+An open-source sales CRM, from the first lead to the signed contract. Use it as a reference for building a real business app. It lives in a dedicated repository so it can evolve independently of the framework.
 
 ### What's Inside
+
+`src/sales/` is the app package. Each kind of metadata has its own directory:
 
 ```
 hotcrm/
 ├── objectstack.config.ts
 ├── src/
-│   ├── objects/          # 10 objects: Account, Contact, Lead, Opportunity, ...
-│   ├── actions/          # 15+ actions per domain
-│   ├── agents/           # 5 AI agents: Sales, Service, Lead Enrichment, ...
-│   ├── apis/             # Custom REST endpoints: lead-convert, pipeline-stats
-│   ├── apps/             # CRM app with full navigation tree
-│   ├── dashboards/       # Executive, Sales, Service dashboards
-│   ├── data/             # Seed data for all objects
-│   ├── flows/            # 5 automation flows: case escalation, approval, ...
-│   ├── security/         # 5 permission sets: admin, sales rep, manager, ...
-│   ├── rag/              # 4 RAG pipelines: product info, competitive intel, ...
-│   ├── reports/          # 7 reports with tabular, summary, matrix formats
-│   └── sharing/          # Sharing rules, business-unit hierarchy, org defaults
+│   ├── sales/
+│   │   ├── objects/      # Account, Contact, Lead, Opportunity, Order, Contract, ... and their hooks
+│   │   ├── views/        # Tables, kanban boards, calendars
+│   │   ├── pages/        # Record pages
+│   │   ├── flows/        # Lead conversion, approvals, renewals, reminders, ...
+│   │   ├── actions/      # Buttons, some of them open to AI agents
+│   │   ├── skills/       # AI skills for the platform assistant
+│   │   ├── dashboards/   # Executive, sales and sales activity dashboards
+│   │   ├── reports/      # Reports, over the datasets beside them
+│   │   ├── profiles/     # Permission sets: sales rep, sales manager, ...
+│   │   ├── sharing/      # Sharing rules
+│   │   ├── translations/ # English, Chinese, Spanish and Japanese
+│   │   └── data/         # Sample data
+│   └── revenue/          # Products, price books and quotes, a module of the same artifact
 ```
 
 ### Features Showcased
 
 | Feature | Description |
 |:--------|:------------|
-| **10 Business Objects** | Account, Contact, Lead, Opportunity, Case, Campaign, Product, Quote, Contract, Task |
-| **State Machine** | Lead lifecycle: `new → contacted → qualified → converted` with `Lead.state.ts` |
-| **AI Agents** | Sales Assistant, Service Agent, Revenue Intelligence, Email Campaign, Lead Enrichment |
-| **RAG Pipelines** | Product info, competitive intel, sales knowledge, support knowledge |
-| **Security Model** | 5 permission sets (Admin, Manager, Rep, Agent, Marketing), sharing rules, business-unit hierarchy |
-| **Automation** | Lead conversion, case escalation, opportunity approval, campaign enrollment, quote generation |
-| **Custom APIs** | `POST /lead-convert`, `GET /pipeline-stats` |
-| **Seed Data** | 50+ realistic records across all objects |
+| **Sales objects** | Lead, Account, Contact, Opportunity, Quote, Order, Contract, Product, Forecast, Task |
+| **Automation** | Lead assignment and conversion, quote generation, the order made from an accepted quote, contract renewal |
+| **Approvals** | Large deals, quotes with a deep discount, contracts and their changes |
+| **AI** | Skills for the platform assistant, and actions an agent may run over MCP with the user's permissions |
+| **Security Model** | Permission sets, positions and sharing rules |
+| **Packages** | One release artifact carrying the app and the modules an administrator can switch off |
 
 ### Run It
 
