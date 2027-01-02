@@ -298,7 +298,9 @@ export const LIST_VIEW_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
       'wrong set; declaring the dependency puts the object, and the field judgement with it, inside the ' +
       'closure.',
     LIST_VIEW_BINDING_SCOPE,
-    'To fix it, declare a dependency on the package that defines the object in the `dependencies` of ' +
+    'An object of the view\'s own package that is still a draft is refused under this id too, and the ' +
+      'message says so: publish the object before the view, or together with it.',
+    'To fix it for any other object, declare a dependency on the package that defines it in the `dependencies` of ' +
       'the written package\'s manifest, or bind the view to an object inside the closure; when the name ' +
       'is a typo, the verdict names the nearest object in reach. A write that names no package is ' +
       'judged against the whole collection instead (`list-view-object-unknown`), and `os validate`, ' +
