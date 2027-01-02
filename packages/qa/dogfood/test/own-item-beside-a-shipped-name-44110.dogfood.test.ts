@@ -6,8 +6,7 @@
 //
 // The showcase ships the items in code. `app.tpldesk`, a package that has
 // nothing to do with it, publishes its own under the same names through the
-// metadata door. The dashboard and the report read the showcase's datasets, so
-// they are published in `app.tplreader`, which declares the showcase (#48246).
+// metadata door.
 //
 // ## What is pinned
 //
@@ -43,8 +42,6 @@ import { bootShowcase } from './showcase-boot.js';
 const SHOWCASE = 'com.example.showcase';
 const DESK = 'app.tpldesk';
 const SECOND = 'app.tplsecond';
-/** Declares the showcase, so its dashboard and report may read the showcase's datasets. */
-const READER = 'app.tplreader';
 const TPL = 'showcase_task_done_email';
 const SHIPPED_FLOW = 'showcase_tell_44110';
 const DESK_FLOW = 'tpldesk_tell';
@@ -85,6 +82,20 @@ const deskTemplate = (name: string, subject: string): Row => ({
   name, label: 'Desk', locale: 'en-US', subject, bodyHtml: '<p>Desk</p>', active: true,
 });
 
+/**
+ * What the desk's own dashboard and report read. The desk does not declare the
+ * showcase, so it is refused the showcase's datasets (#48246).
+ */
+const DESK_DATASET: Row = {
+  name: 'tpldesk_users', label: 'Users', object: 'sys_user',
+  dimensions: [{ name: 'email', label: 'Email', field: 'email', type: 'string' }],
+  measures: [{ name: 'user_count', label: 'Users', aggregate: 'count' }],
+};
+const DESK_BINDING: Record<string, Row> = {
+  dashboard: { widgets: [{ id: 'users', type: 'metric', title: 'Users', dataset: DESK_DATASET.name, values: ['user_count'] }] },
+  report: { dataset: DESK_DATASET.name, rows: ['email'], values: ['user_count'] },
+};
+
 describe("a package's own item beside one the showcase ships under its name (#44110)", () => {
   let stack: VerifyStack;
   let protocol: any;
@@ -103,9 +114,9 @@ describe("a package's own item beside one the showcase ships under its name (#44
     const json = (await res.json().catch(() => undefined)) as any;
     return { status: res.status, data: json?.data ?? json, code: json?.error?.code ?? json?.code, message: JSON.stringify(json?.error ?? '') };
   };
-  const refusedNamingBoth = (answer: { status: number; code?: string; message: string }, own = DESK) => {
+  const refusedNamingBoth = (answer: { status: number; code?: string; message: string }) => {
     expect([answer.status, answer.code]).toEqual([409, 'RESOURCE_CONFLICT']);
-    expect(answer.message).toContain(own);
+    expect(answer.message).toContain(DESK);
     expect(answer.message).toContain(SHOWCASE);
   };
 
@@ -121,7 +132,6 @@ describe("a package's own item beside one the showcase ships under its name (#44
     adminId = String(me?.user?.id ?? '');
     expect(adminId, 'the session names no user').not.toBe('');
     await protocol.installPackage({ manifest: { id: DESK, name: 'Desk', version: '0.1.0', type: 'app', namespace: 'tpldesk' } });
-    await protocol.installPackage({ manifest: { id: READER, name: 'Reader', version: '0.1.0', type: 'app', namespace: 'tplreader', dependencies: { [SHOWCASE]: '^0.1.0' } } });
   }, 180_000);
 
   afterAll(async () => { await stack?.stop?.(); }, 60_000);
@@ -215,32 +225,29 @@ describe("a package's own item beside one the showcase ships under its name (#44
     }, 120_000);
   });
 
-  it.each([
-    ['dashboard', READER],
-    ['report', READER],
-    ['email_template', DESK],
-  ])('%s: the list has both, and each package reads its own', async (type, owner) => {
+  it.each(['dashboard', 'report', 'email_template'])('%s: the list has both, and each package reads its own', async (type) => {
     const named = (answer: { data?: any }, name: string) => ((answer.data?.items ?? []) as Row[])
       .filter((item) => item.name === name).map((item) => `${item.label} of ${item._packageId}`).sort();
     const listed = await http('GET', `/meta/${type}`);
     const shipped = ((listed.data?.items ?? []) as Row[]).find((item) => item._packageId === SHOWCASE)!;
     expect(shipped, `the showcase ships no ${type}`).toBeDefined();
     const authored = Object.fromEntries(Object.entries(shipped).filter(([key]) => !key.startsWith('_')));
-    await publish(type, { ...authored, name: shipped.name, label: 'Desk' }, owner);
+    if (type !== 'email_template') await publish('dataset', DESK_DATASET);
+    await publish(type, { ...authored, ...DESK_BINDING[type], name: shipped.name, label: 'Desk' });
 
-    const own = `Desk of ${owner}`;
+    const own = `Desk of ${DESK}`;
     const theirs = `${shipped.label} of ${SHOWCASE}`;
     expect(named(await http('GET', `/meta/${type}`), shipped.name)).toEqual([own, theirs].sort());
-    expect(named(await http('GET', `/meta/${type}?package=${owner}`), shipped.name)).toEqual([own]);
+    expect(named(await http('GET', `/meta/${type}?package=${DESK}`), shipped.name)).toEqual([own]);
     expect(named(await http('GET', `/meta/${type}?package=${SHOWCASE}`), shipped.name)).toEqual([theirs]);
     const read = async (packageId: string) => {
       const { status, data } = await http('GET', `/meta/${type}/${shipped.name}?package=${packageId}`);
       return [status, data?.item?.label, data?.item?._packageId];
     };
-    expect(await read(owner)).toEqual([200, 'Desk', owner]);
+    expect(await read(DESK)).toEqual([200, 'Desk', DESK]);
     expect(await read(SHOWCASE)).toEqual([200, shipped.label, SHOWCASE]);
-    refusedNamingBoth(await http('GET', `/meta/${type}/${shipped.name}`), owner);
-    refusedNamingBoth(await http('GET', `/meta/${type}/${shipped.name}/layers`), owner);
+    refusedNamingBoth(await http('GET', `/meta/${type}/${shipped.name}`));
+    refusedNamingBoth(await http('GET', `/meta/${type}/${shipped.name}/layers`));
   }, 60_000);
 
   describe("the platform's own mail beside a package's template of its name", () => {
