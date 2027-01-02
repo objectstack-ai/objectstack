@@ -577,7 +577,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
         ids.push(String(row.id));
       }
       // Stored before its option was removed: written past the engine, which refuses it now.
-      await (kernel.getService<SqlDriver>('driver.default') as any).knex(EVENT).where({ id: ids[2] }).update({ stage: 'retired' });
+      await kernel.getService<SqlDriver>('driver.default').update(EVENT, ids[2]!, { stage: 'retired' });
     });
     beforeEach(() => {
       viewConfig = { ...CALENDAR_VIEW, calendar: { ...CALENDAR_VIEW.calendar, titleField: 'stage' } };
