@@ -137,6 +137,8 @@ const WALK_PUSHES: Record<string, string> = {
   ruleMessageTranslationIssues: "a translated validation-rule message's template holes: no rule or field expression",
   // [#47671] An action param's `visibleWhen` / `requiredWhen`, and a `visible` meant as one.
   actionParamConditionIssues: "an action param's conditions over what is entered in the dialog: no rule or field expression",
+  // [#48326] The same conditions, of an action written inline on a page.
+  pageActionParamConditionIssues: "an inline page action's param conditions over what is entered in the dialog: no rule or field expression",
   // [#45979] A translation bundle's sentences of a hook's or an action's declared refusals.
   refusalTranslationTemplateIssues: "a translated refusal sentence's template holes: no rule or field expression",
 };
