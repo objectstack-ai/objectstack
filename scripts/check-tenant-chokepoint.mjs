@@ -85,11 +85,9 @@
  * the readings line (`getBuilder` bindings, read doors, tenant predicates, D8
  * arms) is what a split compares before and after, and it must not move.
  *
- * `driver-memory` and `driver-mongodb` are outside it, and NOT because #5499
- * froze them: they do not use this mechanism at all. Neither file contains
- * `getBuilder` or `applyTenantScope` (mongodb enforces its own wall in
- * `mongodb-tenancy-guard.ts`, a different mechanism with a different shape).
- * There is therefore no verdict for this gate to force on a frozen driver and
+ * `driver-memory` is outside it, and NOT because #5499 froze it: it does not
+ * use this mechanism at all. It contains neither `getBuilder` nor
+ * `applyTenantScope`. There is therefore no verdict for this gate to force on a frozen driver and
  * no DEBT row to record — a real absence, stated rather than left to inference.
  *
  * ## What is NOT covered, named rather than implied

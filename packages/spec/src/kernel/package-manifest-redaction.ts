@@ -66,8 +66,9 @@ export const PACKAGE_MANIFEST_SERVED_KEYS: readonly string[] = [
 
 /**
  * The keys of an installed-package RECORD a package answer carries: what
- * `InstalledPackageSchema` declares but `settings`, and the two verdicts the
- * doors stamp beside it.
+ * `InstalledPackageSchema` declares but `settings` and
+ * `defaultDatasourceNotFollowed`, which the `/packages` doors add for a
+ * deployment administrator, and the two verdicts the doors stamp beside it.
  */
 export const PACKAGE_RECORD_SERVED_KEYS: readonly string[] = [
   'manifest', 'source', 'status', 'enabled', 'installedAt', 'updatedAt', 'installedVersion', 'previousVersion',

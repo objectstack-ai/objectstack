@@ -918,6 +918,39 @@ function refuseHostReservedDatasourceName(datasources: readonly { name?: unknown
 }
 
 /**
+ * The live half of a `devPlugins[]` entry: a runtime plugin or a stack definition.
+ *
+ * `os dev` appends `devPlugins` to `plugins` and mounts both lists by one rule
+ * (`materializeStackPlugin`, `@objectstack/core`): an object with `init` is the
+ * plugin, an object without one is a bundle to wrap.
+ *
+ * - Judged by its mark and returned as written: a parsed copy would lose a class
+ *   instance's prototype. So it is the FIRST member of the union, since an instance
+ *   whose own fields form a legal manifest also parses as one, without its `init`.
+ * - What a stack definition holds is not judged here, as in `plugins`; one built by
+ *   `defineStack` was judged there.
+ * - An object with neither mark is still read as a package manifest, so a mistyped
+ *   manifest key keeps its named refusal.
+ * - The refusal is an `invalid_type` at the entry, which the union renderer drops as
+ *   "not this kind" (`shared/union-branch-policy.ts`). A `custom` issue would outrank
+ *   the manifest's own findings.
+ *
+ * @internal
+ */
+const liveDevPluginEntry = z.custom<
+  | { init: (ctx: never) => unknown }
+  | { manifest?: object; packages?: readonly unknown[] }
+>().superRefine((entry: unknown, ctx) => {
+  if (typeof entry === 'object' && entry !== null) {
+    const { init, manifest, packages } = entry as { init?: unknown; manifest?: unknown; packages?: unknown };
+    if (typeof init === 'function') return;
+    if (init === undefined && ((typeof manifest === 'object' && manifest !== null) || Array.isArray(packages))) return;
+  }
+  // `continue: false`: a union answers with its one continuable branch alone.
+  ctx.addIssue({ code: 'invalid_type', expected: 'object', input: entry, continue: false });
+});
+
+/**
  * Every metadata COLLECTION `ObjectStackDefinitionSchema` declares, as one
  * named shape.
  *
@@ -1671,8 +1704,10 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    * List of plugins to load ONLY in development environment.
    * Equivalent to `devDependencies` in package.json.
    * Useful for loading dev-tools, mock data generators, or referencing local sibling packages for debugging.
+   * An entry takes the forms the plugin page documents for `plugins`: a runtime plugin (an instance or a plain
+   * object with `init`), a package name, or another stack definition; and a package manifest.
    */
-  devPlugins: z.array(z.union([ManifestSchema, z.string()])).optional().describe('Plugins to load only in development (CLI dev command)'),
+  devPlugins: z.array(z.union([liveDevPluginEntry, ManifestSchema, z.string()])).optional().describe('Plugins to load only in development (CLI dev command)'),
 
   /**
    * DevHint: One Sentence For The First-Run Operator

@@ -458,3 +458,12 @@ describe('[#21087] the /meta door and the datasource admin door admit the same p
         expect(admitted).toEqual(['Bearer holder']);
     });
 });
+
+describe('[#47900] GET /meta/:type/:name/references asks for the caller', () => {
+    it.each([['a holder', HOLDER], ['a member', REFUSED.member]])('hands the protocol the execution context of %s', async (_label, ctx) => {
+        const { rest, protocol } = boot(ctx as Record<string, unknown>);
+        const res = await drive(rest, `${META}/:type/:name/references`, 'connector', 'erp_api');
+        expect(res.statusCode).toBe(200);
+        expect(protocol.findReferencesToMeta).toHaveBeenCalledWith({ type: 'connector', name: 'erp_api', caller: ctx });
+    });
+});

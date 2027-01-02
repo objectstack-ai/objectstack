@@ -192,11 +192,15 @@ describe('[#23072] PRESERVATION — every name each door reads still reaches its
         });
     });
 
-    it('GET /references: no parameter, the type and the name reach `findReferencesToMeta`', async () => {
+    it('GET /references: no parameter, the type, the name and the caller reach `findReferencesToMeta`', async () => {
         const { protocol, drive } = boot();
         const answer = await drive('GET', `${ITEM}/references`, {});
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-        expect(protocol.findReferencesToMeta.mock.calls[0][0]).toEqual({ type: 'email_template', name: 'acme.welcome' });
+        expect(protocol.findReferencesToMeta.mock.calls[0][0]).toEqual({
+            type: 'email_template', name: 'acme.welcome',
+            // Server-stated off the caller's context, never read from the wire.
+            caller: { isSystem: true, userId: 'u1' },
+        });
     });
 
     it('GET /layers: `package` reaches `getMetaItemLayered`', async () => {

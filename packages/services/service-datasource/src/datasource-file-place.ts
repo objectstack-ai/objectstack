@@ -3,11 +3,11 @@
 /**
  * The ONE judge of which file on the server a datasource may name.
  *
- * Four config keys name a file the server opens: `config.filename` of `sqlite`
- * and `sqlite-wasm`, a `file:` `config.url` of `turso`, and
- * `config.persistence.path` of `memory` ({@link namedDatabaseFile}). The rule
- * depends on who declared the datasource ({@link DatasourceProvenance}), and
- * that answer comes from the calling code, never from the record:
+ * Three drivers take a config key that names a file the server opens:
+ * `config.filename` of `sqlite` and `sqlite-wasm`, and a `file:` `config.url` of
+ * `turso` ({@link namedDatabaseFile}). The rule depends on who declared the
+ * datasource ({@link DatasourceProvenance}), and that answer comes from the
+ * calling code, never from the record:
  *
  *  - `host` — the project the server runs. Its files are its own: not judged.
  *  - `stored` — created in Setup or through the API. It never names the
@@ -24,10 +24,9 @@
  * file exists.
  */
 
-import { lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { lstatSync, readlinkSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep, win32 } from 'node:path';
 import { resolveDriverId } from '@objectstack/spec/data';
-import { memoryPersistencePath, persistenceFile } from './default-datasource-driver-factory.js';
 import { resolveTursoUrl } from './turso-driver-config.js';
 
 /** Who declared a datasource, as the code that connects it knows it. */
@@ -41,7 +40,7 @@ export interface PlatformFiles {
   storeFiles: readonly string[];
 }
 
-/** The data directory of a server that runs in its project directory: where a `memory` datasource's own default lands too. */
+/** The data directory of a server that runs in its project directory. */
 export const PROJECT_DATA_DIRECTORY = join('.objectstack', 'data');
 
 /**
@@ -96,11 +95,6 @@ function namedDatabaseFile(ds: { name?: string; driver: string; config?: unknown
       // The local engine opens what follows the scheme as it is written; the
       // libSQL client of a replica reads it as a url.
       return { key: 'config.url', readings: [path, path.trim(), ...uriPaths(path)] };
-    }
-    case 'memory': {
-      const path = memoryPersistencePath({ name: ds.name, driver: ds.driver, config });
-      // The driver writes beside the file first, then renames.
-      return path === undefined ? undefined : { key: 'config.persistence.path', readings: [path, `${path}.tmp`] };
     }
     default:
       return undefined;
@@ -181,30 +175,6 @@ function isInside(directory: string, path: string): boolean {
   return rest !== '' && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
-/** How a memory datasource's file begins; one whose write was cut short is only that. */
-const MEMORY_STATE_START = /^(?:\{\s*"(?:[^"\\]|\\.)*"\s*:\s*\[|$)/;
-
-/**
- * Is `path` free, or a file a `memory` datasource wrote: one JSON object that
- * holds a list for each table? With `unfinished`, the start of one will do.
- */
-function isMemoryStateOrFree(path: string, unfinished: boolean): boolean {
-  let text: string;
-  try {
-    if (!statSync(path).isFile()) return false;
-    text = readFileSync(path, 'utf-8');
-  } catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
-  }
-  try {
-    const state: unknown = JSON.parse(text);
-    return state !== null && typeof state === 'object' && !Array.isArray(state)
-      && Object.values(state).every((rows) => Array.isArray(rows));
-  } catch {
-    return unfinished && MEMORY_STATE_START.test(text);
-  }
-}
-
 /** The files the server keeps: the host's databases and the default one, each with its telemetry sibling and the files SQLite keeps beside it. */
 function platformStoreFiles(platform: PlatformFiles): string[] {
   const databases = [
@@ -241,8 +211,7 @@ export function datasourceFileRefusal(
 
   const kept =
     `${named.key}: this names a file the server keeps for itself. A datasource never opens the platform's own `
-    + 'database, a database of the project or an environment file, and a memory datasource writes only to a file of its own. '
-    + 'Name another file.';
+    + 'database, a database of the project or an environment file. Name another file.';
   const outside =
     `${named.key}: an installed package names its file by a relative path inside the server's data directory, `
     + `such as '${PROJECT_DATA_DIRECTORY.split(sep).join('/')}/my_app.db', and the file's own name does not begin `
@@ -250,7 +219,7 @@ export function datasourceFileRefusal(
     + 'server runs.';
 
   // A file is named by its path, whatever an engine would make of a URI.
-  if (named.key !== 'config.persistence.path' && readings.some((r) => /^\s*file:/i.test(r))) {
+  if (readings.some((r) => /^\s*file:/i.test(r))) {
     return `${named.key}: write the path itself${named.key === 'config.url' ? " after 'file:'" : ", without 'file:'"}.`;
   }
 
@@ -261,7 +230,6 @@ export function datasourceFileRefusal(
     platform.dataDirectories.map((d) => resolve(d)),
     platform.dataDirectories.map((d) => followPath(d)).filter((d): d is string => d !== undefined),
   ];
-  const memory = resolveDriverId(ds.driver) === 'memory';
   for (const reading of readings) {
     // A NUL is no part of a file name.
     if (reading.includes('\0')) return kept;
@@ -277,7 +245,6 @@ export function datasourceFileRefusal(
     for (const place of places) {
       if (ENVIRONMENT_FILE.test(basename(place)) || stores.some((file) => isSameFile(place, file))) return kept;
     }
-    if (memory && !isMemoryStateOrFree(followed, reading !== readings[0])) return kept;
   }
   return undefined;
 }
@@ -294,6 +261,21 @@ export function namesTheSameFile(
 /** The files a datasource of the host names, in every reading; `[]` when it names none. */
 export function hostDatabaseFiles(ds: { name?: string; driver: string; config?: unknown }): string[] {
   return databaseFiles(namedDatabaseFile(ds)?.readings ?? []);
+}
+
+/**
+ * The file an `InMemoryDriver` a host constructs itself saves to, by the
+ * driver's own reading of `persistence`. No datasource opens that driver any
+ * more; this leaves with its package (#47616).
+ */
+function persistenceFile(persistence: unknown): string | undefined {
+  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
+    type?: unknown;
+    path?: unknown;
+    adapter?: unknown;
+  };
+  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
+  return typeof path === 'string' && path ? path : join(PROJECT_DATA_DIRECTORY, 'memory-driver.json');
 }
 
 /** The files a live driver keeps its data in, read from the config it was built with; `[]` when it has none. */
