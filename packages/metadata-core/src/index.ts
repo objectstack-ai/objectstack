@@ -14,6 +14,8 @@ export * from './in-memory-repository.js';
 export * from './cache.js';
 export * from './layered-repository.js';
 export * from './protocol-handshake.js';
+// `engines.platform` against the running release, beside the handshake above.
+export * from './platform-release.js';
 // #12772 — versioned forward conversion for compiled artifacts at an
 // ingestion door: replays the ADR-0087 chain (retired entries included) over
 // an artifact whose declared `engines.protocol` floor predates the running

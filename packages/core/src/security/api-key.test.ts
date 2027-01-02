@@ -180,20 +180,6 @@ describe('resolveApiKeyAdmission — organization (#8287)', () => {
     expect(admission.outcome).toBe('admitted');
   });
 
-  /**
-   * `group`'s wall is `organization_id IN accessible_org_ids`, and that set is
-   * derived from the owner's `sys_member` rows INDEPENDENTLY of the active
-   * organization — so an org-less key already reads the union of its owner's
-   * organizations there. Refusing it would break working deployments for no
-   * security gain, which is why the refusal is posture-conditional rather than
-   * "no org ⇒ no key".
-   */
-  it('admits an org-less key under `group` — it already works there', async () => {
-    const ql = makeQl([{ key: hashApiKey(raw), revoked: false, user_id: 'u1' }]);
-    const admission = await resolveApiKeyAdmission(ql, { 'x-api-key': raw }, Date.now(), 'group', undefined, undefined);
-    expect(admission.outcome).toBe('admitted');
-  });
-
   it('REFUSES an org-less key under `isolated` — the posture where it is provably dead', async () => {
     const ql = makeQl([{ key: hashApiKey(raw), revoked: false, user_id: 'u1' }]);
     const admission = await resolveApiKeyAdmission(ql, { 'x-api-key': raw }, Date.now(), 'isolated', undefined, undefined);

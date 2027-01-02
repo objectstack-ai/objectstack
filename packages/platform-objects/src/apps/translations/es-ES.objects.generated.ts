@@ -3999,6 +3999,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tareas que fallan"
+      },
       run_again: {
         label: "Volver a ejecutar",
         confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
@@ -5221,6 +5224,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           title: "Aún no hay unidades de medida",
           message: "Las unidades estándar, como el kilogramo (KGM) y la pieza (H87), ya están disponibles. Añada aquí una unidad solo cuando su organización necesite una que no cubran."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Decimales de unidades estándar"
       }
     },
     _validations: {

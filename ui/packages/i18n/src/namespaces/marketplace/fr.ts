@@ -216,6 +216,12 @@ const fr = {
         unfitBadge: 'Ne convient pas à ce système',
         details: 'Détails techniques',
         platformVersion: 'Elle est prévue pour la version {{requiredRange}} de la plateforme, et ce système utilise la version {{protocolVersion}}. Demandez à l’éditeur de l’application une version qui convient, ou mettez ce système à jour si une version plus récente existe.',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'L’application nécessite ObjectStack {{minimumVersion}} ou une version ultérieure, et ce système utilise la version {{platformVersion}}. Mettez d’abord la plateforme à niveau, puis installez l’application.',
+        platformRange: 'Cette application prend en charge ObjectStack {{requiredRange}}, et ce système utilise la version {{platformVersion}}. Installez une version de l’application adaptée à cette version de la plateforme.',
+        platformAskedBy: 'Paquets à l’origine de cette exigence : {{packages}}.',
+        platformRunningMinimum: 'Cette application nécessite ObjectStack {{minimumVersion}} ou une version ultérieure, et ce système utilise la version {{platformVersion}}. Elle fonctionne toujours, mais certaines parties peuvent ne pas fonctionner correctement. Mettez la plateforme à niveau.',
+        platformRunningRange: 'Cette application prend en charge ObjectStack {{requiredRange}}, et ce système utilise la version {{platformVersion}}. Elle fonctionne toujours, mais certaines parties peuvent ne pas fonctionner correctement. Installez une version de l’application adaptée à cette version de la plateforme.',
         unfit: 'L’application utilise des paramètres que ce système n’accepte pas. Demandez une version à jour à l’éditeur de l’application, puis installez-la.',
         unfitOrInstalled: 'Cette version ou la copie déjà installée ici utilise des paramètres que ce système n’accepte pas. Les détails techniques indiquent laquelle. S’il s’agit de cette version, demandez-en une à jour à l’éditeur de l’application. S’il s’agit de la copie installée, désinstallez-la, puis relancez l’installation.',
         registerFailed: 'Ce système n’a pas pu charger l’application. Une autre application utilise peut-être déjà les mêmes noms. Envoyez les détails techniques à l’éditeur de l’application.',

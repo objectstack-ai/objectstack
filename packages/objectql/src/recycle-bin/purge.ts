@@ -70,11 +70,11 @@
  * snapshot. The permanent delete carries none: it runs the delete hooks, which
  * name its record.
  *
- * An empty reaches every organization its caller's scope reaches: under the
- * `group` posture each one the caller is a member of, and for the system all of
- * them. So it removes one organization's entries at a time, and lists each on
- * the act as soon as its removal has landed. An empty that fails part way has
- * therefore said what is already gone, although it answers no count.
+ * An empty reaches every organization its caller's scope reaches: under
+ * `isolated` the caller's active one, and for the system all of them. So it
+ * removes one organization's entries at a time, and lists each on the act as
+ * soon as its removal has landed. An empty that fails part way has therefore
+ * said what is already gone, although it answers no count.
  */
 
 import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';

@@ -35,6 +35,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { BACKGROUND_CONNECT_CONCURRENCY, BackgroundConnects, PENDING_CONNECT_REASON } from '../background-connects.js';
 import type { IDatasourceAdminService } from '../contracts/index.js';
 import type { DatasourceConnectionSpec, IDatasourceDriverFactory } from '../contracts/datasource-driver-factory.js';
+import type { DatasourceAdminService } from '../datasource-admin-service.js';
 import { DatasourceAdminServicePlugin, type DatasourceAdminServicePluginOptions } from '../datasource-admin-plugin.js';
 import type { DatasourceConnectionService } from '../datasource-connection-service.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
@@ -615,14 +616,14 @@ describe('[#47568] the default datasource of a package, through the real plugins
     await refusedEverywhere(boot);
   });
 
-  it.each<[string, () => Promise<Awaited<ReturnType<typeof prepare>>>, string[], string]>([
+  it.each<[string, () => Promise<Awaited<ReturnType<typeof prepare>>>, string[], string[]]>([
     // The platform package is on it while it serves, and only then.
-    ['it serves', serving, ['fx_user', 'led_note', 'map_note'], "'com.example.led', 'com.objectstack.fx'"],
+    ['it serves', serving, ['fx_user', 'led_note', 'map_note'], ['com.example.led', 'com.objectstack.fx']],
     ['it is switched off', async () => {
       const boot = await serving();
       await boot.admin.updateDatasource('ledger', { active: false });
       return boot;
-    }, OBJECTS, "'com.example.led'"],
+    }, OBJECTS, ['com.example.led']],
     ['its connect failed', async () => {
       const { factory, begun, gates } = gatedFactory();
       const boot = await prepare(factory, [stored('ledger')], apps);
@@ -631,14 +632,16 @@ describe('[#47568] the default datasource of a package, through the real plugins
       gates[0].refuse(new Error('refused'));
       await started;
       return boot;
-    }, OBJECTS, "'com.example.led'"],
+    }, OBJECTS, ['com.example.led']],
   ])('[#47676] a delete while %s is refused, naming the objects it holds and the package', async (_label, arrange, objects, packages) => {
     const { admin, ql } = await arrange();
     await expect(admin.removeDatasource('ledger')).rejects.toMatchObject({
       status: 400,
-      message: `Cannot remove datasource 'ledger': ${objects.length} object(s) are still bound to it. It is the default datasource of package ${packages}.`,
-      details: { reason: 'objects_bound', count: objects.length, objects },
+      message: `Cannot remove datasource 'ledger': ${objects.length} object(s) are still bound to it. It is the default datasource of package ${packages.map((id) => `'${id}'`).join(', ')}.`,
+      details: { reason: 'objects_bound', count: objects.length, objects, packages },
     });
+    // The detail read names the same, so the page can say it before the delete.
+    expect(await (admin as DatasourceAdminService).getDatasource('ledger')).toMatchObject({ boundObjects: objects, boundPackages: packages });
     expect(ql.resolveEffectiveDatasource('led_note')).toBe('ledger');
     expect((await admin.listDatasources()).map((ds) => ds.name)).toContain('ledger');
   });

@@ -93,7 +93,6 @@ export const ruSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_sharing_rules.label': 'ceaa66fa5f1df4ad',
   'apps.setup.navigation.nav_record_shares.label': '382589141ff5720f',
   'apps.setup.navigation.nav_queues.label': '50e575093410fc8c',
-  'apps.setup.navigation.nav_queue_members.label': '46715e86f5231603',
   'apps.setup.navigation.nav_assignment_rules.label': '1779fe384b23954f',
   'apps.setup.navigation.nav_sso_providers.label': '7b06b6a6abf53ba4',
   'apps.setup.navigation.nav_scim_credentials.label': '2d94a32c33ca2957',
@@ -132,7 +131,6 @@ export const ruSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_connector_connections.label': '949e9a8fd25c3d57',
   'apps.setup.navigation.nav_slack.label': 'c3c9e181e8c74b22',
   'apps.setup.navigation.nav_oauth_apps.label': '1b26cce61a4c10eb',
-  'apps.setup.navigation.nav_standard_unit_settings.label': '12782f7dd0f875f7',
   'apps.setup.navigation.nav_work_calendar_exceptions.label': '39a8569ad96c3b76',
   'apps.studio.label': '479a1bf587b5965e',
   'apps.studio.description': 'c026a5795933995d',
@@ -205,4 +203,6 @@ export const ruSourceHashes: Readonly<Record<string, string>> = {
   'pages.sys_user_detail.label': '6c0d22a931e235bd',
   'pages.sys_organization_detail.label': '3e55836156e1c1de',
   'pages.workbench_home.label': 'fec13b43ea3d9405',
+  'sharingRules.sys_task_assignee.label': '5d1bbea4b56fdced',
+  'sharingRules.sys_task_assignee.description': '623f191265ba2e9c',
 };

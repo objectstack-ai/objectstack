@@ -210,6 +210,9 @@
   "capabilities": [
     { "name": "parity.export", "label": "Parity Export", "description": "Export what parity runs found", "scope": "org" }
   ],
+  "sharingRules": [
+    { "name": "parity_share", "label": "Parity Share", "description": "Shares parity records", "object": "parity_object", "type": "criteria", "condition": "record.name != null", "sharedWith": { "type": "position", "value": "parity_reviewer" }, "accessLevel": "read" }
+  ],
   "queues": [
     { "name": "parity_intake", "label": "Parity Intake", "members": [{ "type": "position", "value": "parity_reviewer" }] }
   ],
