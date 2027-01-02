@@ -164,7 +164,11 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
   };
   /** Save an item and answer where the held-read warnings of the answer point. */
   const warned = async (on: { stack: VerifyStack; token: string }, type: string, item: { name: string }) => {
-    const res = await on.stack.apiAs(on.token, 'PUT', `/meta/${type}/${item.name}`, { ...item, locations: ['list'] });
+    // A new item needs a writable package. Made once per stack; a second request for it is refused, and changes nothing.
+    await on.stack.apiAs(on.token, 'POST', '/packages', {
+      manifest: { id: 'app.stxn', name: 'New code', namespace: 'stxn', version: '1.0.0', type: 'app', dependencies: { 'com.dogfood.short-tx': '*' } },
+    });
+    const res = await on.stack.apiAs(on.token, 'PUT', `/meta/${type}/${item.name}?package=app.stxn`, { ...item, locations: ['list'] });
     const body = (await res.json()) as any;
     expect(res.status, JSON.stringify(body)).toBe(200);
     return ((body.data ?? body).advisories ?? []).filter((a: any) => a.rule === 'held-read-unsupported').map((a: any) => a.where);
@@ -405,13 +409,13 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
 
   it('[#48213] saving code that holds records answers a warning where this database will refuse the read', async () => {
     const IN_TX = `return await ctx.api.transaction(async (tx) => {${ADD_LINE('tx')}});`;
-    expect(await warned({ stack, token }, 'action', script('stx_new_bare', ADD_LINE('ctx.api')))).toEqual(['action "stx_new_bare" › body']);
-    expect(await warned({ stack, token }, 'action', script('stx_new_in_tx', IN_TX))).toEqual([]);
+    expect(await warned({ stack, token }, 'action', script('stxn_bare', ADD_LINE('ctx.api')))).toEqual(['action "stxn_bare" › body']);
+    expect(await warned({ stack, token }, 'action', script('stxn_in_tx', IN_TX))).toEqual([]);
     // What the driver declares with `shortTransactions` off: nothing holds, inside a transaction or not.
     const off = new TursoDriver({ url: 'libsql://off.example.turso.io', client: countingClient(join(dir, 'off.db')) });
     const supports = vi.spyOn(driver, 'supports', 'get').mockReturnValue(off.supports);
     try {
-      expect(await warned({ stack, token }, 'action', script('stx_new_in_tx', IN_TX))).toEqual(['action "stx_new_in_tx" › body']);
+      expect(await warned({ stack, token }, 'action', script('stxn_in_tx', IN_TX))).toEqual(['action "stxn_in_tx" › body']);
     } finally {
       supports.mockRestore();
     }
@@ -494,7 +498,7 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
       // [#44544] An ordinary transaction keeps no receipt: discovery says so, and the header is not read.
       expect(await advertised(local)).toEqual([true, false]);
       // [#48213] SQLite holds records in every transaction, so the same code is saved without a warning.
-      expect(await warned(at, 'action', script('stx_new_bare', ADD_LINE('ctx.api')))).toEqual([]);
+      expect(await warned(at, 'action', script('stxn_bare', ADD_LINE('ctx.api')))).toEqual([]);
       for (const key of ['order-form-1', 'order-form-1', 'short']) {
         const answer = await postAs(key, '/batch', { operations: [{ object: ORDER, action: 'create', data: {} }] }, at);
         expect([answer.status, answer.repeated]).toEqual([200, null]);
