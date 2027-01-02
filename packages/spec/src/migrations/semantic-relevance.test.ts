@@ -103,7 +103,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:optional-value-as-function-argument-refused':
-    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
+    ['objects', 'objectExtensions', 'actions', 'apps', 'forms', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -257,6 +257,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
+  '19:settled-when-unbound-root-and-parent-form-label-refused': ['objects', 'objectExtensions', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
   '19:page-grid-tab-and-search-field-unknown-refused': ['pages'],

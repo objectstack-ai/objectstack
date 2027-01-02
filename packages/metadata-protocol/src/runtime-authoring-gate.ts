@@ -48,6 +48,7 @@
 
 import {
     findingUserMessage,
+    HELD_READ_UNSUPPORTED,
     runRuntimeAuthoringRules,
     type AuthoringFinding,
     type RuntimePackageScope,
@@ -56,6 +57,7 @@ import {
 } from '@objectstack/lint/runtime';
 import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
 import { withHeldCredentialNames } from './credential-names-held.js';
+import { findHeldReadGaps, judgesHeldReads } from './held-read-advisory.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -1810,6 +1812,13 @@ export function evaluateRuntimeAuthoringGate(args: {
      * for an object it leaves out, the drafted fields are read.
      */
     servedFields?: FieldsServedAfterWrite;
+    /**
+     * [#48213] What holds the records of an object here (`heldReadSupportIn`
+     * of `@objectstack/lint`, over the host's engine). A fact only the host
+     * holds, of the #6285 kind. It arms {@link findHeldReadGaps}, a warning;
+     * absent, nothing is judged, as on the CLI.
+     */
+    heldReadSupport?: Parameters<typeof findHeldReadGaps>[0]['support'];
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -2064,6 +2073,8 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...result.advisories,
         ...(pageSourceFindings ?? []).filter((f) => f.severity !== 'error'),
         ...publicFormIntakeGaps,
+        // [#48213] Warning-only too: a body that holds records where the database cannot.
+        ...findHeldReadGaps({ type: args.type, body: args.body, support: args.heldReadSupport }),
     ];
 
     // [#4717] The advisory half of D3, now with somewhere to go. The deduped
@@ -2119,6 +2130,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...result.rulesRun,
         ...(args.type === 'flow' ? [FLOW_UNDECLARED_CYCLE, PLATFORM_SCHEDULE_CREATE_RECORD_ORG_MISSING] : []),
         ...(args.type === 'form' ? [PUBLIC_FORM_INTAKE_UNAVAILABLE] : []),
+        ...(judgesHeldReads(args.type, args.heldReadSupport) ? [HELD_READ_UNSUPPORTED] : []),
         ...(args.type === 'permission' && args.hierarchyResolverMounted !== undefined
             ? [HIERARCHY_SCOPE_CAPABILITY_REQUIRED]
             : []),
