@@ -12,6 +12,7 @@ on:
       # The consumer-resolution half of the same question (#16186) — an edit to
       # the gate must be exercised on the PR that makes it.
       - 'scripts/check-vendor-export-contract.mjs'
+      - 'scripts/check-undeclared-type-imports.mjs'
       # The OSV exemption ledger and its check: a PR that touches either must
       # run this workflow, or an exemption could be added without the gate
       # that governs it ever running on the PR that adds it.
@@ -111,6 +112,14 @@ jobs:
       # (PREREQUISITE NOT MET), never a green.
       - name: Verify the declared ranges cannot resolve past our import surface
         run: pnpm check:vendor-export-contract-resolve
+
+      # A library whose typings import a package it does not declare resolves that
+      # import only through pnpm's hidden hoist. This job has the hoist and a
+      # contributor's machine may not, so the build breaks there and stays green
+      # here (#37015). Header of scripts/check-undeclared-type-imports.mjs.
+      # The daily run also judges an import that arrived without a dependency change.
+      - name: Verify library typings declare what they import
+        run: pnpm check:undeclared-type-imports
 
       # Fail the workflow if known vulnerabilities are found — enforces
       # security compliance before merging.
