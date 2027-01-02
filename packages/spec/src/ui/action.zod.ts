@@ -857,7 +857,8 @@ export const ActionParamSchema = lazySchema(() => strictObject(
   // alone: it is set aside so the call keeps refusing the other slot elsewhere.
   const { visibleWhen, ...offered } = p;
   const lowered = lowerRequiresFeature(offered, ctx);
-  return visibleWhen === undefined ? lowered : { ...lowered, visibleWhen };
+  // One shape on both paths, so the parsed type keeps the key as optional.
+  return { ...lowered, ...(visibleWhen === undefined ? {} : { visibleWhen }) };
 }));
 
 /**
