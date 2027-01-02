@@ -156,7 +156,8 @@ export async function inAfterAbortUnit<T>(
  * the batch after the write to capture driver-side stamps would be one more
  * full-set query for fields the after-view has never carried on this path.
  * [#44793] [#47876] After an update, `rows` are the matched rows as they were
- * read again just before the write.
+ * read again just before the write. [#47830] `payload` is a function of the row
+ * where the update gave some of them a company of their own.
  *
  * For a DELETE there is no post-state, so `result` is left unset and
  * `input` carries no `data`: consumers fall back to `previous` (the deleted
@@ -168,15 +169,16 @@ export function buildPerRowAfterContexts(
   event: 'afterUpdate' | 'afterDelete',
   rows: Record<string, unknown>[],
   batchCtx: HookContext,
-  payload?: Record<string, unknown>,
+  payload?: Record<string, unknown> | ((row: Record<string, unknown>) => Record<string, unknown>),
 ): HookContext[] {
+  const payloadOf = typeof payload === 'function' ? payload : () => payload;
   const schema = this._registry.getObject(object);
   const options = (batchCtx.input as { options?: unknown } | undefined)?.options;
   const contexts = rows.map((row, index) => ({
     ...batchCtx,
     event,
     input: payload
-      ? { id: (row as { id?: unknown }).id, data: { ...payload }, options }
+      ? { id: (row as { id?: unknown }).id, data: { ...payloadOf(row) }, options }
       : { id: (row as { id?: unknown }).id, options },
     // [#6966] `mode` and `scope` ride over from the batch context; only the
     // position differs. Spreading `batchCtx` would carry index 0 onto every
@@ -184,11 +186,11 @@ export function buildPerRowAfterContexts(
     dispatch: { ...(batchCtx.dispatch as object), index } as HookContext['dispatch'],
     previous: coerceBooleanFields(schema as any, row as any),
     result: payload
-      ? coerceBooleanFields(schema as any, { ...row, ...payload } as any)
+      ? coerceBooleanFields(schema as any, { ...row, ...payloadOf(row) } as any)
       : undefined,
   }) as unknown as HookContext);
   // [#44439] Every row as stored, before the first row's handlers run.
-  contexts.forEach((ctx, index) => keepPredicateRow(ctx, rows[index], schema, payload));
+  contexts.forEach((ctx, index) => keepPredicateRow(ctx, rows[index], schema, payloadOf(rows[index])));
   return contexts;
 }
 

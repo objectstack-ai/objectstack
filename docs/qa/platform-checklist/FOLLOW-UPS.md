@@ -486,7 +486,7 @@ resolve-at-load only).
 - **`ConcurrencyPolicySchema`** and its neighbor **`ScheduleStateSchema.status`**
   (`automation/execution.zod.ts,411`): exported, referenced by nothing.
 - **`driver-nosql.zod.ts` enum family** (consistency/read-write concerns/index/sharding):
-  `driver-mongodb` exists but no stock boot or fixture uses it — non-testable open-side.
+  the platform ships no NoSQL driver since 19.2 — non-testable open-side.
 - **`sys_notification_subscription` Setup grid** — declared-inert by its own docstring
   (#9807: no `'subscribers'` audience member, nothing reads the rows).
 - **objectui collaboration presence is unwired** (`PresenceAvatars` mounts but

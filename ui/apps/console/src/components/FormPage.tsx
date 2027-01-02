@@ -3431,6 +3431,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               unwrapTransportEnvelope(
                 await submitInternal(object, data, id, channel, options?.ifMatch),
               )?.record,
+            // What tells a total that moved from a person's change (objectstack#48347).
+            getObjectSchema: async () => loaded.objectSchema,
           },
           objectName: loaded.object,
           recordId: editingId,

@@ -851,7 +851,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // A record-action flow launch that ended `refused` without pausing (objectui#9973).
   const [flowRefusal, setFlowRefusal] = useState<FlowRefusalState>({ open: false });
   const [historyEntries, setHistoryEntries] = useState<any[] | null>(null);
-  const [, setHistoryLoading] = useState(false);
+  // objectstack#48131 — the record whose audit read has answered, or was
+  // refused or failed: until then the 动态 count is not known.
+  const [historySettledFor, setHistorySettledFor] = useState<string | null>(null);
   // objectstack#35412 — a title is read back only for the record it was
   // resolved for. The page stays mounted when it steps to another record (the
   // counter's ↓ ↑, the approvals queue's 「open the next one」), and the
@@ -3451,7 +3453,6 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     }
     if (!historyWanted) return;
     let cancelled = false;
-    setHistoryLoading(true);
 
     // Pull `old_value` and `new_value` so we can render a per-field diff
     // ("Industry: finance → healthcare") instead of just the action verb.
@@ -3608,7 +3609,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         setHistoryEntries(null);
       })
       .finally(() => {
-        if (!cancelled) setHistoryLoading(false);
+        if (!cancelled) setHistorySettledFor(routeRecordKey);
       });
     return () => { cancelled = true; };
     // `t` is identity-stable per language; `language` refires the effect on a
@@ -4062,6 +4063,10 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   const timelineTotal = timelineServed
     ? Math.max(0, timelineServed.total - timelineServed.comments + (streamGivesUpComments ? 0 : heldCommentCount))
     : null;
+  // objectstack#48131 — while this record's field changes are first being
+  // read, the 动态 count would name one number and then another: it names none.
+  // A later read of the same record keeps the number on screen.
+  const timelineReading = historyEnabled && historyWanted && historySettledFor !== routeRecordKey;
   // The comments icon's number: the record's unresolved threads (#36075 item
   // 8; every thread where the deployment stores no resolution), unknown while
   // the read was refused, failed or declined (the row budget).
@@ -6066,7 +6071,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         <RecordFieldHistoryContext.Provider value={fieldHistoryShown}>
         {/* objectstack#28737 — the whole stream's count, for the 动态 panel,
             its tab and the tab row's probe. */}
-        <RecordTimelineTotalContext.Provider value={assignedPage ? null : timelineTotal}>
+        <RecordTimelineTotalContext.Provider value={assignedPage ? null : timelineReading ? 'reading' : timelineTotal}>
         {/* objectstack#35723 — the stream's 「看审批」 on an approval entry. */}
         <RecordViewApprovalsContext.Provider value={viewApprovals}>
         {/* No `approval` handler in the set below (objectui#3055): the record

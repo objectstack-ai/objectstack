@@ -495,7 +495,7 @@ why, until it declares one of the three.
 ### The engine re-applies every query
 
 For a datasource whose `schemaMode` is not `managed` and whose `driver` is not a built-in
-id (memory, sqlite, sqlite-wasm, postgres, mysql, mongodb, turso), the engine holds the
+id (`sqlite`, `sqlite-wasm`, `postgres`, `mysql`, `turso` and the rest), the engine holds the
 driver behind a correctness floor. It does not change a federated database on a built-in
 driver.
 

@@ -34,7 +34,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, cleanup, waitFor, fireEvent } from '@testing-library/react';
-import { SchemaRenderer, SchemaRendererProvider, notifyDataChanged, useDataInvalidation } from '@object-ui/react';
+import { RecordContextProvider, SchemaRenderer, SchemaRendererProvider, notifyDataChanged, useDataInvalidation } from '@object-ui/react';
 // Registers `record:line_items` through this package's own entry.
 import './index';
 
@@ -194,5 +194,96 @@ describe('record:line_items with an authored parent re-reads on the data-invalid
 
     expect(document.querySelector('[data-testid="bus-control"]')?.textContent).toBe('1');
     expect(dataSource.find).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#48468 — a save of one grid on a record page may change rows of
+ * another on the server (a hook of its object). The client is told of the saved
+ * object alone, so the panel asks its page to read again, as the page does
+ * after an action.
+ */
+describe('after a save of one record:line_items the other grids on its record page read again (objectstack#48468)', () => {
+  const grid = (childObject: string, label: string) => ({
+    type: 'record:line_items',
+    childObject,
+    relationshipField: 'po',
+    columns: [{ name: 'label', label, type: 'text' }],
+  });
+  const inputsOf = (label: string) =>
+    Array.from(document.body.querySelectorAll(`input[aria-label="${label}"]`)) as HTMLInputElement[];
+  const valuesOf = (label: string) => inputsOf(label).map((input) => input.value).filter((value) => value !== '');
+  const type = (label: string, value: string) =>
+    settle(() => fireEvent.change(inputsOf(label)[0], { target: { value } }));
+  const saveButtons = () =>
+    Array.from(document.body.querySelectorAll('button')).filter((b) => b.textContent === 'Save') as HTMLButtonElement[];
+
+  /** Two grids of one record, over a server whose hook on `po_line` rewrites the rows of `po_charge`. */
+  async function mountPage(save: (stored: Record<string, any[]>, ops: any[]) => unknown) {
+    const stored: Record<string, any[]> = {
+      po_line: [{ id: 'l1', label: 'line' }],
+      po_charge: [{ id: 'c1', label: 'charge' }, { id: 'c2', label: 'dropped by the hook' }],
+    };
+    const dataSource = {
+      getObjectSchema: vi.fn(async () => null),
+      find: vi.fn(async (objectName: string) => ({ data: stored[objectName].map((row) => ({ ...row })) })),
+      batchTransaction: vi.fn(async (ops: any[]) => {
+        const answer = save(stored, ops);
+        notifyDataChanged({ objectName: ops[0].object, recordId: ops[0].id });
+        return answer;
+      }),
+    };
+    // What the record page hands its blocks (`RecordDetailView`).
+    const reread = vi.fn(() => notifyDataChanged({ objectName: '*' }));
+    render(
+      <SchemaRendererProvider dataSource={dataSource as any}>
+        <RecordContextProvider objectName="po" recordId="p1" data={{ id: 'p1' }} reread={reread}>
+          <SchemaRenderer schema={grid('po_line', 'Line') as any} />
+          <SchemaRenderer schema={grid('po_charge', 'Charge') as any} />
+        </RecordContextProvider>
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect([valuesOf('Line'), valuesOf('Charge')]).toEqual([['line'], ['charge', 'dropped by the hook']]));
+    const readsOf = (objectName: string) => dataSource.find.mock.calls.filter(([name]) => name === objectName).length;
+    return { dataSource, reread, readsOf };
+  }
+  const hookRuns = (stored: Record<string, any[]>) => {
+    stored.po_line = [{ id: 'l1', label: 'line edited' }];
+    stored.po_charge = [{ id: 'c1', label: 'charge changed by the hook' }, { id: 'c3', label: 'made by the hook' }];
+    return { results: [] };
+  };
+
+  it('shows the rows the save made, changed and deleted, each grid read once', async () => {
+    const { readsOf } = await mountPage(hookRuns);
+    await type('Line', 'line edited');
+    await settle(() => fireEvent.click(saveButtons()[0]));
+
+    await waitFor(() => expect(valuesOf('Charge')).toEqual(['charge changed by the hook', 'made by the hook']));
+    await waitFor(() => expect(valuesOf('Line')).toEqual(['line edited']));
+    await settle();
+    expect([readsOf('po_line'), readsOf('po_charge')]).toEqual([2, 2]);
+  });
+
+  it('keeps lines typed and not saved in the other grid', async () => {
+    const { readsOf } = await mountPage(hookRuns);
+    await type('Charge', 'typed, not saved');
+    await type('Line', 'line edited');
+    await settle(() => fireEvent.click(saveButtons()[0]));
+
+    await waitFor(() => expect(readsOf('po_line')).toBe(2));
+    await settle();
+    expect(valuesOf('Charge')).toEqual(['typed, not saved', 'dropped by the hook']);
+    expect(readsOf('po_charge')).toBe(1);
+    expect(saveButtons()[1].disabled).toBe(false);
+  });
+
+  it('asks nothing of the page for a save the server refused', async () => {
+    const { reread, readsOf } = await mountPage(() => { throw new Error('refused'); });
+    await type('Line', 'line edited');
+    await settle(() => fireEvent.click(saveButtons()[0]));
+
+    await waitFor(() => expect(document.body.textContent).toContain('refused'));
+    expect(reread).not.toHaveBeenCalled();
+    expect(readsOf('po_charge')).toBe(1);
   });
 });

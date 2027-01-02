@@ -90,7 +90,7 @@ import {
   type WriteFieldError,
 } from '@object-ui/react';
 import { useLocalization, useObjectLabel } from '@object-ui/i18n';
-import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode } from '@object-ui/core';
+import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode, writePastMovedTotals } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   amountRefusals,
@@ -721,7 +721,12 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         // keys, OCC-guarded by the record's current updated_at.
         const ifMatch =
           typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
-        await updateVia(dataSource, objectName!, recordId!, draft, ifMatch ? { ifMatch } : undefined);
+        await writePastMovedTotals({
+          version: ifMatch,
+          read: data,
+          loadFields: () => objectFields,
+          write: (version) => updateVia(dataSource, objectName!, recordId!, draft, version ? { ifMatch: version } : undefined),
+        });
         written = true;
         await refresh?.();
       }
@@ -910,7 +915,12 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           inline?.setSaving(true);
           const write = { ...ask.draft, ...values };
           try {
-            await updateVia(dataSource, objectName!, recordId!, write, ifMatch ? { ifMatch } : undefined);
+            await writePastMovedTotals({
+              version: ifMatch,
+              read: data,
+              loadFields: () => objectFields,
+              write: (version) => updateVia(dataSource, objectName!, recordId!, write, version ? { ifMatch: version } : undefined),
+            });
           } catch (err) {
             // Someone else saved the record meanwhile: the same conflict
             // dialog a plain Save opens (L1 7057894230 S1), over this one.

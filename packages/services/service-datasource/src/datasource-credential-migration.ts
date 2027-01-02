@@ -30,7 +30,7 @@
  * |--------------------|--------------|------------------------------------------------------------------|
  * | postgres           | `password`   | `spec.secret ? password : cfg.password` — exact substitute        |
  * | mysql              | `password`   | same, on the discrete-field branch                               |
- * | mongodb            | `password`   | `spec.secret ?? cfg.password` in `buildMongoUrl`                 |
+ * | mongodb            | `password`   | nothing since 19.2: no door opens it. Moved off the stored row all the same |
  * | turso              | `authToken`  | `spec.secret` read AHEAD of `config.authToken` (#8152)           |
  * | oracle             | `password`   | `spec.secret` is the ONLY password `buildOracleConnection` sends  |
  * | sqlite/wasm/memory | *(none)*     | no credential slot at all                                        |
