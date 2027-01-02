@@ -437,6 +437,23 @@ describe('[#44202] an older customization shows again after the delete: the rece
     expect(silent.sort()).toEqual(['datasource', 'position']);
   }, 60_000);
 
+  for (const order of ORDERS) for (const [naming, more] of [['no package', {}], ['the pair', { packageId: PAIR }]] as const) {
+    it(`two packages ship the name (#48176) · ${order} · naming ${naming}: the sentence is said only where that row shows, and then it can be followed`, async () => {
+      const p = await both(OVERLAY_TYPES, order);
+      p.engine.registerApp({ id: HR, name: 'hr', version: '1.0.0', type: 'app', namespace: 'hr' } as any);
+      for (const type of OVERLAY_TYPES) p.engine.registry.registerItem(type as any, bodyOf(type, 'Shipped by hr') as any, 'name' as any, HR);
+      for (const type of OVERLAY_TYPES) {
+        const answer = await p.del(type, more);
+        const unboundStays = (await p.rows(type)).includes(null);
+        const shows = unboundStays && await p.read(type) === OLDER;
+        expect(answer.message.includes('in effect again'), `${type}: ${answer.message}`).toBe(answer.reset === true && shows);
+        if (!answer.message.includes('send this delete once more')) continue;
+        expect(await p.del(type), type).toMatchObject({ success: true, reset: true });
+        expect(await p.rows(type), type).not.toContain(null);
+      }
+    }, 60_000);
+  }
+
   it('a read that fails after the removal: the delete still succeeds, and the receipt says that what shows was not read', async () => {
     const p = await both(['dashboard'], 'shipped first');
     const real = p.protocol.readMetaItemFace;
