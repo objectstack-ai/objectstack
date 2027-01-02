@@ -1745,10 +1745,10 @@ describe('[#35005] list_datasets nextStep — a grouping or time word with a can
      * inside, in every language: a client that names none reads the English one.
      */
     const QUANTITY_PHRASE: Record<string, readonly string[]> = {
-      en: ['for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」', 'from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front.'],
-      'zh-CN': ['用户问「公司还欠供应商多少货款？」，就传「欠供应商多少货款」，不要只传「货款」', '从动词到「多少」后面的名词，照原文连成一段，不带前面的主语和「还」。'],
-      'zh-TW': ['使用者問「公司還欠供應商多少貨款？」，就傳「欠供應商多少貨款」，不要只傳「貨款」', '從動詞到「多少」後面的名詞，照原文連成一段，不帶前面的主詞和「還」。'],
-      'ja-JP': ['「公司还欠供应商多少货款？」なら、「货款」だけではなく「欠供应商多少货款」を送ってください', '書かれたとおり一続きにし、前にある主語と「还」は含めません。'],
+      en: ['for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」', 'from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front.', 'When no noun follows 多少, there is no longer phrase: for 「一共开票了多少？」, 「开票」 is the user\'s own word, so do not send it again.'],
+      'zh-CN': ['用户问「公司还欠供应商多少货款？」，就传「欠供应商多少货款」，不要只传「货款」', '从动词到「多少」后面的名词，照原文连成一段，不带前面的主语和「还」。', '用户问「一共开票了多少？」，「开票」就是用户的原话，不要再传一次。'],
+      'zh-TW': ['使用者問「公司還欠供應商多少貨款？」，就傳「欠供應商多少貨款」，不要只傳「貨款」', '從動詞到「多少」後面的名詞，照原文連成一段，不帶前面的主詞和「還」。', '使用者問「一共開票了多少？」，「開票」就是使用者的原話，不要再傳一次。'],
+      'ja-JP': ['「公司还欠供应商多少货款？」なら、「货款」だけではなく「欠供应商多少货款」を送ってください', '書かれたとおり一続きにし、前にある主語と「还」は含めません。', '「开票」はユーザー自身が書いた語なので、送り直さないでください。'],
     };
     /** What conditions each question: the word is the user's own. */
     const USERS_OWN: Record<string, readonly [alone: string, beside: string]> = {
@@ -1765,10 +1765,11 @@ describe('[#35005] list_datasets nextStep — a grouping or time word with a can
       for (const [note, question] of cases) {
         const resend = note.indexOf(OWN_PHRASE_FIRST[loc(ctx)]);
         expect(resend, `${loc(ctx)} ⇒ re-send sentence`).toBeGreaterThan(-1);
-        const [example, extent] = QUANTITY_PHRASE[loc(ctx)].map((part) => note.indexOf(part));
+        const [example, extent, noNoun] = QUANTITY_PHRASE[loc(ctx)].map((part) => note.indexOf(part));
         expect(example, `${loc(ctx)} ⇒ the example follows it`).toBeGreaterThan(resend);
         expect(extent, `${loc(ctx)} ⇒ and how far the phrase runs`).toBeGreaterThan(example);
-        expect(note.indexOf(question), `${loc(ctx)} ⇒ the conditioned question follows both`).toBeGreaterThan(extent);
+        expect(noNoun, `${loc(ctx)} ⇒ and a word with no noun after 多少 stays as sent`).toBeGreaterThan(extent);
+        expect(note.indexOf(question), `${loc(ctx)} ⇒ the conditioned question follows them`).toBeGreaterThan(noNoun);
       }
       // The answer is what it was: the word is still a candidate, never a match, and the case does not move.
       expect(alone.nextStep).toMatchObject({ decision: 'candidates_only', terms: ['销售'] });
@@ -3288,5 +3289,116 @@ describe('[#48225] list_datasets nextStep on a phrase with its quantity word', (
     for (const datasets of [[MINE, other], [other, MINE]]) {
       expect(await ask('欠我多少报销款', datasets)).toMatchObject({ decision: 'one_measure', measures: ['measures.paid_back'] });
     }
+  });
+});
+
+/**
+ * [#48225] An UNKNOWN word that carries 多少 is often a cut of the question and
+ * not the user's metric word: what the note says before it falls back.
+ */
+describe('[#48225] list_datasets nextStep on an unknown word that carries 多少', () => {
+  /** The `travel_expense` build's reimbursement dataset, its members over this file's objects. */
+  const REIMBURSEMENT = {
+    name: 'reimbursement',
+    label: 'Reimbursement',
+    object: 'crm_opportunity',
+    dimensions: [{ name: 'claim_status', label: 'Claim status', field: 'stage', type: 'string', synonyms: ['单据状态'] }],
+    measures: [
+      { name: 'claimed_amount', label: 'Claimed amount', aggregate: 'sum', field: 'amount', synonyms: ['travel spend', '报销金额'] },
+      { name: 'claim_count', label: 'Claim count', aggregate: 'count', synonyms: ['number of claims', '报销单数'] },
+    ],
+  };
+  const OWED = {
+    name: 'owed',
+    label: 'Owed',
+    object: 'crm_opp',
+    dimensions: [],
+    measures: [{ name: 'owed_to_me', label: 'Amount Owed to Me', aggregate: 'sum', field: 'amount', synonyms: ['欠我的报销款', '没拿到的报销款'] }],
+  };
+  /** One part of each sentence, by the locale the context names. */
+  const PARTS = {
+    last: { en: '「开票了多少」 is 「开票」', 'zh-CN': '「开票了多少」就是「开票」', 'zh-TW': '「開票了多少」就是「開票」', 'ja-JP': '「开票了多少」なら「开票」' },
+    noun: { en: 'between the verb and the noun was left out', 'zh-CN': '动词和名词之间漏了词', 'zh-TW': '動詞和名詞之間漏了詞', 'ja-JP': '動詞と名詞の間の語が抜けている場合' },
+    either: { en: 'Only when that word has no reading either: ', 'zh-CN': '只有这个词也没有匹配和候选时：', 'zh-TW': '只有這個詞也沒有符合和候選時：', 'ja-JP': 'その語にも一致や候補がない場合に限り：' },
+    otherwise: { en: 'Otherwise: ', 'zh-CN': '否则：', 'zh-TW': '否則：', 'ja-JP': 'それ以外の場合：' },
+    fallback: { en: 'query_records, aggregate_records', 'zh-CN': '对象查询工具（', 'zh-TW': '物件查詢工具（', 'ja-JP': 'オブジェクトのクエリツール（' },
+    noOther: { en: 'Do not take a measure from the list', 'zh-CN': '不要从列表里挑一个', 'zh-TW': '不要從清單裡挑一個', 'ja-JP': '指標を一覧から選ばないでください' },
+  } as const satisfies Record<string, Record<string, string>>;
+  type Part = keyof typeof PARTS;
+  const loc = (ctx: ExecutionContext) => (ctx.locale ?? 'en') as 'en';
+
+  async function ask(terms: string[], ctx: ExecutionContext = ADMIN) {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: async () => [REIMBURSEMENT, OWED] }).listDatasets({ terms }, ctx);
+    expectNextStepInvariants(out, terms);
+    return out.nextStep!;
+  }
+  /** The parts `note` holds, in the order it holds them. */
+  const partsOf = (note: string, ctx: ExecutionContext) => (Object.keys(PARTS) as Part[])
+    .map((part) => [part, note.indexOf(PARTS[part][loc(ctx)])] as const)
+    .filter(([, at]) => at !== -1)
+    .sort((a, b) => a[1] - b[1])
+    .map(([part]) => part);
+
+  it.each([
+    ['报销了多少', ['last', 'either', 'fallback']],
+    ['开票金额是多少？', ['last', 'either', 'fallback']],
+    ['开票了多少 ！', ['last', 'either', 'fallback']],
+    ['欠多少报销款', ['noun', 'otherwise', 'fallback', 'noOther']],
+    ['付了多少报销款', ['noun', 'otherwise', 'fallback', 'noOther']],
+    // Nothing stands before 多少, or there is none: the fallback alone.
+    ['多少', ['fallback']],
+    ['是多少？', ['fallback']],
+    ['库存周转', ['fallback']],
+  ] as const)('%s ⇒ no_measure with %j, in four languages', async (term, parts) => {
+    for (const ctx of FOUR_LOCALES) {
+      const step = await ask([term], ctx);
+      expect(step.decision).toBe('no_measure');
+      expect(partsOf(step.note, ctx), loc(ctx)).toEqual(parts);
+    }
+  });
+
+  it('a word with a reading gets neither tail: 报销, which 报销了多少 is sent back to, and 拿到多少报销款', async () => {
+    for (const term of ['报销', '报销多少', '拿到多少报销款']) {
+      const step = await ask([term]);
+      expect(step.decision, term).toBe('candidates_only');
+      for (const part of ['last', 'noun', 'either', 'noOther'] as const) expect(step.note, `${term} ${part}`).not.toContain(PARTS[part].en);
+    }
+  });
+
+  it('beside another case, an unknown word gets the same tail before its fallback', async () => {
+    for (const [terms, decision, tail] of [
+      [['报销金额', '开票了多少'], 'one_measure', ['last', 'either', 'fallback']],
+      [['报销金额', '欠多少货款'], 'one_measure', ['noun', 'otherwise', 'fallback', 'noOther']],
+      // A plain unknown word beside it: the fallback is the other case for both.
+      [['报销金额', '开票了多少', '库存周转'], 'one_measure', ['last', 'otherwise', 'fallback']],
+      [['单据状态', '开票了多少', '欠多少货款'], 'no_measure', ['last', 'noun', 'otherwise', 'fallback', 'noOther']],
+    ] as const) {
+      for (const ctx of FOUR_LOCALES) {
+        const step = await ask([...terms], ctx);
+        expect(step.decision).toBe(decision);
+        expect(partsOf(step.note, ctx), `${loc(ctx)} ${terms.join('+')}`).toEqual(tail);
+      }
+    }
+    const asked = await ask(['报销', '开票了多少']);
+    expect(asked.decision).toBe('candidates_only');
+    expect(asked.note).toContain(`${PARTS.either.en}For those words, use the object query tools`);
+  });
+
+  it('with no 多少 in an unknown word the note is what it was, byte for byte', async () => {
+    const note = async (terms: string[], locale?: string) => (await ask(terms, { ...ADMIN, ...(locale ? { locale } : {}) } as ExecutionContext)).note;
+    expect(await note(['overdue balance'])).toBe(
+      '"overdue balance" equals no measure and has no possible reading. Answer with the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used. '
+      + 'These tools show only what you may read: when something is in none of them, say you cannot see it and it may be hidden from you, never that it is not recorded.',
+    );
+    expect(await note(['库存周转'], 'zh-CN')).toBe(
+      '「库存周转」没有匹配任何指标，也没有可能的候选。改用对象查询工具（query_records、aggregate_records）回答，并在回答中注明未使用治理指标（非指标口径）。'
+      + '这些工具只显示你有权读取的内容：如果某项在哪个工具里都找不到，请说你看不到它、它可能对你隐藏，不要说它没有记录。',
+    );
+    expect(await note(['报销金额多少', '库存周转'], 'zh-CN')).toBe(
+      '「报销金额多少」只等于一个指标：Claimed amount（数据集：Reimbursement），查询时 datasetName 为 "reimbursement"、measure 为 "claimed_amount"。'
+      + '用 query_dataset 按这个指标回答，并引用返回的 sourceLine 作为来源。'
+      + '「库存周转」没有匹配任何指标，也没有可能的候选。这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
+    );
   });
 });
