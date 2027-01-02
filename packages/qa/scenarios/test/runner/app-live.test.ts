@@ -148,6 +148,13 @@ describe('no key and no password is kept', () => {
     await expect(ask('spend_march', new Teller(true))).rejects.toSatisfy((e: Error) => /failed/.test(e.message) && !told.test(`${e.message}${e.stack}`));
   });
 
+  it('of a setup whose output is cut in the middle of a key', async () => {
+    // The runner keeps the last 8,000 characters: here they start at the key's second one.
+    const r = await live(`${GOOD}\nprocess.stdout.write(${JSON.stringify(KEY.lab_lead)} + 'z'.repeat(8_000 - ${KEY.lab_lead.length - 1}), () => process.exit(7));`);
+    expect(r.said).toContain('nothing asked: the setup exited 7\n[key of lab_lead]zzz');
+    for (const text of r.everything) expect(text).not.toContain(KEY.lab_lead.slice(4));
+  });
+
   it('of a setup that prints them', async () => {
     const r = await live(`${GOOD}\nconsole.log(JSON.stringify({ input }), ${JSON.stringify(KEY.lab_lead)});\nconsole.error('osk_MADExxxxxxxxxxxxxxxxxxxxxxxx of nobody');\nprocess.exit(7);`);
     expect(r.exit).toBe(3);

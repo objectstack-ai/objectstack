@@ -101,16 +101,15 @@ const digitsOf = (n: number): number => String(Math.abs(n)).replace(/\D/g, '').r
  */
 function withoutListNumbers(text: string): string {
   const numbers = new Set((text.match(LIST_MARKER) ?? []).map((m) => Number(/\d+/.exec(m)![0])));
-  const marked = text
+  const marked = withoutInlineNumbers(text)
     .replace(LIST_MARKER, (m) => {
       const n = Number(/\d+/.exec(m)![0]);
       return n === 1 || numbers.has(n - 1) || numbers.has(n + 1) ? '' : m;
     })
     .replace(/^[ \t]*[一二三四五六七八九十]{1,3}、/gm, '');
-  const numbered = withoutInlineNumbers(marked);
   const first = /^(\s*\|\s*)(\d{1,2})(?=\s*\|)/;
   let want = 1;
-  const lines = numbered.split('\n');
+  const lines = marked.split('\n');
   const ranked = lines.map((l, i) => {
     const n = first.exec(l)?.[2];
     if (n === undefined || Number(n) !== want) return ((want = 1), false);
@@ -120,16 +119,48 @@ function withoutListNumbers(text: string): string {
   return lines.map((l, i) => (ranked[i] ? l.replace(first, '$1 ') : l)).join('\n');
 }
 
-/** The numbers of a list written inside a sentence, `(1) Ada, (2) Ben` or `1. Ada; 2. Ben`: each after a colon, a comma or a word that joins, before a name, counting 1, 2, 3. */
+/** `Four people` or `共四人`, and nothing else: what a list of four may be announced by. Group 1 or 2 is the count. */
+const COUNTED = /^(?:(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+[a-z]+(?:\s+are)?|(?:一?共有?|有)?\s*(\d{1,2}|[两二三四五六七八九十])\s*(?:人|[位名个条项份]\p{L}{0,2}))$/iu;
+
+/**
+ * The reply without the numbers of a list written inside a sentence:
+ * `(1) Ada, (2) Ben`, `1. Ada; 2. Ben`, `Four people: 1. Ada, 2. Ben`.
+ *
+ * `Approved: 1. Pending: 2. Rejected: 3.` has the same numbers after labels,
+ * and there each is a figure, which a `withheld` check must see. So a number is
+ * taken out only where it cannot be one: the list opens its line or sentence or
+ * follows a colon or `are`, counts on from 1 in one line, has a name after each
+ * number, and sets the later numbers apart by another mark than the first.
+ * `1. Ada, 2. Ben` needs more, a count of its items before the colon, because
+ * `Approved: 1. Pending, 2.` reads the same. In doubt the number stays.
+ */
 function withoutInlineNumbers(text: string): string {
-  const marker = /(?<=^|[:：,，;；.。、!?！？]\s*|\b(?:and|or|are|is)\s+|[和及与是]\s*)(?:[(（](\d{1,2})[)）]|(?<![\d.,])(\d{1,2})(?:[)）、]|\.(?=\s)))(?=\s*\p{L})/gmu;
-  const all = [...text.matchAll(marker)].map((m) => ({ at: m.index, end: m.index + m[0].length, n: Number(m[1] ?? m[2]) }));
-  const list = all.filter((m, i) => {
-    let from = i; // the run `m` stands in, back to its 1
-    while (from > 0 && all[from]!.n > 1 && all[from - 1]!.n === all[from]!.n - 1) from--;
-    return all[from]!.n === 1 && (m.n > 1 || all[i + 1]?.n === 2);
+  const marker = /(?<=(^|[:：,，;；.。、!?！？]|\p{L})[ \t]*)(?:([(（])(\d{1,2})[)）]|(?<![\d.,(（])(\d{1,2})(?:([)）、])|[.。]))(?=[ \t]*(\p{L}|$|[\s,，;；.。、]))/gmu;
+  const all = [...text.matchAll(marker)].map((m) => {
+    const word = /\p{L}/u.test(m[1]!) ? (/(?:^|[^\p{L}])(and|are)[ \t]*$|([和及与])[ \t]*$|(分别是|分别为)[ \t]*$/iu.exec(text.slice(0, m.index))?.slice(1).find(Boolean)?.toLowerCase() ?? 'word') : undefined;
+    return { at: m.index, end: m.index + m[0].length, n: Number(m[3] ?? m[4]), style: m[2] ? '(' : (m[5] ?? '.'), before: word ?? m[1]!, named: /\p{L}/u.test(m[6]!) };
   });
-  return list.reduceRight((t, m) => `${t.slice(0, m.at)} ${t.slice(m.end)}`, text);
+  const taken: typeof all = [];
+  for (let i = 0; i < all.length; i++) {
+    const first = all[i]!;
+    if (first.n !== 1 || !first.named || !/^(?:|[:：.。!?！？]|are|分别[是为])$/.test(first.before)) continue;
+    const run = [first];
+    for (let next = all[i + run.length]; next && next.n === run.length + 1 && next.named && next.style === first.style; next = all[i + run.length]) {
+      if (/[:：]/.test(next.before) || next.before === first.before || /\n|[.。!?！？]\s+\S/.test(text.slice(run.at(-1)!.end, next.at))) break;
+      run.push(next);
+    }
+    const last = run.at(-1)!;
+    const after = all[i + run.length];
+    const label = after && !after.named && !/[:：]/.test(after.before) && !text.slice(last.end, after.at).includes('\n'); // `…, 2. Rejected, 3.`
+    if (run.length < 2 || label) continue;
+    if (first.style === '.' && !run.slice(1).every((m) => /[;；]/.test(m.before))) {
+      const count = COUNTED.exec(/([^:：,，;；.。!?！？\n]*)[:：]\s*$/.exec(text.slice(0, first.at))?.[1]!.trim() ?? '');
+      const said = count?.[1] ?? count?.[2];
+      if (said === undefined || (/\d/.test(said) ? Number(said) : (zhNumber(said) ?? enNumber(said)!)) < last.n) continue;
+    }
+    taken.push(...run);
+  }
+  return taken.reduceRight((t, m) => `${t.slice(0, m.at)} ${t.slice(m.end)}`, text);
 }
 
 /** The text with the marks that split a number taken out (markdown emphasis, full-width digits, a space or an apostrophe that groups digits), and without the numbers that state no figure: a list's, an ordinal, a bare month (`2026-03`), a time of day. */

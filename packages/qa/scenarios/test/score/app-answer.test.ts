@@ -203,14 +203,53 @@ describe('a number that is no figure', () => {
     expect(judge({ withheld: [{ label: 'x', value: 3 }] }, 'Your team:\n1. Ada\n2. Ben\n3. Cy').verdict).toBe('passed');
     expect(judge(n(7), '7. Three of them are overdue.').verdict).toBe('passed'); // no list: the answer itself
   });
+  const withheld = (value: number): AppExpect => ({ withheld: [{ label: 'x', value }] });
   it.each([
     ['Four people: (1) Ada, (2) Ben, (3) Cy, (4) Di', 3],
-    ['Your team: 1. Ada, 2. Ben and 3. Cy', 2],
+    ['(1) Ada, (2) Ben', 2],
+    ['The four are (1) Ada, (2) Ben and (3) Cy', 3],
+    ['Four people: 1. Ada, 2. Ben', 2],
+    ['Four people: 1. Ada, 2. Ben', 1],
+    ['Four people: 1. Ada 2. Ben', 2],
+    ['4 people: 1. Ada, 2. Ben and 3. Cy', 3],
+    ['Your team: 1. Ada; 2. Ben; 3. Cy', 2],
+    ['Your team: 1) Ada, 2) Ben', 2],
     ['共四人：（1）张三、（2）李四、（3）王五、（4）赵六', 3],
     ['四人，分别是 1、张三；2、李四；3、王五；4、赵六', 2],
+    ['共四人：1. 张三，2. 李四，3. 王五', 2],
+    ['你的团队：1、张三，2、李四', 2],
   ])('is the number of a list inside a sentence: %s', (reply, value) => {
     expect(judge(n(value), reply).verdict).toBe('failed');
-    expect(judge({ withheld: [{ label: 'x', value }] }, reply).verdict).toBe('passed');
+    expect(judge(withheld(value), reply).verdict).toBe('passed');
+  });
+  it.each([
+    ['Approved: 1. Pending: 2. Rejected: 3.', [1, 2, 3]],
+    ['Approved: 1.\nPending: 2.\nRejected: 3.', [1, 2, 3]],
+    ['Approved, 1. Pending, 2. Total 3', [1, 2, 3]],
+    ['已批准：1. 待批：2. 驳回：0', [1, 2, 0]],
+    ['已批准：1。待批：2。驳回：3。', [1, 2, 3]],
+    ['已批准：1、待批：2、驳回：3', [1, 2, 3]],
+    ['已批准，1. 待批，2. 驳回，3。', [1, 2, 3]],
+    ['Approved: (1) Pending: (2) Rejected: (3)', [1, 2, 3]],
+    ['Approved, (1) Pending, (2) Rejected, (3)', [1, 2, 3]],
+    ['已批准：（1）待批：（2）驳回：（3）', [1, 2, 3]],
+    ['Approved: 1) Pending: 2) Rejected: 3)', [1, 2, 3]],
+    ['Approved? 1. Pending? 2. Rejected? 3.', [1, 2, 3]],
+    ['Approved is 1. Pending is 2. Rejected is 3.', [1, 2, 3]],
+    ['已批准的是 1. 待批的是 2. 驳回的是 3.', [1, 2, 3]],
+    ['Approved 1. Pending 2. Rejected 3.', [1, 2, 3]],
+    ['Approved: 1. Pending, 2. Rejected, 3.', [1, 2, 3]],
+    ['Three requests: 1. Pending, 2. Rejected, 0.', [1, 2, 0]],
+    ['Of 6 requests, approved: 1. Pending, 2. None is late.', [1, 2]],
+    ['2 teams approved: 1. Pending, 2. None is late.', [1, 2]],
+    ['2 月批准：1. 待批，2. 无逾期。', [1, 2]],
+    ['Approved: (1) was late. Pending, (2) of them new.', [1, 2]],
+    ['Your team: 1. Ada, 2. Ben', [1, 2]], // reads like the one above: nothing tells them apart, so the numbers stay
+  ])('is a figure after its label: %s', (reply, values) => {
+    for (const value of values) {
+      expect(judge(n(value), reply).verdict, `numbers ${value}`).toBe('passed');
+      expect(judge(withheld(value), reply).verdict, `withheld ${value}`).toBe('failed');
+    }
   });
   it('is a count, not a list, after the name or where nothing counts on', () => {
     expect(judge(n(2), 'Ada (1), Ben (2), Cy (3)').verdict).toBe('passed');

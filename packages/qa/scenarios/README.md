@@ -379,7 +379,9 @@ one: `up 12` or a bare `12` for `-12` (a minus or a word for a fall passes), `do
 asks for the fall, `12%` for `12`, `7 to 9` or `not 7` for `7`, and a zero told as `none`.
 
 - A number with a unit is its amount alone: `81.5 万` is 815000, never 81.5. A date, a time, a record id, an ordinal
-  (`the 42nd`) and the number of a list item are no figures.
+  (`the 42nd`) and the number of a list item are no figures. Inside a sentence a list has to be plain to see:
+  `(1) Ada, (2) Ben`, `1. Ada; 2. Ben` or `Two people: 1. Ada, 2. Ben`. `Team: 1. Ada, 2. Ben` reads like
+  `Approved: 1. Pending, 2.`, so its numbers count as figures.
 - Not read, and so left to judge where the figure is missing: a comma as the decimal sign (`1.284,50`), `half`,
   `三天半`, `八成五`, `2 dozen`, formal numerals (`捌拾壹万`). Give a question that is always answered so `words` instead.
 - A figure is looked for anywhere in the reply: `12 minutes; 15 people` meets `12`. Name the likely wrong figure in
@@ -392,9 +394,10 @@ asks for the fall, `12%` for `12`, `7 to 9` or `not 7` for `7`, and a zero told 
 Every answer also fails when it is empty or when its turn called a tool that writes; a turn that called one of the app's
 own tools is left to judge. A turn that used a tool outside the app is not measured.
 
-**2. The setup** (`app.setup`) is a command of the app, run in the card's directory once the app is up on a fresh,
-empty database. It creates the records the right answers are counted from and one user for each person, gives each the
-permissions of their role, and makes each an API key **in that user's own session** (`POST /api/v1/keys`).
+**2. The setup** (`app.setup`) is a command of the app, run in the card's directory once the app is up on a fresh
+database, with the build's own sample rows loaded. It creates the records the right answers are counted from and one
+user for each person, gives each the permissions of their role, and makes each an API key **in that user's own
+session** (`POST /api/v1/keys`).
 It reads one JSON object on stdin:
 
 ```json
