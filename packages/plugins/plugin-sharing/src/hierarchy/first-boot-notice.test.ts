@@ -8,10 +8,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectKernel, runAfterBoot, afterBootSettled, type PluginContext } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SysMigration } from '@objectstack/platform-objects/system';
 import * as ledger from '@objectstack/spec/system';
 import { declaredDepths, noticeRecordDepthsApply, recordDepthsApplyNotice, RECORD_DEPTHS_APPLY_ID } from './first-boot-notice.js';
+import { installHierarchy } from './hierarchy-wiring.js';
 
 const SETS = [
   { name: 'sales_lead', objects: { deal: { allowRead: true, readScope: 'unit_and_below', writeScope: 'unit' }, account: { allowRead: true, readScope: 'own_and_reports' } } },
@@ -118,8 +120,70 @@ describe('what cannot be recorded or read is told', () => {
     const input = { metadata: { list: async () => SETS }, distributionResolver: false, logger: { warn } };
     expect(await noticeRecordDepthsApply({ ...input, engine: {} })).toBe('told');
     const refusing = { getObject: () => ({}), findOne: async () => { throw new Error('down'); }, insert: async () => { throw new Error('down'); }, getDriverForObject: () => { throw new Error('down'); } };
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(await noticeRecordDepthsApply({ ...input, engine: refusing })).toBe('told');
-    expect(warn).toHaveBeenCalledTimes(2);
+    // The line again, and the receipt that was refused, with the store's reason.
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[2]![0]).toContain(RECORD_DEPTHS_APPLY_ID);
+    expect(warn.mock.calls[2]![0]).toContain('down');
+  });
+
+  it('a receipt another replica wrote first is no failure: nothing is logged', async () => {
+    const engine = await boot();
+    const warn = vi.fn();
+    // Both replicas ask before either has written.
+    let asked = 0;
+    const raced = new Proxy(engine as any, {
+      get: (target, key) => key === 'findOne' && asked++ === 0
+        ? async () => { expect((await notice(engine)).outcome).toBe('new_database'); return null; }
+        : typeof target[key] === 'function' ? target[key].bind(target) : target[key],
+    });
+    expect(await noticeRecordDepthsApply({ engine: raced, metadata: null, distributionResolver: false, logger: { warn } })).toBe('new_database');
+    expect(asked).toBe(2); // the refused insert read the ledger again
+    expect(warn).not.toHaveBeenCalled();
+    expect((await receipt(engine)).details).toEqual({ outcome: 'new_database' });
+  });
+});
+
+describe('a first boot that shuts down at once', () => {
+  /** A kernel on the file whose after-boot queue is held by the task ahead of the notice until the shutdown. */
+  async function kernelOn() {
+    const engine = await boot();
+    const inserted: unknown[] = [];
+    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+      if (op.object === 'sys_migration' && op.operation === 'insert') inserted.push(op.data.id);
+      await next();
+    });
+    const warn: string[] = [];
+    let context!: PluginContext;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false, skipSystemValidation: true });
+    await kernel.use({
+      name: 'sharing-under-test', version: '1.0.0', async init() {},
+      async start(ctx: PluginContext) {
+        context = ctx;
+        vi.spyOn(ctx.logger, 'warn').mockImplementation((line: string) => { warn.push(line); });
+        ctx.registerService('metadata', { listObjects: async () => [], list: async () => SETS });
+        runAfterBoot(ctx, 'the task ahead', () => held);
+        installHierarchy(ctx, engine as never);
+      },
+    });
+    await kernel.bootstrap();
+    return { engine, inserted, warn, queueDone: async () => { release(); await afterBootSettled(context); }, stop: async () => { const down = kernel.shutdown(); release(); await down; } };
+  }
+
+  it('has recorded that the database is new, so the second boot writes nothing and announces no upgrade', async () => {
+    const first = await kernelOn();
+    await first.stop();
+    expect(first.inserted).toEqual([RECORD_DEPTHS_APPLY_ID]);
+    expect((await receipt(first.engine)).details).toEqual({ outcome: 'new_database' });
+
+    const second = await kernelOn();
+    await second.queueDone();
+    await second.stop();
+    expect(second.inserted).toEqual([]);
+    expect(second.warn.join('\n')).not.toContain('apply on this deployment from now on');
   });
 });
 
