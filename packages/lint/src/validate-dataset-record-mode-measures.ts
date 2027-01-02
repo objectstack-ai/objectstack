@@ -42,7 +42,8 @@
  * A surface that writes its own aggregate query instead of selecting a measure
  * is judged by the same verdict through {@link recordModeAggregateJudge}: its
  * own `groupBy` stands where the dataset's dimensions do. The react
- * `<ObjectChart aggregate>` asks it (`validate-react-page-props.ts`).
+ * `<ObjectChart aggregate>` asks it (`validate-react-page-props.ts`), and so do
+ * a page's own total blocks (`validate-page-record-mode-totals.ts`).
  *
  * ## `measure-derived-unit-mixed-refused`
  *
@@ -68,6 +69,8 @@
  *
  * ⛔ The verdicts are the compile leg's, in its words: change one, change both.
  */
+
+import { virtualFieldAggregateRemedy } from '@objectstack/spec/data';
 
 import {
   indexServedObjectGraph,
@@ -112,6 +115,7 @@ const VALUE_AGGREGATES: ReadonlySet<string> = new Set(['sum', 'avg', 'min', 'max
 
 /** A field's record-mode declarations, as the analytics host relays them. */
 interface RecordModes {
+  type?: string;
   codeField?: string;
   homeField?: string;
   unitField?: string;
@@ -142,8 +146,11 @@ function ungroupedRefusal(
   groups: (column: string) => boolean,
   words: AggregateWords,
 ): { message: string; hint: string } | undefined {
-  const { aggregate, field, object, column, prefix, modes: { codeField, homeField, unitField } } = read;
-  const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  const { aggregate, field, object, column, prefix, modes: { type, codeField, homeField, unitField } } = read;
+  // No server totals a field computed on read, grouped or not: it has to be stored first.
+  const virtual = virtualFieldAggregateRemedy(aggregate, type ?? '');
+  const sentence = (text: string): string =>
+    (virtual ? `${virtual} Once it is stored, ${text}` : `${text.charAt(0).toUpperCase()}${text.slice(1)}`);
   if (codeField !== undefined && (codeField.includes('.') || !groups(codeField))) {
     const codePath = `${prefix}${codeField}`;
     const homeHint = homeField !== undefined
@@ -192,6 +199,15 @@ export interface RecordModeAggregateQuery {
   field?: string | undefined;
   /** Every field the query groups by, by name; empty when it does not group. */
   groupBy: readonly string[];
+  /**
+   * The `groupBy` is written as a `{ field }` node. That query goes to the
+   * object's own query route, whose door reads a record currency on a
+   * `currency` and a `summary` field only; every other spelling goes to the
+   * analytics route, whose door reads it on a field of any type.
+   */
+  groupByNode?: boolean;
+  /** The surface draws one figure, so the grouped total is a chart's to draw. */
+  oneFigure?: boolean;
 }
 
 /** The refusal of one {@link RecordModeAggregateQuery}; the caller adds where it stands. */
@@ -209,6 +225,11 @@ const QUERY_WORDS: AggregateWords = {
   groupBy: (path) => `group by "${path}"`,
   unitTail: '',
 };
+/** One figure of a grouped total is one currency's share of it, so the remedy is another block. */
+const ONE_FIGURE_WORDS: AggregateWords = { ...QUERY_WORDS, groupBy: (path) => `use an \`object-chart\` grouped by "${path}"` };
+
+/** The field types whose record currency the object query route's door reads. */
+const ROW_CURRENCY_TYPES: ReadonlySet<string> = new Set(['currency', 'summary']);
 
 /**
  * [#45562] The same rule for a surface that writes its own aggregate query
@@ -222,13 +243,16 @@ export function recordModeAggregateJudge(
   stack: unknown,
 ): (query: RecordModeAggregateQuery) => RecordModeAggregateRefusal | undefined {
   const index = fieldIndex(stack, undefined);
-  return ({ object, function: aggregate, field, groupBy }) => {
+  return ({ object, function: aggregate, field, groupBy, groupByNode, oneFigure }) => {
     const modes = field !== undefined ? index.get(object)?.get(field) : undefined;
     if (field === undefined || !modes || !VALUE_AGGREGATES.has(aggregate)) return undefined;
+    const { type = '' } = modes;
+    if (groupByNode && modes.codeField !== undefined && !ROW_CURRENCY_TYPES.has(type)
+      && virtualFieldAggregateRemedy(aggregate, type) === undefined) return undefined;
     const refusal = ungroupedRefusal(
       { aggregate, field, object, column: field, prefix: '', modes },
       (column) => groupBy.includes(column),
-      QUERY_WORDS,
+      oneFigure ? ONE_FIGURE_WORDS : QUERY_WORDS,
     );
     return refusal && { rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED, ...refusal };
   };
@@ -236,6 +260,7 @@ export function recordModeAggregateJudge(
 
 function recordModesOf(def: AnyRec): RecordModes {
   const modes: RecordModes = {};
+  modes.type = strName(def.type);
   const currency = def.currencyConfig;
   if (isRec(currency) && currency.currencyMode === 'record') {
     modes.codeField = strName(currency.currencyField);

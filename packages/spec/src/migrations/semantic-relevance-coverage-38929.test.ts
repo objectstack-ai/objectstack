@@ -683,6 +683,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   { site: 'objects[].defaultRowScope', stack: { objects: [{ name: 'o', defaultRowScope: { name: 's', operation: 'select', using: 'record.a == 1' } }] }, entries: ['row-rule-judged-on-the-drafted-object'] },
   { site: 'permissionExtensions[]', stack: { permissionExtensions: [{ extend: 'p' }] }, entries: ['default-permission-set-holds-no-recycle-bin-management'] },
   { site: 'pages[] components (the chart of a react page)', stack: { pages: [{ name: 'p' }] }, entries: ['react-chart-record-mode-total-ungrouped-refused'] },
+  { site: 'pages[] components (the total blocks of a page)', stack: { pages: [{ name: 'p' }] }, entries: ['page-block-record-mode-total-ungrouped-refused'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: ['system-work-names-the-organization-day', ...SEED] },
   {
     site: 'manifest.data (a seed dataset the stack\'s own manifest declares)',

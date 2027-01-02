@@ -512,11 +512,18 @@ field (`currencyConfig.homeAmount.field`) for totals in one currency; an amount
 whose currency follows its parent takes the home field only. A `count` is not
 judged.
 
+A page's `object-chart`, `object-metric` and `element:number` blocks send the same
+query and are refused under the same id, by the three commands and when the page
+is saved or published. An `object-metric` or an `element:number` shows one figure:
+aggregate the home field, or show one figure per currency with an `object-chart`
+grouped by the code field.
+
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
 `dataset` and no `aggregate` (§6 checks it), and objects another
-package defines.
+package defines. The currency and unit check also skips a chart given both a
+`dataset` and an `aggregate`, and a field reached by a path.
 
 ### 9. Authoring keys the schema never declared
 
@@ -694,6 +701,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Widget-binding integrity — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field | ✓ | ✓ | ✓ | ✓ᵈᵗ |
 | Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object or object extension save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused at that item's save and publish, a package's "Publish all" included (see §6) | ✓ | ✓ | ✓ | ✓ᵈᵗᵒᵒˣ |
+| Page blocks that total a per-record currency or unit — an `object-chart`, `object-metric` or `element:number` whose own `sum` / `avg` / `min` / `max` does not group by the code or unit field (`measure-record-mode-ungrouped-refused`, see §8) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Dashboard action/route references | ✓ | ✓ | ✓ | — |
 | Filter placeholder resolvability | ✓ | ✓ | ✓ | — |
 | Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |

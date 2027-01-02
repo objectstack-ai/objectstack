@@ -123,6 +123,7 @@ import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
 import { validatePageVariables } from './validate-page-variables.js';
 import { validatePagePredicateBounds } from './validate-page-predicate-bounds.js';
 import { validatePageGridColumnConditions } from './validate-page-grid-column-conditions.js';
+import { validatePageRecordModeTotals } from './validate-page-record-mode-totals.js';
 import { validateResponsiveStyles } from './validate-responsive-styles.js';
 import { validateJsxPages } from './validate-jsx-pages.js';
 import { validateReactPages } from './validate-react-pages.js';
@@ -2954,6 +2955,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
     run: (stack) => validatePageGridColumnConditions(stack),
+  },
+  // #47978 — an `object-chart`, `object-metric` or `element:number` that totals
+  // amounts in each record's own currency, or quantities in each record's own
+  // unit, without grouping by the code. Gating: the server refuses the block's
+  // query, so the block is an error on every open. The record-mode dataset
+  // rule's own verdict and id. The objects the blocks read come with the write
+  // at the page door, as for the field bindings above.
+  {
+    name: 'validatePageRecordModeTotals',
+    tier: 'gating',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-page-record-mode-totals.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validatePageRecordModeTotals(stack),
   },
   // #1874 — flow authoring anti-patterns. Advisory by default; a finding marked
   // `error` gates. Three do today: `flow-runas-unscoped` (#3760 — metadata the

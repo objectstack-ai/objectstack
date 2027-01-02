@@ -32,6 +32,7 @@ const objects = [
       order_total: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'order.currency_code' } },
       rolled: { type: 'summary', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
       total_home: { type: 'currency' },
+      plain: { type: 'number', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
       qty: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code' } },
       net_kg: { type: 'number', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
     },
@@ -106,6 +107,11 @@ describe('[#45562] a react chart that totals a per-record currency or unit', () 
     ['an object this stack does not define', `<ObjectChart objectName="other" aggregate={{ function: 'sum', field: 'total', groupBy: 'status' }} />`],
   ])('is silent on %s', (_what, chart) => {
     expect(refusals(chart)).toEqual([]);
+  });
+
+  it('follows the server on a number with a record currency: refused by name, answered by a { field } node (#47978)', () => {
+    expect(refusals(chartOf(`function: 'sum', field: 'plain', groupBy: 'status'`))).toHaveLength(1);
+    expect(refusals(chartOf(`function: 'sum', field: 'plain', groupBy: { field: 'status' }`))).toEqual([]);
   });
 
   it('reads the object as served, a field an extension adds included', () => {

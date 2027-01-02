@@ -46,6 +46,7 @@ const OBJECTS = [
       other_qty: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'other_unit' } },
       net_kg: { type: 'number', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
       plain: { type: 'number' },
+      computed: { type: 'formula', expression: '1', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
     },
   },
   {
@@ -103,6 +104,11 @@ describe('measure-record-mode-ungrouped-refused', () => {
     expect(rest).toEqual([]);
     expect(f!.message).toContain('each record\'s "unit_code"');
     expect(f!.hint).toContain('Add a dimension over "unit_code"');
+  });
+
+  it('a total over a formula field is told to store the amount before grouping it (#47978)', () => {
+    const [f] = findings(stackOf([{ name: 'total', aggregate: 'sum', field: 'computed' }]), RULE);
+    expect(f!.hint).toMatch(/^Computed on read, the field stores no value: .* Once it is stored, add a dimension over "currency_code"/);
   });
 
   it('an amount with no home field names the declaration to add', () => {

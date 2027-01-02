@@ -700,7 +700,7 @@ function checkObjectChart(
     // the code. A missing `groupBy` is the schema's finding above. A chart
     // that also names a `dataset` draws the dataset's rows, not this query's.
     if (fn && field && groupByField && !values.has('dataset')) {
-      const refusal = recordModeRefusal({ object: objectName, function: fn, field, groupBy: [groupByField] });
+      const refusal = recordModeRefusal({ object: objectName, function: fn, field, groupBy: [groupByField], groupByNode: isRec(groupBy) });
       if (refusal) push('error', refusal.rule, `the chart's aggregate ${refusal.message}`, refusal.hint);
     }
   }
