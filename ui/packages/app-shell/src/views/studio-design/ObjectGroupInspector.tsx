@@ -14,6 +14,10 @@
  * renderer consumes them yet, so — per the repo's "no dead metadata" rule — they
  * are preserved on round-trip but not surfaced as editable controls here.
  *
+ * A group that places a related table also edits that table's settings
+ * ({@link PLACED_TABLE_KEYS}, objectstack#48268): the rows the served object
+ * form declares for them, drawn by `SchemaForm`.
+ *
  * Persistence mirrors the field inspector: edits are a shallow `fieldGroups`
  * patch through the pillar's existing draft → publish (`onPatch`).
  */
@@ -25,6 +29,10 @@ import {
   InspectorSelectField,
   InspectorEmptyState,
 } from '../metadata-admin/inspectors/_shared.js';
+import { SchemaForm } from '../metadata-admin/SchemaForm.js';
+import type { FormFieldSpec, FormViewSpec } from '../metadata-admin/form-spec.js';
+import { fallbackFormPatch } from '../metadata-admin/inspectors/fallbackFormPatch.js';
+import { servedFormRows } from '../metadata-admin/inspectors/servedFormRows.js';
 import { groupMembership, readFields, readGroups, updateGroup } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { groupColumnsFromSelect, groupColumnsSelectValue, readGroupColumns } from './groupColumnsControl.js';
@@ -35,6 +43,18 @@ import {
   relationshipsNamedBy,
   useRelatedListCatalog,
 } from './relatedListVocabulary.js';
+
+/**
+ * The group keys that describe the table its `relatedList` places. The spec
+ * refuses each one on a group that places none, so a write that takes the
+ * table off, or puts another child's in its place, takes them off with it.
+ * `ObjectGroupInspector.tableSettings-48268.test.tsx` holds this list to the
+ * keys `ObjectFieldGroupSchema` refuses there.
+ */
+const PLACED_TABLE_KEYS = ['initialRows', 'tableColumns', 'formColumns', 'inlineEdit', 'amountField'] as const;
+
+/** The patch that takes every setting of the placed table off. */
+const NO_TABLE_SETTINGS = Object.fromEntries(PLACED_TABLE_KEYS.map((key) => [key, undefined]));
 
 export interface ObjectGroupInspectorProps {
   /** Object metadata draft (reads `fieldGroups`, and `fields` for a group's members). */
@@ -50,6 +70,8 @@ export interface ObjectGroupInspectorProps {
   /** Courtesy gate: panel stays viewable but controls are disabled. */
   readOnly?: boolean;
   locale?: string;
+  /** The served `object` form layout: its `fieldGroups` rows draw the placed table's settings. */
+  objectForm?: FormViewSpec;
 }
 
 type CollapseMode = 'none' | 'expanded' | 'collapsed';
@@ -62,6 +84,7 @@ export function ObjectGroupInspector({
   onClose,
   readOnly = false,
   locale,
+  objectForm,
 }: ObjectGroupInspectorProps): React.ReactElement {
   const tr = React.useCallback((key: string) => t(key, locale), [locale]);
   const groups = React.useMemo(() => readGroups(draft.fieldGroups), [draft.fieldGroups]);
@@ -166,7 +189,85 @@ export function ObjectGroupInspector({
         tr={tr}
         locale={locale}
       />
+      {typeof group.relatedList === 'string' && (
+        <PlacedTableSettings
+          // Another group's, or another child's, settings start a fresh form.
+          key={`${group.key}:${group.relatedList}`}
+          group={group}
+          objectForm={objectForm}
+          onPatchGroup={(patch) => onPatch({ fieldGroups: updateGroup(groups, group.key, patch) })}
+          readOnly={readOnly}
+        />
+      )}
     </InspectorShell>
+  );
+}
+
+/**
+ * The schema of a set of form rows, as far as `SchemaForm` needs one to pick
+ * each row's control. The served object schema says nothing about a group's
+ * keys: the entry is transformed at parse, so its shape is erased there, and a
+ * text or number row with no schema is drawn as a JSON box.
+ */
+function rowsSchema(rows: readonly FormFieldSpec[]): Record<string, unknown> {
+  const node = (row: FormFieldSpec): Record<string, unknown> => {
+    if (row.type === 'text') return { type: 'string' };
+    if (row.type === 'number') return { type: 'number' };
+    if (row.type === 'repeater') {
+      const columns = (row.fields ?? []).map((f) => (typeof f === 'string' ? { field: f } : f));
+      return { type: 'array', items: rowsSchema(columns) };
+    }
+    return {};
+  };
+  return { type: 'object', properties: Object.fromEntries(rows.map((row) => [row.field, node(row)])) };
+}
+
+/**
+ * objectstack#48268 — the settings of the table a group places. The object
+ * page leaves `fieldGroups` out of its settings form, because the canvas edits
+ * it, so this panel is the only place they can be edited. Nothing is drawn by
+ * hand: the rows, with their labels and help texts, are the ones the served
+ * object form declares under `fieldGroups`.
+ */
+function PlacedTableSettings({
+  group,
+  objectForm,
+  onPatchGroup,
+  readOnly,
+}: {
+  group: ReturnType<typeof readGroups>[number];
+  objectForm?: FormViewSpec;
+  onPatchGroup: (patch: Record<string, unknown>) => void;
+  readOnly: boolean;
+}): React.ReactElement | null {
+  const face = React.useMemo(() => {
+    const rows = (servedFormRows(objectForm, ['fieldGroups'])[0]?.fields ?? [])
+      .map((row) => (typeof row === 'string' ? { field: row } : row))
+      .filter((row) => (PLACED_TABLE_KEYS as readonly string[]).includes(row.field));
+    if (!objectForm || rows.length === 0) return undefined;
+    const form: FormViewSpec = { ...objectForm, type: 'simple', sections: [{ fields: rows }], groups: undefined };
+    return { schema: rowsSchema(rows), form };
+  }, [objectForm]);
+  if (!face) return null;
+  const value = group as unknown as Record<string, unknown>;
+  return (
+    <div data-testid="group-table-settings">
+      <SchemaForm
+        schema={face.schema}
+        form={face.form}
+        value={value}
+        readOnly={readOnly}
+        onChange={(next) => {
+          const patch = fallbackFormPatch(value, next);
+          // An emptied list is "not set": the spec refuses an empty one.
+          for (const key of PLACED_TABLE_KEYS) {
+            const list = patch[key];
+            if (Array.isArray(list) && list.length === 0) patch[key] = undefined;
+          }
+          onPatchGroup(patch);
+        }}
+      />
+    </div>
   );
 }
 
@@ -242,7 +343,7 @@ function RelatedTablePlacement({
   const blockedByFields = memberCount > 0;
   const commit = (v: string) => {
     if (!v) {
-      onPatch({ fieldGroups: updateGroup(groups, group.key, { relatedList: undefined }) });
+      onPatch({ fieldGroups: updateGroup(groups, group.key, { relatedList: undefined, ...NO_TABLE_SETTINGS }) });
       return;
     }
     // The pre-write check, shared with the relatedLists editor, plus the body
@@ -254,7 +355,20 @@ function RelatedTablePlacement({
     // goes with the change (objectstack#35900). So does `columns`: a table
     // has no fields to lay out, the schema refuses `columns` beside
     // `relatedList`, and a table group shows no columns control to take it off.
-    onPatch({ fieldGroups: updateGroup(groups, group.key, { relatedList: v, fields: undefined, columns: undefined }) });
+    // objectstack#48268 — the table's settings name the fields of the child
+    // placed so far, so they go too, unless the pick is another spelling of
+    // the same relationship.
+    const placed = relationshipsNamedBy(current, relationships);
+    const picked = relationshipsNamedBy(v, relationships);
+    const sameTable = placed.length === picked.length && picked.every((r) => placed.includes(r));
+    onPatch({
+      fieldGroups: updateGroup(groups, group.key, {
+        relatedList: v,
+        fields: undefined,
+        columns: undefined,
+        ...(sameTable ? {} : NO_TABLE_SETTINGS),
+      }),
+    });
   };
   return (
     <div className="space-y-1" data-testid="group-related-table">

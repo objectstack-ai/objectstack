@@ -2908,6 +2908,7 @@ export function DataPillar({
                     onClose={() => setFieldSel(null)}
                     readOnly={readOnly && !layoutWritable}
                     locale={locale}
+                    objectForm={typeForms.object}
                   />
                   </InspectorShellHostProvider>
                 ) : inspector ? (
