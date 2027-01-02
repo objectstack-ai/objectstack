@@ -923,8 +923,11 @@ function refuseHostReservedDatasourceName(datasources: readonly { name?: unknown
  * (`materializeStackPlugin`, `@objectstack/core`): an object with `init` is the
  * plugin, an object without one is a bundle to wrap.
  *
- * - Judged by its mark and returned as written. A parsed copy would lose a class
- *   instance's prototype, and a stack definition was judged by its own `defineStack`.
+ * - Judged by its mark and returned as written: a parsed copy would lose a class
+ *   instance's prototype. So it is the FIRST member of the union, since an instance
+ *   whose own fields form a legal manifest also parses as one, without its `init`.
+ * - What a stack definition holds is not judged here, as in `plugins`; one built by
+ *   `defineStack` was judged there.
  * - An object with neither mark is still read as a package manifest, so a mistyped
  *   manifest key keeps its named refusal.
  * - The refusal is an `invalid_type` at the entry, which the union renderer drops as
@@ -1702,7 +1705,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    * An entry takes the forms the plugin page documents for `plugins`: a runtime plugin (an instance or a plain
    * object with `init`), a package name, or another stack definition; and a package manifest.
    */
-  devPlugins: z.array(z.union([ManifestSchema, z.string(), liveDevPluginEntry])).optional().describe('Plugins to load only in development (CLI dev command)'),
+  devPlugins: z.array(z.union([liveDevPluginEntry, ManifestSchema, z.string()])).optional().describe('Plugins to load only in development (CLI dev command)'),
 
   /**
    * DevHint: One Sentence For The First-Run Operator

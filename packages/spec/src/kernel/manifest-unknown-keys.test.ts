@@ -237,8 +237,19 @@ describe('the refusal reaches every door the measurement listed', () => {
       async init() {}
       async start() {}
     }
+    // Its own fields alone are a legal manifest; `init` is on the prototype.
+    class ManifestShapedPlugin {
+      id = 'com.example.dev-manifest-shaped';
+      name = 'Dev tools';
+      version = '1.0.0';
+      type = 'plugin' as const;
+      async init() {}
+      async start() {}
+    }
+    expect(ManifestSchema.safeParse(new ManifestShapedPlugin()).success).toBe(true);
     const entries = [
       new DevPlugin(),
+      new ManifestShapedPlugin(),
       { name: 'com.example.dev-object', init: async () => {}, start: async () => {} },
       '@example/dev-tools',
       defineStack({ manifest: legal() }),
