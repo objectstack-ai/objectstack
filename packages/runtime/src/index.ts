@@ -19,6 +19,7 @@ export {
   PACKAGE_STATE_STORE_PLUGIN_NAME,
   PackageStateStorePlugin,
   createPackageStateStorePlugin,
+  FILE_PACKAGE_STATE_STORE,
 } from './package-state-host-store.js';
 export type { PackageStateStore } from './package-state-host-store.js';
 
