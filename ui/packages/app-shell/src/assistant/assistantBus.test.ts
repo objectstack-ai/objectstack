@@ -1,10 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { assistantBus, emitMetadataRefresh, subscribeMetadataRefresh } from './assistantBus';
-
-const signal = vi.hoisted(() => ({ notifyDefinitionsChanged: vi.fn() }));
-vi.mock('@object-ui/react', async (importOriginal) => ({ ...(await importOriginal<object>()), ...signal }));
 
 // The bus is a module singleton, so tests share state — assertions are
 // relative (before/after) rather than absolute where openSeq is involved.
@@ -83,15 +80,6 @@ describe('assistantBus — metadata-refresh channel', () => {
     expect(b).toBe(2);
     offA();
     offB();
-  });
-
-  it('the view plugins are told after every subscriber, who dropped what the data adapter cached (objectstack#48074)', () => {
-    const order: string[] = [];
-    signal.notifyDefinitionsChanged.mockImplementationOnce(() => order.push('view plugins'));
-    const off = subscribeMetadataRefresh(() => order.push('subscriber'));
-    emitMetadataRefresh();
-    off();
-    expect(order).toEqual(['subscriber', 'view plugins']);
   });
 
   it('unsubscribed listeners stop receiving publish events', () => {

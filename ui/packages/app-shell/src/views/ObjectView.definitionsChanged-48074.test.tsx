@@ -18,7 +18,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The page reaches a dynamic `import('@objectstack/lint')`; paying its load at
 // collection keeps it out of every case's clocked window.
@@ -67,7 +67,8 @@ vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
-import { emitMetadataRefresh } from '../assistant/assistantBus';
+import { emitMetadataRefresh, subscribeMetadataRefresh } from '../assistant/assistantBus';
+import { useDefinitionsRevision } from '@object-ui/react';
 
 const OBJECT_NAME = 'duly_task';
 const view = (over: Record<string, unknown>) => ({
@@ -137,6 +138,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+it('the lists and forms are told after every subscriber, who dropped what the data adapter cached (objectstack#48074)', () => {
+  const revision = () => {
+    const { result, unmount } = renderHook(() => useDefinitionsRevision());
+    unmount();
+    return result.current;
+  };
+  const before = revision();
+  let whenTold: number | undefined;
+  const off = subscribeMetadataRefresh(() => { whenTold = revision(); });
+  emitMetadataRefresh();
+  off();
+  expect(whenTold).toBe(before);
+  expect(revision()).toBe(before + 1);
 });
 
 describe('an open list follows what is published of its views (objectstack#48074)', () => {
