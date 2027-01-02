@@ -1183,6 +1183,31 @@ changed fields, so it no longer rewrites fields this user never touched.
 the changed fields; after a save with nothing changed, it is the full payload.
 A host that needs the whole record must read it itself.
 
+## A question before a save
+
+A host can ask the person something before a record form sends its save. Provide
+`FormSaveQuestionContext` around the forms (`@object-ui/plugin-form/core` exports it
+without loading the form renderers):
+
+```tsx
+import { FormSaveQuestionContext } from '@object-ui/plugin-form/core';
+
+const host = {
+  // `null` sends the save at once. `save` is { objectName, mode, values, before }.
+  ask: (save) => save.objectName === 'contract' && save.values.end_date == null
+    ? import('./OpenEndedQuestion').then((m) => ({ Content: m.OpenEndedQuestion, returnToField: 'end_date' }))
+    : null,
+};
+
+<FormSaveQuestionContext.Provider value={host}>{app}</FormSaveQuestionContext.Provider>
+```
+
+`Content` draws the title, the description and the two answers inside the form's
+alert dialog. `onSave` sends the save, once. `onReturn` writes nothing, keeps the
+input and puts focus on `returnToField`; Escape does the same. A question that
+fails to load sends the save. `ObjectForm`'s own layout and `ModalForm` ask, on
+create and on edit; the drawer, tabbed and wizard layouts do not.
+
 ## Integration with Data Sources
 
 **The adapter is not a schema key.** A schema is a serialisable document; a live

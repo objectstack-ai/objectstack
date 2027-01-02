@@ -101,6 +101,15 @@ const de = {
   navUnknownName: {
     reason: "Dieser Menüpunkt lässt sich nicht öffnen: Seine Einstellungen verwenden „{{name}}“, das nicht existiert. Bitten Sie einen Administrator, das zu korrigieren.",
   },
+  delegationSaveQuestion: {
+    title: "Ohne Enddatum speichern?",
+    now: "Ab jetzt geht jede neue Genehmigung, die {{delegator}} persönlich zugewiesen ist, an {{delegate}}, bis Sie diese Vertretung beenden.",
+    from: "Ab {{start}} geht jede neue Genehmigung, die {{delegator}} persönlich zugewiesen ist, an {{delegate}}, bis Sie diese Vertretung beenden.",
+    nowUnnamed: "Ab jetzt geht jede neue Genehmigung, die Ihnen persönlich zugewiesen ist, an die gewählte Vertretung, bis Sie diese Vertretung beenden.",
+    fromUnnamed: "Ab {{start}} geht jede neue Genehmigung, die Ihnen persönlich zugewiesen ist, an die gewählte Vertretung, bis Sie diese Vertretung beenden.",
+    save: "Ohne Enddatum speichern",
+    setEnd: "Enddatum festlegen",
+  },
 };
 
 export default de;
