@@ -86,7 +86,7 @@ describe('the refusal names the read and a spelling that works (#48015)', () => 
       code: 'cel-optional-read',
       params: {
         operator: 'upper()', pos: { start: 0, end: 24 },
-        reads: [{ reference: 'record.addr.?city', plain: 'record.addr.city', defaulted: 'record.?addr.?city.orValue(<default>)' }],
+        reads: [{ reference: 'record.addr.?city', plain: 'record.addr.city', defaulted: 'coalesce(record.?addr.?city.orValue(null), <default>)' }],
       },
     });
     expect(error!.message).toContain('`record.addr.?city` is an optional read, and `upper()` cannot be applied to one.');

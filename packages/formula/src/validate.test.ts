@@ -1647,16 +1647,16 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
         .replace('[0]', '.0').split('.').slice(1)
         .reduceRight<unknown>((inner, key) => (key === '0' ? [inner] : { [key]: inner }), value) as Record<string, unknown>;
 
-    /** `X` is the read. `value`: what it holds on a filled row. `nullSafe`: the operator takes a null there. */
-    interface Op { source: string; value: unknown; fallback: string; boolean: boolean; nullSafe?: true }
+    /** `X` is the read. `value`: what it holds on a filled row. */
+    interface Op { source: string; value: unknown; fallback: string; boolean: boolean }
     const OPS: Op[] = [
       ...['>', '>=', '<', '<='].flatMap((op): Op[] => [
         { source: `X ${op} 1`, value: 5, fallback: '0', boolean: true },
         { source: `1 ${op} X`, value: 5, fallback: '0', boolean: true },
       ]),
       ...['==', '!='].flatMap((op): Op[] => [
-        { source: `X ${op} 1`, value: 5, fallback: '0', boolean: true, nullSafe: true },
-        { source: `1 ${op} X`, value: 5, fallback: '0', boolean: true, nullSafe: true },
+        { source: `X ${op} 1`, value: 5, fallback: '0', boolean: true },
+        { source: `1 ${op} X`, value: 5, fallback: '0', boolean: true },
       ]),
       ...['+', '-', '*', '/', '%'].flatMap((op): Op[] => [
         { source: `X ${op} 2`, value: 5, fallback: '1', boolean: false },
@@ -1665,7 +1665,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
       ]),
       { source: '-X', value: 5, fallback: '0', boolean: false },
       { source: '-X > 2', value: 5, fallback: '0', boolean: true },
-      { source: 'X in [1, 5]', value: 5, fallback: '0', boolean: true, nullSafe: true },
+      { source: 'X in [1, 5]', value: 5, fallback: '0', boolean: true },
       { source: '1 in X', value: [1], fallback: '[]', boolean: true },
       { source: '!X', value: true, fallback: 'false', boolean: true },
       { source: 'X && true', value: true, fallback: 'false', boolean: true },
@@ -1682,7 +1682,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
       (['predicate', 'value'] as Role[]).map((role) => ({ name, shape, role })));
 
     it.each(CASES)('$name, $role', ({ shape, role }) => {
-      for (const { source, value, fallback, boolean, nullSafe } of OPS) {
+      for (const { source, value, fallback, boolean } of OPS) {
         // A predicate is a boolean; anything else is a value's shape alone.
         if (role === 'predicate' && !boolean) continue;
         const authored = source.replace('X', shape.written);
@@ -1714,10 +1714,10 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
         }
         const prescribed = source.replace('X', defaulted!.replace('<default>', fallback));
         accepted(prescribed);
-        for (const row of [...empty, filled]) answers(prescribed, row);
-        // The one row the message excepts: a stored null reaches the operator.
-        expect(message, authored).toContain('so a stored null still reaches');
-        expect(evaluates(prescribed, stored).ok, prescribed).toBe(nullSafe === true);
+        // [#47965] The default stands in for a missing value and for a stored null, and for no other.
+        const withFallback = source.replace('X', `(${fallback})`);
+        for (const row of [...empty, stored]) expect(answers(prescribed, row), `${prescribed} on ${JSON.stringify(row)}`).toEqual(answers(withFallback, row));
+        expect(answers(prescribed, filled), prescribed).toEqual(answers(source.replace('X', shape.plain), filled));
       }
     });
 
@@ -1768,8 +1768,8 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
 
   it('names both reads when both sides are optional, and one read once', () => {
     const both = only('record.?a > record.?b');
-    expect(both).toContain('`record.?a.orValue(<default>)`');
-    const second = /The same holds for `record\.\?b`: `([^`]*)`, or `record\.\?b\.orValue\(<default>\)`\./.exec(both)![1]!;
+    expect(both).toContain('`coalesce(record.?a.orValue(null), <default>)`');
+    const second = /The same holds for `record\.\?b`: `([^`]*)`, or `coalesce\(record\.\?b\.orValue\(null\), <default>\)`\./.exec(both)![1]!;
     const first = /behind its guard: `([^`]*)`/.exec(both)![1]!;
     const prescribed = first.replace('…', second.replace('…', 'record.a > record.b'));
     for (const row of [{}, { a: 1 }, { b: 1 }, { a: null, b: null }]) expect(evaluates(prescribed, row)).toMatchObject({ ok: true, value: false });
@@ -1800,7 +1800,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
     for (const role of ['predicate', 'value'] as const) {
       const message = only('record.?r.name == 1', { ...hint, traversalHydration: true }, role);
       expect(message).toContain(`\`record.r.name != null ${role === 'value' ? '? (…) : <default>' : '&& (…)'}\``);
-      expect(message).toContain('`record.?r.name.orValue(<default>)`');
+      expect(message).toContain('`coalesce(record.?r.?name.orValue(null), <default>)`');
       // CONTROL: `has(record.r)` would be a read of the reference as a value too.
       expect(validateExpression(role, 'has(record.r) && record.r.name != null', { ...hint, traversalHydration: true }).ok).toBe(false);
     }
