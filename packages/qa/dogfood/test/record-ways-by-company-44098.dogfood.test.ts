@@ -112,7 +112,7 @@ const flowOf = (object: Obj, kind: 'list' | 'show' | 'mark' | 'all') => `${objec
 const objectOf = (name: Obj, sharingModel: string) => ObjectSchema.create({
   name, label: name, sharingModel: sharingModel as never,
   ...(name === FOLLOWED ? { sharing: { controlledByParent: { withinRecordCompany: true } } } : {}),
-  enable: { searchable: true, apiEnabled: true, files: true, feeds: true },
+  enable: { searchable: true, apiEnabled: true, files: true, feeds: true, trackHistory: true },
   publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] } as never,
   fields: {
     name: Field.text({ label: 'Name', required: true, searchable: true }), note: text('Note'), stage: text('Stage'),
@@ -407,6 +407,7 @@ const READS: Record<string, Way> = {
     return KEYS.filter((_, i) => json.records[i].locked !== null);
   },
   'field access': (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/field-access`)(o),
+  'field history': (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/history`)(o),
   explanation: (p, o) => each(async (key) => (await call(p, 'POST', '/security/explain', { object: o, operation: 'read', recordId: ids[o][key] })).json?.record?.visible === true),
   'flow as the person': async (p, o) => listed(o, await call(p, 'POST', triggers(flowOf(o, 'list')), { params: {} })),
   'screen as the person': async (p, o) => {
