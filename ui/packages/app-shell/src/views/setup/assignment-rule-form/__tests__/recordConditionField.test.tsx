@@ -288,7 +288,7 @@ describe("the condition's words", () => {
     const field = await builder();
     const box = await within(field).findByDisplayValue(LIST);
     for (const [text, sentences, spellings] of [
-      ['record.?priority > 1', [words.celOptionalRead, words.celOptionalGuard, words.celOptionalDefault], ['has(record.priority) && record.priority != null && (…)', 'record.?priority.orValue(<default>)']],
+      ['record.?priority > 1', [words.celOptionalRead, words.celOptionalGuard, words.celOptionalDefault], ['has(record.priority) && record.priority != null && (…)', 'coalesce(record.?priority.orValue(null), <default>)']],
       ['record.?priority == null', [words.celOptionalRead, words.celOptionalNullTest], ['(!has(record.priority) || record.priority == null)']],
     ] as const) {
       await act(async () => { fireEvent.change(box, { target: { value: text } }); });

@@ -382,3 +382,30 @@ export function providesCapability(plugins: readonly unknown[], identities: read
     );
   });
 }
+
+/**
+ * The plugin identities that provide a packageless `cloud` token, for the
+ * runtime that mounts its provider in its OWN `plugins[]`.
+ *
+ * A `cloud` row with `package: null` (`PLATFORM_CAPABILITY_PROVIDERS`) has no
+ * package to resolve and no exports to match, so nothing in the registry says
+ * which plugin provides it. A cloud runtime's loader mounts it from `requires`,
+ * but an enterprise host (cloud's objectos-ee composition) mounts the provider
+ * itself, and `os serve` then boots it like any other `plugins[]` entry. Without
+ * these identities `serve` read every such token as unmounted and told the
+ * operator to remove a capability the same boot was running.
+ *
+ * Matched EXACTLY (`providesCapability`, `@objectstack/core`): the registered
+ * plugin `name` and the exported class name, read from the provider's source
+ * in `@objectstack/security-enterprise` (cloud repository), the same pair each
+ * cloud loader row names. Every key is pinned to a packageless cloud registry
+ * row in the CLI's `capability-preflight.test.ts`, so a row cannot outlive its
+ * token. Read by `os serve` and by the install door of
+ * `@objectstack/cloud-connection`.
+ */
+export const CLOUD_TIER_PROVIDER_IDENTITIES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'ai-seat': ['com.objectstack.security.ai-seat', 'AiSeatPlugin'],
+  governance: ['com.objectstack.security.ai-governance', 'AiGovernancePlugin'],
+  'audit-compliance': ['com.objectstack.security.audit-compliance', 'AuditCompliancePlugin'],
+  'access-policy-console': ['com.objectstack.security.access-policy-console', 'AccessPolicyConsolePlugin'],
+});

@@ -850,6 +850,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
       'environment base, read by the base id under the system context, never by organization',
   },
   {
+    object: 'sys_package_record',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: what this deployment installed or switched off, one row per ` +
+      'package, read by the package id at start, never by organization',
+  },
+  {
     object: 'sys_sharing_rule_backfill',
     census: PMAIN,
     fate: 'column-drop',

@@ -2134,6 +2134,8 @@ function recordContextMembers(
 export interface McpDatasetToolsService {
     datasetTools(deps: {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
+        /** The same rows before their translation, read only to tell a refused translation from a refused dataset. */
+        loadDatasetsAsWritten?: (context: unknown) => Promise<readonly unknown[]>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
         /** [#47780] The rows' option and no-value labels are in that locale too. */
         rowsInAnswerLocale?: boolean;
@@ -2370,6 +2372,7 @@ function datasetToolMembers(
         const rows = Array.isArray(translated) ? translated : items;
         return warning === undefined ? rows : { items: rows, translationWarning: warning };
     };
+    const loadDatasetsAsWritten = async () => (await actionExec.readMergedItems(await getProtocol(), 'dataset')) ?? [];
     const diagnoseDelegation = async (object: string) => {
         try {
             const security = await deps.resolveService(context, 'security', envId) as
@@ -2389,6 +2392,7 @@ function datasetToolMembers(
     const executor = (maxQueryLimit?: number) =>
         service.datasetTools({
             loadDatasets,
+            loadDatasetsAsWritten,
             translationLocale,
             rowsInAnswerLocale: true,
             diagnoseDelegation,

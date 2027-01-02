@@ -34,6 +34,8 @@ import type { SchemaStack } from './schema-migrate.js';
 
 /** The install-local door's plugin name: what runs on `kernel:ready` after it depends on it. */
 export const INSTALL_DOOR_PLUGIN = 'com.objectstack.runtime.marketplace-install-local';
+/** Connects the default database in its `init()` (`DefaultDatasourcePlugin`, `@objectstack/runtime`). */
+const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
 /** The service that door registers in its `init()` (`INSTALL_LOCAL_DOOR_SERVICE`, `@objectstack/cloud-connection`). */
 const INSTALL_DOOR_SERVICE = 'marketplace-install-local';
 
@@ -48,9 +50,14 @@ interface Listing {
   skipped: Array<{ file: string; cause: unknown }>;
 }
 
+/** The door this boot composed, whoever composed it, or `undefined`. */
+const installDoorOf = (ctx: Services): { takeSharedInstalls?(): Promise<void> } | undefined => {
+  try { return ctx.getService(INSTALL_DOOR_SERVICE) as ReturnType<typeof installDoorOf>; } catch { return undefined; }
+};
+
 /** The install ledger this boot rehydrates, or `null` with no door composed or no record in it. */
 async function installLedger(ctx: Services, door: HostInstallDoor): Promise<Listing | null> {
-  try { if (!ctx.getService(INSTALL_DOOR_SERVICE)) return null; } catch { return null; }
+  if (!installDoorOf(ctx)) return null;
   const { LocalManifestSource } = await import('@objectstack/cloud-connection');
   const storageDir = (door as { storageDir?: unknown } | undefined)?.storageDir;
   const listing = new LocalManifestSource(typeof storageDir === 'string' ? storageDir : undefined).listWithoutAdopting() as Listing;
@@ -189,8 +196,11 @@ export function createServedDriftReportPlugin(door: HostInstallDoor): object {
   return {
     name: 'com.objectstack.cli.served-drift-report',
     version: '1.0.0',
-    optionalDependencies: [INSTALL_DOOR_PLUGIN],
+    optionalDependencies: [INSTALL_DOOR_PLUGIN, DEFAULT_DATASOURCE_PLUGIN],
     init: async (ctx: Services): Promise<void> => {
+      // [#48201] On a shared database the installs are in it, and this server's
+      // ledger may be older than they are, or empty on a new disk.
+      await installDoorOf(ctx)?.takeSharedInstalls?.();
       if ((await installLedger(ctx, door)) === null) return;
       hold = holds[HOLD_KEY] = new Map();
     },

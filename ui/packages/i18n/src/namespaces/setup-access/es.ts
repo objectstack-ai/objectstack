@@ -1255,7 +1255,7 @@ const es = {
         celOptionalRead: "«{{reference}}» es una lectura opcional que puede no dar ningún valor, así que {{operator}} no se le puede aplicar directamente.",
         celOptionalNullTest: "Escriba {{nullTest}}.",
         celOptionalGuard: "Puede comprobar antes si hay un valor: {{guarded}}. Ponga la expresión original entre los paréntesis y cambie en ella {{reference}} por {{plain}}.",
-        celOptionalDefault: "Puede darle un valor predeterminado: {{defaulted}}. Solo se usa cuando no hay valor, no cuando el campo contiene null.",
+        celOptionalDefault: "Puede darle un valor predeterminado: {{defaulted}}. Se usa cuando no hay valor y también cuando el campo contiene null.",
       },
     },
     sharingRule: {

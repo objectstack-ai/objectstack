@@ -362,6 +362,15 @@ const de = {
         reason: "Grund: {{reason}}",
         open: "Upgrade-Hinweise öffnen",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Teile dieser App funktionieren auf diesem Server nicht",
+        flows: "Ihre Flows laufen nicht.",
+        flowStarts: "Ihre Flows starten nicht von selbst.",
+        approvals: "Ihre Genehmigungen starten nicht.",
+        turnOn: "Der Server führt diese Dienste nicht aus: {{names}}. Wer den Server betreibt, muss sie einschalten. Wie das geht, steht im Serverprotokoll.",
+        notInEdition: "Diese Edition enthält diese Dienste nicht: {{names}}. Auf diesem Server lassen sie sich nicht einschalten.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

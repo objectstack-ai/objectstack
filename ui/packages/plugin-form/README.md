@@ -454,12 +454,16 @@ gate, as the example shows.
 Every consumer reads one predicate, `isRuntimeDefault` in `@object-ui/core`
 (re-exported for this package's own use by `src/schemaDefaults.ts`, not from the
 package entry listed above) — which is what keeps a form from seeding a field it
-also refuses to submit. The static half is decided at the producer, in
-`isRequiredInForm`; the conditional half cannot be, because `requiredWhen` is
-resolved downstream against the live record, so it is suppressed inside the one
-evaluator that resolves it — `resolveFieldRuleState`, reading
-`isServerOwnedValue`. Display and validation share that single verdict, so a
-field can never lose its asterisk while still refusing the submit.
+also refuses to submit. In this package's own forms the verdict, for `required`
+and `requiredWhen` alike, is the form renderer's: `resolveFieldRuleState`,
+reading `isServerOwnedValue`. Display and validation share that single verdict,
+so a field can never lose its asterisk while still refusing the submit.
+
+These forms also show a computed (CEL) default they can work out. There the rule
+stands, as for a static default: the field is marked, and one the user empties is
+refused instead of being filled again by the server. A default the form cannot
+work out (`NOW()`, or one that reads a value the form does not have) is still the
+server's to fill. `isRequiredInForm` is for a host that shows no computed default.
 
 ### What a state-machine select offers
 

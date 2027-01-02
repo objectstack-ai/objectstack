@@ -1884,6 +1884,16 @@ export default class Serve extends Command {
   ];
 
   /**
+   * [#48201] The seam a package-state store is registered through
+   * (`PACKAGE_STATE_STORE_PLUGIN_NAME`, `@objectstack/runtime`): every store's
+   * plugin carries this one name, so a host that brought its own keeps it.
+   */
+  static readonly PACKAGE_STATE_IDENTITIES: readonly string[] = [
+    'com.objectstack.package-state-store',
+    'SharedPackageStatePlugin',
+  ];
+
+  /**
    * Identities of the server-pushed runtime-config surface
    * (`RuntimeConfigPlugin`), matched EXACTLY by {@link Serve.providesCapability}.
    *
@@ -4341,6 +4351,7 @@ export default class Serve extends Command {
             RuntimeConfigPlugin,
             createCloudConnectionPlugin,
             resolveCloudUrl,
+            SharedPackageStatePlugin,
           } = await import(/* webpackIgnore: true */ ccPkg);
           const marketplaceUrl = resolveCloudUrl();
           const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins });
@@ -4432,6 +4443,12 @@ export default class Serve extends Command {
               await kernel.use(new RuntimeConfigPlugin({ ...Serve.RUNTIME_CONFIG_OPTIONS }));
               trackPlugin('RuntimeConfig');
             }
+          }
+          // [#48201] Which packages are switched off follows the database when
+          // it is one several replicas share, as the install records do. A host
+          // that registers a store of its own keeps it.
+          if (!Serve.providesCapability(plugins, Serve.PACKAGE_STATE_IDENTITIES)) {
+            await kernel.use(new SharedPackageStatePlugin());
           }
         } catch (err: any) {
           console.warn(chalk.yellow(`  \u26a0 Marketplace/cloud-connection wiring failed: ${err?.message ?? err}`));

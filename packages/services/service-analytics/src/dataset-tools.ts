@@ -282,6 +282,14 @@ export interface DatasetToolsDeps {
    */
   readonly loadDatasets: (context: ExecutionContext | undefined) => Promise<DatasetToolSource>;
   /**
+   * The same rows as written, before the translation `loadDatasets` applies.
+   * Read only when a translated row fails its parse, at most once per tool
+   * call, to say in the server log whether the translation is what refuses it.
+   * Optional: absent or throwing, the log reports the dataset as refused for
+   * every caller.
+   */
+  readonly loadDatasetsAsWritten?: (context: ExecutionContext | undefined) => Promise<readonly unknown[]>;
+  /**
    * [#35083] The locale `loadDatasets` translated the rows for. Labels are
    * read, and sentences (`nextStep`, `sourceLine`) composed, in it first, so
    * one answer speaks one language. Optional: absent, answering `undefined` or
@@ -538,9 +546,26 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
   }
 
   /**
+   * The saved datasets that parse as written, and the language `loadDatasets`
+   * translated them for: one that fails only as loaded is refused by its
+   * translation. No rows where the host cannot say either.
+   */
+  async function validAsWritten(context: ExecutionContext | undefined): Promise<{ rows: readonly unknown[]; locale?: string }> {
+    try {
+      const locale = await deps.translationLocale?.(context);
+      if (!locale || !deps.loadDatasetsAsWritten) return { rows: [] };
+      const rows = await deps.loadDatasetsAsWritten(context);
+      return { rows: rows.filter((row) => DatasetSchema.safeParse(stripReadDecorations(row)).success), locale };
+    } catch {
+      return { rows: [] };
+    }
+  }
+
+  /**
    * The saved datasets, each stripped of read decorations and parsed as the
    * REST door parses a saved dataset; one that fails the parse is left out (a
-   * query of it would be refused for every caller) and the service log says so.
+   * query of it would be refused) and the service log says so, naming the
+   * language where only the translation is refused ({@link validAsWritten}).
    */
   async function load(service: AnalyticsService, context: ExecutionContext | undefined): Promise<LoadedDatasets> {
     const source = await deps.loadDatasets(context);
@@ -550,6 +575,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     const untranslated = Array.isArray(source) ? undefined : (source as { translationWarning?: unknown }).translationWarning;
     const datasets: Dataset[] = [];
     const holdings: Array<LoadedDatasets['holdings'][number]> = [];
+    let asWritten: ReturnType<typeof validAsWritten> | undefined;
     for (const item of items) {
       const parsed = DatasetSchema.safeParse(stripReadDecorations(item));
       const name = (item as { name?: unknown } | null | undefined)?.name;
@@ -557,7 +583,12 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
         datasets.push(parsed.data as Dataset);
         holdings.push({ packageId: listedHolder(item), name, dataset: parsed.data as Dataset });
       } else {
-        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message);
+        asWritten ??= validAsWritten(context);
+        const written = await asWritten;
+        const locale = written.rows.some((row) => datasetItemName(row) === datasetItemName(item) && listedHolder(row) === listedHolder(item))
+          ? written.locale
+          : undefined;
+        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message, locale);
         holdings.push({ packageId: listedHolder(item), name });
       }
     }

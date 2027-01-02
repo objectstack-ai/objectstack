@@ -17,6 +17,9 @@
  * This is intentionally a flat file rather than a `sys_*` object: package
  * lifecycle state is runtime/operational state, not project metadata, and the
  * local-first install path already keeps per-environment data under OS_HOME.
+ * [#48201] On a database server `os serve` registers a host store over the
+ * shared database instead (`SharedPackageStatePlugin`,
+ * `@objectstack/cloud-connection`): a file is one replica's.
  *
  * ## Why the project half exists (#15969 — driven, not reasoned)
  *
