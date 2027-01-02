@@ -492,16 +492,6 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     expect(screen.getByTestId(menuRow('nav_account_menu_settings'))).toBeInTheDocument();
   });
 
-  it('group posture: the switcher stays reachable as the write context (ADR-0105) and says so', async () => {
-    features = { multiOrgEnabled: true, tenancyPosture: 'group', cloudManaged: false, hostOrganizationMenu: false };
-    organizations = TWO_ORGS;
-    render(<AppHeader variant="home" />);
-    await settle();
-
-    expect(screen.getByTestId('header-switch-organization')).toBeInTheDocument();
-    expect(screen.getByTestId('workspace-switcher-group-hint')).toBeInTheDocument();
-  });
-
   it('walled posture: the active organization is named in the organization section; not on a posture-less server', async () => {
     features = { multiOrgEnabled: true, tenancyPosture: 'isolated', cloudManaged: false, hostOrganizationMenu: false };
     organizations = TWO_ORGS;

@@ -45,25 +45,23 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 import { I18nProvider } from '@object-ui/i18n';
 import { WorkspaceSwitcherMenu } from '../WorkspaceSwitcher';
 
-const renderIn = (language: 'en' | 'zh-CN', isGroupPosture = false) =>
+const renderIn = (language: 'en' | 'zh-CN') =>
   render(
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
-      <WorkspaceSwitcherMenu isGroupPosture={isGroupPosture} />
+      <WorkspaceSwitcherMenu />
     </I18nProvider>,
   );
 
 describe('WorkspaceSwitcherMenu — the organisation is 「组织」 (objectui#12851)', () => {
-  it('zh-CN: the switcher entry reads 切换组织, and group posture reads 当前工作组织', async () => {
-    renderIn('zh-CN', true);
+  it('zh-CN: the switcher entry reads 切换组织', async () => {
+    renderIn('zh-CN');
     expect(await screen.findByTestId('header-switch-organization')).toHaveTextContent('切换组织');
-    expect(screen.getByText('当前工作组织')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('工作区');
   });
 
-  it('en (control): the same switcher reads "Switch organization" and "Working organization"', async () => {
-    renderIn('en', true);
+  it('en (control): the same switcher reads "Switch organization"', async () => {
+    renderIn('en');
     expect(await screen.findByTestId('header-switch-organization')).toHaveTextContent('Switch organization');
-    expect(screen.getByText('Working organization')).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toMatch(/workspace/i);
   });
 });

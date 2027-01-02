@@ -2487,7 +2487,7 @@
       "title": "Workspace switcher: org chrome follows posture × membership count (nothing under single; read-only organization name at one membership or more; a switcher in the avatar menu at two), and a switch is a full-document reload after which every tenant-scoped read answers from the new org",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["a member with one org membership", "the same member after gaining a second membership", "admin, the walled boot's platform operator (OS_PLATFORM_OWNER_EMAIL): mints the member with POST /api/v1/auth/admin/create-user (RUNNER.md 'A walled boot is a fixture of its own'). On a walled boot Create User joins the administrator's CURRENT organization (ADR-0093 D3 amendment). The walled admin already holds a Default Organization (the walled default-organization bootstrap, packages/plugins/plugin-auth/src/ensure-default-organization.ts; QA run #33093), so make the intended organization active (POST /api/v1/auth/organization/set-active), creating one first (POST /api/v1/auth/organization/create) if the admin has none; with no active organization create-user answers 400 NO_ACTIVE_ORGANIZATION and mints nobody. The member lands as `member` of that organization, its one membership. The admin does not provision the second org: the member creates that itself (fixtures.requires[1])"],
@@ -2558,7 +2558,7 @@
       ],
       "traps": ["cache-staleness", "auth-state-leak", "shared-browser-tab", "hydration-race"],
       "source": [
-        "objectui packages/app-shell/src/layout/WorkspaceSwitcher.tsx (the surface contract: single-org renders nothing, multi-org switches with full-page reload; its group-posture label and hint have no boot that reaches them) +,75 (the two null gates) + (handleSwitch: switchOrganization then window.location.href = resolveRootUrl()) + (group 'Working organization' label + hint) + (manage-members / create-workspace entries, create gated on multiOrgEnabled)",
+        "objectui packages/app-shell/src/layout/WorkspaceSwitcher.tsx (the surface contract: single-org renders nothing, multi-org switches with full-page reload) +,75 (the two null gates) + (handleSwitch: switchOrganization then window.location.href = resolveRootUrl()) + (manage-members / create-workspace entries, create gated on multiOrgEnabled)",
         "objectui packages/app-shell/src/layout/CurrentOrganizationIndicator.tsx (objectui#5287: read-only name for exactly-one membership, gated on postureHasOrgWall — single posture renders nothing by design; no click target)",
         "objectui packages/app-shell/src/hooks/useTenancyPosture.ts (postureHasOrgWall restated locally for bundle size, spec-parity test-locked)",
         "objectui packages/app-shell/src/providers/MetadataProvider.tsx (objectui#4486: an org change drops the whole metadata cache — one organization's metadata never survives into another organization's reads; the reloading switch paths and the SPA-internal path both covered)",
@@ -2606,6 +2606,12 @@
           "date": "2027-01-01",
           "change": "fixtures.requires[0], steps[4], steps[6], acceptance[3], acceptance[4] and source[0]: the group posture is refused at boot, so its legs cannot be run and are retired. acceptance[3] keeps its isolated leg whole. acceptance[4] keeps its place and now pins the plain switcher and the refusal. Read in packages/types/src/env.ts#GROUP_POSTURE_REFUSAL and ui/packages/app-shell/src/layout/WorkspaceSwitcher.tsx. Not re-run.",
           "ref": "#46637"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-02",
+          "change": "source[0]: the switcher's label and hint for the group posture are removed from ui/packages/app-shell/src/layout/WorkspaceSwitcher.tsx. Read from source. No clause changed. Not re-run.",
+          "ref": "#44088"
         }
       ]
     },
