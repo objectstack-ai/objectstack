@@ -45,8 +45,8 @@ function makeDriver() {
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; }, async syncSchema() {},
     async find(o: string, ast: any, options: any) {
       use(options);
-      const id = ast?.where?.id;
-      const rows = Array.from(storeFor(o).values()).filter((r) => id === undefined || r.id === id);
+      const asked = Object.entries(ast?.where ?? {}).filter(([key]) => !key.startsWith('$'));
+      const rows = Array.from(storeFor(o).values()).filter((r) => asked.every(([key, value]) => r[key] === value));
       return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
     },
     async findOne(o: string, ast: any, options: any) { return (await this.find(o, ast, options))[0] ?? null; },

@@ -101,12 +101,20 @@ export function outsideEveryRide<T>(body: () => T): T {
 }
 
 /**
- * Run `write`, one write call on `object`, noting the unit it is in now. `named`
- * is the handle its context carries. The unit is the one `buildDriverOptions`
+ * Run `body`, one write call on `object`, on its `host`, noting the unit it is in now. The
+ * context in its `options` may name one. The unit is the one `buildDriverOptions`
  * would choose: the named one while it is open, else the ambient one, each with
  * the transactions around it. A write in no unit runs as it is.
  */
-export async function ridingUnit<T>(engine: ObjectQL, object: string, named: unknown, write: () => Promise<T>): Promise<T> {
+export async function ridingUnit<H, A extends unknown[], T>(
+  engine: ObjectQL,
+  object: string,
+  options: { context?: { transaction?: unknown } } | undefined,
+  body: (this: H, ...args: A) => Promise<T>,
+  host: H,
+  ...args: A
+): Promise<T> {
+  const named = options?.context?.transaction;
   const ended = endedRide();
   if (ended) throw refusal(ended.logger, object, ended);
   if (wasRolledBack(named) && !isDetachedUnitHandle(named)) throw refusal(engine['logger'], object);
@@ -114,10 +122,10 @@ export async function ridingUnit<T>(engine: ObjectQL, object: string, named: unk
   const ambient = txStore.getStore()?.transaction;
   const here = ambient == null ? [] : [ambient, ...handlesAround(txStore)];
   const own = named != null && !here.includes(named) && !engine['isClosedUnitHandle'](named) ? [named] : here;
-  if (own.length === 0) return write();
+  if (own.length === 0) return body.call(host, ...args);
   const ride: Ride = { handles: own, within: rides.getStore(), logger: engine['logger'], over: false, told: false };
   try {
-    return await rides.run(ride, write);
+    return await rides.run(ride, () => body.call(host, ...args));
   } finally {
     ride.over = true;
   }
