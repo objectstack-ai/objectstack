@@ -74,6 +74,8 @@ import {
 } from '../../utils/publish-dry-run.js';
 import { publishedBundle } from '../../utils/artifact-actions.js';
 import { publishSizeNotice } from '../../utils/package-body-size.js';
+import { listingShortfall } from '../../utils/publish-listing-outcome.js';
+import { printPublishRequests } from '../../utils/publish-preview.js';
 
 /**
  * The one rule for a manifest id is `PackageSchema.manifestId` — the schema for
@@ -548,6 +550,7 @@ export default class PackagePublish extends Command {
     '$ os package publish --install    # into the active environment (os environments switch)',
     '$ os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed',
     '$ os package publish --install --confirm-access-upgrade <finding-set>   # confirm the access findings the refusal printed',
+    '$ os package publish --visibility marketplace --submit --dry-run   # print what would be sent; publish nothing',
     '$ os package publish --install --dry-run   # print the upgrade plan for the environment; publish nothing',
     '$ os package publish dist/objectstack.json --visibility org --note "first cut"',
     '$ OS_CLOUD_URL=http://localhost:4000 os package publish    # local dev',
@@ -643,8 +646,10 @@ export default class PackagePublish extends Command {
     // [#30887, cloud#5409] Print the hosted install's upgrade plan and stop.
     'dry-run': Flags.boolean({
       description:
-        'With --install: print the upgrade plan the install would apply to the environment, and stop. Nothing is '
-        + 'registered, published or installed. Needs a control plane that offers a dry run',
+        'Print what this publish would send (the listing in each language, the visibility, the review or approval '
+        + 'asked for, the checksum of the artifact), and stop: no key needed, nothing sent. With --install: print the '
+        + 'upgrade plan the install would apply to the environment instead, which needs a control plane that offers a '
+        + 'dry run. Nothing is registered, published or installed either way',
       default: false,
     }),
     'seed-sample-data': Flags.boolean({
@@ -659,13 +664,15 @@ export default class PackagePublish extends Command {
       description:
         'After publishing, submit the new version for marketplace review ' +
         "(requires the package's visibility to be marketplace — already stored, or set with " +
-        '--visibility marketplace — and a complete listing).',
+        '--visibility marketplace — and a complete listing). Exits non-zero when the version is stored ' +
+        'without being submitted.',
       default: false,
     }),
     'auto-approve': Flags.boolean({
       description:
         'Platform admin only: skip the review queue and publish straight to the ' +
-        'marketplace catalog. Used by first-party CI / dogfood publishes.',
+        'marketplace catalog. Used by first-party CI / dogfood publishes. Exits non-zero when the ' +
+        'version is stored without being approved.',
       default: false,
     }),
     readme: Flags.string({
@@ -859,8 +866,10 @@ export default class PackagePublish extends Command {
       // and managing a local ObjectOS instance are two distinct identities —
       // see `os cloud login` for the cloud identity.
       // One resolution, shared with `os deploy` (`resolveCloudCredential`).
-      const { token, baseUrl } = await resolveCloudCredential({ token: flags.token, server: flags.server });
-      if (!token) {
+      const { token = '', baseUrl } = await resolveCloudCredential({ token: flags.token, server: flags.server });
+      // Without `--install` a dry run only prints what would be sent, so it needs no key.
+      const previewOnly = flags['dry-run'] && !flags.install;
+      if (!token && !previewOnly) {
         printError(
           'Not logged in to ObjectOS Cloud. Run `os cloud login` first, or pass --token / set $OS_TOKEN.',
         );
@@ -886,11 +895,6 @@ export default class PackagePublish extends Command {
       }
       if (flags['confirm-access-upgrade'] !== undefined && !flags.install) {
         printError('`--confirm-access-upgrade` confirms the access findings of an install; add --install, or drop the flag. Nothing was published.');
-        this.exit(1);
-        return;
-      }
-      if (flags['dry-run'] && !flags.install) {
-        printError('`--dry-run` previews an install; add --install, or drop the flag. Nothing was published.');
         this.exit(1);
         return;
       }
@@ -937,7 +941,7 @@ export default class PackagePublish extends Command {
       const retryCommand = (): string => this.retryCommand ?? publishRetryCommand(this.argv, installTarget?.environmentId);
       const where = installTarget ? describeEnvironment({ id: installTarget.environmentId, displayName: installTarget.displayName }) : '';
 
-      // ---- Step 0b: --dry-run — the plan, and nothing written -------------
+      // ---- Step 0b: --install --dry-run — the plan, and nothing written ---
       // The package is named by its manifest id (the version route reads an id
       // or a manifest id), so the package row is not touched either.
       if (flags['dry-run'] && installTarget) {
@@ -987,7 +991,6 @@ export default class PackagePublish extends Command {
 
       // ---- Step 1: ensure sys_package row ---------------------------------
       // Manifest defaults already loaded above; CLI flags win.
-      printStep(`Registering package '${manifestId}'...`);
       const pkgBody: Record<string, any> = {
         manifest_id: manifestId,
         display_name: displayName,
@@ -1103,6 +1106,40 @@ export default class PackagePublish extends Command {
         if (Object.keys(out).length > 0) pkgBody.translations = out;
       }
 
+      // `--icon-file` is read here, ahead of the first request, so the dry run
+      // and the publish refuse the same file and a bad one leaves no package row.
+      let icon: { bytes: Uint8Array; contentType: string } | undefined;
+      if (flags['icon-file']) {
+        const iconPath = resolvePath(process.cwd(), flags['icon-file']);
+        let bytes: Uint8Array;
+        try {
+          bytes = await readFile(iconPath);
+        } catch (err: any) {
+          printError(`Cannot read --icon-file '${iconPath}': ${err.message}`);
+          this.exit(1);
+          return;
+        }
+        const contentType = guessImageContentType(iconPath);
+        if (!contentType) {
+          printError(`Cannot infer image type from '${iconPath}'. Use a .png/.jpg/.jpeg/.webp/.svg file.`);
+          this.exit(1);
+          return;
+        }
+        icon = { bytes, contentType };
+      }
+
+      if (previewOnly) {
+        printPublishRequests({
+          baseUrl,
+          artifactRaw,
+          packageBody: pkgBody,
+          versionBody: versionBody(),
+          icon: icon && { bytes: icon.bytes.length, contentType: icon.contentType },
+        });
+        return;
+      }
+
+      printStep(`Registering package '${manifestId}'...`);
       const pkgRes = await this.postJson(`${baseUrl}/api/v1/cloud/packages`, pkgBody, token, flags.timeout);
       if (!pkgRes.ok) {
         printError(`Register package failed (${pkgRes.status}): ${pkgRes.error}`);
@@ -1123,39 +1160,22 @@ export default class PackagePublish extends Command {
       // The icon route updates sys_package.icon_url to a stable served URL
       // (e.g. /icons/<manifest>.png) — that way the marketplace-policy
       // validator at version-publish time sees an icon and won't 422.
-      if (flags['icon-file']) {
-        const iconPath = resolvePath(process.cwd(), flags['icon-file']);
-        try {
-          const iconBytes = await readFile(iconPath);
-          const contentType = guessImageContentType(iconPath);
-          if (!contentType) {
-            printError(
-              `Cannot infer image type from '${iconPath}'. Use a .png/.jpg/.jpeg/.webp/.svg file.`,
-            );
-            this.exit(1);
-            return;
-          }
-          printStep(`Uploading icon (${iconBytes.length} bytes, ${contentType})...`);
-          const iconRes = await this.postBinary(
-            `${baseUrl}/api/v1/cloud/packages/${encodeURIComponent(pkg.id)}/icon`,
-            iconBytes,
-            contentType,
-            token,
-            flags.timeout,
-          );
-          if (!iconRes.ok) {
-            printError(`Icon upload failed (${iconRes.status}): ${iconRes.error}`);
-            this.exit(1);
-            return;
-          }
-          const iconUrl = iconRes.body?.data?.icon_url ?? iconRes.body?.icon_url;
-          if (iconUrl) printKV('  Icon URL', String(iconUrl));
-        } catch (err: any) {
-          if (isExitSignal(err)) throw err;
-          printError(`Cannot read --icon-file '${iconPath}': ${err.message}`);
+      if (icon) {
+        printStep(`Uploading icon (${icon.bytes.length} bytes, ${icon.contentType})...`);
+        const iconRes = await this.postBinary(
+          `${baseUrl}/api/v1/cloud/packages/${encodeURIComponent(pkg.id)}/icon`,
+          icon.bytes,
+          icon.contentType,
+          token,
+          flags.timeout,
+        );
+        if (!iconRes.ok) {
+          printError(`Icon upload failed (${iconRes.status}): ${iconRes.error}`);
           this.exit(1);
           return;
         }
+        const iconUrl = iconRes.body?.data?.icon_url ?? iconRes.body?.icon_url;
+        if (iconUrl) printKV('  Icon URL', String(iconUrl));
       }
 
       // ---- Step 2: create sys_package_version -----------------------------
@@ -1258,11 +1278,20 @@ export default class PackagePublish extends Command {
 
       // Surface the listing state so authors know whether their package is
       // public yet. With --submit it lands in pending_review; with
-      // --auto-approve it goes straight to approved (admins only).
+      // --auto-approve it goes straight to approved (admins only). An asked-for
+      // review or approval that did not happen is the error at the very end.
+      const listingStatus = typeof ver?.listing_status === 'string' ? ver.listing_status : undefined;
+      const shortfall = listingShortfall({
+        submit: flags.submit,
+        autoApprove: flags['auto-approve'],
+        status: listingStatus,
+        visibility,
+        version: String(ver?.version ?? version),
+      });
       if (ver?.listing_status) {
         console.log('');
         printKV('  Listing', String(ver.listing_status));
-        if (ver.listing_status === 'draft' && visibility === 'marketplace') {
+        if (ver.listing_status === 'draft' && visibility === 'marketplace' && shortfall === undefined) {
           console.log('');
           console.log(
             '  Hint: visibility is marketplace but the version is still draft. Pass --submit on the\n' +
@@ -1286,6 +1315,11 @@ export default class PackagePublish extends Command {
         console.log('');
         console.log('  Marketplace policy violations:');
         for (const v of violations) console.log(`    • ${v}`);
+      }
+      if (shortfall !== undefined) {
+        console.log('');
+        printError(shortfall);
+        this.exit(1);
       }
     } catch (error) {
       if (isExitSignal(error)) throw error;

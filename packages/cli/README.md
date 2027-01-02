@@ -125,7 +125,9 @@ no `--token` / `OS_TOKEN`, it exits 1 with `Authentication required`.
 artifact as a new `--version`, and — with `--env <id> --install` — installs
 that version into the environment. Useful flags: `--visibility private|org|
 marketplace`, `--note`, and for marketplace listings `--submit` (request
-review) or `--auto-approve` (platform admins only). Set `OS_CLOUD_URL` to
+review) or `--auto-approve` (platform admins only); both exit 1 when the
+version is stored without it. `--dry-run` prints what would be sent and sends
+nothing. Set `OS_CLOUD_URL` to
 target a non-default control plane, e.g. a staging cloud. `os cloud login`,
 `os package publish` and `os environments` read it; the flag is `--server` on
 `os package publish` and `--url` on the other two.

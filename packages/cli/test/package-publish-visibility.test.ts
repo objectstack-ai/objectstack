@@ -45,10 +45,13 @@ const MANIFEST_ID = 'com.acme.crm';
  * control plane's package table, keyed by manifest id; pass a row to model a
  * re-publish, omit it to model a first publish. `echoVisibility: false` models
  * a control plane whose upsert answer does not report the stored value.
+ * The listing status is the route's: a review or approval asked for is ignored
+ * unless the package is `marketplace`. `listingStatus` overrides it (`null`:
+ * not reported).
  */
 function standInRoute(
   rows: Map<string, StoredPackage>,
-  opts: { echoVisibility?: boolean } = {},
+  opts: { echoVisibility?: boolean; listingStatus?: string | null } = {},
 ): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
@@ -56,7 +59,10 @@ function standInRoute(
     calls.push({ url, body });
     let data: Record<string, unknown>;
     if (url.endsWith('/versions')) {
-      data = { id: 'ver_1', version: '1.2.0', listing_status: 'draft' };
+      const listed = [...rows.values()].some((row) => row.visibility === 'marketplace');
+      const asked = body.auto_approve ? 'approved' : body.submit_for_review ? 'pending_review' : 'draft';
+      const status = opts.listingStatus === undefined ? (listed ? asked : 'draft') : opts.listingStatus;
+      data = { id: 'ver_1', version: '1.2.0', ...(status === null ? {} : { listing_status: status }) };
     } else {
       const manifestId = String(body.manifest_id);
       const existing = rows.get(manifestId);
@@ -212,5 +218,54 @@ describe('os package publish — `visibility` is sent only when asked for', () =
     expect(calls[1].url).toBe('http://cloud.test/api/v1/cloud/packages/pkg_1/versions');
     expect(calls[1].body.submit_for_review).toBe(true);
     expect(rows.get(MANIFEST_ID)?.visibility).toBe('marketplace');
+  });
+
+  // The control plane answers 2xx whether or not the asked-for review or
+  // approval happened, and a workflow reads only the exit code.
+  describe('a review or approval that was asked for and did not happen', () => {
+    async function publish(flags: string[], opts: { stored?: string; listingStatus?: string | null } = {}) {
+      const path = await artifact();
+      const calls = standInRoute(new Map([[MANIFEST_ID, { id: 'pkg_1', visibility: opts.stored ?? 'marketplace' }]]), opts);
+      let exit: number | undefined;
+      try {
+        await PackagePublish.run([path, ...flags]);
+      } catch (err: any) {
+        exit = err?.oclif?.exit;
+        if (exit === undefined) throw err;
+      }
+      return { exit, calls, text: output.join('\n') };
+    }
+
+    it.each([
+      ['--submit', 'draft', 'was not submitted for review (`--submit`): its listing status is `draft`'],
+      ['--auto-approve', 'draft', 'was not approved (`--auto-approve`): its listing status is `draft`'],
+      ['--auto-approve', 'pending_review', 'It waits for a platform admin to approve or reject it'],
+      ['--submit', null, 'the control plane reported no listing status'],
+    ])('%s answered %s: says the version is stored, then exits 1', async (flag, listingStatus, sentence) => {
+      const { exit, calls, text } = await publish([flag], { listingStatus });
+      expect(exit, text).toBe(1);
+      expect(calls).toHaveLength(2);
+      expect(text).toContain('Version 1.2.0 is stored');
+      expect(text).toContain(sentence);
+      expect(text.indexOf('Package published')).toBeLessThan(text.indexOf('Version 1.2.0 is stored'));
+      expect(text).not.toContain('Hint: visibility is marketplace');
+    });
+
+    it('a package that is not `marketplace` ignores both flags: the error names the visibility', async () => {
+      const { exit, text } = await publish(['--auto-approve'], { stored: 'org' });
+      expect(exit, text).toBe(1);
+      expect(text).toContain("The package's visibility is `org`");
+    });
+
+    it.each([
+      [['--submit'], 'pending_review'],
+      [['--auto-approve'], 'approved'],
+      [['--submit'], 'approved'],
+      [[], 'draft'],
+    ])('%j answered %s ends well', async (flags, listingStatus) => {
+      const { exit, text } = await publish(flags as string[], { listingStatus });
+      expect(exit, text).toBeUndefined();
+      expect(text).not.toContain('is stored, but');
+    });
   });
 });
