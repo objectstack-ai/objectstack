@@ -906,6 +906,9 @@ export function I18nProvider({
       reloadAppTranslations: async (lang: string) => {
         // A language not read yet is read whole on the switch to it.
         if (!loadLanguage || !loadedAppLangs.current.has(lang)) return;
+        // What changed may have changed in every language: one read before is
+        // read again on the switch to it (objectstack#48305).
+        loadedAppLangs.current = new Set([lang]);
         try {
           i18nInstance.addResourceBundle(lang, 'translation', await loadLanguage(lang), true, true);
         } catch (err) {
@@ -1051,8 +1054,9 @@ const nothingToReload = async (): Promise<void> => {};
  * Read the app's translations of one language again and lay them over the ones
  * held (objectstack#46634). They are read once per page load, so a page that
  * changes one asks for this when it cannot tell what the server answers now.
- * Other languages are not read. A text the new answer lacks stays as it is
- * held. Outside a provider, or with no `loadLanguage`, it does nothing.
+ * Every other language is read again on the switch to it. A text the new answer
+ * lacks stays as it is held. Outside a provider, or with no `loadLanguage`, it
+ * does nothing.
  */
 export function useReloadAppTranslations(): (lang: string) => Promise<void> {
   return useContext(ObjectI18nContext)?.reloadAppTranslations ?? nothingToReload;
