@@ -55,9 +55,6 @@ const NOTHING_STORED =
  */
 export const TRANSACTION_LOST = 'TRANSACTION_LOST';
 
-/** [#48587] This driver's own code too: an autonumber counter that was not free within `SqlDriver.autonumberWaitMs`. */
-export const AUTONUMBER_WAIT = 'AUTONUMBER_WAIT';
-
 const SAYS: ReadonlyMap<unknown, string> = new Map([
   // PostgreSQL: deadlock_detected, lock_not_available, serialization_failure.
   ['40P01', DEADLOCK],
@@ -67,7 +64,6 @@ const SAYS: ReadonlyMap<unknown, string> = new Map([
   ['ER_LOCK_DEADLOCK', DEADLOCK],
   ['ER_LOCK_WAIT_TIMEOUT', LOCK_WAIT],
   [TRANSACTION_LOST, EARLIER_STEP],
-  [AUTONUMBER_WAIT, LOCK_WAIT],
 ]);
 
 /**
@@ -87,6 +83,11 @@ export function lockConflictRefusal(error: unknown): Error | undefined {
  */
 export function lostTransactionConflict(lost: unknown): Error | undefined {
   return lockConflictRefusal(lost) && conflict(NOTHING_STORED, lost);
+}
+
+/** [#48587] The same answer for a wait this driver ended itself: an autonumber counter not free within `SqlDriver.autonumberWaitMs`. */
+export function lockWaitConflict(cause: unknown): Error {
+  return conflict(LOCK_WAIT, cause);
 }
 
 function conflict(says: string, cause: unknown): Error {

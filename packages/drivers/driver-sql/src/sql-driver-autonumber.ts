@@ -67,7 +67,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
-import { AUTONUMBER_WAIT, lockConflictRefusal } from './sql-driver-lock-conflict.js';
+import { lockConflictRefusal, lockWaitConflict } from './sql-driver-lock-conflict.js';
 import { AUTONUMBER_COLLISION_RETRIES } from './sql-driver-top-level.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
 import { SEQUENCES_TABLE } from './sql-driver.js';
@@ -219,7 +219,7 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumbe
     return await (counter === parentTrx ? issue() : retryingDeadlocks(issue));
   } catch (error) {
     const waited = (error as { name?: unknown } | null)?.name === 'KnexTimeoutError' && parentTrx !== undefined;
-    throw lockConflictRefusal(waited ? Object.assign(error as Error, { code: AUTONUMBER_WAIT }) : error) ?? error;
+    throw waited ? lockWaitConflict(error) : (lockConflictRefusal(error) ?? error);
   }
 }
 
