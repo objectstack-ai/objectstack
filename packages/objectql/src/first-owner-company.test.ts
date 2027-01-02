@@ -424,7 +424,77 @@ describe.each([['locks rows', true], ['does not lock rows', false]] as const)('[
     });
   });
 
+  // A roll-up is recomputed where the write names a field it reads, and the
+  // company is no field of what the caller sent.
+  describe('a roll-up that reads the company', () => {
+    const inEast = { object: 'item', field: 'id', function: 'count', filter: { owning_company_id: 'east' } };
+    const item = (id: string, row: Row = {}) => put(id, { basket: 'b1', ...row }, 'item');
+    const ways: Array<[string, (ids: string[], data: Row, context?: any) => Promise<unknown>]> = [
+      ['by id', async (ids, data, context) => { for (const id of ids) await give(id, data, context, {}, 'item'); }],
+      ['by a condition', (ids, data, context) => giveAll({ id: { $in: ids } }, data, context, 'item')],
+      ['by a condition, with an after hook', (ids, data, context) => {
+        engine.registerHook('afterUpdate', () => {}, { object: 'item' } as any);
+        return giveAll({ id: { $in: ids } }, data, context, 'item');
+      }],
+    ];
+    const withItems = (validations: Row[] = []) => {
+      define({ name: 'basket', fields: { name, east_items: { type: 'summary', label: 'East', summaryOperations: inEast } } });
+      define({ name: 'item', fields: { name, basket: lookup('basket', { type: 'master_detail' }) }, validations });
+      put('b1', { east_items: 0 }, 'basket');
+    };
+
+    it.each(ways)('by its filter: it counts the rows that got their company %s', async (_way, write) => {
+      withItems();
+      item('i3', { owner_id: 'chen', owning_company_id: 'south' });
+      await write([item('i1'), item('i2'), 'i3'], { owner_id: 'zhang' });
+      expect(['i1', 'i2', 'i3'].map((id) => stored(id, 'item').owning_company_id)).toEqual(['east', 'east', 'south']);
+      expect(stored('b1', 'basket').east_items).toBe(2);
+    });
+
+    it.each(ways)('because it hangs on the company: the company\'s own figure is recomputed %s', async (_way, write) => {
+      engine.registry.registerObject({ name: 'sys_business_unit', label: 'Unit', fields: {
+        name, kind: name, parent_business_unit_id: lookup('sys_business_unit'), organization_id: lookup('sys_organization'),
+        items: { type: 'summary', label: 'Items', summaryOperations: { object: 'item', field: 'id', function: 'count', relationshipField: 'owning_company_id' } },
+      } } as any, 'platform');
+      withItems();
+      await write([item('i1'), item('i2')], { owner_id: 'zhang' });
+      expect(stored('east', 'sys_business_unit').items).toBe(2);
+    });
+
+    it.each(ways)('a rule that reads it judges the figure with the rows already judged, %s', async (_way, write) => {
+      withItems([{
+        name: 'one_of_east', type: 'script', severity: 'error', message: 'East has one here',
+        condition: 'record.basket.east_items != null && record.basket.east_items >= 1',
+      }]);
+      expect(await refusalOf(write([item('i1'), item('i2')], { owner_id: 'zhang' }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    });
+  });
+
   if (locks) {
+    it('in an open transaction the parent of a total by company is held before the row, as for any total that moves', async () => {
+      define({ name: 'basket', fields: { name, east_items: { type: 'summary', label: 'East', summaryOperations: {
+        object: 'item', field: 'id', function: 'count', filter: { owning_company_id: 'east' } } } } });
+      define({ name: 'item', fields: { name, basket: lookup('basket', { type: 'master_detail' }) } });
+      put('b1', { east_items: 0 }, 'basket');
+      put('i1', { basket: 'b1' }, 'item');
+      const order: string[] = [];
+      d.driver.rowHoldFor = (object: string, hold: string) => async (query: any, options: any) => {
+        order.push(`${hold} ${object}`);
+        return d.driver.find(object, query, options);
+      };
+      const { findOne, find } = d.driver;
+      for (const [method, real] of [['find', find], ['findOne', findOne]] as const) {
+        d.driver[method] = (object: string, ast: any, options: any) => {
+          if (options?.lockRows) order.push(`row ${object}`);
+          return real(object, ast, options);
+        };
+      }
+      await engine.transaction(async () => give('i1', { owner_id: 'zhang' }, as('zhang'), {}, 'item'));
+      expect(order.indexOf('change basket')).toBeGreaterThanOrEqual(0);
+      expect(order.indexOf('change basket')).toBeLessThan(order.indexOf('row item'));
+      expect(order.slice(order.indexOf('row item')).filter((step) => step.startsWith('change'))).toEqual([]);
+    });
+
     it('a hook that asks for a transaction around an update of the company gets one for a take', async () => {
       const ran: unknown[] = [];
       engine.registerHook('afterUpdate', (ctx: any) => { ran.push(ctx.result.owning_company_id); }, {

@@ -728,7 +728,10 @@ export class UpdateFacet {
        const holdFirst = (payload: unknown, row: Record<string, unknown> | null, check: () => Promise<void>) => holdReferencesFirst({
          engine: this.facade, driver, schema: updateSchema, context: opCtx.context,
          driverOptions: this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck }), rows: [{ data: payload, supplied: opCtx.data }],
-         rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf(payload))[0] : undefined,
+         // [#47830] With the company it may get once it is locked: a total by company moves too.
+         rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf({
+           ...(row[SystemFieldName.OWNING_COMPANY_ID] == null && companyItMayWrite(updateSchema, payload)), ...payload as Record<string, unknown>,
+         }))[0] : undefined,
        }, check);
        // [#44246] The row, locked until this write's unit ends (or compared by
        // the statement, where no lock can be held), and the numbers
@@ -1082,6 +1085,8 @@ export class UpdateFacet {
        // [#47830] The matched rows a predicate update gives a company, and the payload as one row gets it.
        let bulkCompanies: ReadonlyMap<Record<string, unknown>, string> | undefined;
        const bulkPayloadOf = (row: Record<string, unknown> | null | undefined, payload: Record<string, unknown>) => payloadOfRow(payload, row, bulkCompanies);
+       // The payload with every field the update writes to some row, for a question about the names alone.
+       const bulkFieldsOf = (payload: Record<string, unknown>) => bulkPayloadOf(bulkCompanies?.keys().next().value, payload);
 
        if (isByIdWrite) {
            // [#5284] Demand-driven, and the demand is asked PER OBJECT — see
@@ -2855,7 +2860,7 @@ export class UpdateFacet {
                    // foreign key, source or filter field of it) is not folded:
                    // its rules read the stored value, as the by-id update does.
                    const readSummaries = matchedRows.length > 1
-                     ? this.summaryDescriptorsReadByRules(object).filter((desc) => summaryPatchCanMove(desc, bulkPatch))
+                     ? this.summaryDescriptorsReadByRules(object).filter((desc) => summaryPatchCanMove(desc, bulkFieldsOf(bulkPatch)))
                      : [];
                    const matchedStates = readSummaries.length > 0
                      ? matchedRows.map((row) => ({ previous: row ?? {}, next: { ...(row ?? {}), ...bulkPayloadOf(row, bulkPatch) } }))
@@ -2939,7 +2944,7 @@ export class UpdateFacet {
                // object no roll-up aggregates reads nothing here. [#44309] Nor does
                // a payload that can move none of them. [#46847] With no such memo they are
                // read right at the write, under its lock (`writeNotingParents`), and never here.
-               if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
+               if (!noOpUpdate) summaryKeys = summaryKeysOf(bulkFieldsOf(hookContext.input.data as Record<string, unknown>));
                if (summaryKeys.length > 0) {
                    // [#44539] The rows are the ones the hooks were handed: their keys as
                    // stored, in objects no hook holds.
@@ -2957,7 +2962,7 @@ export class UpdateFacet {
                  : priorRowsRead
                    ? ((await readPriorRows()) ?? [])
                    : (((await driver.find(object, { ...ast, fields: ['id', ...movedSecretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]);
-               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, bulkPayloadOf(bulkCompanies?.keys().next().value, hookContext.input.data as Record<string, unknown>), ownUnit);
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, bulkFieldsOf(hookContext.input.data as Record<string, unknown>), ownUnit);
                // Only the rows the payload still names, as on the by-id branch.
                // [#44793] None where the second read left no row to write.
                if (fresh?.rows.length !== 0) {
@@ -2997,7 +3002,12 @@ export class UpdateFacet {
                        renewPreImages(outcome.written, outcome.written.map((row) => coerceBooleanFields(updateSchema as any, row as any)), bulkPerRowRows);
                      }
                      bulkPerRowRows = outcome.written;
-                     if (summaryRows) summaryRows.next = [...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...hookContext.input.data as Record<string, unknown> }));
+                     const written = hookContext.input.data as Record<string, unknown>;
+                     if (summaryRows) summaryRows.next = [
+                       ...[...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...written })),
+                       // [#47830] The company may be the parent, and the rows above hold their keys as stored.
+                       ...[...bulkCompanies?.keys() ?? []].map((row) => ({ ...row, ...bulkPayloadOf(row, written) })),
+                     ];
                    }
                } catch (driverError) {
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
