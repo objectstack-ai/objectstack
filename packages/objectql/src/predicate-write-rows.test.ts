@@ -163,6 +163,63 @@ describe('[#44389] the rows a predicate write wrote', () => {
   });
 });
 
+describe('[#47876] the rows answered are the ones the statement replaced (`readAgain`)', () => {
+  /** A scene whose rows another writer titled after the engine read them, and the conditions they are read again by. */
+  const titled = (count: number, taken: string[], supports: Record<string, unknown>, over: Partial<PredicateWrite> = {}) => {
+    const asked: unknown[] = [];
+    const s = scene(count, taken, supports, {
+      readAgain: async (ast, options) => {
+        asked.push(ast.where);
+        const found = await s.driver.find('stock', ast, options);
+        return found.map((row) => ({ ...s.store.get(row.id)! }));
+      },
+      ...over,
+    });
+    for (const [id, row] of s.store) s.store.set(id, { ...row, title: 'theirs', shelf: 'x' });
+    return { ...s, asked };
+  };
+
+  it('one row: read by its id, under the lock, in a transaction of its own', async () => {
+    const s = titled(1, [], LOCKS);
+    expect((await s.run()).written).toMatchObject([{ id: 'r0', title: 'theirs' }]);
+    expect(s.asked).toEqual([{ $and: [{ is_low: false }, { id: 'r0' }] }]);
+    expect(s.log).toEqual(['begin', 'find locked own', 'write own', 'commit']);
+  });
+
+  it('one row that another writer took meanwhile: nothing is written', async () => {
+    const s = titled(1, ['r0'], LOCKS);
+    expect(await s.run()).toEqual({ result: 0, written: [] });
+    expect(s.statements).toEqual([]);
+  });
+
+  it('several rows: the locked read that is there already carries them', async () => {
+    const s = titled(3, ['r1'], LOCKS);
+    expect((await s.run()).written).toMatchObject([{ id: 'r0', title: 'theirs' }, { id: 'r2', title: 'theirs' }]);
+    expect(s.log).toEqual(['begin', 'find locked own', 'write own', 'commit']);
+  });
+
+  it.each([1, 3])('no row locks, %i row(s): one unlocked read more, and no transaction', async (count) => {
+    const s = titled(count, [], {});
+    expect((await s.run()).written).toMatchObject(Array.from({ length: count }, () => ({ title: 'theirs' })));
+    expect(s.log).toEqual(['find undefined', 'write undefined']);
+  });
+
+  it('no row locks, and the caller needs foreign keys: the same read notes them, and the write keeps to its rows', async () => {
+    const noting = { keys: ['shelf'], noted: [] as Row[] };
+    const s = titled(2, [], {}, { noting });
+    await s.run();
+    expect(s.log).toEqual(['find undefined', 'write undefined']);
+    expect(noting.noted).toEqual([{ id: 'r0', shelf: 'x' }, { id: 'r1', shelf: 'x' }]);
+    expect(s.statements[0]!.where).toEqual({ $and: [{ is_low: false }, { id: { $in: ['r0', 'r1'] } }] });
+  });
+
+  it('no after hook asks (`null`): nothing is read', async () => {
+    const s = titled(2, [], LOCKS, { matched: null });
+    await s.run();
+    expect(s.log).toEqual(['write undefined']);
+  });
+});
+
 describe('[#44793] rows read again before the write', () => {
   const row = (id: unknown): Row => ({ id, is_low: false });
 

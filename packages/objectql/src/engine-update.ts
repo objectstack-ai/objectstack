@@ -95,9 +95,9 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
-import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
-import { copyPayload, renewPreImage, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
+import { copyPayload, renewPreImage, renewPreImages, restoreRowIds, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -1345,6 +1345,7 @@ export class UpdateFacet {
                if (perRowBeforeHooks && rows.length > 0) {
                    await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
                      () => this.dispatchPerRowBeforeHooks(object, 'beforeUpdate', rows, hookContext));
+                   restoreRowIds(rows);
                }
            }
        }
@@ -2256,8 +2257,8 @@ export class UpdateFacet {
                        return priorRecord!;
                      },
                    }, async (row, options) => {
+                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any), priorRecord);
                      priorRecord = row;
-                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any));
                      parentsAtWrite.push(row);
                      await settleAndWrite(options);
                    });
@@ -2937,16 +2938,15 @@ export class UpdateFacet {
                        write: (reach, reachOptions) => writeNotingParents({
                          driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
-                         // [#46847] The count names no row. `updateEach` runs this on a stand-in, which holds the row and takes one write.
+                         // [#46847] The count names no row. `parentsAtWrite` holds them already where an after hook had the rows read again ([#47876]).
                          every: !fresh,
                          unmatched: 0,
-                         ...(bulkPerRowRows?.length === 1 && driver === this.facade['getDriver'](object) && {
-                           compare: async (links: Readonly<Record<string, unknown>>) =>
-                             await driver.updateMany!(object, holdingLinks(reach, links), hookContext.input.data as Record<string, unknown>, reachOptions) || undefined,
-                         }),
                        }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
+                     if (outcome.written && bulkPerRowRows) {
+                       renewPreImages(outcome.written, outcome.written.map((row) => coerceBooleanFields(updateSchema as any, row as any)), bulkPerRowRows);
+                     }
                      bulkPerRowRows = outcome.written;
                      if (summaryRows) summaryRows.next = [...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...hookContext.input.data as Record<string, unknown> }));
                    }
