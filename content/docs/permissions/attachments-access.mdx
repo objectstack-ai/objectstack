@@ -601,8 +601,8 @@ file. This was measured in Chromium. The S3 adapter's signed URL carries the sam
 type and disposition; the other response headers are the bucket's to send, so a
 host that fronts the bucket with its own proxy sends them there.
 
-The upload entry points (presigned / chunked) likewise require a session when
-an auth service is wired, and stamp `owner_id` on the new `sys_file`. A stored
+The upload entry points (presigned / chunked) require a session or an API key
+when an auth service is wired, and stamp `owner_id` on the new `sys_file`. A stored
 file's uploader is the user who created it, as an attachment's is: a
 `sys_file` created through the data API records the signed-in user as
 `owner_id`, whatever the request carries, and a create whose session names no
