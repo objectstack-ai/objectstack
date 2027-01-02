@@ -278,6 +278,14 @@ export {
   UNEVALUABLE_PREDICATE_REASON,
 } from './field-predicate';
 export type { FieldRulePredicate, FieldPredicateDiagnostic } from './field-predicate';
+// objectstack#47671 — which params an action asks for, given what was entered:
+// one reading for the console's two param dialogs and the server's param check.
+export { judgeActionParamConditions } from './action-param-conditions';
+export type {
+  ActionParamConditionUser,
+  ActionParamConditionVerdict,
+  ConditionalActionParam,
+} from './action-param-conditions';
 export {
   SUBJECT_PERMISSIONS,
   SUBJECT_CAPABILITIES,
