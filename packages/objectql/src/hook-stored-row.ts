@@ -213,9 +213,53 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
  * handlers, and another update may have changed it since they were handed
  * theirs. Without this the after phase carried the older one on. Nothing to do
  * where no handler ran: the after phase then copies `ctx.previous`.
+ *
+ * `first` is the row as it was read before the handlers. See {@link renewed}.
  */
-export function renewPreImage(context: HookContext, row: unknown): void {
-  if (preImages.has(context)) preImages.set(context, copyRow(row));
+export function renewPreImage(context: HookContext, row: unknown, first: unknown): void {
+  if (preImages.has(context)) preImages.set(context, renewed(row, first, preImages.get(context)));
+}
+
+/**
+ * [#47876] {@link renewPreImage} for the rows of a predicate write: `rows` are
+ * the ones its statement replaced, `views` the same as the hooks are handed
+ * them, `first` the rows as they were read before the handlers.
+ */
+export function renewPreImages(rows: readonly Record<string, unknown>[], views: readonly unknown[], first: readonly Record<string, unknown>[]): void {
+  const before = new Map(first.map((row) => [String(row?.id), row]));
+  rows.forEach((row, index) => {
+    const was = before.get(String(row?.id));
+    if (was && was !== row && preImages.has(was)) preImages.set(row, renewed(views[index], was, preImages.get(was)));
+  });
+}
+
+/**
+ * [#47876] Each matched row's id as it was read. The write reads the rows again
+ * by these ids, and a `before*` handler is handed the rows themselves: one that
+ * edited or deleted `ctx.previous.id` would have it read another row, or none.
+ */
+export function restoreRowIds(rows: readonly Record<string, unknown>[]): void {
+  for (const row of rows) {
+    const { id } = storedMatchedRow(row);
+    if (row.id !== id) row.id = id;
+  }
+}
+
+/**
+ * A copy of `row`, read again after the handlers. A driver that hands out its
+ * own nested objects (the in-memory one copies a row one level deep) answers
+ * both reads with the same object, and a handler that edited it in place edited
+ * that. Such a value is taken from `kept`, the copy made before any handler ran.
+ */
+function renewed(row: unknown, first: unknown, kept: unknown): unknown {
+  const copy = copyRow(row);
+  if (!isObject(row) || !isObject(first) || !isObject(kept)) return copy;
+  for (const [key, value] of Object.entries(row)) {
+    if (isObject(value) && value === (first as Record<string, unknown>)[key]) {
+      (copy as Record<string, unknown>)[key] = copyValue((kept as Record<string, unknown>)[key], new Map());
+    }
+  }
+  return copy;
 }
 
 /**
