@@ -518,6 +518,7 @@
     "data/HookContext:ql",
     "data/HookContext:referentialCascadeDelete",
     "data/HookContext:referentialFieldClear",
+    "data/HookContext:referentialFieldRestore",
     "data/HookContext:result",
     "data/HookContext:session",
     "data/HookContext:submitted",

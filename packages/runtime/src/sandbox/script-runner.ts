@@ -278,6 +278,16 @@ export interface ScriptContext {
    */
   referentialFieldClear?: boolean;
   /**
+   * The engine's restore marker, marshalled for the HOOK face (#48491) — the
+   * restore twin of {@link referentialFieldClear}: `true` exactly when this
+   * write is a recycle-bin restore putting back a reference the delete cleared,
+   * or the undo of that write. Mirrors the declared
+   * `HookContextSchema.referentialFieldRestore` (`@objectstack/spec/data`).
+   * Absent (never `false`) on every other dispatch and on the action face; read
+   * it as `ctx.referentialFieldRestore === true`.
+   */
+  referentialFieldRestore?: boolean;
+  /**
    * The engine's cascade-delete marker, marshalled for the HOOK face (#23221)
    * — the delete twin of {@link referentialFieldClear}: `true` exactly when
    * this delete is the child delete the engine's cascade issued for a row that

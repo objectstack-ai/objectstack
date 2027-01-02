@@ -72,7 +72,7 @@ type HookBodyResult<O extends string, E> = E extends 'afterInsert' | 'afterUpdat
  */
 export interface HookBodyContext<O extends string, E extends HookEventType = HookWriteEventType>
   extends BodyContext,
-    Pick<InProcess, 'user' | 'session' | 'provenance' | 'referentialFieldClear' | 'referentialCascadeDelete'> {
+    Pick<InProcess, 'user' | 'session' | 'provenance' | 'referentialFieldClear' | 'referentialFieldRestore' | 'referentialCascadeDelete'> {
   /** The object the event fired on. */
   object: O;
   event: E;
@@ -148,6 +148,6 @@ export interface BatchHookRecord<O extends string, E extends BatchHookEventType 
  * ```
  */
 export interface BatchHookContext<O extends string, E extends BatchHookEventType = BatchHookEventType>
-  extends Omit<HookBodyContext<O, E>, BatchHookAbsentMember | 'referentialFieldClear' | 'referentialCascadeDelete'> {
+  extends Omit<HookBodyContext<O, E>, BatchHookAbsentMember | 'referentialFieldClear' | 'referentialFieldRestore' | 'referentialCascadeDelete'> {
   readonly records: ReadonlyArray<BatchHookRecord<O, E>>;
 }

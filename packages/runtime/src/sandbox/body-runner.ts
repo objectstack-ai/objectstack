@@ -2028,6 +2028,8 @@ function buildSandboxContext(
     // else is left ABSENT, so `ctx.referentialFieldClear === true` reads "not
     // a referential cleanup" exactly as the spec prescribes.
     ...(engineCtx?.referentialFieldClear === true ? { referentialFieldClear: true } : {}),
+    // [#48491] Its restore twin, the re-link of a recycle-bin restore: same rule.
+    ...(engineCtx?.referentialFieldRestore === true ? { referentialFieldRestore: true } : {}),
     // [#23221] Its delete twin, the declared cascade-delete marker — carried the
     // same way, in its declared shape only (`true`), absent otherwise, so a
     // body's `ctx.referentialCascadeDelete === true` reads exactly what an
