@@ -295,6 +295,7 @@
     "system/TranslationItem",
     "system/TrustedAppScheme",
     "system/TrustedProxyNetworks",
+    "system/UpgradeScript",
     "system/UserActivityStatus",
     "system/UserDevice",
     "system/VectorClock",

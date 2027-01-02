@@ -52,6 +52,7 @@
     "content/docs/automation/index.mdx",
     "content/docs/automation/jobs.mdx",
     "content/docs/automation/queues-and-assignment-rules.mdx",
+    "content/docs/automation/upgrade-scripts.mdx",
     "content/docs/automation/webhooks.mdx",
     "content/docs/automation/workflows.mdx",
     "content/docs/build-without-code.mdx",

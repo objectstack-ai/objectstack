@@ -284,6 +284,7 @@ describe('judgeRestrictionProfile — allowCode and allowSandboxedJs, judged by 
       { name: 'rp_job_fn', schedule, handler: 'rp_fn' },
       { name: 'rp_job_pull', schedule, pull: { mapping: 'rp_map' } },
     ],
+    upgradeScripts: [{ name: 'rp_fill', version: '1.0.0', objects: ['rp_doc'], body: JS }],
   };
 
   it('CONTROL: a profile that allows everything refuses nothing', () => {
@@ -297,13 +298,14 @@ describe('judgeRestrictionProfile — allowCode and allowSandboxedJs, judged by 
     ]);
   });
 
-  it('allowSandboxedJs: false refuses every js body — hook (body over handler), action, embedded action, job — naming that rule', () => {
+  it('allowSandboxedJs: false refuses every js body — hook (body over handler), action, embedded action, job, upgrade script — naming that rule', () => {
     expect(rowsOf(profile({ allowSandboxedJs: false }), BODIES)).toEqual([
       { rule: 'allowSandboxedJs', where: "hook 'rp_js'", path: 'hooks[0]' },
       { rule: 'allowSandboxedJs', where: "hook 'rp_both'", path: 'hooks[4]' },
       { rule: 'allowSandboxedJs', where: "action 'rp_act_js'", path: 'actions[0]' },
       { rule: 'allowSandboxedJs', where: "action 'rp_obj_js'", path: 'objects[0].actions[0]' },
       { rule: 'allowSandboxedJs', where: "job 'rp_job_js'", path: 'jobs[0]' },
+      { rule: 'allowSandboxedJs', where: "upgrade script 'rp_fill'", path: 'upgradeScripts[0]' },
     ]);
   });
 
@@ -325,6 +327,7 @@ describe('judgeRestrictionProfile — allowCode and allowSandboxedJs, judged by 
       "action 'rp_obj_js'",
       "job 'rp_job_js'",
       "job 'rp_job_fn'",
+      "upgrade script 'rp_fill'",
     ]);
   });
 

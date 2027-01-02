@@ -125,6 +125,8 @@ export const UNMANAGED_INSTALL_KEY_DISPOSITIONS: Readonly<Record<string, Unmanag
   // it. The copy is the environment's own package under another id and has no
   // files yet, so the base never carries the key.
   syncable: 'door',
+  // A copy follows no upgrade, so no script of the package ever has a run in it.
+  upgradeScripts: 'door',
   // [#28640 ruling ③A] The export's list of the maps it withheld whole,
   // served: the install-local door reads it to name each incomplete map in its
   // answer, and this row keeps the import from refusing an export that carries

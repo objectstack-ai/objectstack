@@ -169,6 +169,7 @@ import {
 } from './validate-membership-key-declarations.js';
 import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
+import { validateUpgradeScriptFields } from './validate-upgrade-script-fields.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
@@ -4148,6 +4149,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyDeleteOptions(stack),
+  },
+  // An upgrade script against its own package: a field it names that the package
+  // does not declare, and a write to an object its `objects` does not list.
+  // Gating, where the same field question is advice on a hook body: the run
+  // would stop in every organization of every customer, after the upgrade.
+  {
+    name: 'validateUpgradeScriptFields',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-upgrade-script-fields.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'Not a metadata write: an upgrade script is a key of a package, and no metadata type carries one, so '
+      + 'nothing the runtime publish gate judges can hold it.',
+    run: (stack) => validateUpgradeScriptFields(stack),
   },
   // A `ctx.api` write method no script can run (`body-unrunnable-write`):
   // `upsert`, `updateMany`, `deleteMany`, `deleteById`, and every write but

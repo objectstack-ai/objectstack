@@ -28,7 +28,7 @@ import ts from 'typescript';
 import { SANDBOX_CAPABILITY_GATES } from '@objectstack/lint';
 
 /** The slot a script runs in. */
-export type HandlerSlot = 'hook' | 'action' | 'job' | 'flow';
+export type HandlerSlot = 'hook' | 'action' | 'job' | 'upgrade script' | 'flow';
 
 /** One use, at an offset of the traced text. */
 export interface ContextUse {

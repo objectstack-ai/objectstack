@@ -546,6 +546,8 @@
     "TrustedAppSchemeSchema": "system/TrustedAppScheme",
     "TrustedProxyNetworks": "system/TrustedProxyNetworks",
     "TrustedProxyNetworksSchema": "system/TrustedProxyNetworks",
+    "UpgradeScript": "system/UpgradeScript",
+    "UpgradeScriptSchema": "system/UpgradeScript",
     "UserActivityStatus": "system/UserActivityStatus",
     "UserDevice": "system/UserDevice",
     "UserDeviceSchema": "system/UserDevice",

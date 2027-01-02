@@ -83,6 +83,7 @@ import {
 import { readSpecReleaseChanges } from '../utils/spec-release-changes.js';
 // [#14553] The navigation-contribution group check, shared with `os compile`.
 // Reports; never refuses — the runtime still relocates, deliberately.
+import { requireUpgradeScriptPlatform } from '../utils/upgrade-script-platform.js';
 import { findNavGroupDiagnostics } from '../utils/nav-contribution-groups.js';
 import type { NavContributionGroupFinding } from '@objectstack/objectql';
 // [#18024] The permission-set name-collision check, shared with `os compile`.
@@ -1562,6 +1563,26 @@ export default class Validate extends Command {
         console.log('');
         printWarning(`Platform ranges no install can read (${platformRangeWarnings.length})`);
         printBulletList(platformRangeWarnings.map(formatPlatformRangeDiagnostic), { noun: 'platform-range diagnostic' });
+      }
+
+      // [#48137] A package with upgrade scripts needs a platform that runs
+      //     them. A range that admits none is refused, as `os build` does.
+      const scriptPlatform = requireUpgradeScriptPlatform(result.data as Record<string, unknown>);
+      if (scriptPlatform.refusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: scriptPlatform.refusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError('The stated platform range does not fit the upgrade scripts');
+        for (const r of scriptPlatform.refusals) console.log(chalk.red(`  ✗ [${r.code}] ${r.path}: ${r.message}`));
+        this.exit(1);
       }
 
       // 3e-bis. The release notes file `objectstack.manifest.json` beside the

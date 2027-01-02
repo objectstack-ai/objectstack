@@ -65,3 +65,4 @@ stay there).
 - [Restriction Profile](restriction-profile.md) — `packages/spec/src/system/restriction-profile.zod.ts`
 - [Sms Config](sms-config.md) — `packages/spec/src/system/sms-config.zod.ts`
 - [Stack Server](stack-server.md) — `packages/spec/src/system/stack-server.zod.ts`
+- [Upgrade Script](upgrade-script.md) — `packages/spec/src/system/upgrade-script.zod.ts`

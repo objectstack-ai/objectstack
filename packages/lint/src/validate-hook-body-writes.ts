@@ -117,7 +117,7 @@ import { objectsAsServed, recordsOf } from './object-graph.js';
 // deferred because `import.meta.url` is rewritten to an empty stub in the CJS
 // build (same pattern as driver-sqlite-wasm's knex-wasm-dialect).
 let cachedTs: typeof ts | null = null;
-function loadTypeScript(): typeof ts {
+export function loadTypeScript(): typeof ts {
   if (cachedTs) return cachedTs;
   const anchor =
     typeof import.meta !== 'undefined' && import.meta.url
@@ -868,7 +868,7 @@ export function extractHookBodyWriteSet(source: string): ExtractedHookBodyWriteS
  * parentheses, `as T`, `<T>x`, `x satisfies T` and the non-null `x!`. A body
  * lowered from a TypeScript handler can carry any of them around `ctx.api`.
  */
-function unwrapTypeOnly(tsc: typeof ts, node: ts.Node): ts.Node {
+export function unwrapTypeOnly(tsc: typeof ts, node: ts.Node): ts.Node {
   let cur = node;
   for (;;) {
     if (

@@ -130,6 +130,7 @@ export type { ExpandedViewItem, ServedViewItem, ViewKeyCollision, ExpandViewResu
 export { defineApp } from './ui/app.zod';
 export { defineFlow } from './automation/flow.zod';
 export { defineJob } from './system/job.zod';
+export { defineUpgradeScript } from './system/upgrade-script.zod';
 export { defineBook } from './system/book.zod';
 export { defineAgent } from './ai/agent.zod';
 export { defineTool } from './ai/tool.zod';

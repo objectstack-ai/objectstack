@@ -84,12 +84,13 @@ export function identityAssignmentWritesNamedIn(source: string): string[] {
 }
 
 /** Which app-authored elevation the body runs under. */
-export type IdentityAssignmentBodySource = 'hook' | 'action' | 'job';
+export type IdentityAssignmentBodySource = 'hook' | 'action' | 'job' | 'upgrade script';
 
 const SUBJECT: Readonly<Record<IdentityAssignmentBodySource, string>> = {
   hook: "this hook runs as system (runAs: 'system')",
   action: 'an action body runs as system',
   job: 'a job runs as system',
+  'upgrade script': 'an upgrade script runs as system',
 };
 
 const ASSIGNMENT_PRESCRIPTION: Readonly<Record<IdentityAssignmentBodySource, string>> = {
@@ -101,6 +102,10 @@ const ASSIGNMENT_PRESCRIPTION: Readonly<Record<IdentityAssignmentBodySource, str
     + "the delegated-administration gate then judges that user, and records them as the grant's granted_by.",
   job:
     "A job acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user', "
+    + "which an action of type 'flow' runs as the invoking user: the delegated-administration gate then judges that user, "
+    + "and records them as the grant's granted_by.",
+  'upgrade script':
+    "An upgrade script acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user', "
     + "which an action of type 'flow' runs as the invoking user: the delegated-administration gate then judges that user, "
     + "and records them as the grant's granted_by.",
 };
