@@ -79,6 +79,7 @@ export interface JobRunSeams {
   email: boolean;
   activity: boolean;
   workCalendar: boolean;
+  notification: boolean;
 }
 
 /** The one message a worker is started for. */
@@ -95,10 +96,10 @@ export type JobHostCall =
   | { on: 'api'; object: string; method: string; args: unknown[]; tx?: number }
   | { on: 'begin' }
   | { on: 'commit' | 'rollback'; tx: number }
-  | { on: 'email' | 'activity' | 'workCalendar'; input: unknown };
+  | { on: 'email' | 'activity' | 'workCalendar' | 'notification'; input: unknown };
 
 /** The one function of each door. */
-const DOOR_FUNCTION = { email: 'send', activity: 'append', workCalendar: 'workingDays' } as const;
+const DOOR_FUNCTION = { email: 'send', activity: 'append', workCalendar: 'workingDays', notification: 'send' } as const;
 
 /** What a host call came to. */
 export type JobHostAnswer =
@@ -353,6 +354,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         email: seamIs(ctx.email, 'send'),
         activity: seamIs(ctx.activity, 'append'),
         workCalendar: seamIs(ctx.workCalendar, 'workingDays'),
+        notification: seamIs(ctx.notification, 'send'),
       },
       wasm,
     } satisfies JobHostMessage);
