@@ -3,7 +3,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { declaredDependencyIds, orderHydrationBatch } from '@objectstack/core';
 import { createHash } from 'node:crypto';
-import { checkProtocolCompat, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import { checkProtocolCompat, describePlatformUnmetAtStart, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { customizationBasePackageId, customizationNamespace } from '@objectstack/spec/kernel';
 import type { IDataEngine } from '@objectstack/spec/contracts';
@@ -962,6 +962,9 @@ export class PackageServicePlugin implements Plugin {
                   `'${compat.requiredRange}'; skipping the protocol handshake (ADR-0087).`,
               );
             }
+            // `engines.platform` is enforced at an install; a start only says so.
+            const platformUnmet = describePlatformUnmetAtStart(rec.manifest, id);
+            if (platformUnmet !== undefined) logger.warn(platformUnmet);
             // [#23972] `sys_packages` holds the packages `installPackage`
             // persisted (Studio bases, duplicates, HTTP installs), so every row
             // it rehydrates is authored — the origin the install stamped.

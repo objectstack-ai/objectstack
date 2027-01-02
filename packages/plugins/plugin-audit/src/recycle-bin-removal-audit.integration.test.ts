@@ -123,10 +123,10 @@ describe('a recycle-bin removal is on the ledger, naming the person', () => {
     expect(await purgeRows()).toHaveLength(before.length + 1);
   });
 
-  it('emptying across the caller\'s organizations, under `group`, writes one row in each with its own count', async () => {
+  it('emptying in each of the caller\'s organizations, under `isolated`, removes and records that organization\'s own entries', async () => {
     const orgs = ['org_north', 'org_south'];
     for (const id of orgs) await engine.insert('sys_organization', { id, name: id }, SYS);
-    engine.setTenancyPostureProvider(() => 'group');
+    engine.setTenancyPostureProvider(() => 'isolated');
     try {
       const memberIn = (tenantId: string) => ({ context: { userId: 'usr_dana', tenantId, accessible_org_ids: orgs } }) as const;
       for (const org of ['org_north', 'org_north', 'org_south']) {
@@ -135,11 +135,18 @@ describe('a recycle-bin removal is on the ledger, naming the person', () => {
       }
       const before = await purgeRows();
 
-      await expect(engine.empty(DEAL, memberIn('org_north'))).resolves.toBe(3);
+      const addedRows = async () => (await purgeRows()).filter((r) => !before.some((b) => b.id === r.id));
+      const north = ['org_north', 'usr_dana', { event: 'recycle_bin.empty', removed: 2 }];
+      const told = (rows: Row[]) => rows.map((r) => [r.tenant_id, r.user_id, JSON.parse(r.metadata)]).sort();
 
-      const added = (await purgeRows()).filter((r) => !before.some((b) => b.id === r.id));
-      expect(added.map((r) => [r.tenant_id, r.user_id, JSON.parse(r.metadata)]).sort()).toEqual([
-        ['org_north', 'usr_dana', { event: 'recycle_bin.empty', removed: 2 }],
+      // The other organization's entry is not removed, and nothing is recorded there.
+      await expect(engine.empty(DEAL, memberIn('org_north'))).resolves.toBe(2);
+      expect(told(await addedRows())).toEqual([north]);
+
+      await expect(engine.empty(DEAL, memberIn('org_south'))).resolves.toBe(1);
+      const added = await addedRows();
+      expect(told(added)).toEqual([
+        north,
         ['org_south', 'usr_dana', { event: 'recycle_bin.empty', removed: 1 }],
       ]);
       expect(JSON.stringify(added)).not.toContain(SECRET);

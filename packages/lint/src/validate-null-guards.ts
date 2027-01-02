@@ -40,6 +40,13 @@
  *     test has to read the field plainly: one spelled on the optional read
  *     `record.?<f>` proves nothing ({@link guardedFieldOf}, #44585).
  *
+ * The defaulted read `record.?<f>.orValue(<default>)` is the same operand
+ * (#46878): the default stands in only where the KEY is missing, and on a total
+ * record it never is, so a stored `null` comes through it and the operator
+ * faults as it does on `record.<f>`. Measured on the engine for every operator
+ * above; `==`, `!=` and `in` evaluate. Here a null test of the defaulted read
+ * does prove something: what it tests is the value the operator gets.
+ *
  * `has(x)` deliberately does **not** satisfy (3) — that is the entire point.
  * `has()` over an **undeclared** key is untouched: it never resolves to a
  * declared field, so (1) fails and the legitimate "was this key in the PATCH"
@@ -344,7 +351,7 @@
  *    field-existence / bare-reference verdicts, which it never did before.
  */
 
-import { analyzeRelationshipTraversals, parseCelToAst } from '@objectstack/formula';
+import { analyzeRelationshipTraversals, parseCelToAst, printCelAst } from '@objectstack/formula';
 import { injectedSystemColumnDefs, isInjectedColumnDefinition, referenceTargetOf } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { CelAstNode } from '@objectstack/formula';
@@ -450,10 +457,15 @@ export interface NullGuardFinding {
 /**
  * [#46194] What {@link findUnguardedNullableOperands} hands
  * {@link nullGuardMessage}: a finding, and whether its operand was spelled as
- * the optional read `record.?<field>`, which a `!= null` test does not repair.
- * It only picks the message, so it stays out of the published finding type.
+ * the optional read `record.?<field>`, which a `!= null` test does not repair,
+ * or as that read with a default. Each only picks the message, so both stay out
+ * of the published finding type.
  */
-type SpelledFinding = NullGuardFinding & { optionalRead?: true };
+type SpelledFinding = NullGuardFinding & {
+  optionalRead?: true;
+  /** [#46878] The operand as the author spelled it, with its default: `record.?a.orValue(0)`. */
+  defaulted?: string;
+};
 
 type AnyNode = { op?: string; args?: unknown };
 
@@ -513,28 +525,63 @@ function isOptionalRead(node: unknown): boolean {
   return isNode(node) && node.op === '.?';
 }
 
+/** [#46878] `<optional read>.orValue(<default>)` → the read and the default; anything else → null. */
+function defaultedRead(node: unknown): { read: unknown; fallback: unknown } | null {
+  if (!isNode(node) || node.op !== 'rcall' || !Array.isArray(node.args)) return null;
+  const [name, read, list] = node.args as [unknown, unknown, unknown];
+  return name === 'orValue' && Array.isArray(list) && list.length === 1 ? { read, fallback: list[0] } : null;
+}
+
+/** [#46878] The field a defaulted read resolves to, one hop out too where the resolver asks for hops. */
+function defaultedFieldOf(node: unknown, r: Resolver): ResolvedField | null {
+  const defaulted = defaultedRead(node);
+  if (!defaulted || !isNode(defaulted.read)) return null;
+  const hop = r.hops ? hopFieldOf(defaulted.read, r, true) : null;
+  return hop ?? (isOptionalRead(defaulted.read) ? fieldOf(defaulted.read, r) : null);
+}
+
+/** The key of a proof that holds for the defaulted read of a field alone. */
+const defaultedKey = (key: string): string => `${key}\u0000default`;
+
+/**
+ * What a null test of `node` proves, as guard keys. A plain read proves its
+ * field. So does a defaulted read of `record`, which carries every declared
+ * key. `previous` is itself null on an insert, where a default other than null
+ * answers for the field: that test proves the defaulted read alone.
+ */
+function provenKeys(node: unknown, r: Resolver): Set<string> {
+  const plain = guardedFieldOf(node, r);
+  if (plain) return new Set([plain.key]);
+  const f = defaultedFieldOf(node, r);
+  if (!f) return new Set();
+  const provesField = !f.key.startsWith('previous.') || isNullLiteral(defaultedRead(node)?.fallback);
+  return new Set([provesField ? f.key : defaultedKey(f.key)]);
+}
+
 /**
  * [#43493] `record.<reference>.<field>`, written with `.` or `['…']`, → the
  * related field, or null. The optional spellings (`.?`, `[?]`) are left out:
  * they read an optional value, on which `!= null` itself has no overload, so
- * the guard this module names would not repair one (measured on the engine).
+ * the guard this module names would not repair one (measured on the engine),
+ * unless `optional` asks for them: a default follows, which yields the value.
  * `record` alone: the engine hydrates no hop on `previous`.
  */
-function hopFieldOf(node: CelAstNode, r: Resolver): ResolvedField | null {
-  const outer = memberOf(node);
-  const inner = outer && memberOf(outer.receiver);
+function hopFieldOf(node: CelAstNode, r: Resolver, optional = false): ResolvedField | null {
+  const outer = memberOf(node, optional);
+  const inner = outer && memberOf(outer.receiver, optional);
   if (!outer || !inner || !isNode(inner.receiver) || inner.receiver.op !== 'id') return null;
   if ((inner.receiver as AnyNode).args !== 'record' || !r.roots.includes('record')) return null;
   const operand = `record.${inner.name}.${outer.name}`;
   return { operand, field: outer.name, key: operand, through: inner.name };
 }
 
-/** The receiver and the name of `a.b` or `a['b']`. */
-function memberOf(node: unknown): { receiver: unknown; name: string } | null {
+/** The receiver and the name of `a.b` or `a['b']`; of `a.?b` and `a[?'b']` too with `optional`. */
+function memberOf(node: unknown, optional = false): { receiver: unknown; name: string } | null {
   if (!isNode(node) || !Array.isArray(node.args)) return null;
   const [receiver, member] = node.args as [unknown, unknown];
-  if (node.op === '.') return typeof member === 'string' ? { receiver, name: member } : null;
-  if (node.op !== '[]' || !isNode(member) || member.op !== 'value') return null;
+  const op = optional && (node.op === '.?' || node.op === '[?]') ? node.op.replace('?', '') : node.op;
+  if (op === '.') return typeof member === 'string' ? { receiver, name: member } : null;
+  if (op !== '[]' || !isNode(member) || member.op !== 'value') return null;
   const name = (member as AnyNode).args;
   return typeof name === 'string' ? { receiver, name } : null;
 }
@@ -622,14 +669,8 @@ function truthGuards(node: unknown, roots: Resolver): Set<string> {
   switch (node.op) {
     case '!=': {
       const [l, r] = (node.args as [unknown, unknown]) ?? [];
-      if (isNullLiteral(r)) {
-        const f = guardedFieldOf(l, roots);
-        return f ? new Set([f.key]) : new Set();
-      }
-      if (isNullLiteral(l)) {
-        const f = guardedFieldOf(r, roots);
-        return f ? new Set([f.key]) : new Set();
-      }
+      if (isNullLiteral(r)) return provenKeys(l, roots);
+      if (isNullLiteral(l)) return provenKeys(r, roots);
       return new Set();
     }
     case '&&': {
@@ -658,14 +699,8 @@ function falseGuards(node: unknown, roots: Resolver): Set<string> {
   switch (node.op) {
     case '==': {
       const [l, r] = (node.args as [unknown, unknown]) ?? [];
-      if (isNullLiteral(r)) {
-        const f = guardedFieldOf(l, roots);
-        return f ? new Set([f.key]) : new Set();
-      }
-      if (isNullLiteral(l)) {
-        const f = guardedFieldOf(r, roots);
-        return f ? new Set([f.key]) : new Set();
-      }
+      if (isNullLiteral(r)) return provenKeys(l, roots);
+      if (isNullLiteral(l)) return provenKeys(r, roots);
       return new Set();
     }
     case '||': {
@@ -682,9 +717,7 @@ function falseGuards(node: unknown, roots: Resolver): Set<string> {
       // `!isBlank(record.x)` / `isBlank(record.x) ? … : <here>` — a false
       // `isBlank` DOES prove non-null (it is the stdlib's blank-or-null test).
       if (callName(node) !== 'isBlank') return new Set();
-      const [only] = callArgs(node);
-      const f = guardedFieldOf(only, roots);
-      return f ? new Set([f.key]) : new Set();
+      return provenKeys(callArgs(node)[0], roots);
     }
     default:
       return new Set();
@@ -792,10 +825,12 @@ function unguardedOperands(
   const seen = new Map<string, NullGuardFinding>();
 
   const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver, negated = false): void => {
-    const f = fieldOf(operandNode, roots);
+    const withDefault = defaultedFieldOf(operandNode, roots);
+    const f = withDefault ?? fieldOf(operandNode, roots);
     if (!f) return;
     if (!isNullable(f)) return;
     if (guards.has(f.key)) return;
+    if (withDefault && guards.has(defaultedKey(f.key))) return;
     // NUL separates the composite key's two halves (it can appear in neither a
     // field path nor an operator). Written as the `\u0000` ESCAPE, never as a raw
     // byte: a raw NUL makes grep/ripgrep treat the whole file as binary and
@@ -804,9 +839,10 @@ function unguardedOperands(
     // inspects the first 8000 bytes to decide binary-ness. Same convention as
     // `packages/rest/src/rest-server.ts`. `\u0000` rather than `\0`, which turns
     // into a legacy-octal-escape error the moment a digit follows it.
-    // The optional spelling has a finding of its own: its message is another one.
+    // The optional and the defaulted spelling have a finding of their own: each has another message.
     const optionalRead = isOptionalRead(operandNode);
-    const key = `${f.operand}\u0000${operator}${optionalRead ? '\u0000.?' : ''}`;
+    const defaulted = withDefault ? printCelAst(operandNode as CelAstNode) ?? `${f.operand}, read with a default` : undefined;
+    const key = `${f.operand}\u0000${operator}${optionalRead ? '\u0000.?' : defaulted ? '\u0000default' : ''}`;
     const reported = seen.get(key);
     if (reported) {
       if (negated) reported.negated = true;
@@ -820,6 +856,7 @@ function unguardedOperands(
       ...(optionalTests.has(f.key) ? { optionalTest: true as const } : {}),
       ...(negated ? { negated } : {}),
       ...(optionalRead ? { optionalRead } : {}),
+      ...(defaulted ? { defaulted } : {}),
     };
     seen.set(key, finding);
     findings.push({
@@ -944,7 +981,8 @@ const OUTCOME_CLAUSE: Record<NullGuardOutcome, string> = {
  * The publish-time message for one finding. Names the rule, the operand and the
  * `!= null` fix (the three things the author needs), then closes with the
  * verbatim runtime sentence so the two gates speak with one voice. An operand
- * spelled as an optional read takes {@link optionalReadMessage} instead.
+ * spelled as an optional read takes {@link optionalReadMessage} instead, and one
+ * with a default {@link defaultedReadMessage}.
  *
  * @param subject  How the site names itself, e.g. `validation rule 'end_after_start'`.
  * @param objectName  The object whose field list decided nullability.
@@ -959,7 +997,9 @@ export function nullGuardMessage(
   outcome: NullGuardOutcome = 'fail-closed',
 ): string {
   const owner = objectName ? `'${objectName}'` : 'this object';
-  if ((finding as SpelledFinding).optionalRead) return optionalReadMessage(subject, owner, finding, outcome);
+  const { optionalRead, defaulted } = finding as SpelledFinding;
+  if (optionalRead) return optionalReadMessage(subject, owner, finding, outcome);
+  if (defaulted) return defaultedReadMessage(subject, owner, finding, defaulted, outcome);
   // A bare operand is a flattened field; its `has()` was spelled on the record.
   const hasOperand = finding.operand.includes('.') ? finding.operand : `record.${finding.operand}`;
   const hasNote = finding.hasOnlyGuard
@@ -977,12 +1017,29 @@ export function nullGuardMessage(
 }
 
 /**
+ * The two ways out of an operator on an optional or a defaulted read, which
+ * differ on an empty field: the guard answers false, `coalesce()` judges the
+ * default. `has(previous.<field>)` is false where `previous` is null, so both
+ * hold on an insert too. One hop out the null test stands alone:
+ * `has(record.<reference>.…)` guards nothing there and `coalesce()` needs none.
+ */
+function emptyFieldRepairs(operand: string): string {
+  const hop = operand.split('.').length > 2;
+  const guard = hop ? `${operand} != null` : `has(${operand}) && ${operand} != null`;
+  const coalesced = `coalesce(${operand}, <default>)`;
+  const withDefault = operand.startsWith('previous.') ? `(has(${operand}) ? ${coalesced} : <default>)` : coalesced;
+  return (
+    `Write the plain read \`${operand}\` behind its guard: \`${guard} && (…)\`, with the condition in the ` +
+    `parentheses; it is false while the field is empty. Or, to judge an empty field as a default, write ` +
+    `\`${withDefault}\` in place of the read: \`coalesce\` takes its default for a null.`
+  );
+}
+
+/**
  * [#46194] {@link nullGuardMessage} for an operand spelled `record.?<field>`.
  * An operator has no overload for the optional value itself, so the
- * `!= null` hint would lead to a predicate that still aborts. It names the two
- * ways out `validateExpression` names for the same source, in the same
- * spelling; `has(previous.<field>)` is false where `previous` is null, so the
- * guard holds on an insert too.
+ * `!= null` hint would lead to a predicate that still aborts. It names
+ * `.orValue()` as no way out ([#46878]): this gate refuses that spelling too.
  */
 function optionalReadMessage(subject: string, owner: string, finding: NullGuardFinding, outcome: NullGuardOutcome): string {
   const { operand, operator } = finding;
@@ -992,9 +1049,23 @@ function optionalReadMessage(subject: string, owner: string, finding: NullGuardF
     `as nullable (no \`required: true\`, no \`defaultValue\`). At runtime the operand is an optional, not the ` +
     `field's value, CEL has no \`${operator}\` overload for one, and the whole predicate aborts — ` +
     `${OUTCOME_CLAUSE[outcome]}. ` +
-    `Write the plain read \`${operand}\` behind its guard: \`has(${operand}) && ${operand} != null && (…)\`, with ` +
-    `the condition in the parentheses. Or give the optional read a default, \`${written}.orValue(<default>)\`: the ` +
-    `default stands in only where the value is missing, so a stored null still reaches \`${operator}\`.` +
+    `${emptyFieldRepairs(operand)} \`${written}.orValue(<default>)\` does not repair it: that default stands in ` +
+    `only where the key is missing, so a stored null still reaches \`${operator}\`.` +
+    (finding.optionalTest ? optionalTestClause(operand) : '')
+  );
+}
+
+/** [#46878] {@link nullGuardMessage} for an operand spelled `record.?<field>.orValue(<default>)`. */
+function defaultedReadMessage(
+  subject: string, owner: string, finding: NullGuardFinding, written: string, outcome: NullGuardOutcome,
+): string {
+  const { operand, operator } = finding;
+  return (
+    `${subject} applies \`${operator}\` to \`${written}\`, a read with a default of a field ${owner} declares ` +
+    `as nullable (no \`required: true\`, no \`defaultValue\`). The default of \`orValue\` stands in only where the ` +
+    `key is missing. A declared field holding null is still present, so the null reaches \`${operator}\`, CEL has no ` +
+    `\`${operator}\` overload for null, and the whole predicate aborts — ${OUTCOME_CLAUSE[outcome]}. ` +
+    emptyFieldRepairs(operand) +
     (finding.optionalTest ? optionalTestClause(operand) : '')
   );
 }
@@ -1259,7 +1330,7 @@ export function nullableHopMessage(
     const { operand, through, target, referenceUnguarded } = finding;
     return (
       nullGuardMessage(subject, target, operand, outcome) +
-      ` Write \`${operand.operand} != null && ...\`.` +
+      ((operand as SpelledFinding).defaulted ? '' : ` Write \`${operand.operand} != null && ...\`.`) +
       (referenceUnguarded
         ? ` That covers an empty \`${operand.field}\` alone. For an empty \`${through}\`, also make the rule the ` +
           `\`then\` of a \`conditional\` rule whose \`when\` is \`record.${through} != null\`.`

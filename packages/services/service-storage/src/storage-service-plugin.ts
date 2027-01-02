@@ -2652,15 +2652,14 @@ function buildFileReferenceReadAuthorizer(
  *    The facts are the engine's own (no platform-admin exemption: neither
  *    the engine nor this door holds the permission sets that grant one);
  *  - **the driver's tenant term**: the file's row is read by id under the
- *    caller's active organization (`tenantId`) and, for the `group` posture,
- *    their organization access set (`accessible_org_ids`), so the engine's
+ *    caller's active organization (`tenantId`), so the engine's
  *    `buildDriverOptions` scopes the read exactly as it scopes any other.
  *    The file is within reach when that read finds it.
  *
  * ⛔ No organization is compared here. Whether the posture walls at all
  * (`single` does not, so every signed-in caller is served as before), what a
  * row with no organization means (ADR-0131: out of every organization's
- * reach) and whether `group` reads a union are the platform's answers.
+ * reach) are the platform's answers.
  *
  * The context's organization is the VETTED one: `resolveRequestExecutionContext`
  * drops a session's organization claim its user no longer holds a membership
@@ -2679,12 +2678,10 @@ async function isWithinCallerOrganization(
 ): Promise<boolean> {
   const tenantId =
     typeof context.tenantId === 'string' && context.tenantId.length > 0 ? context.tenantId : undefined;
-  const accessibleOrgIds = Array.isArray(context.accessible_org_ids) ? context.accessible_org_ids : undefined;
   const posture = tenancy ? await classifyAdmissionTenancyPosture(tenancy) : undefined;
   const wall = computeTenantLayer0Verdict({
     tenancyPosture: posture ?? 'single',
     organizationId: tenantId,
-    accessibleOrgIds,
     objectHasOrgIdField: undefined,
     tenancyDisabled: false,
     posturePermitsCrossTenant: false,
@@ -2698,7 +2695,6 @@ async function isWithinCallerOrganization(
       context: {
         isSystem: true,
         ...(tenantId !== undefined ? { tenantId } : {}),
-        ...(accessibleOrgIds !== undefined ? { accessible_org_ids: accessibleOrgIds } : {}),
       },
     },
   );

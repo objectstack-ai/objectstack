@@ -1,18 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [commit 8e13ca876 / #6430 ruling A] The `group`-posture repro: minting a share link for
- * a record the caller can read.
+ * [commit 8e13ca876 / #6430 ruling A] Minting a share link for a record the
+ * caller can read, behind the organization wall.
  *
  * ## Why this file lives in plugin-SECURITY
  *
  * The defect is a seam in `@objectstack/plugin-sharing` (its share-link routes
  * rebuilt a four-field subset of the `resolveAuthzContext` envelope and fed it
  * to `engine.find` as the [Finding-2] visibility check's context), but the
- * VERDICT that made it a 403 is computed here: `computeTenantLayer0Filter`
- * reads `ExecutionContext.accessible_org_ids` and, under the `group` posture,
- * an absent/empty set denies (ADR-0105 D2, fail closed). Proving the bug
- * therefore needs both packages in one process, and this is the one that owns
+ * VERDICT on the record is computed here, by `computeTenantLayer0Filter`.
+ * Proving the seam therefore needs both packages in one process, and this is the one that owns
  * the wall — plugin-security already depends on plugin-sharing for the same
  * reason (`controlled-by-parent-sharing.test.ts`,
  * `vama-write-path-convergence.test.ts`), never the other way round.
@@ -31,15 +29,8 @@
  * predicate rather than by a special case, which is how it denies in
  * production.
  *
- * ## Before/after, recorded
- *
- * With the four-field assembly restored in plugin-sharing, `groupPostureMint`
- * answers 403 (`FORBIDDEN: Not permitted to share crm_account/acc_1`) — the
- * card's repro — while the `single`-posture case stays 201. After the fix the
- * `group` case is 201 and the `single` case is unchanged. The third case is the
- * one that keeps the fix honest: a caller with no membership in the record's
- * organization must STILL be refused, because the envelope was widened, not the
- * authority.
+ * A caller outside the record's organization must still be refused: the
+ * envelope was widened, not the authority.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -84,9 +75,6 @@ function makeEngine(tables: Record<string, any[]>, posture: TenancyPosture) {
         const layer0 = computeTenantLayer0Filter({
           tenancyPosture: posture,
           organizationId: ctx.tenantId,
-          // [ADR-0105 D2] The `group` wall's predicate — the field the
-          // share-link route used to drop before this call could see it.
-          accessibleOrgIds: ctx.accessible_org_ids,
           objectHasOrgIdField: true,
           tenancyDisabled: false,
           posturePermitsCrossTenant: false,
@@ -169,7 +157,7 @@ interface MintOptions {
  * `crm_account/acc_1` as a signed-in member — the exact call a user makes from
  * the record page's "share" button.
  */
-async function groupPostureMint(
+async function walledMint(
   opts: MintOptions,
 ): Promise<{ status: number; body: any; links: any[] }> {
   const userId = 'u_sharer';
@@ -249,9 +237,9 @@ async function groupPostureMint(
   return { ...captured, links: tables.sys_share_link ?? [] };
 }
 
-describe('[#6206] share-link creation under the `group` tenancy posture', () => {
+describe('[#6206] share-link creation under a walled tenancy posture', () => {
   it('mints a link for a record the caller can read (403 before the envelope was passed through whole)', async () => {
-    const res = await groupPostureMint({ posture: 'group', memberOf: [ORG_A] });
+    const res = await walledMint({ posture: 'isolated', memberOf: [ORG_A] });
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ success: true });
@@ -259,24 +247,24 @@ describe('[#6206] share-link creation under the `group` tenancy posture', () => 
     expect(typeof res.body.data.token).toBe('string');
   });
 
-  it('still refuses a record OUTSIDE the caller org access set — the wall is live, not bypassed', async () => {
-    // Same posture, same route, same code: the caller belongs to plant B and
-    // the record belongs to plant A, so Layer 0's `$in` predicate excludes it
+  it('still refuses a record OUTSIDE the organization of the caller — the wall is live, not bypassed', async () => {
+    // Same posture, same route, same code: the caller is active in plant B and
+    // the record belongs to plant A, so Layer 0's equality excludes it
     // and the mint is refused. This is what separates "the envelope now
     // arrives" from "the check was disabled".
-    const res = await groupPostureMint({ posture: 'group', memberOf: [ORG_B], recordOrg: ORG_A });
+    const res = await walledMint({ posture: 'isolated', memberOf: [ORG_B], recordOrg: ORG_A });
 
     expect(res.status).toBe(403);
     expect(res.body).toMatchObject({ success: false, error: { code: 'FORBIDDEN' } });
   });
 
-  it('reaches records across EVERY organization the caller belongs to (MOAC union)', async () => {
-    const res = await groupPostureMint({ posture: 'group', memberOf: [ORG_B, ORG_A], recordOrg: ORG_A });
-    expect(res.status).toBe(201);
+  it('refuses a record of another organization the caller belongs to and is not active in', async () => {
+    const res = await walledMint({ posture: 'isolated', memberOf: [ORG_B, ORG_A], recordOrg: ORG_A });
+    expect(res.status).toBe(403);
   });
 
   it('`single` posture is unchanged — Layer 0 is inert there, before and after', async () => {
-    const res = await groupPostureMint({ posture: 'single', memberOf: [ORG_A] });
+    const res = await walledMint({ posture: 'single', memberOf: [ORG_A] });
     expect(res.status).toBe(201);
   });
 });
@@ -298,10 +286,10 @@ describe('[#6206] share-link creation under the `group` tenancy posture', () => 
  * and the real `computeTenantLayer0Filter`.
  */
 describe('[ADR-0111 D8] the owner alternative does not cross the organization wall', () => {
-  it.each(['group', 'isolated'] as const)(
+  it.each(['isolated'] as const)(
     '%s: a member of plant B who OWNS a record in plant A is refused, and nothing lands',
     async (posture) => {
-      const res = await groupPostureMint({
+      const res = await walledMint({
         posture,
         memberOf: [ORG_B],
         recordOrg: ORG_A,
@@ -315,7 +303,7 @@ describe('[ADR-0111 D8] the owner alternative does not cross the organization wa
   );
 
   it('control: the same owner, in the record\'s own organization, mints', async () => {
-    const res = await groupPostureMint({
+    const res = await walledMint({
       posture: 'isolated',
       memberOf: [ORG_A],
       recordOrg: ORG_A,
