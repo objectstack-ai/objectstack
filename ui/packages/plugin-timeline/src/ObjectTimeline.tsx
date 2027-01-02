@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef, useSyncExtern
 import type { DataSource, TimelineSchema, ListViewTimelineConfig, ViewNavigationConfig } from '@object-ui/types';
 import { useDataScope, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, classifyLoadError } from '@object-ui/react';
 import { NavigationOverlay, DataEmptyState, LazyIcon, WithheldFieldsNotice } from '@object-ui/components';
-import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, declaredNameField, recordTitleResolver, titleReferenceObject, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, subscribeDisplayTimeZone, toDisplayDate, toDisplayDay, toDisplayWallClock, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
+import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, declaredNameField, recordTitleResolver, singleChoiceOptions, titleReferenceObject, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, subscribeDisplayTimeZone, toDisplayDate, toDisplayDay, toDisplayWallClock, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { firstDayOfWeek, useDisplayLocale } from '@object-ui/i18n';
 import { usePullToRefresh } from '@object-ui/mobile';
@@ -585,9 +585,11 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectDef, declaredNameField(objectDef)), dataSource);
   const titlesReady = !!schema.items || typeof dataSource?.getObjectSchema !== 'function'
     || (objectDefReady && titleTargetReady && nameTargetReady);
+  /** The title field holds a reference or a code, which the shared rule names. */
+  const titleIsNamed = !!titleObject || !!singleChoiceOptions(objectDef?.fields?.[titleField]);
   const titleOf = useMemo(
-    () => recordTitleResolver(objectDef, { titleField, titleTargetDef, nameTargetDef }),
-    [objectDef, titleField, titleTargetDef, nameTargetDef],
+    () => recordTitleResolver(objectDef, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel }),
+    [objectDef, titleField, titleTargetDef, nameTargetDef, fieldOptionLabel],
   );
   // The nested block is read by its spec key only. `timeline.dateField`, the
   // pre-#2231 alias for `startDateField`, had a rung here (objectui#3129) until
@@ -742,7 +744,8 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
       // lookup reads as its display name, a bare id as itself, a number or a
       // boolean as its string, and an empty value as no line at all. A title
       // that points at another record is that record's name, else this one's
-      // own, and never an id (objectstack#48134).
+      // own, and never an id (objectstack#48134). A single choice is its
+      // option's label (objectstack#48323).
       //
       // `startDate`, `endDate`, `color`, `group`, `meta` and `_data` below are
       // RENDERER-INTERNAL (objectui#6356, ruling Q1 = A): this composer is
@@ -750,7 +753,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
       // are typed by the handoff in `./renderHandoff` and are NOT keys of the
       // authored `TimelineFeedItem` — the strict authoring face refuses them.
       return {
-        title: titleObject ? titleOf(item) : recordDisplayValueAt(item, titleField),
+        title: titleIsNamed ? titleOf(item) : recordDisplayValueAt(item, titleField),
         time: startRaw,
         startDate: startRaw,
         endDate: endRaw,
@@ -893,7 +896,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     }
 
     return mapped.map((m) => ({ ...m, group: dateBucket(m.startDate) }));
-  }, [schema.items, rawData, objectDef, schema.objectName, titleField, titleObject, titleOf, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale, displayTimeZone]);
+  }, [schema.items, rawData, objectDef, schema.objectName, titleField, titleIsNamed, titleOf, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale, displayTimeZone]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshKey(k => k + 1);

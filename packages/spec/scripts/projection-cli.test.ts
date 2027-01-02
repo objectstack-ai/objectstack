@@ -17,17 +17,16 @@
 // the packed copy with a second, fresh generation and depends on that.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runProjectionCli, type ProjectionCliOptions } from './lib/projection-cli';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 const SPAWN_TIMEOUT_MS = 120_000;
 
 let tmp: string;
@@ -166,11 +165,9 @@ describe('the two real generators route through it, and generate deterministical
   ];
 
   function run(script: string, args: string[]): { status: number; output: string } {
-    const r = spawnSync(TSX, [path.join(HERE, script), ...args], {
+    const r = spawnScript(path.join(HERE, script), args, {
       cwd: PKG,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
   }

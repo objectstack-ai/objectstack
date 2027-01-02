@@ -24,6 +24,7 @@ import { cardScorecard, renderScorecard } from '../../src/runner/scorecard.js';
 import type { ParsedTurn } from '../../src/runner/transcript.js';
 import { runCrm, tempDir, writeRecord } from '../export/fixture.js';
 import { noShots } from '../export/screens-double.js';
+import { endedByLimit, STAND_IN_TURN_LIMIT_MS } from './stand-in-limit.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKE = resolve(HERE, 'fixtures/fake-external-driver.mjs');
@@ -97,7 +98,7 @@ describe('the external driver contract — one process per call, JSON in on stdi
   });
 
   it('a non-zero exit, prose on stdout, JSON of another shape, or the runner’s timeout: a failed turn with a named reason, never an empty pass', async () => {
-    const d = new ExternalDriver({ command: COMMAND, authorTimeoutMs: 1500 });
+    const d = new ExternalDriver({ command: COMMAND, authorTimeoutMs: STAND_IN_TURN_LIMIT_MS });
     const crashed = (await d.author(author('CRASH'))).turn;
     expect([crashed.meta.resultSubtype, crashed.replyText, crashed.toolCalls]).toEqual(['no-result(exit 3)', '', []]);
     expect(crashed.meta.process).toMatchObject({ exit: 3, stderrTail: 'fake: gave up' });
@@ -110,7 +111,11 @@ describe('the external driver contract — one process per call, JSON in on stdi
     expect(shaped.meta.resultSubtype).toMatch(/^invalid-output\(/);
     expect(authorNotMeasured(shaped)).toMatch(/^author turn failed: invalid-output\(.+\) \(is_error\)$/);
 
-    const hung = (await d.author(author('HANG'))).turn;
+    // The command logs the call it read just before it hangs.
+    const log = join(tempDir('ext-log'), 'calls.jsonl');
+    vi.stubEnv('FAKE_DRIVER_LOG', log);
+    const short = new ExternalDriver({ command: COMMAND, authorTimeoutMs: 1500 });
+    const hung = (await endedByLimit(1500, log, () => short.author(author('HANG')))).turn;
     expect(hung.meta.process).toMatchObject({ timedOut: true, timeoutMs: 1500, exit: 143 });
     expect(authorNotMeasured(hung)).toBe('author timed out after 0.03 min');
   });

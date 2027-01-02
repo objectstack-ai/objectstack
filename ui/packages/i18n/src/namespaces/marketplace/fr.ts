@@ -378,6 +378,15 @@ const fr = {
         reason: "Raison : {{reason}}",
         open: "Ouvrir Avis de mise à niveau",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Certaines parties de cette application ne fonctionnent pas sur ce serveur",
+        flows: "Ses flux ne s’exécutent pas.",
+        flowStarts: "Ses flux ne démarrent pas d’eux-mêmes.",
+        approvals: "Ses approbations ne démarrent pas.",
+        turnOn: "Le serveur n’exécute pas ces services : {{names}}. La personne qui gère le serveur doit les activer. Le journal du serveur indique comment.",
+        notInEdition: "Cette édition ne comprend pas ces services : {{names}}. Ils ne peuvent pas être activés sur ce serveur.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

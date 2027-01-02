@@ -103,6 +103,15 @@ const fr = {
   navUnknownName: {
     reason: "Cet élément de menu ne peut pas être ouvert : ses réglages utilisent « {{name}} », qui n'existe pas. Demandez à un administrateur de le corriger.",
   },
+  delegationSaveQuestion: {
+    title: "Enregistrer sans date de fin ?",
+    now: "Dès maintenant, chaque nouvelle approbation attribuée personnellement à {{delegator}} est transmise à {{delegate}}, jusqu'à ce que vous mettiez fin à cette délégation.",
+    from: "À partir du {{start}}, chaque nouvelle approbation attribuée personnellement à {{delegator}} est transmise à {{delegate}}, jusqu'à ce que vous mettiez fin à cette délégation.",
+    nowUnnamed: "Dès maintenant, chaque nouvelle approbation qui vous est attribuée personnellement est transmise au délégué choisi, jusqu'à ce que vous mettiez fin à cette délégation.",
+    fromUnnamed: "À partir du {{start}}, chaque nouvelle approbation qui vous est attribuée personnellement est transmise au délégué choisi, jusqu'à ce que vous mettiez fin à cette délégation.",
+    save: "Enregistrer sans date de fin",
+    setEnd: "Définir une date de fin",
+  },
 };
 
 export default fr;

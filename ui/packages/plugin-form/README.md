@@ -454,12 +454,16 @@ gate, as the example shows.
 Every consumer reads one predicate, `isRuntimeDefault` in `@object-ui/core`
 (re-exported for this package's own use by `src/schemaDefaults.ts`, not from the
 package entry listed above) — which is what keeps a form from seeding a field it
-also refuses to submit. The static half is decided at the producer, in
-`isRequiredInForm`; the conditional half cannot be, because `requiredWhen` is
-resolved downstream against the live record, so it is suppressed inside the one
-evaluator that resolves it — `resolveFieldRuleState`, reading
-`isServerOwnedValue`. Display and validation share that single verdict, so a
-field can never lose its asterisk while still refusing the submit.
+also refuses to submit. In this package's own forms the verdict, for `required`
+and `requiredWhen` alike, is the form renderer's: `resolveFieldRuleState`,
+reading `isServerOwnedValue`. Display and validation share that single verdict,
+so a field can never lose its asterisk while still refusing the submit.
+
+These forms also show a computed (CEL) default they can work out. There the rule
+stands, as for a static default: the field is marked, and one the user empties is
+refused instead of being filled again by the server. A default the form cannot
+work out (`NOW()`, or one that reads a value the form does not have) is still the
+server's to fill. `isRequiredInForm` is for a host that shows no computed default.
 
 ### What a state-machine select offers
 
@@ -1182,6 +1186,49 @@ changed fields, so it no longer rewrites fields this user never touched.
 ⚠️ A host `submitHandler` gets the same payload in edit mode. Normally that is
 the changed fields; after a save with nothing changed, it is the full payload.
 A host that needs the whole record must read it itself.
+
+## A question before a save
+
+A host can ask the person something before a record form sends its save. Provide
+`FormSaveQuestionContext` around the forms (`@object-ui/plugin-form/core` exports it
+without loading the form renderers):
+
+```tsx
+import type { ReactNode } from 'react';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@object-ui/components';
+import { FormSaveQuestionContext, type FormSaveQuestionHost, type FormSaveQuestionProps } from '@object-ui/plugin-form/core';
+
+function OpenEndedQuestion({ onSave, onReturn }: FormSaveQuestionProps) {
+  return (
+    <>
+      <AlertDialogTitle>Save without an end date?</AlertDialogTitle>
+      <AlertDialogDescription>The contract then runs until somebody ends it.</AlertDialogDescription>
+      <AlertDialogFooter>
+        <AlertDialogCancel onClick={onReturn}>Set an end date</AlertDialogCancel>
+        <AlertDialogAction onClick={onSave}>Save</AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+const host: FormSaveQuestionHost = {
+  // `null` sends the save at once.
+  ask: ({ objectName, mode, values }) =>
+    objectName === 'contract' && mode === 'create' && values.end_date == null
+      ? Promise.resolve({ Content: OpenEndedQuestion, returnToField: 'end_date' })
+      : null,
+};
+
+export function WithSaveQuestion({ children }: { children: ReactNode }) {
+  return <FormSaveQuestionContext.Provider value={host}>{children}</FormSaveQuestionContext.Provider>;
+}
+```
+
+`Content` draws the title, the description and the two answers inside the form's
+alert dialog. `onSave` sends the save, once. `onReturn` writes nothing, keeps the
+input and puts focus on `returnToField`; Escape does the same. A question that
+fails to load sends the save. `ObjectForm`'s own layout and `ModalForm` ask, on
+create and on edit; the drawer, tabbed and wizard layouts do not.
 
 ## Integration with Data Sources
 

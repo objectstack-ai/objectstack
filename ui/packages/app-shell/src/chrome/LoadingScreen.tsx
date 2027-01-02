@@ -90,6 +90,11 @@ interface LoadingScreenProps {
 // the error block, with a Retry that starts that connection again, once it has
 // failed for good. While it is being retried the frame does not change.
 //
+// THE SESSION NOBODY ANSWERED FOR (objectstack#48244). The page load's session
+// read says why it has no answer (`useAuth().sessionReadFailure`): no network, or
+// a server that stayed silent for the whole wait. The same block says it here,
+// with a Retry that asks again; the page opens by itself once the server answers.
+//
 // THE MARKER. The root carries `data-boot-splash` in every state — loading,
 // `message` and error. (The pre-JS splash in `apps/console/index.html` is a
 // different element, `#boot-splash`, removed once React first commits.) It is this
@@ -288,8 +293,20 @@ export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, ret
   const connection = useBootConnection();
   const { language } = useObjectTranslation();
   const strings = getStartupStrings(language);
-  const error = ownError || (connection?.error && bootFailureText(connection.error, strings));
-  const onRetry = ownError ? ownRetry : connection?.retry;
+  const { sessionReadFailure, retrySessionRead } = useAuth();
+  const offline = !ownError && sessionReadFailure?.kind === 'offline';
+  const unanswered = sessionReadFailure?.kind === 'notAnswering' ? sessionReadFailure : connection?.error;
+  const error = ownError || (offline ? strings.error.offlineHint : unanswered && bootFailureText(unanswered, strings));
+  const onRetry = ownError ? ownRetry : sessionReadFailure ? retrySessionRead : connection?.retry;
+  // The network is back: nobody has to press Retry. Here and not in the auth
+  // provider, because only the screen that shows the notice may start the read
+  // again; the sign-in page goes on with what is being typed.
+  const sessionUnanswered = !!sessionReadFailure;
+  useEffect(() => {
+    if (!sessionUnanswered) return;
+    window.addEventListener('online', retrySessionRead);
+    return () => window.removeEventListener('online', retrySessionRead);
+  }, [sessionUnanswered, retrySessionRead]);
   useBootStepsFromAuth();
   const logoUrl = getLogoUrl();
   const productName = getProductName();
@@ -315,15 +332,17 @@ export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, ret
               <div className="flex items-center gap-2 text-destructive">
                 <AlertCircle className="h-5 w-5 shrink-0" />
                 <span className="text-sm font-medium">
-                  {strings.error.connectionFailed}
+                  {offline ? strings.error.offline : strings.error.connectionFailed}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground text-center break-words">
                 {error}
               </p>
-              <p className="text-xs text-muted-foreground text-center">
-                {strings.error.checkServer}
-              </p>
+              {!offline && (
+                <p className="text-xs text-muted-foreground text-center">
+                  {strings.error.checkServer}
+                </p>
+              )}
             </div>
             {onRetry && (
               <Button

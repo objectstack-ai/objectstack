@@ -53,6 +53,9 @@ interface CurrencyPlanEntry {
 /** The decimal places of `entry`'s currency on `record`; `undefined` when none are known, {@link PARENT_CODE_UNREAD} when the writer may not read the parent that says. */
 export type CurrencyDigits = (entry: CurrencyPlanEntry, record: Readonly<Record<string, unknown>>) => number | undefined | typeof PARENT_CODE_UNREAD;
 
+/** The currency code of `entry`'s amount on `record`, as stored; `undefined` or blank when none is known, {@link PARENT_CODE_UNREAD} as for {@link CurrencyDigits}. */
+export type CurrencyCodes = (entry: CurrencyPlanEntry, record: Readonly<Record<string, unknown>>) => unknown;
+
 /** What a stored amount holds, given the value its expression computed on `record`. */
 export type AmountRounding = (entry: CurrencyPlanEntry, record: Record<string, unknown>, value: unknown) => unknown;
 
@@ -75,7 +78,8 @@ export function storedCurrencyInputOf(source: StoredCurrencySource | undefined):
   return source?.mode === 'record' ? recordCurrencyInputOf(source) : undefined;
 }
 
-function digitsOf(code: unknown): number | undefined {
+/** The decimal places CLDR gives the currency `code`; `undefined` for a code it does not list. */
+export function currencyDigitsOf(code: unknown): number | undefined {
   const key = typeof code === 'string' ? code.trim() : '';
   return Object.prototype.hasOwnProperty.call(CURRENCY_FRACTION_DIGITS, key) ? CURRENCY_FRACTION_DIGITS[key] : undefined;
 }
@@ -83,15 +87,15 @@ function digitsOf(code: unknown): number | undefined {
 /**
  * Read what the currencies of `plan` need over `records` (the organizations'
  * currencies, the codes of the parents followed) and answer each amount's
- * decimal places. Nothing is read for a plan that needs neither. A code on the
+ * currency code. Nothing is read for a plan that needs neither. A code on the
  * record itself is read when it is asked for, so a computed one is current.
  */
-export async function currencyDigitsOver(
+export async function currencyCodesOver(
   plan: ReadonlyArray<CurrencyPlanEntry>,
   records: ReadonlyArray<Record<string, unknown>>,
   serving: HomeAmountServing,
   organizationOf: (record: Record<string, unknown>) => string | undefined,
-): Promise<CurrencyDigits | undefined> {
+): Promise<CurrencyCodes | undefined> {
   const sources = plan.flatMap(({ currency }) => (currency ? [currency] : []));
   if (sources.length === 0) return undefined;
   const home = new Map<string | undefined, string | undefined>();
@@ -102,11 +106,24 @@ export async function currencyDigitsOver(
   const follow = await followParentCurrencyCodes(followed, records, serving.parentRows);
   return ({ currency }, record) => {
     if (currency === undefined) return undefined;
-    if (currency.mode === 'fixed') return digitsOf(currency.code);
-    if (currency.mode === 'organization') return digitsOf(home.get(organizationOf(record as Record<string, unknown>)));
-    const code: unknown = (currency.path ? follow(record as Record<string, unknown>) : record)[currency.codeField];
-    return code === PARENT_CODE_UNREAD ? PARENT_CODE_UNREAD : digitsOf(code);
+    if (currency.mode === 'fixed') return currency.code;
+    if (currency.mode === 'organization') return home.get(organizationOf(record as Record<string, unknown>));
+    return (currency.path ? follow(record as Record<string, unknown>) : record)[currency.codeField];
   };
+}
+
+/** {@link currencyCodesOver}, answered as each amount's decimal places. */
+export async function currencyDigitsOver(
+  plan: ReadonlyArray<CurrencyPlanEntry>,
+  records: ReadonlyArray<Record<string, unknown>>,
+  serving: HomeAmountServing,
+  organizationOf: (record: Record<string, unknown>) => string | undefined,
+): Promise<CurrencyDigits | undefined> {
+  const codes = await currencyCodesOver(plan, records, serving, organizationOf);
+  return codes && ((entry, record) => {
+    const code = codes(entry, record);
+    return code === PARENT_CODE_UNREAD ? PARENT_CODE_UNREAD : currencyDigitsOf(code);
+  });
 }
 
 /** `value` rounded half away from zero to `digits` decimals; as it is when it is no finite number or no digits are known. */

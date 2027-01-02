@@ -4,15 +4,13 @@
  * [cloud#3814 D1] The refusal every runtime package door gives when this
  * deployment declares several replicas over the Redis cluster driver.
  *
- * A runtime package change reaches ONE replica. The package registry is loaded
- * from the database at boot only, so a package created, installed, edited or
- * deleted on one replica is not seen by the others until they restart; and the
- * enable/disable choice is written to the serving replica's own package-state
- * store (when the host registers none, a file under `OS_HOME/package-state/`
- * named by `packageStateFileName` in `./package-state-store.ts`: the
- * environment id and a key of the directory the process starts in), a
- * file on its own volume, so replicas that restart read different choices for
- * good. The maintainer ruled 「多副本时拒绝」: under declared replicas these doors
+ * A runtime package change reaches ONE replica until the others restart: the
+ * package registry is loaded from the database at boot only, and so is the
+ * enable/disable choice, from the package-state store the host registers
+ * (`os serve` on a database server registers one in that database;
+ * elsewhere it is a file under `OS_HOME/package-state/`,
+ * `./package-state-store.ts`). Until then the replicas serve different
+ * packages. The maintainer ruled 「多副本时拒绝」: under declared replicas these doors
  * refuse, `409` with `MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`, naming the
  * maintenance-window recipe, before anything is written.
  *
@@ -76,29 +74,29 @@ export async function packageChangeReachesOneReplica(
  * builder would be a new export of a published package, a public-surface
  * change this remedy-text fix does not carry.
  *
- * Then the condition the change needs to reach the other replicas, read where
- * they read it at boot: a package created, installed, edited or deleted here
- * is a `sys_packages` row that `PackageServicePlugin.start()` hydrates into the
- * registry, so they must read the same database; the enable/disable choice is
- * the package-state store `AppPlugin` seeds from (`./package-state-host-store.ts`
- * when the host registers one, else `./package-state-store.ts`, a file under
- * `OS_HOME` keyed by the environment and the directory the process starts
- * in), so they must read the same store. The host path itself is never
- * printed.
+ * Then how the change reaches the other replicas, read where they read it at
+ * boot: a package created, installed, edited or deleted here is a
+ * `sys_packages` row that `PackageServicePlugin.start()` hydrates into the
+ * registry, and the enable/disable choice is the package-state store
+ * `AppPlugin` seeds from. Both are in the database the replicas share, so
+ * [#48201] the message no longer asks them to share an `OS_HOME`. A host that
+ * runs its own composition and registers no store keeps the choice in a file,
+ * and so does a project whose own `DriverPlugin` connects the database after the
+ * choice is read (`SharedPackageStatePlugin` says so at its start): the two
+ * exceptions the message names.
  */
 export function multiReplicaPackageChangeMessage(subject: string): string {
     return `${subject} was refused: this deployment declares several replicas (OS_CLUSTER_REPLICAS greater than 1, `
         + 'or OS_EXPECT_MULTI_NODE=true) on the Redis cluster driver, and a package change at runtime reaches only '
-        + 'the replica that serves the request: the package registry is read at boot and the enable/disable choice '
-        + 'is kept per replica, so the other replicas would keep serving the packages as they were. Every replica '
+        + 'the replica that serves the request: the package registry and the enable/disable choice are read when a '
+        + 'replica starts, so until they restart the others would keep serving the packages as they were. Every replica '
         + 'refuses the change the same way while the declaration stands, whichever client sends it. Make the change '
         + 'in a maintenance window instead: scale the deployment to one replica and restart it with '
         + 'OS_CLUSTER_REPLICAS=1 and OS_EXPECT_MULTI_NODE unset, repeat the request against that replica, then '
         + 'restore the replica count and the declaration and restart every replica. '
-        + 'Each replica loads the packages changed at runtime from the database (sys_packages) and the '
-        + 'enable/disable choice from its package-state store when it starts, so the change reaches every replica '
-        + 'only when they all read the same database and the same package-state store: the host\'s, or '
-        + 'package-state under one shared OS_HOME with every replica started from the same directory. '
+        + 'Each replica reads the packages changed at runtime and the enable/disable choice from the database when it '
+        + 'starts, so they need no shared disk. Only a host that runs its own server without a package-state store, or '
+        + 'a project that mounts its own database driver plugin, keeps the enable/disable choice in a file, under OS_HOME. '
         + 'Nothing was changed or written.';
 }
 

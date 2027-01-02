@@ -54,6 +54,45 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "Package Record",
+    pluralLabel: "Package Records",
+    description: "The packages installed on this deployment while it was running, and the packages somebody switched off, kept where every replica reads them when it starts.",
+    fields: {
+      package_id: {
+        label: "Package",
+        help: "The package id the record is about."
+      },
+      install_state: {
+        label: "Install State",
+        help: "Whether the package is installed or was removed. Empty for a package that did not come from an install.",
+        options: {
+          installed: "Installed",
+          removed: "Removed"
+        }
+      },
+      install_record: {
+        label: "Install Record",
+        help: "The installed package and how it was installed, as JSON. Empty once the package is removed."
+      },
+      install_digest: {
+        label: "Install Record Digest",
+        help: "SHA-256 of the install record, so a replica reads the record again only when it changed."
+      },
+      earlier_digests: {
+        label: "Earlier Record Digests",
+        help: "SHA-256 of the install records this row held before, oldest first. A file with one of them is an old copy."
+      },
+      switched: {
+        label: "Switched",
+        help: "The last choice somebody made for the package. Empty when nobody switched it: it is then on.",
+        options: {
+          on: "On",
+          off: "Off"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "Unmanaged Copy",
     pluralLabel: "Unmanaged Copies",

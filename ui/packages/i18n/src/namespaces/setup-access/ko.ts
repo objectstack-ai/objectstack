@@ -1180,7 +1180,7 @@ const ko = {
         celOptionalRead: "“{{reference}}”은(는) 값이 없을 수도 있는 선택적 읽기이므로 {{operator}}을(를) 바로 적용할 수 없습니다.",
         celOptionalNullTest: "{{nullTest}}(으)로 쓰세요.",
         celOptionalGuard: "먼저 값이 있는지 확인할 수 있습니다: {{guarded}}. 괄호 안에 원래 표현식을 넣고 그 안의 {{reference}}을(를) {{plain}}(으)로 바꾸세요.",
-        celOptionalDefault: "기본값을 줄 수 있습니다: {{defaulted}}. 기본값은 값이 없을 때만 쓰이며, 필드에 null이 들어 있을 때는 쓰이지 않습니다.",
+        celOptionalDefault: "기본값을 줄 수 있습니다: {{defaulted}}. 기본값은 값이 없을 때와 필드에 null이 들어 있을 때 모두 쓰입니다.",
       },
     },
     sharingRule: {

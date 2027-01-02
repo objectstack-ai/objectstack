@@ -34,6 +34,7 @@ import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/br
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import {
   useNavigationOverlay,
+  useSafeFieldLabel,
   useSettledSchema,
   NonGridRowCeilingNote,
   useDataInvalidation,
@@ -76,6 +77,7 @@ import {
   convertSortToQueryParams,
   declaredNameField,
   recordTitleResolver,
+  singleChoiceOptions,
   titleReferenceObject,
   resolveDataSource,
   createFieldColorResolver,
@@ -956,10 +958,13 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectSchema, declaredNameField(objectSchema)), effectiveDataSource);
   const titlesReady = hasInlineData || typeof effectiveDataSource?.getObjectSchema !== 'function'
     || (objectSchemaReady && titleTargetReady && nameTargetReady);
+  /** The title field holds a code, drawn by its option's label (objectstack#48323). */
+  const titleIsChoice = !!singleChoiceOptions(objectSchema?.fields?.[titleField ?? '']);
+  const { fieldOptionLabel } = useSafeFieldLabel();
   /** What a bar is called, and the head of the record opened from it. */
   const titleOf = useMemo(
-    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef }),
-    [objectSchema, titleField, titleTargetDef, nameTargetDef],
+    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel }),
+    [objectSchema, titleField, titleTargetDef, nameTargetDef, fieldOptionLabel],
   );
 
   // Permissions context, read here rather than inside `reload` below: a
@@ -1419,7 +1424,8 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     };
 
     // Title resolution (ADR-0079):
-    //   1. the configured `titleField`: a related record by its own name, else
+    //   1. the configured `titleField`: a related record by its own name, a
+    //      choice by its option's label, else
     //      what the field or the dotted path (`account.name`) holds;
     //   2. a couple of common embedded-lookup labels that the object-level
     //      resolver can't see (the gantt often renders related records);
@@ -1427,7 +1433,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     const resolveTitle = (record: any): string => {
       const declared = resolvePath(record, titleField ?? '');
       // An object is a related record that came without a definition.
-      if (titleObject || (declared && typeof declared === 'object')) return titleOf(record);
+      if (titleObject || (titleIsChoice && declared) || (declared && typeof declared === 'object')) return titleOf(record);
       const direct: unknown[] = [
         declared,
         // Common single embedded lookup labels (e.g. account.name on a contract).
@@ -1703,7 +1709,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     // on it alone. It is not covered by `displayLocale`: a tenant that
     // configures a currency but no locale (the common shape) leaves that value
     // untouched, and the tooltip would keep its pre-resolution rendering.
-  }, [data, ganttConfig, chartZone, objectSchema, displayLocale, tenantCurrency, titleField, titleObject, titleOf]);
+  }, [data, ganttConfig, chartZone, objectSchema, displayLocale, tenantCurrency, titleField, titleObject, titleIsChoice, titleOf]);
 
   // Dynamic Group by accessor. Resolves each task's grouping
   // value off its backing record, mapping select options / lookups to their
@@ -2251,9 +2257,9 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       if (!ganttConfig) return false;
       if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return false;
 
-      // The title is the name of another record: a text typed over it is no
-      // value for the reference that is stored.
-      if (typeof changes.title === 'string' && titleObject) {
+      // The title is the name of another record, or an option's label: a text
+      // typed over it is no value for the reference or the code that is stored.
+      if (typeof changes.title === 'string' && (titleObject || titleIsChoice)) {
         refuseLockedWrite();
         return false;
       }
@@ -2332,7 +2338,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         return false;
       }
     },
-    [ganttConfig, titleField, titleObject, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
+    [ganttConfig, titleField, titleObject, titleIsChoice, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // One edit of a target's links at a time (objectstack#46692): `tails` holds

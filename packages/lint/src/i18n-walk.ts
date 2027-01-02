@@ -74,8 +74,7 @@
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420); and the texts
- *       its `fieldPatches` write on the target's own fields (#44273), except
- *       a `placeholder`, which no read translates
+ *       its `fieldPatches` write on the target's own fields (#44273)
  *   objects.<name>._sections.<section>.label
  *     ^ the heading a field group gives the child table it places
  *       (`fieldGroups[].relatedList`) too (#43379)

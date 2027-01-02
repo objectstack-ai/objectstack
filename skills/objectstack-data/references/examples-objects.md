@@ -159,14 +159,12 @@ export const SupportCase = ObjectSchema.create({
 
 ## Metadata Protection (`protection`)
 
-The `protection` block is **declared on the source schema** and stripped at load time.
-The runtime instead populates `_lock`, `_lockReason`,
-`_lockDocsUrl`, `_lockSource`, and `_packageId`, which REST returns to Studio
-and the lock banner reads.
+The `protection` block is **declared on the source schema** and stripped at load;
+the runtime populates `_lock`, `_lockReason`, `_lockDocsUrl`, `_lockSource` and
+`_packageId`, which REST returns to Studio and the lock banner reads.
 
-`protection: { lock, reason, docsUrl? }`. `reason` is REQUIRED and shown in the
-Studio lock banner (1–500 chars). `docsUrl` renders as a "View docs" link in
-the banner. `lock` is one of:
+`protection: { lock, reason, docsUrl? }`. `reason` is REQUIRED (1–500 chars) and
+shown in the Studio lock banner, `docsUrl` as its "View docs" link. `lock` is one of:
 
 | `lock` | Edit | Delete | Use |
 |:-|:-:|:-:|:-|
@@ -184,7 +182,7 @@ tenant-authored metadata.
 ## Search Fields (`searchableFields`)
 
 `searchableFields` on the object is the canonical set `$search` scans.
-Leave it unset and search auto-defaults to the `nameField` plus the object's
+Unset, search defaults to the `nameField` plus the object's
 short-text and enum columns (`text` / `email` / `phone` / `url` / `autonumber` /
 `textarea` / `markdown` / `select`) plus every field marked `searchable: true`,
 of any type except `secret` / `password` / `vector` or a virtual `formula`. `searchable: false`, the
@@ -253,9 +251,9 @@ a `picklist`-bound field's options are never patchable. Example:
 `defineObjectExtension({ extend: 'crm_account', fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } } })`.
 Translate patched text in the patching package's `translations`, under the
 owner's keys (`objects.crm_account.fields.industry.label`, `.help`,
-`.options.<value>`): the owner's translation of the replaced text never applies, a
-pair `.custom` translation comes first on `/meta`, and an untranslated locale
-serves the patch text.
+`.options.<value>`): the owner's translation of the replaced text never applies. A
+translation stored in the environment for the reader's language (in any
+package) comes first everywhere; a locale with neither serves the patch text.
 
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**

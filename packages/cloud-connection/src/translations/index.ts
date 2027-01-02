@@ -3,10 +3,10 @@
 /**
  * CloudConnectionTranslations — i18n bundle owned by this package (ADR-0029 D8).
  *
- * Object label and field translations for the two sys_* objects this package's
+ * Object label and field translations for the sys_* objects this package's
  * plugins register: `sys_cloud_binding_credential` (`CloudConnectionPlugin`,
- * several replicas only) and `sys_unmanaged_copy`
- * (`MarketplaceInstallLocalPlugin`). Loaded by `./contribute.ts`. Regenerate
+ * several replicas only), `sys_unmanaged_copy` (`MarketplaceInstallLocalPlugin`)
+ * and `sys_package_record` (that plugin and `SharedPackageStatePlugin`). Loaded by `./contribute.ts`. Regenerate
  * with `os i18n extract` against `scripts/i18n-extract.config.ts`.
  */
 
