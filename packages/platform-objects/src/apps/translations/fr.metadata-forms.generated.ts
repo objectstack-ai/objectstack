@@ -3302,8 +3302,17 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reporter",
         helpText: "Envoie la valeur de l'enregistrement telle quelle : affichée en lecture seule, jamais modifiée, toujours envoyée. Nécessite Valeur par défaut issue de la ligne."
       },
+      "params.visibleWhen": {
+        label: "Visible si",
+        helpText: "Demander cette saisie uniquement tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'. Masquée, elle n’est pas obligatoire et sa valeur n’est pas envoyée."
+      },
+      "params.requiredWhen": {
+        label: "Obligatoire si",
+        helpText: "Exiger une valeur tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visible si"
+        label: "Qui la voit",
+        helpText: "Proposer cette saisie uniquement si la condition est vraie pour la personne ou la page, par ex. 'admin' in current_user.positions. Elle ne peut pas lire les autres saisies."
       },
       "params.requiresFeature": {
         label: "Fonctionnalité requise",

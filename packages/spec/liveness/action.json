@@ -407,7 +407,21 @@
           "status": "live",
           "verifiedAt": "2026-11-05",
           "evidenceScope": "in-repo",
-          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (normaliseVisible); ui/packages/app-shell/src/views/ActionParamDialog.tsx#filterVisibleParams (evaluates the predicate and omits the param when it is false)"
+          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (normalisePredicate); ui/packages/app-shell/src/views/ActionParamDialog.tsx#filterVisibleParams (evaluates the predicate and omits the param when it is false)"
+        },
+        "visibleWhen": {
+          "status": "live",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/runtime/src/action-execution.ts#enforceActionParams (refuses a value for a param that is not asked for, for every caller); ui/packages/app-shell/src/views/ActionParamDialog.tsx#askedActionParams (the dialog of one record); ui/packages/plugin-grid/src/resolveBulkActions.ts#askedBulkParams (the dialog of several selected records)",
+          "note": "One judge for all three: packages/formula/src/action-param-conditions.ts#judgeActionParamConditions. `record` is what is entered in the dialog. Checked at authoring by packages/lint/src/action-param-conditions.ts."
+        },
+        "requiredWhen": {
+          "status": "live",
+          "verifiedAt": "2027-01-02",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/runtime/src/action-execution.ts#enforceActionParams (refuses the call when the value is missing or the condition cannot be evaluated, for every caller); ui/packages/app-shell/src/views/ActionParamDialog.tsx#askedActionParams (the dialog of one record); ui/packages/plugin-grid/src/resolveBulkActions.ts#askedBulkParams (the dialog of several selected records)",
+          "note": "Judged only while the param is asked for, by the judge of `visibleWhen`."
         },
         "requiresFeature": {
           "status": "live",
