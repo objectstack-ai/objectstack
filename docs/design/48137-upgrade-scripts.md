@@ -45,7 +45,7 @@ export const fillInvoiceOwner = defineUpgradeScript({
 | `name` | Required. Unique in the package for ever; half of the record's key. Never reuse or rename it. |
 | `version` | Required. The release that brings the script. At most the package's own version (build check). |
 | `description` | Required. One sentence an administrator reads before confirming. Translatable. |
-| `objects` | Required. The objects the script **writes**. Shown before the upgrade and **enforced**: a write to another object fails the batch. Reads are not limited. |
+| `objects` | Required. The objects the script **writes**. Shown before the upgrade and **enforced**: a write to another object fails the batch. Each is an object the package declares or extends, never a platform object. Reads are not limited. |
 | `handler` | The function, lowered by `os build` to `body: { language: 'js', source, capabilities }`. |
 | `capabilities` | As on a job, a smaller list (part 4). |
 | `timeoutMs`, `memoryMb` | As on a job; both bound **one batch**. |

@@ -106,7 +106,7 @@ export const UpgradeScriptSchema = lazySchema(() => strictObject({
   ),
   objects: z.array(z.string().min(1)).min(1).describe(
     'The objects the script writes. They are shown before the upgrade, and a write to any other object fails the batch. '
-    + 'Each is an object this package declares or extends. What the script only reads is not listed.',
+    + 'Each is an object this package declares or extends, and never a platform object, even one it extends. What the script only reads is not listed.',
   ),
   /**
    * The code, as on a job. A function has no JSON form, so the key publishes as
@@ -192,7 +192,11 @@ function releaseCore(version: unknown): [number, number, number] | undefined {
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 
-/** The objects a package body declares or extends; a platform object is never its own. */
+/**
+ * The objects a package body declares or extends; a platform object is never its
+ * own. `sys_` alone, not `hasPlatformObjectPrefix`: that one also holds `ai_` and
+ * `cloud_`, which a package may have as its own namespace.
+ */
 function ownObjectsOf(body: Record<string, unknown>): ReadonlySet<unknown> {
   const names = (collection: unknown, key: string): unknown[] =>
     (Array.isArray(collection) ? collection.map((entry: unknown) => (isRecord(entry) ? entry[key] : undefined)) : []);
@@ -222,9 +226,12 @@ export function refuseUpgradeScriptUnfitForPackage(
         ctx.addIssue({
           code: 'custom',
           path: [...path, i, 'objects', j],
-          message: `Upgrade script '${String(script.name)}' lists '${String(object)}', which this package neither declares `
-            + 'nor extends. A script writes the objects of its own package only, and no platform object. Correct the name, '
-            + 'put the script in the package that declares the object, or keep an object an older script writes declared.',
+          message: typeof object === 'string' && object.startsWith('sys_')
+            ? `Upgrade script '${String(script.name)}' lists '${object}', a platform object. A script does not write one, `
+              + 'even where the package extends it. Take it out of `objects`, and the write out of the script.'
+            : `Upgrade script '${String(script.name)}' lists '${String(object)}', which this package neither declares nor `
+              + 'extends. Correct the name, put the script in the package that declares the object, or keep an object an '
+              + 'older script writes declared.',
         });
       });
       const at = releaseCore(script.version);

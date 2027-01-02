@@ -86,7 +86,7 @@ describe('upgradeScripts of a stack', () => {
     expect(issues(stack('1.1.0', [built({ objects: ['crm_invoice', 'crm_order'] })], extended))).toBe('');
     expect(issues(stack('1.1.0', [built({ objects: ['crm_invoice', 'crm_order'] })])))
       .toMatch(/upgradeScripts\.0\.objects\.1: Upgrade script 'fill_owner' lists 'crm_order', which this package neither declares nor extends/);
-    expect(issues(stack('1.1.0', [built({ objects: ['sys_user'] })], extended))).toMatch(/objects\.0: .*no platform object/);
+    expect(issues(stack('1.1.0', [built({ objects: ['sys_user'] })], extended))).toMatch(/objects\.0: Upgrade script 'fill_owner' lists 'sys_user', a platform object\. A script does not write one/);
   });
 
   it('refuses two scripts of one name', () => {
