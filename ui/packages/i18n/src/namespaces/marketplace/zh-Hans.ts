@@ -323,6 +323,15 @@ const zh = {
           reason: '原因：{{reason}}',
           open: '打开「应用升级提示」',
         },
+        // objectstack#48202 — the services an installed app requires that this server does not run.
+        missingServices: {
+          title: '这个应用的一部分功能在这台服务器上用不了',
+          flows: '它的流程不会运行。',
+          flowStarts: '它的流程不会自动启动。',
+          approvals: '它的审批不会发起。',
+          turnOn: '服务器没有运行这些服务：{{names}}。需要由维护服务器的人打开，方法写在服务器日志里。',
+          notInEdition: '当前版本不包含这些服务：{{names}}。在这台服务器上无法打开。',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

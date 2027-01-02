@@ -151,6 +151,8 @@ import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchema
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
+import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
@@ -440,6 +442,8 @@ function MarketplacePackagePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#48202 — the services the app requires that this server does not run.
+    missingCapabilities?: MissingCapabilities;
     // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
     advisories?: InstallAdvisories;
     // objectstack#30323 — what the install answer's `seeded` says its sample
@@ -1082,6 +1086,8 @@ function MarketplacePackagePageBody() {
       // admitted with its protocol range unchecked; each note below carries it.
       const protocolNote = protocolCheckSkippedText(result, name) ?? undefined;
       const withProtocolNote = protocolNote ? { protocolNote } : {};
+      const missingCapabilities = missingCapabilitiesOf(result);
+      const withMissing = missingCapabilities ? { missingCapabilities } : {};
       // objectstack#30323 — the answer's own count of the sample records the
       // install left in place. Remembered for this session: the clear confirm
       // reads it back, and the banner that follows the installer to the app is
@@ -1114,6 +1120,7 @@ function MarketplacePackagePageBody() {
           message: t('marketplace.install.unmanagedSuccess', { version: result.version, name, base: result.targetPackageId }),
           unmanaged: { strippedLocks: result.strippedLocks },
           ...withProtocolNote,
+          ...withMissing,
         });
         emitMetadataRefresh();
         return;
@@ -1129,8 +1136,8 @@ function MarketplacePackagePageBody() {
       // and the page says when the app will appear.
       if (!result.hotLoaded) {
         setLocalResult(ignoredCopy
-          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withClosedSets, ...withSampleData }
-          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withClosedSets, ...withSampleData });
+          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData }
+          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData });
         return;
       }
       try {
@@ -1139,7 +1146,7 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, advisories: result.advisories, ...withProtocolNote, ...withClosedSets, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, advisories: result.advisories, ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
@@ -1147,6 +1154,7 @@ function MarketplacePackagePageBody() {
             openAddresses: result.openAddresses,
             advisories: result.advisories,
             ...withProtocolNote,
+            ...withMissing,
             ...withClosedSets,
             ...withSampleData,
           });
@@ -1783,6 +1791,7 @@ function MarketplacePackagePageBody() {
       <div className="min-w-0 flex-1">
         {localResult.refusal ? <InstallRefusalText refusal={localResult.refusal} /> : localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
+        <MissingCapabilitiesNote missing={localResult.missingCapabilities} />
         <ClosedSetsNote sets={localResult.closedSets} />
         <FlowAddressesNote advisories={localResult.advisories} />
         <OpenAddressesNote source={localResult} />

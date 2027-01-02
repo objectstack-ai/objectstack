@@ -389,6 +389,15 @@ const ru = {
         reason: "Причина: {{reason}}",
         open: "Открыть уведомления об обновлении",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Часть этого приложения не работает на этом сервере",
+        flows: "Его потоки не выполняются.",
+        flowStarts: "Его потоки не запускаются сами.",
+        approvals: "Его согласования не запускаются.",
+        turnOn: "На сервере не запущены эти службы: {{names}}. Их должен включить тот, кто обслуживает сервер. Как это сделать, указано в журнале сервера.",
+        notInEdition: "В этой редакции нет этих служб: {{names}}. На этом сервере их нельзя включить.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

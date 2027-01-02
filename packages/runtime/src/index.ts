@@ -140,7 +140,7 @@ export type {
 } from './resolve-project-database.js';
 
 // Export Default Host (artifact-first, no objectstack.config.ts required)
-export { createDefaultHostConfig, resolveDefaultArtifactPath } from './default-host.js';
+export { createDefaultHostConfig, EMPTY_BOOT_STUB_ID, resolveDefaultArtifactPath } from './default-host.js';
 export type { DefaultHostConfigOptions, DefaultHostConfigResult } from './default-host.js';
 
 // Export Plugins

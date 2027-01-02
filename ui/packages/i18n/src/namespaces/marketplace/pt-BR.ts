@@ -373,6 +373,15 @@ const pt = {
         reason: "Motivo: {{reason}}",
         open: "Abrir Avisos de atualização",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Partes deste aplicativo não funcionam neste servidor",
+        flows: "Os fluxos dele não são executados.",
+        flowStarts: "Os fluxos dele não iniciam sozinhos.",
+        approvals: "As aprovações dele não iniciam.",
+        turnOn: "O servidor não executa estes serviços: {{names}}. Quem administra o servidor precisa ativá-los. O log do servidor mostra como.",
+        notInEdition: "Esta edição não inclui estes serviços: {{names}}. Não é possível ativá-los neste servidor.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

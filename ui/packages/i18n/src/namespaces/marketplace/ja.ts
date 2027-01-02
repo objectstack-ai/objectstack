@@ -357,6 +357,15 @@ const ja = {
         reason: "理由：{{reason}}",
         open: "「アップグレード通知」を開く",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "このアプリの一部は、このサーバーでは動作しません",
+        flows: "アプリのフローは実行されません。",
+        flowStarts: "アプリのフローは自動では開始されません。",
+        approvals: "アプリの承認は開始されません。",
+        turnOn: "サーバーで次のサービスが動いていません：{{names}}。サーバーの管理者が有効にする必要があります。方法はサーバーのログに記載されています。",
+        notInEdition: "このエディションには次のサービスが含まれていません：{{names}}。このサーバーでは有効にできません。",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

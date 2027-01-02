@@ -357,6 +357,15 @@ const ko = {
         reason: "이유: {{reason}}",
         open: "‘업그레이드 알림’ 열기",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "이 앱의 일부가 이 서버에서 작동하지 않습니다",
+        flows: "앱의 플로가 실행되지 않습니다.",
+        flowStarts: "앱의 플로가 자동으로 시작되지 않습니다.",
+        approvals: "앱의 승인이 시작되지 않습니다.",
+        turnOn: "서버에서 다음 서비스가 실행되고 있지 않습니다: {{names}}. 서버를 운영하는 사람이 켜야 합니다. 방법은 서버 로그에 나와 있습니다.",
+        notInEdition: "이 에디션에는 다음 서비스가 없습니다: {{names}}. 이 서버에서는 켤 수 없습니다.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).
