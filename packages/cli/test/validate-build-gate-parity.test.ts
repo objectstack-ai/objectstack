@@ -193,6 +193,11 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // It reads the whole artifact: a composed stack carries one package's manifest
   // at the top too, and that range is said once. Both doors warn, neither refuses.
   'checkPlatformRanges',
+  // [#48137] The platform release a package with upgrade scripts needs. It reads
+  // the whole artifact, like the range check above, and both doors refuse a range
+  // that leaves no such release. Only `os build` uses the raised ranges: it
+  // writes the artifact that states them.
+  'requireUpgradeScriptPlatform',
   // [#27259] Seed record VALUES, judged by the insert write's value verdict
   // (`validateInsertValues`, @objectstack/objectql) — the judge the seed load
   // runs. Not a registry rule: the verdict needs the runtime registry's field
