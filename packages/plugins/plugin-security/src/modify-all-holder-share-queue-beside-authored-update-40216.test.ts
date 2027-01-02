@@ -112,6 +112,10 @@ const ADMIN = setWith('qa_mah_admin', { viewAllRecords: true, modifyAllRecords: 
 const REP_TRANSFER = setWith('qa_mah_rep_transfer', { allowTransfer: true });
 /** Modify All plus an explicit transfer grant. */
 const ADMIN_TRANSFER = setWith('qa_mah_admin_transfer', { viewAllRecords: true, modifyAllRecords: true, allowTransfer: true });
+/** Read on the handed-over objects and nothing else: what a person needs to be given a row. */
+const RECEIVES = PermissionSetSchema.parse({
+  name: 'qa_mah_receives', objects: Object.fromEntries([...OWNED, GUARDED].map((object) => [object, { allowRead: true }])),
+});
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const SYS = { context: SYSTEM } as never;
@@ -202,7 +206,7 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(fixturePlugin());
     await kernel.use(new SecurityPlugin({
-      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, WIDE, ADMIN, REP_TRANSFER, ADMIN_TRANSFER],
+      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, WIDE, ADMIN, REP_TRANSFER, ADMIN_TRANSFER, RECEIVES],
       fallbackPermissionSet: 'member_default',
     }));
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
@@ -215,6 +219,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
       await ql.insert('sys_user', { id: userId, name: userId, email: `${userId}@acme.test`, email_verified: true }, SYS);
       await ql.insert('sys_member', { user_id: userId, organization_id: ORG, role: 'member' }, SYS);
     }
+    // The two people the rows below are handed to may read them, so each refusal is about the writer's own right.
+    for (const receiver of [OWNER, STRANGER]) await ql.insert('sys_user_permission_set', { user_id: receiver, permission_set: RECEIVES.name }, SYS);
     await ql.insert('sys_queue', { name: QUEUE, label: 'Support', organization_id: ORG }, SYS);
     await ql.insert('sys_queue', { name: OTHER_QUEUE, label: 'Billing', organization_id: ORG }, SYS);
     for (const id of COMPANIES) {
