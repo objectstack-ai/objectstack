@@ -14,13 +14,18 @@
  * you delete anything" are the words the repair of a stored form uses
  * (`protocol-form-reads.ts`).
  *
- * For a row in no package the address is true only while no package ships or
- * holds an item of the name, so that condition stands before it. Where a package
- * ships one, the delete door can refuse (`403 NOT_OVERRIDABLE`). Where a package
- * holds a stored row of the name, the address can take that row instead of this
- * one. The refusal names its own way out, so the text names none. It asks for
- * no package itself: packages installed on a running server register after this
- * load.
+ * The text promises no result of the delete. What the door does depends on the
+ * type, on the kernel and on packages that register after this load, and this
+ * text reads none of them. A type that allows neither run-time creation nor an
+ * overlay (`sharing_rule`, `field` and others) is refused on an environment
+ * kernel (`403 NOT_CREATABLE`).
+ *
+ * For a row in no package a condition stands before the address. Where a package
+ * ships an item of the name, the door can refuse (`403 NOT_OVERRIDABLE`). Where
+ * a package holds a stored row of the name, the address can take that row
+ * instead of this one. In some of these states the delete is the repair:
+ * `[metadata_sealed_overlay_unserved]` or `os migrate packageless-overlays` then
+ * says so.
  */
 
 import { OVERLAY_MEMBER_COLUMN } from './migrations/overlay-index.js';
@@ -43,8 +48,8 @@ export function storedSpecInvalidRemedy(
         + `If it is not needed${bound ? '' : ', and no package ships or holds an item of this name'}, DELETE ${address} removes this stored item with everything changed in it`
         + (type === 'object' ? ', and the records of the object are no longer served' : '')
         + (type === 'permission' || type === 'position' ? ', and changes who has access' : '')
-        + '.'
+        + '. The server can refuse this DELETE, and its answer says why: some types take no change on a running server.'
         + (bound
             ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.`
-            : ' Where a package does, do not send it: it can be refused, or remove the item of the package and leave this one.');
+            : ' Where a package ships or holds an item of this name, do not send it unless another line of this log or os migrate packageless-overlays tells you to delete the stored item: it can be refused, or remove the item of the package and leave this one.');
 }
