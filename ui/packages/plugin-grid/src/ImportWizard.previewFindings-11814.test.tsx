@@ -249,7 +249,8 @@ describe('ImportWizard brings the validation answer into view (objectstack#47411
     const answer = ['import-validate-result', { block: 'nearest' }];
     fireEvent.click(screen.getByTestId('import-validate-btn'));
     await screen.findByTestId('import-validate-result');
-    expect(scrolled).toEqual([answer]);
+    // The scroll comes from an effect, which can run after the answer is drawn.
+    await waitFor(() => expect(scrolled).toEqual([answer]));
 
     fireEvent.change(cell(0, 1), { target: { value: '3' } });
     expect(screen.queryByTestId('import-validate-result')).not.toBeInTheDocument();
@@ -257,7 +258,7 @@ describe('ImportWizard brings the validation answer into view (objectstack#47411
 
     fireEvent.click(screen.getByTestId('import-validate-btn'));
     await screen.findByTestId('import-validate-result');
-    expect(scrolled).toEqual([answer, answer]);
+    await waitFor(() => expect(scrolled).toEqual([answer, answer]));
   });
 });
 

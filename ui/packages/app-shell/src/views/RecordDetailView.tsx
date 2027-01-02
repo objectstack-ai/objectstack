@@ -2053,6 +2053,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         : undefined;
       const params: Record<string, any> = { ...(action.params || {}) };
       delete params._rowRecord;
+      const fieldsOf = (name: string | undefined) => (name === objectName
+        ? objectDef?.fields
+        : objects.find((o: any) => o?.name === name)?.fields);
 
       // Absolute HTTP target — mirror of useConsoleActionRuntime.apiHandler's
       // canonical branch (the action door for a declared same-origin action;
@@ -2099,6 +2102,16 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
           }
           return apiActionRefusalResult(res, json, `HTTP ${res.status}`, language);
         };
+        // objectstack#46838 — what the dialog was filled with and nobody entered
+        // is sent as the record holds it now. A read that fails leaves the values
+        // as they are.
+        if (doorObject && rowRecord && action.actionParams) {
+          Object.assign(params, await import('../utils/writeActionFields.js')
+            .then((m) => m.currentActionValues({
+              dataSource, objectName: doorObject, recordId: subjectId, values: params, action, row: rowRecord, objectFields: fieldsOf(doorObject),
+            }))
+            .catch(() => null));
+        }
         if (isSameOriginApiTarget(targetStr) && action.name
             && findDeclaredApiAction(objects, doorObject, action.name, targetStr)) {
           const door = await sendApiActionThroughDoor({
@@ -2269,12 +2282,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             // The record as the person saw it: the row the action ran on, else
             // this page's record (objectstack#46838).
             const row = rowRecord && String(rowRecord.id) === String(targetId) ? rowRecord : undefined;
-            const fieldsOf = targetObject === objectName
-              ? objectDef?.fields
-              : objects.find((o: any) => o?.name === targetObject)?.fields;
             const write = await writeActionFields({
               dataSource, objectName: targetObject, recordId: String(targetId), values: params, action,
-              row, seen: row ?? (isThisRecord ? loadedRecord : undefined), objectFields: fieldsOf,
+              row, seen: row ?? (isThisRecord ? loadedRecord : undefined), objectFields: fieldsOf(targetObject),
             });
             if (write.refusal) {
               notifyDataChanged({ objectName: targetObject, recordId: String(targetId) });

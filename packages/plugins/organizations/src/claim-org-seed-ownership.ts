@@ -40,6 +40,13 @@
  * boot) has no reading, and its NULL-owner rows keep no owner — the record's
  * empty state, never a guest's row handed over.
  *
+ * ## Not a row that sits in a queue (ADR-0142 D3)
+ *
+ * A seeded row an assignment rule parked has `queue` set and no owner: it waits
+ * to be claimed, it does not lack an owner. So on an object that carries the
+ * platform's `queue` column ({@link carriesQueueColumn}) every predicate also
+ * requires `queue IS NULL`. The twin does the same.
+ *
  * ## [#23008] The claim dispatches no automation
  *
  * Re-owning a seed row is attribution, the step that completes the seed, not a
@@ -128,7 +135,7 @@
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import type { ServiceObject } from '@objectstack/spec/data';
-import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
+import { MAX_BULK_PER_ROW_HOOK_ROWS, resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 
 import type { OrgScopingEngine } from './org-scoping-engine.js';
 
@@ -340,6 +347,15 @@ function hasField(schema: ServiceObject, field: string): boolean {
 }
 
 /**
+ * [ADR-0142 D3] Does the object carry the platform's `queue` column with
+ * storage behind it? The engine's own test for its assignment rules. A field
+ * named `queue` that the author declared is a business field and answers no.
+ */
+function carriesQueueColumn(schema: ServiceObject): boolean {
+  return resolveInjectedColumnProvenance(schema, 'queue') === 'injected-provisioned';
+}
+
+/**
  * The `record.<field>` names one stored expression reads — a hop counts as a
  * read of the field it goes through — or `null` when they cannot be named
  * (another dialect, or a source that does not parse). Read with the platform's
@@ -449,11 +465,14 @@ export async function claimOrgSeedOwnership(
     // field the claim's `owner_id` moves; such an object is claimed by row.
     const claim = storedExpressionReadsOwner(schema) ? claimChunkByRow : claimChunk;
 
+    const hasQueue = carriesQueueColumn(schema);
+
     let updated = 0;
     for (let at = 0; at < seededIds.length; at += CLAIM_CHUNK_IDS) {
       const where = {
         organization_id: organizationId,
         owner_id: null,
+        ...(hasQueue ? { queue: null } : {}),
         id: { $in: seededIds.slice(at, at + CLAIM_CHUNK_IDS) },
       };
       updated += await claim(reown, schema.name, organizationId, where, logger);

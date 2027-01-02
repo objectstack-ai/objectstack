@@ -1187,6 +1187,9 @@ are the exception: repair them first, then run it again for the rest.
   `stageField` / `highlightFields` pointers, replay-unsafe seeds, ambiguous
   flow status, …)
 - Conversion notices (a deprecated shape converted at load)
+- A TypeScript file under `src` named as metadata (`NAME.object.ts`, `NAME.hook.ts`)
+  that the config does not load, usually because its folder's `index.ts` does not
+  export it
 
 **What fails the run under `--strict`.** `--strict` makes a run with one or
 more warnings exit 1 exactly as an error does, and says why — `Strict mode:

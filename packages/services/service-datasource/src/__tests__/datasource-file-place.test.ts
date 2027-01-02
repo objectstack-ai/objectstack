@@ -103,6 +103,7 @@ async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?:
       return services.get(n);
     },
     registerService: (n: string, s: unknown) => void services.set(n, s),
+    hook: () => undefined,
     trigger: async () => {},
     logger: { info() {}, warn: (m: string) => void warnings.push(m), error() {}, debug() {} },
   };
