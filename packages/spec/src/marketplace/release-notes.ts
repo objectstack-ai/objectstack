@@ -27,9 +27,9 @@
  * - Text with no marker comes back untouched as `common`.
  *
  * The reader never throws and never drops a word: a text that breaks the rules
- * still reaches a console from a publisher who sent it another way. What it
- * cannot place in a part goes to `common`, and every broken rule is in
- * `problems` for a publisher's own checks. The one reader for the CLI, the
+ * still reaches a console from a publisher who sent it another way. Open text
+ * it cannot place goes to `common`, hidden text to `unplaced`, and every broken
+ * rule is in `problems` for a publisher's own checks. The one reader for the CLI, the
  * Console and a package's release script: ⛔ no second parser beside it.
  */
 
@@ -49,6 +49,7 @@ export interface ReleaseNotesBlock {
 
 /** What is wrong with the text, for a publisher's checks. A page ignores it. */
 export interface ReleaseNotesProblem {
+  /** A later release may add a code: keep a default branch when you read it. */
   code:
     | 'malformed-marker'
     | 'unknown-part'
@@ -70,6 +71,13 @@ export interface ReleaseNotes {
   common: string;
   /** The parts as written, in the order written. */
   blocks: ReleaseNotesBlock[];
+  /**
+   * The text of hidden blocks whose part or language this release does not
+   * know. ⛔ A page never draws it: the author hid it from every reader that
+   * cannot place it, and a part or a language that a later release adds is
+   * such a text here.
+   */
+  unplaced: string;
   problems: ReleaseNotesProblem[];
 }
 
@@ -107,6 +115,22 @@ function fencedRegions(lines: readonly string[]): Map<number, number> {
   return regions;
 }
 
+/** Whether a line ends in an end mark while no comment is open. An arrow inside an open text is the author's. */
+function hasStrayEnd(lines: readonly string[]): boolean {
+  let open = false;
+  return lines.some((raw) => {
+    const line = raw.trimEnd();
+    for (let at = 0; ;) {
+      const next = line.indexOf(open ? END_MARK : '<!--', at);
+      if (next === -1) break;
+      at = next + (open ? END_MARK.length : 4);
+      open = !open;
+      if (!open && at === line.length) return false;
+    }
+    return !open && line.endsWith(END_MARK);
+  });
+}
+
 /**
  * Where a hidden block ends: the first line that is only an end mark, else the
  * last line that ends in one. An end mark before that line closes the comment
@@ -120,9 +144,11 @@ function closeHidden(body: string[], first: number, report: Report): { inside: s
   const last = close === -1 ? '' : body[close].trimEnd().slice(0, -END_MARK.length);
   const inside = close === -1 ? body : [...body.slice(0, close), last];
   const after = close === -1 ? [] : body.slice(close + 1);
+  // An end mark below the close that no comment opened is the author's own: the text was closed too early.
   const early = inside.findIndex((line) => line.includes(END_MARK));
-  if (early !== -1) {
-    report({ code: 'early-end', line: first + early, message: `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it. Write the arrow another way, for example "→".` });
+  const ends = early !== -1 ? early : hasStrayEnd(after) ? close : -1;
+  if (ends !== -1) {
+    report({ code: 'early-end', line: first + ends, message: `"${END_MARK}" ends the hidden text here, so a page that hides comments shows the rest of it. For an arrow, write "→". For code that holds "${END_MARK}", leave this part open: close the comment on its marker line.` });
   }
   if (close === -1) {
     report({ code: 'unclosed-block', line: first - 1, message: `This hidden text is never closed. Write "${END_MARK}" on a line of its own after it.` });
@@ -142,9 +168,9 @@ function reportCommands(body: string[], first: number, report: Report): void {
   }
 }
 
-/** Read a release note. Never throws, and no text is left out of the answer. */
+/** Read a release note. For any string it never throws, and no text is left out of the answer. */
 export function readReleaseNotes(text: string): ReleaseNotes {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   const problems: ReleaseNotesProblem[] = [];
   const report: Report = (problem) => {
     problems.push({ severity: 'error', ...problem, line: problem.line + 1 });
@@ -165,10 +191,11 @@ export function readReleaseNotes(text: string): ReleaseNotes {
       markers.push(i);
     }
   }
-  if (markers.length === 0) return { common: text, blocks: [], problems };
+  if (markers.length === 0) return { common: text, blocks: [], unplaced: '', problems };
 
   const common: string[] = [lines.slice(0, markers[0]).join('\n')];
-  const blocks: ReleaseNotesBlock[] = [];
+  const unplaced: string[] = [];
+  const blocks = new Map<string, ReleaseNotesBlock>();
   markers.forEach((at, n) => {
     const rest = lines[at].replace(MARKER, '');
     const closed = rest.indexOf(END_MARK);
@@ -201,18 +228,24 @@ export function readReleaseNotes(text: string): ReleaseNotes {
       report({ code: 'empty-part', line: at, message: `The part "${[word, language].filter(Boolean).join(' ')}" is empty. Write its text or delete the marker.` });
     } else if (knownPart && knownLanguage) {
       if (word === 'administrators') reportCommands(body, at + 1, report);
-      const same = blocks.find((other) => other.part === word && other.language === language);
+      const key = `${word} ${language}`;
+      const same = blocks.get(key);
       if (same) {
         report({ code: 'duplicate-part', line: at, message: `The part "${word} ${language}" is written twice. Put the text under one marker.` });
         same.text += `\n\n${content}`;
       } else {
-        blocks.push({ part: word, language, text: content });
+        blocks.set(key, { part: word, language, text: content });
       }
     } else {
-      common.push(content);
+      (hidden ? unplaced : common).push(content);
     }
     common.push(after.join('\n'));
   });
   problems.sort((a, b) => a.line - b.line);
-  return { common: common.map((piece) => piece.trim()).filter(Boolean).join('\n\n'), blocks, problems };
+  return {
+    common: common.map((piece) => piece.trim()).filter(Boolean).join('\n\n'),
+    blocks: [...blocks.values()],
+    unplaced: unplaced.join('\n\n'),
+    problems,
+  };
 }

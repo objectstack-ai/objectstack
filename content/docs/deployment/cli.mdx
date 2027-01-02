@@ -4884,8 +4884,10 @@ The environment is resolved exactly as
 [`os package publish --install`](#os-package-publish) resolves it: `--env`,
 then the active environment for this control plane, then your organization's
 only environment. Every refusal comes before anything is written: not logged
-in, no environment to name, a failed build (its errors are printed), or a
-`manifest.version` that is not semver. A build the environment itself reports
+in, no environment to name, a failed build (its errors are printed), a
+`manifest.version` that is not semver, or release notes that
+[`os package publish`](#os-package-publish) refuses (a deploy sends the file
+`releaseNotesPath` names too). A build the environment itself reports
 as failed prints the environment's reason and exits `1`; so does a wait that
 times out, naming what it waited for. An environment rebuilds only when it gets
 a request, so while it waits the command sends it one on every poll. A failing

@@ -69,12 +69,18 @@ describe('the release notes of a version', () => {
     expect(html(`\n${text}\n`).innerHTML).toBe(before);
   });
 
+  it('keeps a hidden text it cannot place off the page: a part or a language of a later release', () => {
+    expect(words(md('<!-- notes:developers en -->', 'B', '<!-- notes:partners zh-Hans', '伙伴', '-->', '<!-- notes:developers zh-Latn', 'X', '-->')))
+      .toBe(`${DEVELOPERS}B`);
+    expect(html(md('<!-- notes:partners en', 'A', '-->'))).toBeEmptyDOMElement();
+  });
+
   it('draws nothing without a text', () => {
     expect(html(' \n')).toBeEmptyDOMElement();
   });
 
   it.each([
-    ['unknown part', md('<!-- notes:admins en', 'A', '-->'), 'A'],
+    ['unknown part', md('<!-- notes:admins en -->', 'A'), 'A'],
     ['unknown language', md('<!-- notes:developers english -->', 'A'), 'english A'],
     ['never closed', md('<!-- notes:administrators en', 'A'), `${ADMINS}A`],
     ['an end mark inside the hidden text', md('<!-- notes:administrators en', 'draft --> approved', '', 'B', '-->'), `${ADMINS}draft --> approvedB`],

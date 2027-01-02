@@ -21,9 +21,12 @@ const AUTHOR_TITLES = { administrators: 'for administrators', developers: 'for d
 
 /** `text` without a first heading that only repeats the part's title. Any other heading is the author's text. */
 function withoutTitle(text: string, titles: readonly string[]): string {
-  const [first, ...rest] = text.split('\n');
-  const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(first)?.[1].toLowerCase();
-  return heading !== undefined && titles.some((title) => title.toLowerCase() === heading) ? rest.join('\n').trim() : text;
+  const end = text.indexOf('\n');
+  const first = (end === -1 ? text : text.slice(0, end)).trim();
+  const words = first.indexOf(' ');
+  if (!['#', '##', '###', '####', '#####', '######'].includes(first.slice(0, words))) return text;
+  const heading = first.slice(words).trim().toLowerCase();
+  return titles.some((title) => title.toLowerCase() === heading) ? text.slice(first.length).trim() : text;
 }
 
 function PartOfNotes({ blocks }: { blocks: ReleaseNotesBlock[] }) {
@@ -55,6 +58,7 @@ export function VersionReleaseNotes({ text }: { text: string | null | undefined 
   const source = text?.trim();
   if (!source) return null;
   const { common, blocks } = readReleaseNotes(source);
+  if (blocks.length === 0 && !common) return null;
   if (blocks.length === 0) return <MarkdownText source={common} size="compact" className="ps-5" />;
   return (
     <div className="space-y-3 ps-5">

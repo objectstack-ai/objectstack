@@ -37,7 +37,16 @@ describe('readReleaseNotes', () => {
         { part: 'administrators', language: 'zh-Hans', text: '合同先审批。' },
         { part: 'developers', language: 'zh-Hans', text: '1. 先跑 `os migrate plan`' },
       ],
+      unplaced: '',
       problems: [],
+    });
+  });
+
+  it('reads a first marker behind a byte order mark', () => {
+    expect(readReleaseNotes(`\uFEFF${md('<!-- notes:administrators en -->', '', '<!-- notes:developers en -->', 'B')}`)).toMatchObject({
+      common: '',
+      blocks: [{ part: 'developers', language: 'en', text: 'B' }],
+      problems: [{ code: 'empty-part', line: 1 }],
     });
   });
 
@@ -52,7 +61,7 @@ describe('readReleaseNotes', () => {
     ['a comment about notes', '<!-- notes: call Ann -->\nText'],
     ['an unclosed ordinary comment', 'Text\n<!-- draft'],
   ])('gives a text with no marker back as it is: %s', (_name, text) => {
-    expect(readReleaseNotes(text)).toEqual({ common: text, blocks: [], problems: [] });
+    expect(readReleaseNotes(text)).toEqual({ common: text, blocks: [], unplaced: '', problems: [] });
   });
 
   it('a marker in a code block is code, and is reported', () => {
@@ -70,7 +79,13 @@ describe('readReleaseNotes', () => {
   describe('a text that breaks the rules keeps every word', () => {
     it.each([
       ['unknown part', md('<!-- notes:admins en -->', 'A'), { common: 'A', blocks: [] }, ['error unknown-part:1']],
-      ['unknown part, hidden', md('<!-- notes:admins en', 'A', '-->'), { common: 'A', blocks: [] }, ['error unknown-part:1']],
+      ['unknown part, hidden', md('<!-- notes:admins en', 'A', '-->'), { common: '', blocks: [], unplaced: 'A' }, ['error unknown-part:1']],
+      ['unknown language, hidden', md('<!-- notes:developers zh-Latn', 'A', '-->', 'After'),
+        { common: 'After', blocks: [], unplaced: 'zh-Latn\nA' }, ['error unknown-language:1']],
+      ['a hidden comment that only looks like a marker', md('Text', '<!-- notes:todo ask Ann', '-->'),
+        { common: 'Text', blocks: [], unplaced: 'Ann' }, ['error unknown-part:2']],
+      ['an end mark alone on a line in a hidden text', md('<!-- notes:developers en', 'A', '-->', 'B', '-->'),
+        { common: 'B\n-->', blocks: [{ part: 'developers', language: 'en', text: 'A' }] }, ['error early-end:3']],
       ['unknown language', md('<!-- notes:developers english -->', 'A'), { common: 'english\nA', blocks: [] }, ['error unknown-language:1']],
       ['no language', md('<!-- notes:developers -->', 'A'), { common: 'A', blocks: [] }, ['error malformed-marker:1']],
       ['text on the marker line', md('<!-- notes:developers en --> A', 'B'),
@@ -98,8 +113,14 @@ describe('readReleaseNotes', () => {
     expect(readReleaseNotes(md('<!-- notes:administrators en', 'A', 'B -->', 'After'))).toEqual({
       common: 'After',
       blocks: [{ part: 'administrators', language: 'en', text: 'A\nB' }],
+      unplaced: '',
       problems: [],
     });
+  });
+
+  it('takes an arrow and a closed comment after a hidden block for open text', () => {
+    const after = md('After', 'a --> b', '<!-- one line -->', '<!-- two', 'lines -->');
+    expect(readReleaseNotes(md('<!-- notes:administrators en', 'A', '-->', after))).toMatchObject({ common: after, problems: [] });
   });
 
   it('warns of a command in the administrators part only', () => {
@@ -110,10 +131,8 @@ describe('readReleaseNotes', () => {
     expect(codes(md('<!-- notes:developers en -->', ...body))).toEqual([]);
   });
 
-  it('reads a large broken text in linear time', () => {
-    const text = '<!-- notes:administrators en -->\n```x\n'.repeat(20_000);
-    const start = performance.now();
-    readReleaseNotes(text);
-    expect(performance.now() - start).toBeLessThan(5_000);
-  });
+  it('reads a large broken text without going over it again for each marker', () => {
+    // Quadratic work runs into the timeout; no clock is read.
+    expect(readReleaseNotes('<!-- notes:administrators en -->\n```x\n'.repeat(40_000)).blocks).toHaveLength(1);
+  }, 30_000);
 });

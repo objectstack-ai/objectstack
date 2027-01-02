@@ -4,7 +4,7 @@
  * `objectstack.manifest.json` — on-disk descriptor for a template / package
  * source tree. Strict projection of `CreatePackageRequestSchema` (server-
  * managed fields excluded) plus scaffold-time extras (namespace, preview,
- * readmePath), with
+ * readmePath, releaseNotesPath), with
  * `manifestId` locally relaxed to OPTIONAL — this file is a source tree, not
  * a publish request (#7319; the field's own TSDoc carries the measurement).
  *

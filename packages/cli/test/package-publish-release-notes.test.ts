@@ -111,6 +111,7 @@ describe('release notes at the author doors', () => {
       ['an empty file', { releaseNotesPath: 'NOTES.md' }, { 'NOTES.md': ' \n' }, 'The file is empty'],
       ['a path that is no text', { releaseNotesPath: 7 }, {}, 'must be the path of a Markdown file'],
       ['an empty part', { releaseNotesPath: 'NOTES.md' }, { 'NOTES.md': EMPTY_PART }, 'releaseNotesPath (NOTES.md), line 1: The part "administrators en" is empty'],
+      ['an empty part behind a byte order mark', { releaseNotesPath: 'NOTES.md' }, { 'NOTES.md': `\uFEFF${EMPTY_PART}` }, 'line 1: The part "administrators en" is empty'],
     ])('refuses %s before any network call', async (_name, manifest, files, message) => {
       await project(manifest, files as Record<string, string>);
       expect(await publish()).toBe(1);
