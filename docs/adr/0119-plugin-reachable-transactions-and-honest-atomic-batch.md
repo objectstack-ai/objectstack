@@ -577,9 +577,10 @@ Any other call opens none: an insert of several records, and an update or delete
 by a condition, however many rows it matches. So it is with an `id` that is a
 set or another operator, an id inside `$or` or `$and`, a condition with no id,
 and every entry of `updateEach`, a list of one included: its entries are judged
-as a list, and their unit is the call's (`inTheUnitOfTheCall`), which opens none
-on remote Turso. Two conditions in the array form lower to `$and`, so they are
-not served. A held read in such a
+as a list, and a unit there is the call's, never an entry's. The call opens none
+on remote Turso, so the build hands its entries a host that opens none there
+too, as `inTheUnitOfTheCall` does where the call has a unit. Two conditions in
+the array form lower to `$and`, so they are not served. A held read in such a
 call keeps its `501` when the hook reaches it, and no lock is taken. One unit
 for an insert held the lock for the full 5 seconds and stored nothing, with 50
 records and with 200 (local libSQL server, 25 ms added per request, a parent per
