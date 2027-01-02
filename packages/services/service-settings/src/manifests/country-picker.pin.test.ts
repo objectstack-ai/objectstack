@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ISO_3166_ALPHA2_CODES } from '@objectstack/spec/shared';
+import { ISO_3166_ALPHA2_CODES, ISO_3166_ALPHA2_ENGLISH_NAMES } from '@objectstack/spec/shared';
 import { SettingsManifestSchema, type SettingsManifest } from '@objectstack/spec/system';
 import { SettingsService } from '../settings-service.js';
 import { companySettingsManifest, countryOptionLabels } from './company.manifest.js';
@@ -93,6 +93,12 @@ describe('country pickers show names and store the code (#27867)', () => {
     const de = countryOptionLabels('de-DE').DE;
     expect(de).toContain('(DE)');
     expect(de).not.toBe(countryOptionLabels('en').DE);
+  });
+
+  it("the English labels are the spec's fixed names, whatever the runtime calls a country (#47901)", () => {
+    const labels = countryOptionLabels('en');
+    for (const code of ISO_3166_ALPHA2_CODES) expect(labels[code]).toBe(`${ISO_3166_ALPHA2_ENGLISH_NAMES[code]} (${code})`);
+    expect(labels.HK).toBe('Hong Kong (HK)');
   });
 
   it('Chinese, in either script, takes the short names; English keeps the long ones (#47108)', () => {

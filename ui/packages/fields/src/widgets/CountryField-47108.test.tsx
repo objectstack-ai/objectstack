@@ -158,6 +158,51 @@ describe('the short names of Chinese', () => {
   });
 });
 
+describe('the English name an address stores is the same in every browser (objectstack#47901)', () => {
+  // A browser whose CLDR calls every country something else.
+  const inAnotherBrowser = async (check: (fresh: typeof import('./address-format')) => void) => {
+    const spy = vi.spyOn(Intl.DisplayNames.prototype, 'of').mockImplementation((c) => `Another ${c}`);
+    try {
+      vi.resetModules();
+      check(await import('./address-format'));
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it("does not come from the browser's own names", async () => {
+    await inAnotherBrowser((fresh) => {
+      for (const c of ['HK', 'MO', 'PS', 'FK', 'NO']) expect(fresh.storedCountryName(c)).toBe(storedCountryName(c));
+      expect(fresh.countryName('HK', 'en-US')).toBe('Hong Kong');
+      expect(fresh.countryName('HK', 'fr')).toBe('Another HK');
+    });
+  });
+
+  it('a pick stores the fixed name, found by either English name', () => {
+    const onChange = openCountry(null);
+    search('Hong Kong SAR');
+    expect(offered()[0]).toBe('Hong KongHK');
+    fireEvent.keyDown(search('hong kong'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith({ country: 'Hong Kong', countryCode: 'HK' });
+  });
+
+  it.each([
+    ['HK', 'Hong Kong', 'Hong Kong SAR China'],
+    ['MO', 'Macao', 'Macao SAR China'],
+    ['PS', 'Palestine', 'Palestinian Territories'],
+    ['FK', 'Falkland Islands', 'Falkland Islands (Islas Malvinas)'],
+  ])("an address of %s holding either name is shown in the reader's language", (countryCode, fixed, other) => {
+    expect(storedCountryName(countryCode)).toBe(fixed);
+    for (const country of [fixed, other, other.toLowerCase()]) {
+      for (const locale of ['zh-CN', 'en', 'fr']) {
+        expect(addressCountry({ country, countryCode }, locale)).toEqual({ code: countryCode, text: countryName(countryCode, locale) });
+      }
+    }
+    // The other name of one country is no name of another.
+    expect(addressCountry({ country: other, countryCode: 'NO' }, 'zh-CN')).toEqual({ text: other });
+  });
+});
+
 describe('which stored key is shown', () => {
   it.each([
     [{ country: 'Norway', countryCode: 'NO' }, '挪威'],

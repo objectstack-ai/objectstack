@@ -26,7 +26,7 @@
  * `AddressField` (and its inputs) out of the lazily-loaded widget chunk.
  */
 
-import { isValueDomainMember } from '@objectstack/spec/browser-safe';
+import { ISO_3166_ALPHA2_ENGLISH_NAMES, isValueDomainMember } from '@objectstack/spec/browser-safe';
 import type { AddressValue } from '@objectstack/spec/data';
 
 /**
@@ -134,9 +134,11 @@ const regionNames = new Map<string, Intl.DisplayNames | undefined>();
  * A country's name in `locale`; the code itself where the runtime has no name
  * for it. Chinese, in either script, takes CLDR's short names (台湾, 香港, 澳门),
  * by the maintainer's ruling on objectstack#47108. Any other language takes the
- * long ones: the short English names are `US` and `UK`.
+ * long ones. US English, the language addresses store the name in, reads the
+ * stored names, so the name picked is the name stored (objectstack#47901).
  */
 export function countryName(code: string, locale: string): string {
+  if (locale === 'en' || locale === 'en-US') return storedCountryName(code);
   if (!regionNames.has(locale)) {
     let names: Intl.DisplayNames | undefined;
     try {
@@ -157,7 +159,7 @@ function searchable(text: string): string {
 export interface CountryOption {
   code: string;
   label: string;
-  /** The reader's name and the English one, so either finds the country. */
+  /** The reader's name and the English ones, so any of them finds the country. */
   names: string[];
 }
 
@@ -170,7 +172,7 @@ export function countryOptions(locale: string): CountryOption[] {
     options = countryCodes()
       .map((code) => {
         const label = countryName(code, locale);
-        return { code, label, names: [searchable(label), searchable(countryName(code, 'en'))] };
+        return { code, label, names: [label, storedCountryName(code), ...otherStoredNames(code)].map(searchable) };
       })
       .sort((a, b) => a.label.localeCompare(b.label, locale));
     optionsByLocale.set(locale, options);
@@ -212,16 +214,34 @@ export function countryFieldText(field: unknown, value: unknown, locale: string)
  * The name an address stores in `country` for a country picked from the list
  * (objectstack#47108). English whatever the reader's language: one country is
  * stored under one name, which rules and reports can compare. The reader sees
- * {@link addressCountry}. The ONE place that decides the stored name.
+ * {@link addressCountry}. The ONE place that decides the stored name, and not
+ * this browser's own CLDR, which names four countries differently from another
+ * browser's (objectstack#47901).
  */
 export function storedCountryName(code: string): string {
-  return countryName(code, 'en');
+  return ISO_3166_ALPHA2_ENGLISH_NAMES[code] ?? code;
+}
+
+/**
+ * The other English names a browser's own CLDR gave and an address may hold
+ * from before the stored name was fixed (objectstack#47901). Read only.
+ */
+const OTHER_STORED_NAMES: Readonly<Record<string, string>> = {
+  FK: 'Falkland Islands (Islas Malvinas)',
+  HK: 'Hong Kong SAR China',
+  MO: 'Macao SAR China',
+  PS: 'Palestinian Territories',
+};
+
+function otherStoredNames(code: string): string[] {
+  return code in OTHER_STORED_NAMES ? [OTHER_STORED_NAMES[code]] : [];
 }
 
 /**
  * The country of an address as the reader sees it, and its code when the two
- * stored keys agree. They agree when `country` is blank, the code itself or the
- * name stored for it; the name is then shown in `locale`. Where they differ
+ * stored keys agree. They agree when `country` is blank, the code itself, the
+ * name stored for it or the one another browser stored before; the name is then
+ * shown in `locale`. Where they differ
  * `country` is right and shown as stored: an address edited by an older form
  * kept its first code under a new name.
  */
@@ -229,7 +249,7 @@ export function addressCountry(addr: AddressValue, locale?: string): { code?: st
   const country = part(addr.country);
   const code = part(addr.countryCode);
   if (!isCountryCode(code)) return { text: country || code };
-  const agrees = [code, storedCountryName(code)].some((name) => name.toLowerCase() === country.toLowerCase());
+  const agrees = [code, storedCountryName(code), ...otherStoredNames(code)].some((name) => name.toLowerCase() === country.toLowerCase());
   return !country || agrees ? { code, text: countryName(code, locale || 'en') } : { text: country };
 }
 

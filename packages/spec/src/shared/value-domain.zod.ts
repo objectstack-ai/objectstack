@@ -116,8 +116,8 @@ export const VALUE_DOMAIN_FIELD_NAMES: Readonly<Record<ValueDomain, readonly str
   iana_time_zone: Object.freeze(['time_zone', 'timezone', 'tz']),
 });
 
-// [#40029] The membership predicate, the ISO 3166 list and the per-domain tests
+// [#40029] The membership predicate, the ISO 3166 lists and the per-domain tests
 // live in the zod-free `./value-domain-membership`, so a browser's first load
 // (and `@objectstack/formula`) reads them without this schema; served from here
 // as before.
-export { ISO_3166_ALPHA2_CODES, isValueDomainMember } from './value-domain-membership';
+export { ISO_3166_ALPHA2_CODES, ISO_3166_ALPHA2_ENGLISH_NAMES, isValueDomainMember } from './value-domain-membership';

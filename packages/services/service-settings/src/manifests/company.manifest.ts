@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { ISO_3166_ALPHA2_CODES } from '@objectstack/spec/shared';
+import { ISO_3166_ALPHA2_CODES, ISO_3166_ALPHA2_ENGLISH_NAMES } from '@objectstack/spec/shared';
 import type { SettingsManifest } from '@objectstack/spec/system';
 
 /**
@@ -9,14 +9,15 @@ import type { SettingsManifest } from '@objectstack/spec/system';
  * `iso_3166_alpha2` value domain, so the picker offers exactly the codes the
  * write door accepts and never a second, hand-kept list.
  *
- * The names come from CLDR through `Intl.DisplayNames`. That is a NAMING
+ * The English names are the spec's fixed list, the ones an address stores
+ * (objectstack#47901). Every other language is named by CLDR through
+ * `Intl.DisplayNames`. That is a NAMING
  * source only: the shared value-domain module records why it is no membership
  * test (`ZZ` and `UK` get names too), and membership stays with
  * `ISO_3166_ALPHA2_CODES`. A runtime with no region names for `locale` falls
  * back to the bare code, never to a missing option. Chinese, in either script,
  * takes CLDR's short names (台湾, 香港, 澳门), by the maintainer's ruling on
- * objectstack#47108; the short English names are `US` and `UK`, so any other
- * language takes the long ones.
+ * objectstack#47108; any other language takes the long ones.
  */
 export function countryOptionLabels(locale: string): Record<string, string> {
   let names: Intl.DisplayNames | undefined;
@@ -29,7 +30,7 @@ export function countryOptionLabels(locale: string): Record<string, string> {
   }
   const labels: Record<string, string> = {};
   for (const code of ISO_3166_ALPHA2_CODES) {
-    const name = names?.of(code);
+    const name = locale === 'en' ? ISO_3166_ALPHA2_ENGLISH_NAMES[code] : names?.of(code);
     labels[code] = name && name !== code ? `${name} (${code})` : code;
   }
   return labels;

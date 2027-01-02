@@ -43,6 +43,7 @@
     "HttpRequestParsed": "src/shared/http.zod.ts#HttpRequestParsed (type)",
     "HttpRequestSchema": "src/shared/http.zod.ts#HttpRequestSchema (const)",
     "ISO_3166_ALPHA2_CODES": "src/shared/value-domain-membership.ts#ISO_3166_ALPHA2_CODES (const)",
+    "ISO_3166_ALPHA2_ENGLISH_NAMES": "src/shared/value-domain-membership.ts#ISO_3166_ALPHA2_ENGLISH_NAMES (const)",
     "IsolationLevel": "src/shared/enums.zod.ts#IsolationLevel (type)",
     "IsolationLevelEnum": "src/shared/enums.zod.ts#IsolationLevelEnum (const)",
     "KeySetGuidance": "src/shared/suggestions.zod.ts#KeySetGuidance (interface)",
