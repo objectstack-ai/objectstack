@@ -33,7 +33,7 @@
 import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
+import { documentLineOrder, evalFieldPredicate, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type FieldRulePredicate, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, withStoredFiles, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormErrorCount, FormErrorCountContext, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
@@ -62,7 +62,7 @@ import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLin
 import { LineDialog, type LineStep } from './LineDialog';
 import { useRepeatedPressGuard } from './repeatedPress';
 import { OpenLineNotice, lineAsOpened, markOpenLine, nextPlace, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
-import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
+import { formSlotGroupRule, FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
   buildMasterDetailEditBatch,
@@ -1114,11 +1114,13 @@ function refusedChildObjects(
 const FormSlotPlacement: React.FC<{
   store: FormSlotStore;
   id: string;
+  /** Its group's rule, for the collection no layout has placed: a placed one's slot is the form's to hide. */
+  shownInline: boolean;
   children: React.ReactNode;
-}> = ({ store, id, children }) => {
+}> = ({ store, id, shownInline, children }) => {
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
   const at = store.placement(id);
-  if (at === 'inline') return <>{children}</>;
+  if (at === 'inline') return shownInline ? <>{children}</> : null;
   if (!at) return null;
   return createPortal(
     <form noValidate onSubmit={preventSubmit} data-form-slot-owner="">
@@ -1318,6 +1320,29 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
 
   const linesHeld = formClosed || parentHandLocked;
 
+  // objectstack#48062 — the collections whose placing group's `visibleWhen`
+  // does not admit them, for a layout that places none of them (its sections
+  // name no declared group). Judged as the form judges a group: over the live
+  // header, hidden on a fault. Only the drawing stops: the lines keep their
+  // rows, and a save still writes them, as it writes a hidden group's fields.
+  const hiddenByGroup = useMemo(() => {
+    const hidden = new Set<string>();
+    for (const { id, config } of entries) {
+      const visibleWhen = config.childObject && formSlotGroupRule(parentFieldGroups, {
+        id, childObject: config.childObject, relationshipField: config.relationshipField,
+      });
+      if (!visibleWhen) continue;
+      const over = (record: Record<string, unknown>) =>
+        ({ ...Object.fromEntries((objectFields ?? []).map((name) => [name, null])), ...record });
+      const admits = evalFieldPredicate(
+        visibleWhen as FieldRulePredicate, over(parentRecord), false, formMode === 'edit' ? over(loadedRecord) : undefined, predicateScope,
+        { context: `visibleWhen of the field group placing '${config.childObject}' — fail-closed, the group is hidden` },
+      );
+      if (!admits) hidden.add(id);
+    }
+    return hidden;
+  }, [entries, parentFieldGroups, objectFields, parentRecord, loadedRecord, formMode, predicateScope]);
+
   // objectstack#44589 — a new line shows its child's computed defaults, and
   // each follows the cells it reads. After every change of the lines, whatever
   // made it, and in the same commit; a settled line settles to itself. Held
@@ -1440,7 +1465,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // ahead of the index, which left such a section with no identity beyond
         // its position, so a sibling moving above it re-associated the section
         // and its rows with a different collection (objectui#6371).
-        <FormSlotPlacement key={entry.id} store={slotStore} id={entry.id}>
+        <FormSlotPlacement key={entry.id} store={slotStore} id={entry.id} shownInline={!hiddenByGroup.has(entry.id)}>
         <section className="space-y-2" data-testid="md-collection" data-md-entry={entry.id} data-md-collection={d.childObject}>
           <h3 className="text-sm font-medium text-foreground">
             {collectionHeading({

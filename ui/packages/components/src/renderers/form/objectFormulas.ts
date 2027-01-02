@@ -100,8 +100,8 @@ const warned = new Set<string>()
 
 /**
  * `fields` with the `visibleWhen` of every field row that reads an unservable
- * formula dropped, each drop warned once. A `section-divider` row keeps its
- * slot: it carries its section's layout gate, not a field rule. Returns
+ * formula dropped, each drop warned once. A `section-divider` row and a
+ * `form-slot` row keep theirs: it is a group's layout gate, not a field rule. Returns
  * `fields` itself when nothing is dropped.
  */
 export function withoutUnservableVisibleWhen<T>(fields: readonly T[], plan: ObjectFormulaPlan | undefined): readonly T[] {
@@ -109,7 +109,7 @@ export function withoutUnservableVisibleWhen<T>(fields: readonly T[], plan: Obje
   let out: T[] | undefined
   fields.forEach((f, i) => {
     const row = f as { name?: unknown; type?: unknown; visibleWhen?: unknown } | null | undefined
-    if (!row || row.visibleWhen == null || row.type === "section-divider") return
+    if (!row || row.visibleWhen == null || row.type === "section-divider" || row.type === "form-slot") return
     const reads = plan.unservableReadsOf(row.visibleWhen as Parameters<ObjectFormulaPlan["unservableReadsOf"]>[0])
     if (reads.length === 0) return
     out ??= fields.slice()

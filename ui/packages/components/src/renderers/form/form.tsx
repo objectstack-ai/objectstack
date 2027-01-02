@@ -104,12 +104,13 @@ function dividerDrawsRow(label: unknown, description: unknown): boolean {
  *
  * A fail-closed gate is taken OFF the triad call (its `visibleWhen` is passed
  * as absent there) and evaluated by {@link sectionGateVisible} instead, at
- * every site that judges a divider, so the one-time warning — deduped per
+ * every site that judges a divider or the slot of a collection a field group
+ * places (`form-slot`, objectstack#48062), so the one-time warning — deduped per
  * predicate text, first site wins — always names `false` as the default.
  */
 function isFailClosedSectionGate(f: unknown): boolean {
   const row = f as { type?: unknown; visibleWhenFault?: unknown; visibleWhen?: unknown } | null | undefined;
-  return row?.type === 'section-divider' && row.visibleWhenFault === 'hidden' && row.visibleWhen != null;
+  return (row?.type === 'section-divider' || row?.type === 'form-slot') && row.visibleWhenFault === 'hidden' && row.visibleWhen != null;
 }
 
 /** The locator the fail-closed gate's warning prints; one spelling for every site. */
@@ -2687,7 +2688,19 @@ ComponentRegistry.register('form',
     // tab's fields flat, breaking the ruled semantics).
     const hiddenFieldTabKeys = React.useMemo(() => {
       const hidden = new Set<string>();
+      // A tab that holds nothing but the tables of a field group has no rule of
+      // its own: each table's row carries the group's, and a tab whose every
+      // table is hidden would open on nothing (objectstack#48062).
+      const hiddenSlots = new Set(
+        (fields as FormFieldConfig[])
+          .filter((f) => f?.type === 'form-slot' && conditionallyHiddenFieldNames.has(f.name))
+          .map((f) => f.name),
+      );
       for (const tab of fieldTabs ?? []) {
+        if (hiddenSlots.size > 0 && tab.fields?.length && tab.fields.every((name) => hiddenSlots.has(name))) {
+          hidden.add(tab.key);
+          continue;
+        }
         const visibleWhen = tab.visibleWhen;
         if (visibleWhen == null) continue;
         // A tab built from a field group carries its fail-closed direction
@@ -2709,7 +2722,7 @@ ComponentRegistry.register('form',
         if (!visible) hidden.add(tab.key);
       }
       return hidden;
-    }, [fieldTabs, ruleRecord, previousRecord, predicateScope]);
+    }, [fieldTabs, fields, conditionallyHiddenFieldNames, ruleRecord, previousRecord, predicateScope]);
 
     // Field names that are NOT drawn because every tab claiming them is hidden
     // (#6237). A name also claimed by a VISIBLE tab still renders in that
@@ -4168,8 +4181,10 @@ ComponentRegistry.register('form',
       // host fills through a portal (`@object-ui/plugin-form` `formSlots.ts`,
       // a master-detail form's collection at its field group). It holds no
       // value and registers no control; `slotRef` is the host's callback. A
-      // labelled slot is a stop of the section navigation, like a heading.
+      // labelled slot is a stop of the section navigation, like a heading. Its
+      // group's rule gates it as it gates a group's heading and fields.
       if (type === 'form-slot') {
+        if (isFailClosedSectionGate(field) && !sectionGateVisible(field, ruleRecord, previousRecord, predicateScope)) return null;
         const { slotRef } = fieldProps as { slotRef?: React.Ref<HTMLDivElement> };
         return (
           <div
