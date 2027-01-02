@@ -1497,6 +1497,17 @@ export interface ActionResult {
   paused?: { runId: string };
 
   /**
+   * The run waits for something other than input at a screen: a `flow` whose
+   * run is suspended on a timer, a signal or an approval. Set only beside
+   * `success: true` and `handedOff: true` (the run started and goes on when
+   * the wait is over), so a caller that counts outcomes reads it as waiting,
+   * never as done. Nothing is opened for it: there is nothing to fill in.
+   * The result may still carry the action's own success copy, which its author
+   * wrote for what the press starts ("Submitted for approval").
+   */
+  waiting?: true;
+
+  /**
    * What the person would have been told of this success, for a caller that
    * set {@link ActionContext.reportsSuccess}:
    *

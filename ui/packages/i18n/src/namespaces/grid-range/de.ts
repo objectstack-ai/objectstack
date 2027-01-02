@@ -45,6 +45,8 @@ const de = {
       selectedMissing: '{{count}} der {{total}} ausgewählten Datensätze existieren nicht mehr, oder Sie haben keinen Zugriff darauf.',
       selectedMissing_one: '{{count}} der {{total}} ausgewählten Datensätze existiert nicht mehr, oder Sie haben keinen Zugriff darauf.',
       selectedMissing_other: '{{count}} der {{total}} ausgewählten Datensätze existieren nicht mehr, oder Sie haben keinen Zugriff darauf.',
+      resultWaiting: ' · Wartend {{count}}',
+      waitingRecords: 'Der Flow ist für diese Datensätze noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit weiter:',
     },
   },
 };

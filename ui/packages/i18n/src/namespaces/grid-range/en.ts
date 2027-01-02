@@ -45,6 +45,8 @@ const en = {
       selectedMissing: '{{count}} of the {{total}} selected record(s) no longer exist, or you do not have access to them.',
       selectedMissing_one: '{{count}} of the {{total}} selected records no longer exists, or you do not have access to it.',
       selectedMissing_other: '{{count}} of the {{total}} selected records no longer exist, or you do not have access to them.',
+      resultWaiting: ' \u00b7 Waiting {{count}}',
+      waitingRecords: 'The flow is not finished for these records. It is waiting, and will continue when the wait is over:',
     },
   },
 };

@@ -3468,6 +3468,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // (objectstack#36931). Its screen is the flow handler's to show; the
     // console queues every paused record's screen, so each can be reached.
     if (res.paused) return { paused: true };
+    // Nor is a run that waits for a timer or an approval done
+    // (objectstack#48595).
+    if (res.waiting) return { waiting: true };
   };
 
   // Whole-selection dispatcher for a def that opted into
@@ -3520,7 +3523,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // (objectstack#48192). Neither is a success, so no success is reported.
     if (res.refusal) return reportVerdict({ refusal: { message: res.refusal.message } });
     if (res.paused) return reportVerdict({ paused: true });
+    // A run that waits for a timer or an approval is no success either, but
+    // the action's own message is still said: its author wrote it for what the
+    // press starts ("Submitted for approval"), objectstack#48595.
+    if (res.waiting) reportVerdict({ waiting: true });
     if (res.successReport) reportSuccess(res.successReport);
+    if (res.waiting) return undefined;
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
     // per row.
@@ -3537,8 +3545,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // it and retry the same rows. A run that paused at a screen changed
     // something too (its steps before the screen may have written), and its
     // record must not be re-run while its screen waits, so it resets and
-    // re-reads like a success (objectstack#36931).
-    if (result && (result.succeeded > 0 || (result.paused?.length ?? 0) > 0)) {
+    // re-reads like a success (objectstack#36931). So does one that waits for a
+    // timer or an approval (objectstack#48595).
+    if (result && (result.succeeded > 0 || (result.paused?.length ?? 0) > 0 || (result.waiting?.length ?? 0) > 0)) {
       resetSelection();
       // Trigger refresh via the same path used by single-record mutations.
       setRefreshKey(k => k + 1);

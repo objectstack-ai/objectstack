@@ -18,7 +18,9 @@
  * `grid.range.selectedMissing` is the bulk action window's: how many of the
  * selected records are gone after a refused run (objectstack#45728). It is said
  * as rarely, so it is kept out of the eager pack here too; the window fetches
- * the catalogue when it opens.
+ * the catalogue when it opens. `resultWaiting` and `waitingRecords` are that
+ * window's too, for a flow that waits for a timer or an approval
+ * (objectstack#48595).
  *
  * Only `@object-ui/plugin-grid` reads it. The grid fetches it once its cells
  * can be selected (`GridRangeStrings` in `objectGridRangeSave.tsx`) and waits

@@ -45,6 +45,8 @@ const zh = {
       selectedMissing: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
       selectedMissing_one: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
       selectedMissing_other: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
+      resultWaiting: ' · 等待中 {{count}}',
+      waitingRecords: '这些记录的流程尚未结束，正在等待。等待结束后会继续：',
     },
   },
 };

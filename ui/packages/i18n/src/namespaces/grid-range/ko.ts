@@ -45,6 +45,8 @@ const ko = {
       selectedMissing: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
       selectedMissing_one: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
       selectedMissing_other: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
+      resultWaiting: ' · 대기 중 {{count}}',
+      waitingRecords: '이 레코드의 플로우가 아직 끝나지 않았습니다. 지금 대기 중이며, 대기가 끝나면 계속됩니다:',
     },
   },
 };

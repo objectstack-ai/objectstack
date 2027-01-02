@@ -41,6 +41,8 @@ const zhHant = {
       selectedMissing: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
       selectedMissing_one: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
       selectedMissing_other: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
+      resultWaiting: ' · 等待中 {{count}}',
+      waitingRecords: '這些記錄的流程尚未結束，正在等待。等待結束後會繼續：',
     },
   },
 };

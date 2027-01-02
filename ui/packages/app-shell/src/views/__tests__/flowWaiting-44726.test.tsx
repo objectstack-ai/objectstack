@@ -89,7 +89,7 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
 
   it('hands the runner a silent hand-off, opens nothing, and refreshes the host', async () => {
     const { judged } = await launch(i18nZh());
-    expect(judged.result).toEqual({ success: true, silent: true, handedOff: true, reload: true });
+    expect(judged.result).toEqual({ success: true, silent: true, handedOff: true, waiting: true, reload: true });
     expect(judged.followUp).toBeUndefined();
     expect(judged.refresh).toBe(true);
   });
@@ -115,6 +115,7 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
     expect(runnerToast).toHaveBeenCalledTimes(1);
     expect(runnerToast.mock.calls[0][0]).toBe('Request run-1 submitted for approval.');
     expect(judged.result.handedOff).toBe(true);
+    expect(judged.result.waiting).toBe(true);
     expect(judged.refresh).toBe(true);
     expect(toasts.info).not.toHaveBeenCalled();
     expect(toasts.success).not.toHaveBeenCalled();
@@ -125,7 +126,7 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
     expect(runnerToast).not.toHaveBeenCalled();
     expect(toasts.info).toHaveBeenCalledTimes(1);
     expect(toasts.success).not.toHaveBeenCalled();
-    expect(judged.result).toEqual({ success: true, silent: true, handedOff: true, reload: true });
+    expect(judged.result).toEqual({ success: true, silent: true, handedOff: true, waiting: true, reload: true });
   });
 
   it('control: with that toast off, a completed run says nothing, and the flow\'s own copy does not speak', async () => {

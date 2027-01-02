@@ -548,7 +548,8 @@ function settled<S>(
  * the member a caller that counts outcomes (the grid's per-record bulk
  * fan-out) could tell neither from a completed run: a refused record would
  * read as done, and so would one whose run still waits at a screen. A run that
- * waits off screen (objectstack#44726) has no follow-up and carries neither.
+ * waits off screen (objectstack#44726) has no follow-up and carries neither:
+ * `judgeFlowLaunch` marks its result `ActionResult.waiting` (objectstack#48595).
  */
 function withHandOffVerdict<S>(launch: ConsoleFlowLaunch<S>): ConsoleFlowLaunch<S> {
   const followUp = launch.judged.followUp;

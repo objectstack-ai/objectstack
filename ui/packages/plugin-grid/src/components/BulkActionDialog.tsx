@@ -159,6 +159,20 @@ function SelectedMissing({ count, total }: { count: number; total: number }) {
   return <>{t('grid.range.selectedMissing', { count, total })}</>;
 }
 
+/** How many records a run that waits for a timer or an approval holds (objectstack#48595), read as {@link SelectedMissing} is. */
+function WaitingCount({ count }: { count: number }) {
+  useGridRangeNamespace();
+  const { t } = useGridRangeTranslation();
+  return <>{t('grid.range.resultWaiting', { count })}</>;
+}
+
+/** What those records wait for: not for input from the person, so the line offers none. */
+function WaitingLine() {
+  useGridRangeNamespace();
+  const { t } = useGridRangeTranslation();
+  return <>{t('grid.range.waitingRecords')}</>;
+}
+
 /**
  * 4-step bulk action dialog. Resolves param values, lets the user confirm the
  * impact, executes via useBulkExecutor, then displays a success/failure
@@ -486,12 +500,16 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // shown once, and the line about several screens is left out.
   const oneRun = def.execution === 'aggregate';
   const pausedIds = new Set(pausedRows.map(p => p.id));
+  // Rows whose run waits for a timer or an approval (objectstack#48595).
+  const waitingRows = result?.waiting ?? [];
+  const waitingIds = new Set(waitingRows.map(w => w.id));
+  const processedCount = progress.done + progress.failed + progress.refused + progress.paused + progress.waiting;
   const succeededRows = (() => {
     if (!result || result.succeeded === 0) return [];
     const failedIds = new Set(result.errors.map(e => e.id));
     const landed = rows.filter(r => r.id != null
       && !failedIds.has(String(r.id)) && !unconfirmedIds.has(String(r.id)) && !refusedIds.has(String(r.id))
-      && !pausedIds.has(String(r.id)));
+      && !pausedIds.has(String(r.id)) && !waitingIds.has(String(r.id)));
     return landed.length === result.succeeded ? landed : [];
   })();
   const succeededPreview = succeededRows.slice(0, 5);
@@ -638,12 +656,12 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
 
         {step === 'running' && (
           <div className="space-y-2">
-            <Progress value={progress.total ? (progress.done + progress.failed + progress.refused + progress.paused) / progress.total * 100 : 0} />
+            <Progress value={progress.total ? processedCount / progress.total * 100 : 0} />
             <div className="text-xs text-muted-foreground text-center">
               {t('grid.bulk.processed', {
-                count: progress.done + progress.failed + progress.refused + progress.paused,
+                count: processedCount,
                 total: progress.total,
-                defaultValue: `${progress.done + progress.failed + progress.refused + progress.paused} / ${progress.total} processed`,
+                defaultValue: `${processedCount} / ${progress.total} processed`,
               })}
               {progress.failed > 0 && t('grid.bulk.processedFailed', { count: progress.failed, defaultValue: ` · ${progress.failed} failed` })}
             </div>
@@ -705,7 +723,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           && !(aggregateMessage && !aggregateMessage.perRow) && (
           <div className="space-y-3 text-sm">
             <div className="flex items-center gap-2">
-              {result.failed === 0 && unconfirmedCount === 0 && refusedRows.length === 0 && pausedRows.length === 0 ? (
+              {result.failed === 0 && unconfirmedCount === 0 && refusedRows.length === 0 && pausedRows.length === 0 && waitingRows.length === 0 ? (
                 <CheckCircle2 className="h-5 w-5 text-emerald-500" />
               ) : (
                 <AlertTriangle className="h-5 w-5 text-amber-500" />
@@ -720,6 +738,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 {result.failed > 0 && t('grid.bulk.resultFailed', { count: result.failed, defaultValue: ` · Failed ${result.failed}` })}
                 {refusedRows.length > 0 && t('grid.bulk.resultRefused', { count: refusedRows.length, defaultValue: ` · Refused ${refusedRows.length}` })}
                 {pausedRows.length > 0 && t('grid.bulk.resultPaused', { count: pausedRows.length, defaultValue: ` · Waiting for input ${pausedRows.length}` })}
+                {waitingRows.length > 0 && <WaitingCount count={waitingRows.length} />}
                 {unconfirmedCount > 0 && t('grid.bulk.resultNotConfirmed', { count: unconfirmedCount, defaultValue: ` · Not confirmed ${unconfirmedCount}` })}
               </span>
             </div>
@@ -818,6 +837,24 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                       <li key={p.id} className="flex items-start gap-2" data-testid={`bulk-paused-row-${p.id}`}>
                         <Hourglass className="h-3 w-3 mt-0.5 shrink-0 text-amber-500" />
                         <div className="min-w-0 flex-1 break-words">{listedRecordName(p.id)}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </ScrollArea>
+              </div>
+            )}
+            {waitingRows.length > 0 && (
+              /* Records whose flow run waits for a timer or an approval
+                 (objectstack#48595): listed as the paused ones are, with no
+                 retry for the same reason. */
+              <div className="space-y-1" data-testid="bulk-waiting-records">
+                <p className="text-xs text-muted-foreground"><WaitingLine /></p>
+                <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
+                  <ul className="text-xs space-y-1.5">
+                    {waitingRows.map(w => (
+                      <li key={w.id} className="flex items-start gap-2" data-testid={`bulk-waiting-row-${w.id}`}>
+                        <Hourglass className="h-3 w-3 mt-0.5 shrink-0 text-amber-500" />
+                        <div className="min-w-0 flex-1 break-words">{listedRecordName(w.id)}</div>
                       </li>
                     ))}
                   </ul>
