@@ -5,8 +5,9 @@
  * field (`record.billing_address.city`), both accepted in silence until #47728.
  *
  *  - **A name that is no part of an address** (`cty`, `country_code`, `zip`).
- *    An address is a closed shape (`AddressSchema`), so no save writes such a
- *    part; only a row older than that may hold one (`zipCode`). Measured on the
+ *    The declared shape is closed (`AddressSchema`), but the write path refuses
+ *    such a part only where the deployment has attested
+ *    `adr-0104-value-shapes`; elsewhere a row may hold one. Measured on the
  *    engine, on a row without it: a computed field is empty, and a validation
  *    rule or `requiredWhen` that reads it directly refuses the save. Judged
  *    wherever an expression reads the record ({@link unknownAddressParts}).
@@ -132,9 +133,11 @@ function unknownPartMessage(read: Read, parts: readonly string[]): string {
   const meant = intendedPart(part, parts);
   const address = read.path.slice(0, -(part.length + 1));
   return (
-    `\`${read.path}\`: an address has no part \`${part}\`, and none can be saved with it. ` +
+    `\`${read.path}\`: an address has no part \`${part}\`. ` +
     `The parts of an address are ${parts.map((p) => `\`${p}\``).join(', ')}.` +
-    (meant ? ` Did you mean \`${address}.${meant}\`?` : '')
+    (meant
+      ? ` Did you mean \`${address}.${meant}\`?`
+      : ' Keep the value in one of these, or in a field of its own, and read that.')
   );
 }
 

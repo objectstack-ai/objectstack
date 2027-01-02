@@ -97,6 +97,12 @@ describe('#47728: a field whose value is an unopened optional', () => {
   });
 });
 
+it('#47728: a part with no declared counterpart is given a way out, and not told that no record holds it', () => {
+  const [message] = unknownAddressParts('record.addr.neighbourhood_code', ADDR);
+  expect(message).toContain('Keep the value in one of these, or in a field of its own, and read that.');
+  expect(message).not.toContain('can be saved');
+});
+
 describe('#47728: where the two are judged', () => {
   const errors = (object: Record<string, unknown>, stack: Record<string, unknown> = {}) =>
     validateStackExpressions({
@@ -114,6 +120,12 @@ describe('#47728: where the two are judged', () => {
     ['requiredWhen', { fields: { c: { type: 'text', requiredWhen: cel('record.addr.cty == "x"') } } }],
     ['readonlyWhen', { fields: { c: { type: 'text', readonlyWhen: cel('record.addr.cty == "x"') } } }],
     ['visibleWhen', { fields: { c: { type: 'text', visibleWhen: cel('record.addr.cty == "x"') } } }],
+    ['settledWhen', { fields: { c: { type: 'date', settledWhen: cel('record.addr.cty == "x"') } } }],
+    ['field uiReadonlyWhen', { fields: { c: { type: 'text', uiReadonlyWhen: cel('record.addr.cty == "x"') } } }],
+    ['conditionalFormatting', { fields: { c: { type: 'text', conditionalFormatting: [{ condition: cel('record.addr.cty == "x"'), style: { color: 'red' } }] } } }],
+    ['option visibleWhen', { fields: { c: { type: 'select', options: [{ value: 'a', label: 'A', visibleWhen: cel('record.addr.cty == "x"') }] } } }],
+    ['object uiReadonlyWhen', { uiReadonlyWhen: cel('record.addr.cty == "x"') }],
+    ['field group visibleWhen', { fieldGroups: [{ key: 'g', label: 'G', visibleWhen: cel('record.addr.cty == "x"') }] }],
     ['validation rule', { validations: [{ type: 'script', name: 'r', message: 'm', condition: cel('record.addr.cty == "x"') }] }],
     ['action', { actions: [{ name: 'go', type: 'script', visible: cel('record.addr.cty == "x"') }] }],
   ])('a wrong part: %s', (_site, object) => {

@@ -14,17 +14,21 @@ export const entry: SemanticMigration = {
     + '`previous.ADDRESS.PART`, in any spelling (`.`, `.?`, `["PART"]`, `[?"PART"]`). Two shapes are refused as '
     + 'expression-invalid. (1) A PART that is none of street, city, state, postalCode, country, countryCode and '
     + 'formatted (`zip`, `zipCode`, `country_code`): in a field\'s `expression` (stored or `formula`), its '
-    + '`visibleWhen`, `readonlyWhen` and `requiredWhen`, a validation rule, an action\'s conditions, a sharing rule, a '
-    + 'hook condition and a flow condition. (2) A field\'s `expression` whose value is a `.?` read that no '
+    + '`visibleWhen`, `readonlyWhen`, `requiredWhen`, `settledWhen`, `uiReadonlyWhen` and `conditionalFormatting` '
+    + 'conditions, a select option\'s `visibleWhen`, an object\'s `uiReadonlyWhen`, a field group\'s `visibleWhen`, a '
+    + 'validation rule, an action\'s conditions, a sharing rule, a hook condition and a flow condition. (2) A field\'s `expression` whose value is a `.?` read that no '
     + '`.orValue(...)` closes: `record.ADDRESS.?city`. Not the shape: an address on a linked record '
     + '(`record.account.ADDRESS.PART`), and a page\'s own conditions',
   replacement:
     '(1) Write the part\'s declared name: `zip` and `zipCode` are `postalCode`, `country_code` is `countryCode`. '
-    + '(2) Close the read: `record.ADDRESS.?city.orValue(null)`. A record saved before the address shape was closed may '
-    + 'hold its postal code under `zipCode` only; an expression that read it there did answer for that record. Fill '
-    + '`postalCode` on such records before or with the change, or they read as empty',
+    + '(2) Close the read: `record.ADDRESS.?city.orValue(null)`. A stored address may hold '
+    + 'an undeclared part, and an expression that read it did answer for that record. `os migrate value-shapes` counts '
+    + 'such records field by field, with sample ids. Move the value before the expression: `zip` and `zipCode` to `postalCode`; a part with no declared '
+    + 'counterpart (`district`) to a declared part or to a field of its own, which the expression then reads',
   reason:
-    'An address is a closed shape, so no save writes another part. On a record without it, a computed field that reads '
+    'The declared shape of an address is closed, and the write path enforces it only where the deployment has attested '
+    + '`adr-0104-value-shapes` or set `OS_DATA_VALUE_SHAPE_STRICT_ENABLED=1`; everywhere else a write that carries an '
+    + 'undeclared part is admitted with a warning. The expression is refused under both. On a record without the part, a computed field that reads '
     + 'the unknown part is empty, and a validation rule or `requiredWhen` that reads it directly refuses the save. '
     + 'A `.?` read answers an optional, not the text: a stored field refused the save whether or not the part was '
     + 'filled in, and a `formula` field read `{}`. Nothing said so when the expression was written. Stored metadata is '
@@ -32,8 +36,8 @@ export const entry: SemanticMigration = {
     + 'the fix named.',
   acceptanceCriteria:
     'os validate reports no expression-invalid error that names an address part; a save or publish of every object, '
-    + 'action, hook and flow the package carries succeeds; no record an expression reads the postal code of holds '
-    + '`zipCode` without `postalCode`.',
+    + 'action, hook and flow the package carries succeeds; `os migrate value-shapes` '
+    + 'reports no undeclared part on an address field that an expression reads.',
   relevantWhen: {
     kind: 'stack-declares',
     keys: ['objects', 'objectExtensions', 'actions', 'hooks', 'sharingRules', 'flows'],
