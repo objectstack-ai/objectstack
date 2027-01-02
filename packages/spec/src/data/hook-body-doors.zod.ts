@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { requiredOneOf } from '../shared/refinement-projection';
+import { strictObject } from '../shared/strict-object';
 import { CalendarDateValueSchema } from './field-value.zod';
 
 /**
@@ -210,13 +211,6 @@ export const BODY_NOTIFICATION_RECIPIENT_LIMIT = 100;
 /** One recipient of a notification: a user id, or an audience selector. */
 const BodyNotificationRecipientSchema = z.string().trim().min(1).max(400);
 
-/** What a call that names `channels` is told; any other unknown key keeps the ordinary refusal. */
-function refuseNotificationChannels(issue: { code?: string; keys?: unknown }): string | undefined {
-  if (issue.code !== 'unrecognized_keys' || !Array.isArray(issue.keys) || !issue.keys.includes('channels')) return undefined;
-  const keys = issue.keys.map((key) => `"${String(key)}"`).join(', ');
-  return `Unrecognized key${issue.keys.length > 1 ? 's' : ''}: ${keys}. The door sends to the inbox only; other channels are a later decision.`;
-}
-
 /**
  * `ctx.notification.send(input)` — one notification a body sends through the
  * messaging service to the in-app inbox, to the audience a flow's `notify` step has: a user id,
@@ -239,8 +233,13 @@ function refuseNotificationChannels(issue: { code?: string; keys?: unknown }): s
  * recipient that names nobody (a position nobody holds) is no error: a body
  * that must know reads `delivered + enqueued`.
  */
-export const BodyNotificationSendInputSchema = z
-  .object({
+export const BodyNotificationSendInputSchema = strictObject(
+  {
+    surface: 'this `ctx.notification.send` input',
+    history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
+    guidance: { channels: 'The door sends to the inbox only; other channels are a later decision.' },
+  },
+  {
     recipients: z
       .union([
         BodyNotificationRecipientSchema,
@@ -269,12 +268,11 @@ export const BodyNotificationSendInputSchema = z
       .regex(/^(?:\/(?!\/)|https?:\/\/)/, 'A path that starts with `/`, or an http(s) address.')
       .optional()
       .describe('Where a click leads instead of the related record: a path that starts with /, or an http(s) address'),
-  }, { error: refuseNotificationChannels })
-  .strict()
-  .describe(
-    'ctx.notification.send input: one notification a script body sends to the in-app inbox of people of its organization; ' +
-      'it commits or rolls back with the write that runs the body.',
-  );
+  },
+).describe(
+  'ctx.notification.send input: one notification a script body sends to the in-app inbox of people of its organization; ' +
+    'it commits or rolls back with the write that runs the body.',
+);
 export type BodyNotificationSendInput = z.input<typeof BodyNotificationSendInputSchema>;
 
 /** What `ctx.notification.send` answers: counts, never the people reached. */
