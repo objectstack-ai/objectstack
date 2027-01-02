@@ -122,6 +122,13 @@ export async function bringInstallLedgerInStep(
         );
     }
     sayTaken(ctx, done);
+    for (const { packageId, cause } of done.notWritten) {
+        ctx.logger?.error?.(
+            `[MarketplaceInstallLocal] this server's own record of '${packageId}' could not be brought in step with the database: `
+            + `${causeText(cause)}. Until it is, this server alone does not have the package as the database says it is `
+            + `installed or removed. Make ${ledger.dir} writable and restart.`,
+        );
+    }
     for (const { packageId, cause } of done.notStored) {
         ctx.logger?.error?.(
             `[MarketplaceInstallLocal] '${packageId}' is installed on this server only: the database did not take its install `

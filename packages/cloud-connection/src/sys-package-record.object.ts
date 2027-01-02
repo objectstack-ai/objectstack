@@ -40,7 +40,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * The most characters an install record may hold. A package body is refused
  * above 32 MiB (`MAX_INSTALL_BODY_BYTES`), and the record is that body written
  * with indentation beside its own few fields. Declared because MySQL's `TEXT`
- * holds 64 KB: a declared length above it makes the column `LONGTEXT`.
+ * holds 64 KB: a declared length above it makes the column `LONGTEXT`. On MySQL
+ * the server's `max_allowed_packet` (64 MB unless it was changed) is the lower
+ * limit: a larger install is refused by the database, and the door says so.
  */
 export const PACKAGE_INSTALL_RECORD_MAX_CHARS = 128 * 1024 * 1024;
 
@@ -97,6 +99,13 @@ export const SysPackageRecord = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       description: 'SHA-256 of the install record, so a replica reads the record again only when it changed.',
+    }),
+
+    earlier_digests: Field.text({
+      label: 'Earlier Record Digests',
+      readonly: true,
+      maxLength: 6500,
+      description: 'SHA-256 of the install records this row held before, oldest first. A file with one of them is an old copy.',
     }),
 
     switched: Field.select(

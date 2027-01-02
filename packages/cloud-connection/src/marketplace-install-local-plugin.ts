@@ -5458,8 +5458,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // uninstall whose ledger write failed above leaves the package
         // installed, and it must stay registered and keep its grants.
         //
-        // The withdrawal goes FIRST, with no `await` between it and the ledger
-        // removal, for the same reason `deletePackage` withdraws before it runs
+        // The withdrawal goes FIRST, with no `await` between it and the
+        // `dropEntry` that settled, for the same reason `deletePackage` withdraws before it runs
         // the cleanups: from the moment the uninstall is durable, nothing that
         // reads "registered packages" can see this one again. The cleanups
         // await the store row by row; were the package still registered while
@@ -10641,20 +10641,39 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private readAll = (): InstalledManifestListing => this.ledger.list();
 
     /**
-     * Keep an install record: in the shared database first where there is one
-     * ([#48201]), then in this replica's ledger file. Throws when either did not
-     * take it, and the file is not written unless the database took it, so a
-     * record this replica shows is one the others will read.
+     * Keep an install record: in this replica's ledger file, and where there is
+     * a shared database ([#48201]) in its table. Throws when either did not take
+     * it, and then neither keeps it: the file goes first because it can be put
+     * back, while the table decides what every replica loads next.
      */
     private saveEntry = async (entry: InstalledEntry): Promise<void> => {
-        if (this.packageRecords.shared) await this.packageRecords.storeInstall(entry.manifestId, installRecordText(entry));
+        const before = this.ledger.readText(entry.manifestId);
         this.ledger.write(entry);
+        if (this.packageRecords.shared) {
+            await this.orPutBack(entry.manifestId, before, () => this.packageRecords.storeInstall(entry.manifestId, installRecordText(entry)));
+        }
     };
 
     /** Forget an install record, in the same order as {@link saveEntry}. */
     private dropEntry = async (manifestId: string): Promise<void> => {
-        if (this.packageRecords.shared) await this.packageRecords.markRemoved(manifestId);
+        const before = this.ledger.readText(manifestId);
         this.ledger.remove(manifestId);
+        if (this.packageRecords.shared) {
+            await this.orPutBack(manifestId, before, () => this.packageRecords.markRemoved(manifestId));
+        }
+    };
+
+    /** Run `store`; when it fails, give the ledger file its text of `before` again and pass the failure on. */
+    private orPutBack = async (manifestId: string, before: string | undefined, store: () => Promise<void>): Promise<void> => {
+        try {
+            await store();
+        } catch (cause) {
+            try {
+                if (before === undefined) this.ledger.remove(manifestId);
+                else this.ledger.writeText(manifestId, before);
+            } catch { /* the next start takes the file from the table */ }
+            throw cause;
+        }
     };
 
     /**

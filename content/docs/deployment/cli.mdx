@@ -1908,7 +1908,9 @@ so use one on an empty database, with a copy of the install ledger:
    load sample data for apps that have theirs: do not take that offer.
    Where the deployment's database holds the install records too, the copied record
    is taken from the file because it is the later install. A record you only edit
-   keeps its install time, and the database's copy then replaces it.
+   keeps its install time, and the database's copy then replaces it. The record of
+   an app that was removed from the deployment is deleted: install the app
+   again instead.
 6. Delete `/tmp/scratch`, and run the command again.
 7. After the first start of the new release on the deployment's database, read its
    access report. An install over an older version checks whether the new one undoes

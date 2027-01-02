@@ -19,6 +19,13 @@
  * the plugin stores it once the table exists, at `kernel:ready` (the boot seed
  * runs before the schema sync). From then on the table decides. The file is
  * not written again.
+ *
+ * ## A database that is connected too late
+ *
+ * `AppPlugin.init()` asks which packages are off, so the store has to be there
+ * in `init()`. A project that mounts its database as a `DriverPlugin` of its own
+ * hands the driver to the engine at start, after that. Its switches stay in the
+ * file, and {@link SharedPackageStatePlugin} says so at every start.
  */
 
 import type { Plugin, PluginContext } from '@objectstack/core';
@@ -46,7 +53,7 @@ export class SharedPackageState implements PackageStateStore {
     async setPackageDisabled(_environmentId: string | undefined, packageId: string, disabled: boolean): Promise<void> {
         // A package nobody switched off needs no record to be on: an install
         // and an uninstall both clear the switch of a package that has none.
-        if (!disabled && !this.unstored.has(packageId) && (await this.records.switches()).get(packageId) !== 'off') return;
+        if (!disabled && !this.unstored.has(packageId) && (await this.records.switchOf(packageId)) !== 'off') return;
         await this.records.storeSwitch(packageId, disabled ? 'off' : 'on');
         this.unstored.delete(packageId);
     }
@@ -86,7 +93,20 @@ export class SharedPackageStatePlugin implements Plugin {
 
     start = async (ctx: PluginContext): Promise<void> => {
         const state = this.state;
-        if (!state) return;
+        if (!state) {
+            ctx.hook('kernel:ready', async () => {
+                if (!sharedDatabaseDriver(dataEngineOf(ctx))) return;
+                // A host's own store answers for its switches.
+                try { if (ctx.getService('package-state-store')) return; } catch { /* none: the file */ }
+                ctx.logger?.warn?.(
+                    '[PackageState] the database of this server was connected after the switched-off packages were read, so which '
+                    + 'packages are switched off is kept in a file under OS_HOME, on this server only: another replica, or a server '
+                    + 'with a new disk, starts with them on. This happens when the project mounts its own database driver plugin. '
+                    + 'Set the database with OS_DATABASE_URL instead, or put OS_HOME on a disk every replica shares.',
+                );
+            });
+            return;
+        }
         ctx.hook('kernel:ready', async () => {
             try {
                 const stored = await state.storeFileSwitches();

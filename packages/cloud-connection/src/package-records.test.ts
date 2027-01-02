@@ -23,8 +23,12 @@
  *   - a removed package stays removed on a server that still has its file;
  *   - the installs a server holds from before the table come in once, the
  *     table deciding when both know the package;
- *   - a later install an operator copied into a ledger is taken;
+ *   - a later install an operator copied into a ledger is taken, and a file the
+ *     table held before is not, whatever time it carries;
+ *   - a file the disk refuses holds up no other package, and is named;
+ *   - a change one of the two stores refuses is kept by neither;
  *   - a switch-off holds on every server, and a switch back on holds too;
+ *   - a database connected after the switches were read: the file, and a warning;
  *   - an install the database refuses leaves nothing behind;
  *   - a table that cannot be read: an error, and the server's own files load;
  *   - a boot that only reads (`os migrate`) sees the table's installs and
@@ -104,7 +108,7 @@ async function open(shared = true): Promise<SqlDriver> {
     return driver;
 }
 
-interface StartOptions { shared?: boolean; storageDir?: string; faulty?(driver: SqlDriver): void }
+interface StartOptions { shared?: boolean; lateDriver?: boolean; storageDir?: string; faulty?(driver: SqlDriver): void }
 
 /** Start `server`: its disk, its connection, and the composition `os serve` mounts for packages. */
 async function start(server: string, opts: StartOptions = {}) {
@@ -117,7 +121,7 @@ async function start(server: string, opts: StartOptions = {}) {
     (ql.registry as { logLevel?: string }).logLevel = 'silent';
     const driver = await open(opts.shared ?? true);
     opts.faulty?.(driver);
-    ql.registerDriver(driver, true);
+    if (!opts.lateDriver) ql.registerDriver(driver, true);
 
     const routes = new Map<string, Handler>();
     const on = (method: string) => (path: string, handler: Handler) => routes.set(`${method} ${path}`, handler);
@@ -156,6 +160,8 @@ async function start(server: string, opts: StartOptions = {}) {
     const offAtBoot = store ? await store.loadDisabledPackageIds(undefined) : undefined;
     await services['marketplace-install-local'].takeSharedInstalls();
     const filesBeforeSync = filesOn(server);
+    // A project's own `DriverPlugin`: `ObjectQLPlugin.start()` takes its driver.
+    if (opts.lateDriver) ql.registerDriver(driver, true);
     await ql.syncSchemas();
     await state.start(ctx as never);
     await door.start(ctx as never);
@@ -294,6 +300,58 @@ describe('servers over one database, each with its own disk (#48201)', () => {
         expect((await start('b')).serves()).toBe('2.0.0');
     });
 
+    it('a file the table held before is an old copy, though the server that made it has a clock far ahead', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 });
+        try { await installed(await start('a'), app('1.0.0')); } finally { vi.useRealTimers(); }
+        await start('b');
+        // Reinstalled, and removed and installed again: both are changes made since.
+        await installed(await start('c'), app('2.0.0'));
+        expect((await start('a')).serves()).toBe('2.0.0');
+        const third = await start('c');
+        expect((await third.uninstall(APP)).status).toBe(200);
+        await installed(third, app('3.0.0'));
+        vi.stubEnv('OS_HOME', diskOf('b'));
+        const driver = await open();
+        const reading = await new PackageRecords(() => driver).readingLedger(new LocalManifestSource());
+        expect(reading.listWithoutAdopting().entries.map((e) => e.version)).toEqual(['3.0.0']);
+        expect((await start('b')).serves()).toBe('3.0.0');
+        expect((await start('a')).serves()).toBe('3.0.0');
+    });
+
+    it('a record of a removed app copied in by hand is deleted: the removal is taken back by an install', async () => {
+        const first = await start('a');
+        await installed(first, app('1.0.0'));
+        await first.uninstall(APP);
+        putFile('a', { ...entry('2.0.0'), installedAt: new Date(Date.now() + 60_000).toISOString() });
+        expect((await start('a')).serves()).toBeUndefined();
+        expect(filesOn('a')).toEqual([]);
+    });
+
+    it('a file the disk refuses holds up no other app, and the log names the app and the directory', async () => {
+        const first = await start('a');
+        for (const id of [APP, 'com.acme.depot', 'com.acme.yard']) await installed(first, app('1.0.0', id));
+        await first.uninstall('com.acme.yard');
+        putFile('b', entry('1.0.0', 'com.acme.yard'));
+        const { writeText, remove } = LocalManifestSource.prototype;
+        const write = vi.spyOn(LocalManifestSource.prototype, 'writeText').mockImplementation(function (this: LocalManifestSource, id, body) {
+            if (id === APP) throw new Error('EROFS: read-only file system');
+            writeText.call(this, id, body);
+        });
+        const unlink = vi.spyOn(LocalManifestSource.prototype, 'remove').mockImplementation(function (this: LocalManifestSource, id) {
+            if (id === 'com.acme.yard') throw new Error('EROFS: read-only file system');
+            return remove.call(this, id);
+        });
+        try {
+            const other = await start('b');
+            expect(other.serves('com.acme.depot')).toBe('1.0.0');
+            const said = other.logger.error.mock.calls.flat().join('\n');
+            expect(said).toContain(`'${APP}' could not be brought in step with the database: EROFS`);
+            expect(said).toContain(`'com.acme.yard' could not be brought in step`);
+            expect(said).toContain(`Make ${installsOn('b')} writable`);
+            expect(said).not.toContain('could not be read from the database');
+        } finally { write.mockRestore(); unlink.mockRestore(); }
+    });
+
     it('two servers that bring the same app at once: one is stored, and both hold that one', async () => {
         await start('seed');
         putFile('a', entry('1.0.0'));
@@ -326,6 +384,29 @@ describe('servers over one database, each with its own disk (#48201)', () => {
         expect(res.status).toBeGreaterThanOrEqual(500);
         expect(filesOn('a')).toEqual([]);
         expect(await rows()).toEqual([]);
+    });
+
+    it('a change the disk or the database refuses is kept by neither, and the next start is as before', async () => {
+        const server = await start('a');
+        await installed(server, app('1.0.0'));
+        const refused = async (act: () => Promise<Bag>): Promise<void> => {
+            const res = await act().catch((err: unknown) => ({ status: 500, payload: String(err) }));
+            expect(res.status, JSON.stringify(res.payload)).toBe(500);
+            expect(await rows()).toMatchObject([{ package_id: APP, install_state: 'installed' }]);
+            expect(filesOn('a')).toEqual([`${APP}@1.0.0`]);
+        };
+        const full = () => { throw new Error('ENOSPC: no space left on device'); };
+        const write = vi.spyOn(LocalManifestSource.prototype, 'write').mockImplementation(full);
+        await refused(() => server.install({ manifest: app('2.0.0') }));
+        write.mockRestore();
+        const unlink = vi.spyOn(LocalManifestSource.prototype, 'remove').mockImplementation(full);
+        await refused(() => server.uninstall(APP));
+        unlink.mockRestore();
+        for (const driver of drivers) vi.spyOn(driver, 'upsert').mockRejectedValue(new Error('connection lost'));
+        await refused(() => server.install({ manifest: app('2.0.0') }));
+        await refused(() => server.uninstall(APP));
+        expect(server.serves()).toBeDefined();
+        expect((await start('b')).serves()).toBe('1.0.0');
     });
 
     it('a table that cannot be read: an error that says so, and the server\'s own files load', async () => {
@@ -383,6 +464,18 @@ describe('a package switched off (#48201)', () => {
         const server = await start('a');
         await server.store!.setPackageDisabled(undefined, APP, false);
         expect(await rows()).toEqual([]);
+    });
+
+    it('a database connected only at start keeps the switches in the file, and the server says so', async () => {
+        const late = await start('a', { lateDriver: true });
+        expect(late.store).toBeUndefined();
+        expect(late.logger.warn.mock.calls.flat().join('\n')).toContain('kept in a file under OS_HOME, on this server only');
+        // The installs are asked for at every use, so they are in the table all the same.
+        await installed(late, app('1.0.0'));
+        expect((await start('b', { lateDriver: true })).serves()).toBe('1.0.0');
+        for (const usual of [await start('b'), await start('c', { shared: false })]) {
+            expect(usual.logger.warn.mock.calls.flat().join('\n')).not.toContain('OS_HOME, on this server only');
+        }
     });
 
     it('what the file of an earlier release switched off stays off, and comes in once', async () => {

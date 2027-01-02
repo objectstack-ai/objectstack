@@ -81,7 +81,9 @@ export async function packageChangeReachesOneReplica(
  * `AppPlugin` seeds from. Both are in the database the replicas share, so
  * [#48201] the message no longer asks them to share an `OS_HOME`. A host that
  * runs its own composition and registers no store keeps the choice in a file,
- * which is the exception the message names.
+ * and so does a project whose own `DriverPlugin` connects the database after the
+ * choice is read (`SharedPackageStatePlugin` says so at its start): the two
+ * exceptions the message names.
  */
 export function multiReplicaPackageChangeMessage(subject: string): string {
     return `${subject} was refused: this deployment declares several replicas (OS_CLUSTER_REPLICAS greater than 1, `
@@ -93,8 +95,8 @@ export function multiReplicaPackageChangeMessage(subject: string): string {
         + 'OS_CLUSTER_REPLICAS=1 and OS_EXPECT_MULTI_NODE unset, repeat the request against that replica, then '
         + 'restore the replica count and the declaration and restart every replica. '
         + 'Each replica reads the packages changed at runtime and the enable/disable choice from the database when it '
-        + 'starts, so they need no shared disk. Only a host that runs its own server without a package-state store '
-        + 'keeps the enable/disable choice in a file, under OS_HOME. '
+        + 'starts, so they need no shared disk. Only a host that runs its own server without a package-state store, or '
+        + 'a project that mounts its own database driver plugin, keeps the enable/disable choice in a file, under OS_HOME. '
         + 'Nothing was changed or written.';
 }
 

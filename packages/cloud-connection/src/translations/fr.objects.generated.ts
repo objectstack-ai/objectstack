@@ -79,6 +79,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Empreinte des données d’installation",
         help: "SHA-256 des données d’installation, pour qu’un réplica ne les relise que lorsqu’elles ont changé."
       },
+      earlier_digests: {
+        label: "Empreintes des données antérieures",
+        help: "SHA-256 des données d’installation que cette ligne contenait auparavant, de la plus ancienne à la plus récente. Un fichier qui porte l’une d’elles est une ancienne copie."
+      },
       switched: {
         label: "Activation",
         help: "Le dernier choix fait pour le paquet. Vide si personne ne l’a modifié : il est alors activé.",

@@ -41,6 +41,13 @@
  * WRITTEN (`removed`, `on`), never a deleted row: an older file on another
  * replica's disk is then recognised as older, and cannot bring the package, or
  * the switch-off, back.
+ *
+ * ## Which file is older
+ *
+ * The row keeps the digests of the records it held before (`earlier_digests`),
+ * so a file left on another replica's disk is known for what it is, whatever
+ * the clocks of the two servers said when they wrote their records. Only a file
+ * the table never held is judged by its install time ({@link PackageRecords.bringLedgerInStep}).
  */
 
 import { createHash } from 'node:crypto';
@@ -100,12 +107,42 @@ function installedAt(record: string | undefined): number {
 }
 
 /**
- * Whether `file` is a LATER install than `record`, the one the table holds. An
- * operator put it there: every door writes the table first, so no server makes
- * such a file by itself, and an upgrade or a repair done on a copy of the
- * deployment ends with that file copied into the ledger.
+ * How many earlier records a row remembers. A file older than that many changes
+ * of one package is judged by its install time, as one never seen is.
  */
-const isLaterInstall = (file: string, record: string | undefined): boolean => installedAt(file) > installedAt(record);
+const EARLIER_RECORDS = 100;
+
+/** The install half of one row, without the record itself. */
+interface InstallRow {
+    state: string;
+    digest: string | undefined;
+    /** Digests of the records this row held before, oldest first. */
+    earlier: string[];
+}
+
+const installRowOf = (row: Row | undefined): InstallRow | undefined => {
+    const state = text(row?.install_state);
+    return state === undefined
+        ? undefined
+        : { state, digest: text(row?.install_digest), earlier: text(row?.earlier_digests)?.split(' ') ?? [] };
+};
+
+/** The columns that say which records a row held, once `next` replaces what `held` says. */
+const earlierThan = (held: InstallRow | undefined, next: string | null): string | null => {
+    const earlier = (held?.earlier ?? []).filter((digest) => digest !== next);
+    if (held?.digest !== undefined && held.digest !== next) earlier.push(held.digest);
+    return earlier.length === 0 ? null : earlier.slice(-EARLIER_RECORDS).join(' ');
+};
+
+/**
+ * Whether `file` is a LATER install than `record`, the one the table holds. A
+ * file the table held before is not, whatever time it says. Any other came from
+ * outside: an operator did an upgrade or a repair on a copy of the deployment
+ * and copied that file in, or a release before the table wrote it. Those two
+ * are told apart by nothing but the install time.
+ */
+const isLaterInstall = (file: string, held: InstallRow, record: string | undefined): boolean =>
+    !held.earlier.includes(digestOf(file)) && installedAt(file) > installedAt(record);
 
 /** What {@link PackageRecords.bringLedgerInStep} did, by package id. */
 export interface LedgerInStep {
@@ -117,6 +154,8 @@ export interface LedgerInStep {
     removed: string[];
     /** Files the table did not take. They load on this replica alone. */
     notStored: Array<{ packageId: string; cause: unknown }>;
+    /** Files this server's disk did not let it write or delete: here alone, the package is not as the table says. */
+    notWritten: Array<{ packageId: string; cause: unknown }>;
 }
 
 export class PackageRecords {
@@ -154,12 +193,19 @@ export class PackageRecords {
 
     /** Store the install record of a package, replacing any earlier one. Throws when it was not stored. */
     async storeInstall(packageId: string, record: string): Promise<void> {
-        await this.write(packageId, { install_state: 'installed', install_record: record, install_digest: digestOf(record) });
+        const digest = digestOf(record);
+        await this.write(packageId, {
+            install_state: 'installed', install_record: record, install_digest: digest,
+            earlier_digests: earlierThan(await this.installRow(packageId), digest),
+        });
     }
 
     /** Record that an installed package was removed. Throws when it was not stored. */
     async markRemoved(packageId: string): Promise<void> {
-        await this.write(packageId, { install_state: 'removed', install_record: null, install_digest: null });
+        await this.write(packageId, {
+            install_state: 'removed', install_record: null, install_digest: null,
+            earlier_digests: earlierThan(await this.installRow(packageId), null),
+        });
     }
 
     /** The last switch somebody made, by package id. */
@@ -172,19 +218,30 @@ export class PackageRecords {
         return switched;
     }
 
+    /** The last switch somebody made for one package. */
+    async switchOf(packageId: string): Promise<'on' | 'off' | undefined> {
+        const [row] = await this.rows(['switched'], { id: packageRecordId(packageId) });
+        return row?.switched === 'on' || row?.switched === 'off' ? row.switched : undefined;
+    }
+
     /** Record one switch. Throws when it was not stored. */
     async storeSwitch(packageId: string, switched: 'on' | 'off'): Promise<void> {
         await this.write(packageId, { switched });
     }
 
-    private async installRows(): Promise<Map<string, { state: string; digest: string | undefined }>> {
-        const held = new Map<string, { state: string; digest: string | undefined }>();
-        for (const row of await this.rows(['package_id', 'install_state', 'install_digest'])) {
+    private async installRows(): Promise<Map<string, InstallRow>> {
+        const held = new Map<string, InstallRow>();
+        for (const row of await this.rows(['package_id', 'install_state', 'install_digest', 'earlier_digests'])) {
             const packageId = text(row.package_id);
-            const state = text(row.install_state);
-            if (packageId && state) held.set(packageId, { state, digest: text(row.install_digest) });
+            const install = installRowOf(row);
+            if (packageId && install) held.set(packageId, install);
         }
         return held;
+    }
+
+    private async installRow(packageId: string): Promise<InstallRow | undefined> {
+        const [row] = await this.rows(['install_state', 'install_digest', 'earlier_digests'], { id: packageRecordId(packageId) });
+        return installRowOf(row);
     }
 
     private async installRecord(packageId: string): Promise<string | undefined> {
@@ -198,7 +255,8 @@ export class PackageRecords {
      * a file of a removed package is deleted. Two files are stored in it instead:
      * one it has never heard of, which is how the installs of a release before
      * this table, or of a database file moved to a server, come in; and one of a
-     * later install ({@link isLaterInstall}).
+     * later install ({@link isLaterInstall}). A file of a removed package is
+     * deleted whatever it says: a removal is taken back by an install.
      *
      * A file that does not parse names no package, so it is left where it is
      * and reported by the ledger's own listing; when the table holds that
@@ -207,12 +265,23 @@ export class PackageRecords {
      * `store: false` only takes what the table says, and leaves those two for the
      * pass that may write: in `init()` the table may not exist yet.
      *
+     * A file the disk does not let this server write or delete holds up no other
+     * package ({@link LedgerInStep.notWritten}).
+     *
      * Throws when the table could not be read: the caller says what then loads.
      */
     async bringLedgerInStep(ledger: LocalManifestSource, { store = true }: { store?: boolean } = {}): Promise<LedgerInStep> {
-        const done: LedgerInStep = { stored: [], restored: [], removed: [], notStored: [] };
+        const done: LedgerInStep = { stored: [], restored: [], removed: [], notStored: [], notWritten: [] };
         const held = await this.installRows();
         const inStep = new Set<string>();
+        const onDisk = (packageId: string, list: string[], change: () => void): void => {
+            try {
+                change();
+                list.push(packageId);
+            } catch (cause) {
+                done.notWritten.push({ packageId, cause });
+            }
+        };
         for (const entry of ledger.list().entries) {
             const packageId = text((entry as Partial<InstalledManifestEntry> | null)?.manifestId);
             if (!packageId) continue;
@@ -220,12 +289,11 @@ export class PackageRecords {
             if (file === undefined) continue;
             const row = held.get(packageId);
             if (row?.state === 'removed') {
-                ledger.remove(packageId);
-                done.removed.push(packageId);
+                onDisk(packageId, done.removed, () => ledger.remove(packageId));
             } else if (row) {
                 if (row.digest === digestOf(file)) {
                     inStep.add(packageId);
-                } else if (isLaterInstall(file, await this.installRecord(packageId))) {
+                } else if (isLaterInstall(file, row, await this.installRecord(packageId))) {
                     inStep.add(packageId);
                     if (!store) continue;
                     try {
@@ -237,12 +305,15 @@ export class PackageRecords {
                 }
             } else if (store) {
                 try {
-                    if (await this.storeIfUnknown(packageId, file)) {
+                    const first = await this.storeIfUnknown(packageId, file);
+                    if (first === undefined) {
                         done.stored.push(packageId);
                         inStep.add(packageId);
+                    } else if (first.state === 'removed') {
+                        onDisk(packageId, done.removed, () => ledger.remove(packageId));
                     } else {
                         // Another replica stored the package meanwhile: its row wins.
-                        held.set(packageId, { state: 'installed', digest: undefined });
+                        held.set(packageId, first);
                     }
                 } catch (cause) {
                     done.notStored.push({ packageId, cause });
@@ -253,23 +324,22 @@ export class PackageRecords {
             if (state !== 'installed' || inStep.has(packageId)) continue;
             const record = await this.installRecord(packageId);
             if (record === undefined) continue;
-            ledger.writeText(packageId, record);
-            done.restored.push(packageId);
+            onDisk(packageId, done.restored, () => ledger.writeText(packageId, record));
         }
         return done;
     }
 
-    /** `false` when another replica stored the package first. A row that holds only a switch is filled in. */
-    private async storeIfUnknown(packageId: string, record: string): Promise<boolean> {
+    /** The row another replica wrote first, or `undefined` when `record` was stored. A row that holds only a switch is filled in. */
+    private async storeIfUnknown(packageId: string, record: string): Promise<InstallRow | undefined> {
         const columns = { install_state: 'installed', install_record: record, install_digest: digestOf(record) };
         try {
             await this.driver().create(PACKAGE_RECORD_OBJECT, { id: packageRecordId(packageId), package_id: packageId, ...columns });
-            return true;
+            return undefined;
         } catch (err) {
             if (!isUniqueViolationError(err)) throw err;
-            if ((await this.installRows()).has(packageId)) return false;
-            await this.write(packageId, columns);
-            return true;
+            const first = await this.installRow(packageId);
+            if (first === undefined) await this.write(packageId, columns);
+            return first;
         }
     }
 
@@ -299,11 +369,11 @@ export class PackageRecords {
         if (differs.length === 0) return ledger;
 
         const wanted = new Map([...files].filter(([packageId]) => !held.has(packageId)));
-        for (const [packageId, { state, digest }] of held) {
-            if (state !== 'installed') continue;
+        for (const [packageId, row] of held) {
+            if (row.state !== 'installed') continue;
             const file = files.get(packageId);
-            const record = file !== undefined && digestOf(file) === digest ? file : await this.installRecord(packageId);
-            const taken = file !== undefined && isLaterInstall(file, record) ? file : record;
+            const record = file !== undefined && digestOf(file) === row.digest ? file : await this.installRecord(packageId);
+            const taken = file !== undefined && isLaterInstall(file, row, record) ? file : record;
             if (taken !== undefined) wanted.set(packageId, taken);
         }
         const dir = mkdtempSync(join(tmpdir(), 'os-installed-packages-'));

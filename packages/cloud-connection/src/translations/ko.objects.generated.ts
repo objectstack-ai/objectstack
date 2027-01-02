@@ -79,6 +79,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "설치 기록 다이제스트",
         help: "설치 기록의 SHA-256입니다. 복제본은 기록이 바뀐 경우에만 다시 읽습니다."
       },
+      earlier_digests: {
+        label: "이전 기록 다이제스트",
+        help: "이 행이 이전에 보관한 설치 기록의 SHA-256이며 오래된 순서입니다. 그중 하나와 같은 파일은 오래된 사본입니다."
+      },
       switched: {
         label: "켜기/끄기",
         help: "이 패키지에 대한 마지막 선택입니다. 아무도 바꾸지 않았으면 비어 있으며, 이때는 켜진 상태입니다.",

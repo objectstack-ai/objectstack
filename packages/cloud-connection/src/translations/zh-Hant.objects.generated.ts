@@ -79,6 +79,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "安裝記錄摘要",
         help: "安裝記錄的 SHA-256，執行個體僅在記錄變更時才重新讀取。"
       },
+      earlier_digests: {
+        label: "早期記錄摘要",
+        help: "此列以前儲存過的安裝記錄的 SHA-256，由舊到新。與其中之一相同的檔案是舊副本。"
+      },
       switched: {
         label: "啟停",
         help: "最近一次對該套件的選擇。沒有人切換過時為空，此時為啟用。",

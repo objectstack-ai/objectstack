@@ -79,6 +79,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "インストール記録のダイジェスト",
         help: "インストール記録の SHA-256。レプリカは記録が変わったときだけ読み直します。"
       },
+      earlier_digests: {
+        label: "以前の記録のダイジェスト",
+        help: "この行が以前保持していたインストール記録の SHA-256（古い順）。いずれかに一致するファイルは古いコピーです。"
+      },
       switched: {
         label: "オン/オフ",
         help: "このパッケージについて最後に行われた選択。誰も切り替えていない場合は空で、オンとして扱われます。",

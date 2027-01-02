@@ -79,6 +79,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Install Record Digest",
         help: "SHA-256 of the install record, so a replica reads the record again only when it changed."
       },
+      earlier_digests: {
+        label: "Earlier Record Digests",
+        help: "SHA-256 of the install records this row held before, oldest first. A file with one of them is an old copy."
+      },
       switched: {
         label: "Switched",
         help: "The last choice somebody made for the package. Empty when nobody switched it: it is then on.",

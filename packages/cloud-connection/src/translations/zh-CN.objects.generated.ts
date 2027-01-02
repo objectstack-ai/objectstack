@@ -79,6 +79,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "安装记录摘要",
         help: "安装记录的 SHA-256，实例仅在记录变化时才重新读取。"
       },
+      earlier_digests: {
+        label: "早期记录摘要",
+        help: "此行以前保存过的安装记录的 SHA-256，从旧到新。与其中之一相同的文件是旧副本。"
+      },
       switched: {
         label: "启停",
         help: "最近一次对该应用包的选择。没有人切换过时为空，此时为启用。",

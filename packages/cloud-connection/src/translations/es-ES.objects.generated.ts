@@ -79,6 +79,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Resumen de los datos de instalación",
         help: "SHA-256 de los datos de instalación, para que una réplica solo los vuelva a leer cuando cambian."
       },
+      earlier_digests: {
+        label: "Resúmenes de datos anteriores",
+        help: "SHA-256 de los datos de instalación que esta fila contenía antes, del más antiguo al más reciente. Un archivo con uno de ellos es una copia antigua."
+      },
       switched: {
         label: "Activación",
         help: "La última elección hecha para el paquete. Vacío si nadie lo cambió: entonces está activado.",

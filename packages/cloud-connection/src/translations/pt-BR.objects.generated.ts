@@ -79,6 +79,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Resumo dos dados da instalação",
         help: "SHA-256 dos dados da instalação, para que uma réplica só os leia de novo quando mudarem."
       },
+      earlier_digests: {
+        label: "Resumos dos dados anteriores",
+        help: "SHA-256 dos dados de instalação que esta linha continha antes, do mais antigo ao mais recente. Um arquivo com um deles é uma cópia antiga."
+      },
       switched: {
         label: "Ativação",
         help: "A última escolha feita para o pacote. Vazio se ninguém o alterou: nesse caso está ativado.",

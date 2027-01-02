@@ -79,6 +79,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Prüfsumme der Installationsdaten",
         help: "SHA-256 der Installationsdaten, damit ein Replikat sie nur nach einer Änderung erneut liest."
       },
+      earlier_digests: {
+        label: "Prüfsummen früherer Installationsdaten",
+        help: "SHA-256 der Installationsdaten, die diese Zeile früher enthielt, älteste zuerst. Eine Datei mit einer davon ist eine alte Kopie."
+      },
       switched: {
         label: "Ein/Aus",
         help: "Die letzte Wahl, die jemand für das Paket getroffen hat. Leer, wenn es niemand umgeschaltet hat: Dann ist es eingeschaltet.",
