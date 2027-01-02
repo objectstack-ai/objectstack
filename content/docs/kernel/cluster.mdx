@@ -373,9 +373,10 @@ channel's own doc comment:
   Each lane narrows the staleness window this always had — "until the next
   full reload on restart" — to "one network hop"; it does not promise more.
   Lane 7 does not wait for a restart: while it is attached, each replica also
-  reads the activation rows again every 30 seconds, so a flow or action
-  switched off during an outage stops everywhere within that time of the
-  outage's end, also when the replica that took the switch reconnects last.
+  reads the activation rows from the database again every 30 seconds. That
+  read does not need the remote driver, so a flow or action switched off
+  during an outage stops everywhere within 30 seconds of the switch, without
+  waiting for the outage to end.
 - **Resync after a driver outage.** A message lost while the store is
   unreachable is not retried, but a replica no longer waits for its restart
   to recover it. When a remote driver's connection returns after an outage,
