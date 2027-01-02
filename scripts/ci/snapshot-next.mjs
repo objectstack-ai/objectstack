@@ -122,7 +122,10 @@
 //      moves `next` up to its own version and records no `gitHead`, so for a
 //      stable `next` the commit is read from git: the publish job checks out
 //      the version commit, and the candidate is compared with that one
-//      (`stableCommitFor`). It has no changeset left, so a version step there
+//      (`stableCommitFor`). Where npm let that publish move no dist-tag
+//      (scripts/release-dist-tags.mjs, "Credentials"), `next` still names a
+//      snapshot below `latest`, and `latest` is judged in its place
+//      (`releaseToJudge`). The version commit has no changeset left, so a version step there
 //      would only fail. A git read that fails is NOT MEASURED, never a skip,
 //      and a LATER candidate passes the check, with or without a changeset.
 //      A candidate from BEFORE that version commit still carries an older stable
@@ -553,7 +556,7 @@ export function sameCommitRefusal({ commit, nextVersion, publishedCommit }) {
     if (publishedCommit !== commit) return null;
     return {
       kind: 'same-commit',
-      text: `the candidate ${commit} is the version commit the current \`next\`, the stable ${nextVersion}, was published from: nothing new to propose until main gains a newer fully green commit.`,
+      text: `the candidate ${commit} is the version commit the stable ${nextVersion} was published from, and \`next\` carries nothing newer: nothing new to propose until main gains a newer fully green commit.`,
     };
   }
   if (!SNAPSHOT_VERSION.test(String(nextVersion))) return null;
@@ -573,7 +576,16 @@ export function sameCommitRefusal({ commit, nextVersion, publishedCommit }) {
 }
 
 /**
- * A candidate from before the version commit of the stable version `next` names
+ * The version a candidate is compared with: what `next` names, or the stable
+ * `latest` where that is newer, because the stable publish could not move `next`
+ * up to it. `null` when `next` is unset.
+ */
+export function releaseToJudge({ next = null, latest = null } = {}) {
+  return semver.valid(next) && STABLE_VERSION.test(String(latest)) && semver.gt(latest, next) ? latest : next;
+}
+
+/**
+ * A candidate from before the version commit of the stable version it is judged by
  * (header, check 5) -- pure. `carries` is the version the candidate's own
  * tree is at: only the version commit moves it, and the lane cuts from main
  * alone, so an older one means the candidate comes before that commit. Its
@@ -586,7 +598,7 @@ export function behindStableRefusal({ commit, nextVersion, carries }) {
   if (!semver.lt(carries, nextVersion)) return null;
   return {
     kind: 'behind-stable',
-    text: `the candidate ${commit} is at ${carries}, from before the version commit of the stable ${nextVersion} that \`next\` names: its snapshot would sort below ${nextVersion} and move \`next\` backwards. It clears when a commit from that version commit on has the full battery green.`,
+    text: `the candidate ${commit} is at ${carries}, from before the version commit of the stable ${nextVersion}, and \`next\` carries nothing newer: its snapshot would sort below ${nextVersion}, so \`next\` would be older than \`latest\`. It clears when a commit from that version commit on has the full battery green.`,
   };
 }
 
@@ -947,21 +959,22 @@ export async function preflight({
   refusals.push(...debutRefusals(states).map((text) => ({ kind: 'debut', text })));
   const nextVersion = states[anchor]?.distTags?.next ?? null;
   let publishedCommit = null;
-  const stable = STABLE_VERSION.test(String(nextVersion));
-  if (commit && (stable || SNAPSHOT_VERSION.test(String(nextVersion)))) {
+  const judged = releaseToJudge(states[anchor]?.distTags);
+  const stable = STABLE_VERSION.test(String(judged));
+  if (commit && (stable || SNAPSHOT_VERSION.test(String(judged)))) {
     try {
       let behind = null;
       if (stable) {
-        const read = await readStableCommit({ root, commit, version: nextVersion });
+        const read = await readStableCommit({ root, commit, version: judged });
         publishedCommit = read.commit;
-        behind = behindStableRefusal({ commit, nextVersion, carries: read.carries });
+        behind = behindStableRefusal({ commit, nextVersion: judged, carries: read.carries });
       } else {
-        publishedCommit = await readCommit(anchor, nextVersion);
+        publishedCommit = await readCommit(anchor, judged);
       }
-      const refusal = sameCommitRefusal({ commit, nextVersion, publishedCommit }) ?? behind;
+      const refusal = sameCommitRefusal({ commit, nextVersion: judged, publishedCommit }) ?? behind;
       if (refusal) refusals.push(refusal);
     } catch (err) {
-      unread.push(`${anchor}@${nextVersion} (the commit the current \`next\` was published from): ${err.message}`);
+      unread.push(`${anchor}@${judged} (the commit it was published from): ${err.message}`);
     }
   }
   return {
@@ -971,7 +984,7 @@ export async function preflight({
     unread,
     mainRef,
     commit,
-    next: { anchor, version: nextVersion, commit: publishedCommit },
+    next: { anchor, version: nextVersion, judged, commit: publishedCommit },
     packages: group.names.map((name) => ({ name, latest: states[name]?.distTags?.latest ?? null, next: states[name]?.distTags?.next ?? null, published: Object.hasOwn(states, name) ? states[name] !== null : null })),
   };
 }
@@ -1177,7 +1190,7 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: root }).stdout.trim();
   console.log(`tree: ${root} at ${head}`);
   const pre = await runPreflight({ root, read, mainRef, commit: head });
-  console.log(`preflight: RC cycle read at the tree and at ${mainRef}; ${pre.members} fixed-group member(s) read on npm; \`next\` on ${pre.next.anchor} is ${pre.next.version ?? 'unset'}${pre.next.commit ? ` (recorded commit ${pre.next.commit})` : ''}; ${pre.refusals.length} refusal(s), ${pre.unread.length} unread.`);
+  console.log(`preflight: RC cycle read at the tree and at ${mainRef}; ${pre.members} fixed-group member(s) read on npm; \`next\` on ${pre.next.anchor} is ${pre.next.version ?? 'unset'}${pre.next.judged === pre.next.version ? '' : `, below the stable ${pre.next.judged}, which is judged in its place`}${pre.next.commit ? ` (recorded commit ${pre.next.commit})` : ''}; ${pre.refusals.length} refusal(s), ${pre.unread.length} unread.`);
   for (const r of pre.refusals) console.log(`  REFUSED  [${r.kind}] ${r.text}`);
   for (const u of pre.unread) console.log(`  UNREAD   ${u}`);
 
@@ -2135,7 +2148,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
   'the registry read: 404 is never published, anything unread is never guessed': 8,
   'verify: next names the snapshot, latest never moves to it': 4,
-  'the same-commit check: next records the commit it was cut from, read back from npm': 20,
+  'the same-commit check: next records the commit it was cut from, read back from npm': 21,
   'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 16,
   'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
@@ -2558,6 +2571,11 @@ export async function selfTest() {
         return v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs) && v.outputs.reason.includes('18.2.0') && v.outputs.reason.includes('18.3.0');
       });
       return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'behind-stable' && UNEXPECTED_REFUSALS.includes('behind-stable') && !SNAPSHOT_EXPECTED_REFUSALS.includes('behind-stable') && r.unread.length === 0 && red;
+    });
+    await t('⭐ a stable release that could not move `next` is judged as if it had: its version commit is a quiet skip, an older one refused, a later one passes', async () => {
+      const left = (commit) => preflight({ read: nextAt('18.3.0-next.20261105.1'), readCommit: async () => C1, readStableCommit: (q) => stableCommitFor({ ...q, root: repo }), readPre: quietPre, commit });
+      const [same, older, newer] = [await left(released), await left(before), await left(later)];
+      return same.refusals.map((f) => f.kind).join() === 'same-commit' && same.next.version === '18.3.0-next.20261105.1' && same.next.judged === '18.3.0' && older.refusals.map((f) => f.kind).join() === 'behind-stable' && newer.ok && releaseToJudge({ next: null, latest: '18.3.0' }) === null && releaseToJudge({ next: '18.4.0-next.2', latest: '18.3.0' }) === '18.4.0-next.2';
     });
     await t('a snapshot on `next` is judged by its recorded commit alone: the same older commit passes, and git is not read', async () => {
       const r = await preflight({ read: nextAt(V), readCommit: async () => C1, readStableCommit: () => { throw new Error('read'); }, readPre: quietPre, commit: before });
@@ -3637,7 +3655,7 @@ async function main(argv = process.argv.slice(2)) {
     }
     const record = argValue(argv, '--record');
     if (record) writeFileSync(record, `${JSON.stringify(report, null, 2)}\n`);
-    console.log(`snapshot-next preflight: RC cycle read at the tree and at ${report.mainRef}; ${report.members} fixed-group member(s); \`next\` on ${report.next.anchor} is ${report.next.version ?? 'unset'}${report.next.commit ? ` (published from ${report.next.commit})` : ''}${commit ? `, candidate ${commit}` : ' (no --commit: the same-commit check is not read)'}; ${report.refusals.length} refusal(s), ${report.unread.length} unread.`);
+    console.log(`snapshot-next preflight: RC cycle read at the tree and at ${report.mainRef}; ${report.members} fixed-group member(s); \`next\` on ${report.next.anchor} is ${report.next.version ?? 'unset'}${report.next.judged === report.next.version ? '' : `, below the stable ${report.next.judged}, which is judged in its place`}${report.next.commit ? ` (published from ${report.next.commit})` : ''}${commit ? `, candidate ${commit}` : ' (no --commit: the same-commit check is not read)'}; ${report.refusals.length} refusal(s), ${report.unread.length} unread.`);
     return concludeProposal('preflight', { verdict: proposalVerdict({ refusals: report.refusals, unread: report.unread, quietSkip }), refusals: report.refusals, unread: report.unread });
   }
   if (mode === 'stable-lane') {
