@@ -914,6 +914,8 @@ export { parseLifecycleDuration } from './lifecycle/duration.js';
 // [ADR-0154 D8] Which sealed objects take the signed expiry: the lifecycle service, the audit floors and the sealer ask one predicate.
 export { takesSignedExpiry } from './lifecycle/signed-expiry-scope.js';
 export type { SignedExpiryRegistryLike } from './lifecycle/signed-expiry-scope.js';
+// [#48181] Whether the recycle bin keeps a delete of an object, for a door that must say so before it deletes.
+export { recycleBinKeepsDeletesOf } from './recycle-bin/capture.js';
 // [#30237, ADR-0148 D3] What a host hands `ObjectQLPlugin`'s `recycleBinRetention`.
 export type { RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 // `RecycleBinRemovalAct`: what a middleware reads off a `purge` dispatch as `options.recycleBin`.

@@ -41,6 +41,7 @@ import { ObjectQL } from '@objectstack/objectql/core';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
+import { callAccepted } from './delete-door.testkit.js';
 
 type Row = Record<string, unknown>;
 
@@ -166,6 +167,13 @@ async function callTool(bridge: McpDataBridge, name: string, args: Record<string
 
 const confirmed = { [AI_ACTION_CONFIRMATION_MEMBER]: true };
 
+/** One call a person accepts in their client: what a bulk or a permanent delete needs (#48181). */
+async function acceptedCall(bridge: McpDataBridge, name: string, args: Record<string, unknown>) {
+  const result = await callAccepted(bridge, name, args);
+  expect(result.isError, result.content[0]!.text).not.toBe(true);
+  return JSON.parse(result.content[0]!.text);
+}
+
 describe('a delete over MCP names the recycle-bin entry that keeps the record', () => {
   it('delete_record answers recycleBinEntryId: the entry the bin wrote for the record', async () => {
     const { bridge, driver, entriesOf } = await stack({ withBin: true });
@@ -181,7 +189,7 @@ describe('a delete over MCP names the recycle-bin entry that keeps the record', 
   it('delete_records answers recycleBinEntries: each deleted record with its entry', async () => {
     const { bridge, entriesOf } = await stack({ withBin: true });
 
-    const answer = await callTool(bridge, 'delete_records', { objectName: NOTE, recordIds: ['r1', 'r3'], ...confirmed });
+    const answer = await acceptedCall(bridge, 'delete_records', { objectName: NOTE, recordIds: ['r1', 'r3'], ...confirmed });
 
     const entries = entriesOf(NOTE);
     expect(entries.size).toBe(2);
@@ -195,8 +203,8 @@ describe('a delete over MCP names the recycle-bin entry that keeps the record', 
   it('control: a platform object deletes for good, and neither answer names an entry', async () => {
     const { bridge, driver } = await stack({ withBin: true });
 
-    const one = await callTool(bridge, 'delete_record', { objectName: PLATFORM, recordId: 'r1', ...confirmed });
-    const many = await callTool(bridge, 'delete_records', { objectName: PLATFORM, recordIds: ['r2'], ...confirmed });
+    const one = await acceptedCall(bridge, 'delete_record', { objectName: PLATFORM, recordId: 'r1', ...confirmed });
+    const many = await acceptedCall(bridge, 'delete_records', { objectName: PLATFORM, recordIds: ['r2'], ...confirmed });
 
     expect(one).toEqual({ object: PLATFORM, id: 'r1', success: true });
     expect(many).toMatchObject({ deleted: 1 });
@@ -208,8 +216,8 @@ describe('a delete over MCP names the recycle-bin entry that keeps the record', 
   it('control: on a composition with no recycle bin, a business record deletes for good and no entry is named', async () => {
     const { bridge, driver } = await stack({ withBin: false });
 
-    const one = await callTool(bridge, 'delete_record', { objectName: NOTE, recordId: 'r1', ...confirmed });
-    const many = await callTool(bridge, 'delete_records', { objectName: NOTE, recordIds: ['r2'], ...confirmed });
+    const one = await acceptedCall(bridge, 'delete_record', { objectName: NOTE, recordId: 'r1', ...confirmed });
+    const many = await acceptedCall(bridge, 'delete_records', { objectName: NOTE, recordIds: ['r2'], ...confirmed });
 
     expect(one).toEqual({ object: NOTE, id: 'r1', success: true });
     expect(many).toMatchObject({ deleted: 1 });

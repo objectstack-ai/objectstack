@@ -86,6 +86,16 @@ export function recycleBinTakesObject(object: string): boolean {
   return !hasPlatformObjectPrefix(object);
 }
 
+/**
+ * Is a by-id delete of a record of `object` kept in a recycle bin here: the bin
+ * takes the object ({@link recycleBinTakesObject}) and this composition
+ * registers one? What a door that says "for good" before a delete asks, e.g.
+ * the MCP delete tools' (`packages/runtime/src/record-delete-door.ts`).
+ */
+export function recycleBinKeepsDeletesOf(registry: { getObject(name: string): unknown } | undefined, object: string): boolean {
+  return recycleBinTakesObject(object) && Boolean(registry?.getObject(RECYCLE_BIN_OBJECT));
+}
+
 /** The notice that the composition registers no bin, given once per engine. */
 const MISSING_BIN_NOTICE = 'missing-bin';
 

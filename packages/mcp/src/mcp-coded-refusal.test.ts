@@ -54,6 +54,7 @@ import type { IMetadataService } from '@objectstack/spec/contracts';
 
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpActionBridge, McpDataBridge } from './mcp-http-tools.js';
+import { keptDeletes } from './delete-door.testkit.js';
 
 type Bridge = McpDataBridge & McpActionBridge & Required<Pick<McpDataBridge, 'aggregate'>>;
 
@@ -69,6 +70,7 @@ function benignBridge(): Bridge {
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object, id) { return { object, id, success: true }; },
+    deleteDoor: keptDeletes(),
     async aggregate() { return []; },
     async listActions() { return []; },
     async runAction(name) { return { ok: true, action: name }; },

@@ -47,6 +47,7 @@ import { PROTOCOL_UPGRADE_GUIDE_URL } from '@objectstack/spec/shared';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpActionBridge, McpDataBridge } from './mcp-http-tools.js';
 import type { McpFileBridge } from './file-content.js';
+import { keptDeletes } from './delete-door.testkit.js';
 
 interface StubBridge extends McpDataBridge, McpActionBridge, McpFileBridge {
   calls: any[];
@@ -66,6 +67,8 @@ function makeBridge(): StubBridge {
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object: string, id: string) { calls.push(['remove', object, id]); return { object, id, success: true }; },
+    // A confirmed delete_records is answered: it waits on a person.
+    deleteDoor: keptDeletes({ submit: async () => ({ pendingId: 'pending_1' }) }),
     async listActions() { calls.push(['listActions']); return [{ name: 'complete_task', objectName: 'crm_opportunity' }]; },
     async runAction(name: string, input: any) { calls.push(['runAction', name, input]); return { ok: true }; },
     async resumeRun(runId: string, input: any) { calls.push(['resumeRun', runId, input]); return { ok: true }; },

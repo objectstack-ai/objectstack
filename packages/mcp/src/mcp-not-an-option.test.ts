@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REFERENCE_VALUES_MAX } from '@objectstack/core';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
+import { callAccepted } from './delete-door.testkit.js';
 
 const OBJECT = 'crm_deal';
 const stage = (won: string) => ({
@@ -155,7 +156,8 @@ describe('[#45413] what each tool hands the reading', () => {
     expect(await asked('aggregate_records', { where, aggregations: COUNT })).toEqual(['served', 'localized']);
     expect(await asked('delete_records', { where })).toEqual(['localized']);
     expect(await asked('delete_records', { recordIds: ['d1'] })).toEqual([]);
-    expect(await asked('delete_records', { where, confirm: true })).toEqual([]);
+    // [#48181] A confirmed call reads the served one, for the titles and versions a person is asked about.
+    expect(await asked('delete_records', { where, confirm: true })).toEqual(['served']);
   });
 
   it.each(TOOLS)('%s: where the door has no localized definition, the served one is read', async (_title, tool, args, noteOf) => {
@@ -227,7 +229,7 @@ describe('[#47902] a reference field compared with a value that is no record the
       );
       return JSON.parse(((await res.json()) as any).result.content[0].text);
     };
-    return { call, reads, removed };
+    return { bridge, call, reads, removed };
   };
 
   it.each(TOOLS)('%s: names the field, the value, the object and the id of the one record it names', async (_title, tool, args, noteOf) => {
@@ -265,8 +267,9 @@ describe('[#47902] a reference field compared with a value that is no record the
   });
 
   it('a confirmed delete_records, and a preview of an id list, read no record for a note and carry none', async () => {
-    const { call, reads, removed } = door();
-    const done = await call('delete_records', { where: { unit: { $ne: 'Sales' } }, confirm: true });
+    const { bridge, call, reads, removed } = door();
+    const accepted = await callAccepted(bridge, 'delete_records', { objectName: OBJECT, where: { unit: { $ne: 'Sales' } }, confirm: true });
+    const done = JSON.parse(accepted.content[0]!.text);
     expect(done.error).toBeUndefined();
     expect(JSON.stringify(done)).not.toContain('otAnOption');
     expect(removed).toEqual(['d1', 'd2']);

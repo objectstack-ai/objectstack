@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
+import { keptDeletes } from './delete-door.testkit.js';
 
 /** Records every bridge call so tests can assert principal-bound delegation. */
 function makeBridge(): McpDataBridge & { calls: any[] } {
@@ -40,6 +41,7 @@ function makeBridge(): McpDataBridge & { calls: any[] } {
     },
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
+    deleteDoor: keptDeletes(),
     async remove(object: string, id: string) {
       calls.push(['remove', object, id]);
       // [#5581] `success`, not `deleted` — this double stands in for

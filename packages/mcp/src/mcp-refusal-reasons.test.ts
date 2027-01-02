@@ -63,6 +63,7 @@ import {
   type McpActionBridge,
   type McpDataBridge,
 } from './mcp-http-tools.js';
+import { callAccepted, keptDeletes } from './delete-door.testkit.js';
 
 type Bridge = McpDataBridge & McpActionBridge;
 
@@ -137,6 +138,7 @@ function refusingBridge(thrown: () => Error): Bridge {
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove() { throw thrown(); },
+    deleteDoor: keptDeletes(),
     async listActions() {
       return [{ name: 'submit', objectName: OBJECT, type: 'script', requiresRecord: true, requiresConfirmation: false }];
     },
@@ -394,9 +396,9 @@ describe('[#37512] delete_records: a row\'s listed refusal is named whole in its
       async query() { return { object: OBJECT, records: [{ id: 'er_1' }, { id: 'er_2' }], total: 2 }; },
     };
 
-    const { content } = await callOverHttp(
-      bridge, 'delete_records', { objectName: OBJECT, recordIds: ['er_1', 'er_2'], confirm: true }, false,
-    );
+    // A person accepts the delete, so each row is tried and refused.
+    const { content, isError } = await callAccepted(bridge, 'delete_records', { objectName: OBJECT, recordIds: ['er_1', 'er_2'], confirm: true });
+    expect(isError).not.toBe(true);
 
     expect(content).toHaveLength(1);
     const outcome = JSON.parse(content[0].text);
