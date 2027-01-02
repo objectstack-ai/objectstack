@@ -83,6 +83,8 @@ import {
   withPositionSets,
   withPositionText,
 } from './studioAccessModel.js';
+import { draftHeldTexts, useAccessTexts } from './studioAccessTexts.js';
+import { StudioAccessTextsNote } from './StudioAccessTextsNote.js';
 import { deleteAccessItem, discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
 import {
   AccessDraftLine,
@@ -100,6 +102,7 @@ import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from '
 import { useListedKey, useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 type Body = Record<string, unknown>;
+const NO_BODY: Body = {};
 
 type Loaded =
   | { kind: 'loading' }
@@ -149,7 +152,20 @@ export function StudioAccessPositionPage({
   const listedKey = useListedKey(listed);
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
-  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const canWrite = readOnlyReason === null;
+  // objectstack#47973 — its name and description where a translation the package stores covers them.
+  const [installs, setInstalls] = React.useState(0);
+  // The next read leaves the names typed as they are: their translation was refused.
+  const keepTexts = React.useRef(false);
+  const texts = useAccessTexts({
+    client,
+    type: 'position',
+    name,
+    packageId: canWrite && base ? packageId : null,
+    doc: current ?? NO_BODY,
+    reads: installs,
+  });
+  const dirty = !!(edit && base && definitionsDiffer(edit, base)) || texts.pending.size > 0;
   // The page takes no edit from here on, not only once the read below has started.
   const readAgain = React.useCallback(() => {
     setLoaded({ kind: 'loading' });
@@ -176,9 +192,9 @@ export function StudioAccessPositionPage({
   // Before the browser takes its next event, so it drops no edit made over what was just read.
   React.useLayoutEffect(() => {
     setEdit(null);
+    if (!keepTexts.current) setInstalls((n) => n + 1);
+    if (loaded.kind !== 'loading') keepTexts.current = false;
   }, [loaded]);
-
-  const canWrite = readOnlyReason === null;
 
   React.useEffect(() => {
     if (!dirty) return undefined;
@@ -188,7 +204,7 @@ export function StudioAccessPositionPage({
     });
   }, [dirty, c, name]);
 
-  const openLabel = typeof current?.label === 'string' ? current.label : undefined;
+  const openLabel = typeof texts.shown.label === 'string' ? texts.shown.label : undefined;
   useRegisterAssistantEditor(current ? { type: 'position', name, label: openLabel } : null);
 
   const change = React.useCallback((next: Body) => {
@@ -223,19 +239,19 @@ export function StudioAccessPositionPage({
     );
   }
 
-  const item: StudioAccessItem = { name, body: current, draft: loaded.fromDraft, published: listed?.published ?? true };
+  const item: StudioAccessItem = { name, body: texts.shown, draft: loaded.fromDraft, published: listed?.published ?? true };
   // The header reads the list's (translated) text until the edit changes it.
   const editedText = !!edit && (edit.label !== base.label || edit.description !== base.description);
-  const shown = !editedText && listed ? listed : item;
+  const shown = !editedText && !texts.held && listed ? listed : item;
   const label = accessLabelOf(shown);
   const description = accessDescriptionOf(shown);
   const neverPublished = listed ? !listed.published : false;
 
   async function save() {
-    if (!edit || loaded.kind !== 'read') return;
+    if (!dirty || !current || loaded.kind !== 'read') return;
     setSaving(true);
     setSaveError(null);
-    const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, type: 'position', live: loaded.live, askClash: clash.ask });
+    const outcome = await saveSetDraft(client, { name, packageId, body: current, pin: loaded.pin, type: 'position', live: loaded.live, askClash: clash.ask });
     if (outcome.kind !== 'saved') setSaving(false);
     if (outcome.kind === 'undecided') return;
     if (outcome.kind === 'refused') {
@@ -248,8 +264,15 @@ export function StudioAccessPositionPage({
       }
       return;
     }
-    toast.success(c('save.saved'));
-    sayWhatCameIn('position', edit, outcome.body, locale);
+    try {
+      await texts.saveBy((held, pending) => draftHeldTexts(client, held, pending), outcome.body);
+      toast.success(c('save.saved'));
+    } catch (err) {
+      // The position's draft is in and is read below; the names typed stay, to be saved over it.
+      keepTexts.current = true;
+      setSaveError(c('save.failed', { reason: refusalSentence(err) }));
+    }
+    sayWhatCameIn('position', current, outcome.body, locale);
     onDraftSaved?.();
     await data.refresh();
     setSaving(false);
@@ -290,6 +313,7 @@ export function StudioAccessPositionPage({
    */
   async function rolledBack() {
     setEdit(null);
+    texts.cancel();
     readAgain();
     onDraftSaved?.();
     await data.refresh();
@@ -389,10 +413,12 @@ export function StudioAccessPositionPage({
         ) : tab === 'definition' ? (
           <DefinitionTab
             packageId={packageId}
-            body={current}
+            body={texts.shown}
+            note={<StudioAccessTextsNote name={name} texts={texts} />}
+            closed={texts.closed}
             data={data}
             canWrite={canWrite}
-            onChange={change}
+            onChange={(next) => change(texts.edit(current, next).doc)}
             onPick={() => setDialog('pick')}
           />
         ) : (
@@ -417,7 +443,7 @@ export function StudioAccessPositionPage({
               </span>
             )}
           </span>
-          <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-position-discard">
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => { setEdit(null); texts.cancel(); }} data-testid="studio-access-position-discard">
             {c('save.discard')}
           </Button>
           <Button size="sm" disabled={saving} onClick={() => void save()} data-testid="studio-access-position-save">
@@ -475,6 +501,8 @@ export function StudioAccessPositionPage({
 function DefinitionTab({
   packageId,
   body,
+  note,
+  closed,
   data,
   canWrite,
   onChange,
@@ -482,6 +510,9 @@ function DefinitionTab({
 }: {
   packageId: string;
   body: Body;
+  note: React.ReactNode;
+  /** No name can be typed: its stored translations are not read. */
+  closed: boolean;
   data: StudioAccessSetsData;
   canWrite: boolean;
   onChange: (next: Body) => void;
@@ -494,12 +525,13 @@ function DefinitionTab({
   const setsByName = new Map(data.sets.map((s) => [s.name, s]));
   return (
     <div className="max-w-2xl space-y-4" data-testid="studio-access-position-definition">
+      {note}
       <div className="space-y-1">
         <Label htmlFor="studio-access-position-label">{c('pos.name')}</Label>
         <Input
           id="studio-access-position-label"
           value={label}
-          disabled={!canWrite}
+          disabled={!canWrite || closed}
           onChange={(e) => onChange(withPositionText(body, e.target.value, description))}
           data-testid="studio-access-position-label"
         />
@@ -510,7 +542,7 @@ function DefinitionTab({
         <Input
           id="studio-access-position-description"
           value={description}
-          disabled={!canWrite}
+          disabled={!canWrite || closed}
           onChange={(e) => onChange(withPositionText(body, label, e.target.value))}
           data-testid="studio-access-position-description"
         />
