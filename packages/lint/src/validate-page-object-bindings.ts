@@ -50,7 +50,8 @@
  *
  *  - **A stated closure** (`packageScope`): `page-object-outside-closure`,
  *    `error`, in the list view's words, and with its fix line: declare the
- *    dependency. `deploymentObjectNames` tells an object nobody installed from
+ *    dependency, or publish the object where it is a draft of the page's own
+ *    package (`ownDraftObjects`, #47982). `deploymentObjectNames` tells an object nobody installed from
  *    one the package does not declare, for the exception above.
  *  - **The whole served collection** (`wholeCollection`, a save that names no
  *    package): `page-object-unknown`, `error`. An empty collection means the
@@ -74,7 +75,7 @@
 
 import { packageDependencyClosure, type PackageClosureRegistry } from '@objectstack/metadata-core';
 import { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '@objectstack/spec/system';
-import { closureDependencyRemedy, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { closureDependencyRemedy, ownDraftObjectWords, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
 import { withoutTopLevelContext } from './top-level-context.js';
 import {
@@ -103,7 +104,12 @@ export interface PageObjectFinding {
 
 /** What the caller states about the snapshot, as `validateListViewFieldRefs` takes it. */
 export interface PageObjectBindingOptions {
-  packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  packageScope?: {
+    readonly packageId: string;
+    readonly dependencies: readonly string[];
+    /** [#47982] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+    readonly ownDraftObjects?: readonly string[];
+  };
   wholeCollection?: boolean;
   /**
    * Beside `packageScope`: every object name the deployment holds, read before
@@ -215,6 +221,15 @@ function doorVerdict(
     if (objects.has(object)) return undefined;
     if (deployment && leftOutWithout?.some((name) => !deployment.has(name))) return undefined;
     if (scope) {
+      const draft = ownDraftObjectWords(object, scope, 'page');
+      if (draft) {
+        return {
+          severity: 'error',
+          rule: PAGE_OBJECT_OUTSIDE_CLOSURE,
+          message: `binds object "${object}", ${draft.is}, ${uncheckedFields(subject)}`,
+          hint: draft.hint,
+        };
+      }
       return {
         severity: 'error',
         rule: PAGE_OBJECT_OUTSIDE_CLOSURE,

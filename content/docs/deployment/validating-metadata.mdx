@@ -649,6 +649,13 @@ Skipped, to keep false positives at zero: the same set as §8 — non-static
 values, `{...spread}` usages, relationship paths, system fields, and objects
 another package defines.
 
+### A metadata file the config does not load
+
+`os validate`, `os lint` and `os build` warn when a TypeScript file under `src` is
+named as metadata (`NAME.object.ts`, `NAME.hook.ts`) but `objectstack.config.ts` does
+not load it (`metadata-file-not-loaded`). What the file declares does not exist at run
+time. Export it from the `index.ts` that the config imports, or delete it.
+
 ## The one gate, four doors
 
 `os validate`, `os build` (alias of `os compile`) and `os lint` run the **same**

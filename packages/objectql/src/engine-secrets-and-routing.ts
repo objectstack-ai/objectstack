@@ -44,6 +44,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
 import { judgeWhereAdmission } from './engine-top-level.js';
 import { statedDefinitionLookup } from './stated-object-definitions.js';
+import { authoredPackageRoute } from './package-datasource-placement.js';
 import { ObjectQL } from './engine.js';
 
 /**
@@ -226,6 +227,8 @@ export class SecretsAndRoutingFacet {
     via: 'explicit' | 'mapping' | 'lifecycle' | 'package' | 'default';
     /** Owning package, on `via: 'package'` only — for the debug line. */
     packageId?: string;
+    /** Where the object's records are is not known: `getDriver` throws what this answers, and serves it from nowhere. */
+    refusal?: () => Error;
   } | undefined {
     const object = this._registry.getObject(objectName);
 
@@ -274,10 +277,15 @@ export class SecretsAndRoutingFacet {
     const owner = this._registry.getObjectOwner(fqn);
     if (owner?.packageId) {
       const manifest = this.manifests.get(owner.packageId);
-      const packageDatasource = manifest?.defaultDatasource;
+      // A package created at runtime is in the registry alone: `package-datasource-placement.ts` says what of it follows.
+      const authored = manifest ? undefined : authoredPackageRoute(this._registry, owner.packageId, object ?? { name: fqn });
+      const packageDatasource = manifest ? manifest.defaultDatasource : authored?.datasource;
       if (packageDatasource && packageDatasource !== 'default'
         && (this.drivers.has(packageDatasource) || this.packageDefaultRefuses(packageDatasource, manifest))) {
-        return { datasource: packageDatasource, via: 'package', packageId: owner.packageId };
+        return {
+          datasource: packageDatasource, via: 'package', packageId: owner.packageId,
+          ...(authored?.refusal ? { refusal: authored.refusal } : {}),
+        };
       }
     }
 
