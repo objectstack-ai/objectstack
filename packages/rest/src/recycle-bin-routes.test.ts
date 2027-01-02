@@ -543,9 +543,7 @@ describe('[#30237] POST {data}/:object/recycle-bin/:entryId/restore', () => {
   });
 
   it('[#48178] answers a hook that crashed as 500 without its words, whatever code it carried', async () => {
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await refusedBy(fromHook("TypeError: cannot read property 'total' of undefined"));
-    logged.mockRestore();
     expect(res.statusCode).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
     expect(JSON.stringify(res.body)).not.toMatch(/TypeError|no_way_back/);
