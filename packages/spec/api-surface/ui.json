@@ -86,6 +86,7 @@
     "AssembledViewArtifactSchema (const)",
     "AssembledViewPartition (interface)",
     "BULK_CONFIRM_COUNT_ROOT (const)",
+    "BULK_CONFIRM_SUM_ROOT (const)",
     "BalanceSplitAxis (interface)",
     "BalanceSplitMeasure (interface)",
     "BalanceSplitQuestion (interface)",

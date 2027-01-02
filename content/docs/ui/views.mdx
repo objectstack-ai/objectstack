@@ -400,6 +400,31 @@ There is **no default**: an action that omits `execution` is checked against
 neither wiring, which is also the right declaration for a body deliberately
 written to serve both.
 
+**What the confirmation says.** `confirmText` is the question the dialog asks
+before the run. It may name how many records are ticked, a param the user filled
+in, and the total of a numeric field over the ticked records:
+
+```typescript
+{
+  name: 'mark_paid', label: 'Mark as paid', operation: 'update', patch: { status: 'paid' },
+  confirmText: 'Mark {{ count }} invoice(s) as paid, {{ sum.total }} in total?',
+  // → "Mark 12 invoice(s) as paid, $48,200.00 in total?"
+}
+```
+
+`{{ sum.<field> }}` takes a field of the view's object, shown as a column or not:
+a number, currency, rating, slider, progress or roll-up summary field, or a
+formula that returns a number or a currency. The total covers the records the run
+covers, and is written the way the list writes the field, so it takes no
+formatter. Amounts in different currencies are never added: where each record
+names its own currency or unit, each gets its own total
+(`$100.00 + €50.00`). A field that cannot be totalled (misspelled, not numeric,
+or one the user may not read) prints `—`, and the browser console says why;
+`os validate` does not refuse such a name yet. Records that are all empty in the
+field print `—` too. With "select all matching", the total covers the records the
+run loads, up to the limit the bulk bar names. A param named `sum` keeps that
+name, and its def then has no field totals.
+
 **Gating a def by capability.** An inline def takes
 `requiredPermissions: string[]` with `action.requiredPermissions` semantics —
 absent/empty always passes, several entries AND, unknown caller capabilities
