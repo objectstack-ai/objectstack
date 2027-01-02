@@ -46,6 +46,8 @@ const EMITTERS: readonly Emitter[] = [
   { label: 'ai.pendingActions.list', call: (c, limit) => c.ai.pendingActions.list({ limit }) },
   { label: 'data.listImportJobs', call: (c, limit) => c.data.listImportJobs({ limit }) },
   { label: 'data.export', call: (c, limit) => c.data.export('task', { limit }) },
+  // [#48394] One record's history: the same rule.
+  { label: 'data.getRecordHistory', call: (c, limit) => c.data.getRecordHistory('task', 't1', { limit }) },
   // [#30237] The recycle-bin listing: sent as written, for the door to refuse.
   { label: 'recycleBin.list', call: (c, limit) => c.recycleBin.list('task', { limit }) },
   // [#39474] The overview across objects: the same door family, the same rule.

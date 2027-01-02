@@ -13,6 +13,7 @@ import type {
   BatchUpdateResponse,
   GetRecordFieldAccessResponse,
   RecordLock,
+  RecordHistoryResponse,
   GetRecordLocksResponse,
   RecordPageRequest,
   RecordPageResponse,
@@ -9458,6 +9459,32 @@ export class ObjectStackClient {
     },
 
     /**
+     * [#48394] One page of a record's history — `GET /data/:object/:id/history`,
+     * declared by `RecordHistoryResponseSchema` (`@objectstack/spec/api`): who
+     * created, changed, deleted or restored the record and when, newest first,
+     * with the old and new value of each field the caller may read. Pass the
+     * previous page's `nextCursor` for the next one; `null` ends the history.
+     * Rejects with 405 when the object does not declare
+     * `enable.trackHistory: true`, and with the record read's 404 for a record
+     * that is absent or that the caller cannot read.
+     */
+    getRecordHistory: async (
+        object: string,
+        id: string,
+        options: { limit?: number; cursor?: string } = {},
+    ): Promise<RecordHistoryResponse> => {
+        const route = this.getRoute('data');
+        const params = new URLSearchParams();
+        if (options.limit !== undefined) params.set('limit', String(options.limit));
+        if (options.cursor !== undefined) params.set('cursor', options.cursor);
+        const qs = params.toString();
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/${encodeURIComponent(id)}/history${qs ? `?${qs}` : ''}`,
+        );
+        return this.unwrapResponse<RecordHistoryResponse>(res);
+    },
+
+    /**
      * [ADR-0162 D9] A page of records' locks — `POST /data/:object/locks`,
      * declared by `GetRecordLocksRequestSchema` / `GetRecordLocksResponseSchema`:
      * entry `i` answers `recordIds[i]`, `locked: null` for a record the caller
@@ -10498,6 +10525,7 @@ export type {
   GetEffectivePermissionsResponse,
   GetRecordFieldAccessResponse,
   RecordLock,
+  RecordHistoryResponse,
   GetRecordLocksRequest,
   GetRecordLocksResponse,
   RecordLockEntry,

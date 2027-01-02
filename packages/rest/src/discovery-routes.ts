@@ -610,6 +610,8 @@ export const OBJECT_DATA_ROUTE_API_GATES: Readonly<Record<string, readonly Objec
     'POST /move-company/preview': [{ operation: 'update' }],
     'POST /move-company/default': [{ operation: 'create' }],
     'GET /{id}/lock': [{ operation: 'get' }],
+    // [#48394] The record's history (`record-history-routes.ts`).
+    'GET /{id}/history': [{ operation: 'history' }],
     'POST /locks': [{ operation: 'list' }],
     'POST /{id}/page': [{ operation: 'get' }],
     'GET /recycle-bin': [{ operation: 'restore' }],

@@ -114,6 +114,7 @@ import {
 import { earnedWriteDespiteStaleSummary } from './stale-summary-answer.js';
 // [ADR-0162 D9] The data family's lock doors live in their own module (this one is over 1,000 lines).
 import { registerRecordLockEndpoints } from './record-lock-routes.js';
+import { registerRecordHistoryEndpoints } from './record-history-routes.js';
 
 // [#23050 slice 1] Moved here from `rest-server.ts`, verbatim, because this module is
 // the first one outside that file to need it: exporting it from there changed the
@@ -607,6 +608,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // [ADR-0162 D9] GET /data/:object/:id/lock and POST /data/:object/locks —
     // the one lock read the data layer owns (`record-lock-routes.ts`).
     registerRecordLockEndpoints.call(this, basePath);
+
+    // [#48394] GET /data/:object/:id/history — one record's changes, from the
+    // audit ledger, as a reader of the record may see them (`record-history-routes.ts`).
+    registerRecordHistoryEndpoints.call(this, basePath);
 
     // GET /data/:object/:id/field-access — the field projection of ONE record
     // (`GetRecordFieldAccessResponseSchema`): the fields the caller may read,

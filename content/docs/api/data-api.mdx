@@ -1176,6 +1176,77 @@ that only the step opened answers `404`.
 
 ---
 
+## Record history
+
+Who created, changed, deleted or restored one record, when, and each changed
+field's old and new value. The entries come from the audit log, so they reach
+back further than the activity stream, which keeps 14 days. The reader needs no
+right to the audit log and gets none.
+
+The object declares `enable: { trackHistory: true }`. Objects the platform ships
+do not offer a history.
+
+### `GET /data/:object/:id/history`
+
+| Parameter | Default | Meaning |
+| :--- | :--- | :--- |
+| `limit` | `50` | Entries per page, from 1 to 200. |
+| `cursor` | | The `nextCursor` of the previous page, as it was answered. |
+
+```json
+{
+  "success": true,
+  "data": {
+    "entries": [
+      {
+        "id": "aud_2",
+        "at": "2026-05-04T09:12:33.120Z",
+        "action": "update",
+        "actor": { "id": "usr_7", "name": "Ann Lee" },
+        "changes": [{ "field": "status", "from": "open", "to": "won" }]
+      },
+      {
+        "id": "aud_1",
+        "at": "2026-05-01T08:00:00.000Z",
+        "action": "create",
+        "actor": { "id": "usr_7", "name": "Ann Lee" },
+        "changes": []
+      }
+    ],
+    "nextCursor": null,
+    "complete": true
+  }
+}
+```
+
+- **Fields.** Each field is judged by what the reader may read now, for the old
+  value and the new one. A field the reader may not read, or reads masked, is
+  left out, and an update with no other field is not listed. A field whose
+  values are turned off (`fieldHistory: false`), or whose type has no one-line
+  text, is named without `from` and `to`.
+- **Lookups** hold the target's id. Read its title as you read any record.
+- **`actor.id`** is `null` when no person made the change. `name` is absent when
+  the reader cannot read that user. `impersonatedBy`, `performedBy`,
+  `performedByClientName` and `agentRunId` say who acted for the user.
+- **Start.** The history starts at the record's own creation. A restored record
+  keeps its history. `complete`, on the last page, is `false` when older changes
+  are no longer kept online: with an `archive` datasource, the audit log keeps
+  90 days online unless the retention setting says otherwise.
+- **Pages.** A page may hold fewer entries than `limit`. Only `nextCursor` says
+  whether another follows.
+
+| Answer | When |
+| :--- | :--- |
+| `404 RECORD_NOT_FOUND` | The caller cannot read the record, or it does not exist. |
+| `403 PERMISSION_DENIED` | The caller may not read the activity stream (`sys_activity`). |
+| `405 OBJECT_API_METHOD_NOT_ALLOWED` | The object offers no history. |
+| `400 VALIDATION_ERROR` | Another query parameter, a `limit` out of range, or a `cursor` this read did not issue. |
+| `501 NOT_IMPLEMENTED` | The deployment runs no audit plugin. |
+
+An API key or a connected application that can read a record can read its
+history, as the user it acts for. The SDK call is
+`client.data.getRecordHistory(object, id, { limit, cursor })`.
+
 ## Comment threads
 
 The discussions on the records a list shows, in one read: what a list page's

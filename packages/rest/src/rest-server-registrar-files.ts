@@ -100,6 +100,9 @@ export const REST_SERVER_REGISTRAR_FILES = [
     // [#37770] `registerRecordLockEndpoints`' body, the one record lock read's doors
     // `{data}/:object/:id/lock` and `{data}/:object/locks`. New, not a moved slice.
     'record-lock-routes.ts',
+    // [#48394] `registerRecordHistoryEndpoints`' body, `{data}/:object/:id/history`.
+    // New, not a moved slice.
+    'record-history-routes.ts',
 ] as const;
 
 /** One file on {@link REST_SERVER_REGISTRAR_FILES}. */
