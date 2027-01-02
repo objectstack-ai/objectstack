@@ -13,8 +13,11 @@ This repository contains everything you need to **build, run, and self-host
 your own applications** under that license: the protocol (`@objectstack/spec`),
 kernel, SDK, CLI, production runtime (`os start`), the Console (`ui/`), and the
 official Docker image definition ([`docker/`](./docker), published as
-`ghcr.io/objectstack-ai/objectstack`). There is no feature gate between
-development and production in this repository.
+`ghcr.io/objectstack-ai/objectstack`). Development and production have
+the same features.
+
+One limit is built in: an organization can have one company. A second one needs an
+ObjectOS Enterprise licence ([which edition](./content/docs/permissions/group-of-companies.mdx#9-which-edition)).
 
 **ObjectOS** is the runtime's product name, in three editions. **ObjectOS
 Community** is what this repository ships, under the license above.

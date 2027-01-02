@@ -124,6 +124,18 @@ packages that prefer wiring providers in code, or contributing them through
 > below). The `oidcProviders` extension shown here remains the in-process path
 > for framework/enterprise packages that prefer wiring providers in code.
 
+**Turn it on first.** External SSO, OIDC and SAML alike, is off by default. Set
+`OS_SSO_ENABLED=true` on the deployment and restart it:
+
+```bash
+OS_SSO_ENABLED=true
+```
+
+Until then **SSO Providers** is not in the Setup menu and no registered provider
+can sign anyone in. Code that constructs `AuthPlugin` itself can pass
+`plugins: { sso: true }` instead; a value passed there wins over the variable.
+Google, GitHub and `oidcProviders` sign-in do not need this switch.
+
 **Setup → SSO Providers → Register Provider** posts to the env-side bridge at
 `POST /api/v1/auth/admin/sso/register`, the OIDC counterpart of the SAML bridge
 [below](#enterprise-sso-saml-20). It takes the flat form fields of the
@@ -589,7 +601,8 @@ SAML refusals name theirs too: see [Why a SAML sign-in was refused](#why-a-saml-
 ## Enterprise SSO (SAML 2.0)
 
 SAML 2.0 is provided natively by `@better-auth/sso` (the same package behind the
-OIDC path) — **no custom plugin or extension is needed**. Admins register a SAML
+OIDC path) — **no custom plugin or extension is needed**, only the same
+`OS_SSO_ENABLED=true` switch. Admins register a SAML
 IdP from **Setup → SSO Providers → Register SAML Provider**, which posts to the
 env-side bridge at `POST /api/v1/auth/admin/sso/register-saml`.
 
