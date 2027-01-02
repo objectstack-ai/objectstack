@@ -326,6 +326,14 @@ export type { FlowInputParamSummary } from './action-execution.js';
 // that lacks a person's confirmation, and forwards to the target's own door.
 export { dispatchToolRecord } from './tool-record-door.js';
 export type { ToolRecordCallRequest, ToolRecordCallAnswer } from './tool-record-door.js';
+// [#48181] The approval of a record delete an AI door handed to the host's
+// pending-confirmation service: deletes the records the person was shown, as them.
+export { dispatchRecordDelete } from './record-delete-door.js';
+export type {
+    RecordDeleteDispatchRequest,
+    RecordDeleteDispatchOutcome,
+    RecordDeleteRowOutcome,
+} from './record-delete-door.js';
 // [#37944] The light authoring door's tools (the MCP draft door's
 // list/get/list-drafts reads, the object access read, and draft save/discard) for a host's in-process
 // AI assistant, as the signed-in person: one implementation with the MCP

@@ -50,6 +50,7 @@ import {
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 import type { McpActionBridge, McpDataBridge } from './mcp-http-tools.js';
+import { registryWithBin } from './delete-door.testkit.js';
 
 const OBJECT = 'dlc_note';
 
@@ -90,6 +91,7 @@ function engineDouble(rows: Map<string, Record<string, unknown>>) {
       return { deleted: 1 };
     }),
     count: vi.fn(async () => rows.size),
+    registry: registryWithBin,
   };
 }
 

@@ -135,7 +135,7 @@ import {
   // context-pack listing before the record-context executor parses it.
   stripReadDecorations,
 } from '@objectstack/spec/kernel';
-import type { IDataEngine, IMetadataService, ISecurityService } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, IActionConfirmationService, IDataEngine, IMetadataService, ISecurityService } from '@objectstack/spec/contracts';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 // [#32442] The ONE reading of `enable.aiReadable` (ruling A, #32865).
 import { isAiReadExposed } from '@objectstack/spec/data';
@@ -164,6 +164,8 @@ import { declaresOptions } from '@objectstack/formula';
 import type { OrganizationCurrency } from './amount-currencies.js';
 import type { McpDataBridge, McpFieldVisibility, McpObjectSummary } from './mcp-http-tools.js';
 import { callerPrincipalOf } from './delete-caller-gate.js';
+import { isRecordChanged } from './delete-confirmation.js';
+import { stdioDeleteDoor } from './stdio-delete-door.js';
 import type { ListDatasetsOutput, QueryDatasetOutput } from '@objectstack/spec/ai';
 import {
   authoredDescription,
@@ -314,7 +316,13 @@ export interface StdioDataBridgeDeps {
    * principal may query on (`getQueryableFields`, feature-detected), which
    * the record-context door hands its executor.
    */
-  security?: () => (ObjectSchemaMaskSecuritySurface & Pick<Partial<ISecurityService>, 'getQueryableFields'>) | undefined;
+  security?: () => (ObjectSchemaMaskSecuritySurface & Pick<Partial<ISecurityService>, 'getQueryableFields' | 'explain'>) | undefined;
+  /**
+   * [#48181] The host's pending-confirmation service, resolved at each use and
+   * `undefined` when this host registers none: where a delete that a person
+   * confirms is handed off when the client cannot ask them.
+   */
+  confirmationService?: () => IActionConfirmationService | undefined;
   /**
    * [decision 6840464379] Where the object-schema mask finds an object's
    * declared `schemaReadDelegate` ({@link CallerObjectViewDeps.schemaReadDelegates}).
@@ -545,6 +553,30 @@ async function findById(
 ): Promise<Record<string, unknown> | null> {
   const res = await engine.find(object, { where: { id }, limit: 1 }, { context });
   return unwrapRows(res)[0] ?? null;
+}
+
+/**
+ * The engine precondition of a delete at the `updated_at` its caller read, as
+ * the data door makes it (`versionPrecondition`, `@objectstack/metadata-protocol`,
+ * which this package does not depend on): the two are compared as instants, and
+ * the STORED value is what the delete's own statement is held to.
+ */
+function versionPrecondition(
+  object: string,
+  id: string,
+  existing: Record<string, unknown>,
+  expectedVersion: string,
+): DeletePreconditionOptions['expect'] {
+  const stored = existing.updated_at;
+  const instant = (v: unknown): number => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(String(v)));
+  if (instant(stored) !== instant(expectedVersion)) {
+    const currentVersion = stored === null || stored === undefined ? null : Number.isNaN(instant(stored)) ? String(stored) : new Date(instant(stored)).toISOString();
+    throw Object.assign(
+      new Error(`Record ${object}/${id} was modified by another user (current version ${currentVersion}, expected ${expectedVersion})`),
+      { name: 'ConcurrentUpdateError', code: 'CONCURRENT_UPDATE', status: 409, currentVersion },
+    );
+  }
+  return { updated_at: stored instanceof Date ? stored.toISOString() : (stored as string | number) };
 }
 
 /**
@@ -2027,7 +2059,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       return callerPrincipalOf(context);
     },
 
-    async remove(object, id) {
+    async remove(object, id, { expectedVersion }: { expectedVersion?: string } = {}) {
       const context = await resolvePrincipal();
       // Gated before the probe, for the reason `update` states.
       await enforceApiExposure(reads, object, GATED_ACTIONS.remove, context);
@@ -2035,6 +2067,9 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       const existing = await findById(engine, object, id, context);
       // Same shared envelope as `update`, above.
       if (!existing) throw recordNotFoundError(object, id);
+      // [#48181] A delete a person confirmed: the record as they were shown it,
+      // or the data door's conflict. The version just compared rides the delete.
+      const expect = expectedVersion === undefined ? undefined : versionPrecondition(object, id, existing, expectedVersion);
       // [#28844] As `update`, above: a delete applied under a failing roll-up
       // answers the delete it is.
       let stale: SummaryRecomputeRefusal | undefined;
@@ -2045,13 +2080,25 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       // platform object, or a composition with no bin), which is the one
       // delete over MCP that is permanent.
       let recycleBinEntryId: string | undefined;
-      const options: EngineDeleteOptions & RecycleBinEntryNotice = {
+      const options: EngineDeleteOptions & RecycleBinEntryNotice & DeletePreconditionOptions = {
         where: { id },
         context,
+        ...(expect !== undefined ? { expect } : {}),
         onRecycleBinEntry: (entryId) => { recycleBinEntryId = entryId; },
       };
+      const settleLostVersion = async (e: unknown) => {
+        if (expect === undefined || !isRecordChanged(e)) throw e;
+        // As the data door settles it: a row that still reads at the version was
+        // moved by nobody. An old SQLite row (`YYYY-MM-DD HH:MM:SS`) is stored
+        // in a spelling the delete's own statement cannot compare.
+        const now = await findById(engine, object, id, context);
+        if (!now) throw recordNotFoundError(object, id);
+        versionPrecondition(object, id, now, expectedVersion!);
+        const { expect: _lost, ...rest } = options;
+        await engine.delete(object, rest);
+      };
       try {
-        await engine.delete(object, options);
+        await engine.delete(object, options).catch(settleLostVersion);
       } catch (e) {
         stale = staleSummaryRefusalOrThrow(e);
       }
@@ -2060,6 +2107,18 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       if (stale) throw withEarnedAnswer(stale, answer);
       return answer;
     },
+
+    // [#48181] Which deletes a person confirms, and the service that asks them.
+    deleteDoor: stdioDeleteDoor({
+      engine,
+      resolvePrincipal,
+      security: deps.security,
+      confirmationService: deps.confirmationService,
+      admitExposure: async (object, context) => {
+        await enforceApiExposure(reads, object, GATED_ACTIONS.remove, context);
+        enforceApiKeyManagementCredential(object, GATED_ACTIONS.remove);
+      },
+    }),
   };
 
   // [ADR-0149 D2] The dataset members, only where the host handed the

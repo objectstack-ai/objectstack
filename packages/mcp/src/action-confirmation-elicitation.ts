@@ -163,7 +163,7 @@ export function confirmationQuestionText(text: string | undefined): string | und
  * character so it still names exactly one record, except that an unshown
  * character is shown as U+FFFD, and bounded.
  */
-function confirmationQuestionId(id: string): string {
+export function confirmationQuestionId(id: string): string {
   return bounded(id.replace(UNSHOWN, '\ufffd'), ACTION_CONFIRMATION_QUESTION_ID_MAX);
 }
 
@@ -193,29 +193,45 @@ export function actionConfirmationQuestion(subject: McpActionConfirmationSubject
 }
 
 /**
- * The elicitor for the tool call `extra` belongs to, or `undefined` when this
- * call cannot be elicited: the client did not advertise form-mode
- * `elicitation` at `initialize` on this server (an empty `elicitation: {}`
- * reads as form mode, MCP 2025-11-25, normalised by the SDK), which is always
- * the case on the per-request Streamable HTTP server.
+ * The elicitor for the tool call `extra` belongs to ({@link confirmationAskerFor}),
+ * asking the question about one action.
+ */
+export function actionConfirmationElicitorFor(
+  server: McpServer,
+  extra: McpToolCallExtra | undefined,
+  timeoutMs: number = ACTION_CONFIRMATION_ELICITATION_TIMEOUT_MS,
+): McpActionConfirmationElicitor | undefined {
+  const ask = confirmationAskerFor(server, extra, timeoutMs);
+  return ask && ((subject) => ask(actionConfirmationQuestion(subject)));
+}
+
+/** What the SDK hands a tool handler beside its arguments. */
+export type McpToolCallExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+/**
+ * Put one question to the person in their client, for the tool call `extra`
+ * belongs to, or `undefined` when this call cannot be elicited: the client did
+ * not advertise form-mode `elicitation` at `initialize` on this server (an
+ * empty `elicitation: {}` reads as form mode, MCP 2025-11-25, normalised by the
+ * SDK), which is always the case on the per-request Streamable HTTP server.
  *
  * The request rides the tool call (`extra.sendRequest` relates it to the open
  * call), is bounded by `timeoutMs`, and is abandoned when the tool call is
  * cancelled (`extra.signal`).
  */
-export function actionConfirmationElicitorFor(
+export function confirmationAskerFor(
   server: McpServer,
-  extra: RequestHandlerExtra<ServerRequest, ServerNotification> | undefined,
+  extra: McpToolCallExtra | undefined,
   timeoutMs: number = ACTION_CONFIRMATION_ELICITATION_TIMEOUT_MS,
-): McpActionConfirmationElicitor | undefined {
+): ((question: string) => Promise<McpActionConfirmationAnswer>) | undefined {
   const capability = server.server.getClientCapabilities()?.[AI_ACTION_CONFIRMATION_CAPABILITY];
   if (!capability?.form || typeof extra?.sendRequest !== 'function') return undefined;
-  return async (subject) => {
+  return async (question) => {
     try {
       const result = await extra.sendRequest(
         {
           method: 'elicitation/create',
-          params: { mode: 'form', message: actionConfirmationQuestion(subject), requestedSchema: EMPTY_FORM },
+          params: { mode: 'form', message: question, requestedSchema: EMPTY_FORM },
         },
         ElicitedActionSchema,
         { timeout: timeoutMs, signal: extra.signal },
@@ -255,6 +271,10 @@ export function actionCallDoorFor(
 ): { door?: McpActionCallDoor; facts?: McpActionCallDoorFacts } {
   const elicitConfirmation = actionConfirmationElicitorFor(server, extra);
   if (elicitConfirmation) return { door: { elicitConfirmation } };
-  const readInitialize = server.server.getClientCapabilities() !== undefined;
-  return readInitialize && typeof extra?.sendRequest === 'function' ? { facts: { elicitsCapableClients: true } } : {};
+  return asksCapableClients(server, extra) ? { facts: { elicitsCapableClients: true } } : {};
+}
+
+/** Whether this server would ask a client that advertised `elicitation`: {@link McpActionCallDoorFacts}. */
+export function asksCapableClients(server: McpServer, extra: McpToolCallExtra | undefined): boolean {
+  return server.server.getClientCapabilities() !== undefined && typeof extra?.sendRequest === 'function';
 }

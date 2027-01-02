@@ -72,6 +72,7 @@ import { dispatchActionRequest, type ActionDispatchAnswer, type ActionDispatchRe
 import { createMcpDomains, handleMcpRequest, handleMcpSkillRequest, buildMcpBridge, resumeActionRunRequest } from './domains/mcp.js';
 import { inProcessAuthoringRegistryRequest, type InProcessAuthoringRegistry, type InProcessAuthoringRequest } from './in-process-authoring.js';
 import { dispatchToolRecordRequest, type ToolRecordCallRequest } from './tool-record-door.js';
+import { dispatchRecordDeleteRequest, type RecordDeleteDispatchRequest } from './record-delete-door.js';
 import { createMetaDomain, handleMetadataRequest } from './domains/meta.js';
 import { createDataDomain, handleDataRequest } from './domains/data.js';
 
@@ -3209,6 +3210,15 @@ export class HttpDispatcher {
      */
     async dispatchHostToolRecord(request: ToolRecordCallRequest): Promise<ActionDispatchAnswer> {
         return dispatchToolRecordRequest(this.domainDeps, request, (context, hints) => this.placeHostActionRequest(context, hints));
+    }
+
+    /**
+     * [#48181] A host's approval of a handed-off record delete over this
+     * dispatcher's deps (`./record-delete-door.ts#dispatchRecordDelete`, the
+     * published entry), placed as {@link dispatchHostAction} places its call.
+     */
+    async dispatchHostRecordDelete(request: RecordDeleteDispatchRequest): Promise<ActionDispatchAnswer> {
+        return dispatchRecordDeleteRequest(this.domainDeps, request, (context, hints) => this.placeHostActionRequest(context, hints));
     }
 
     /**

@@ -21,6 +21,7 @@ import {
 
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpActionBridge, McpDataBridge } from './mcp-http-tools.js';
+import { keptDeletes } from './delete-door.testkit.js';
 
 const READ_TOOLS = ['list_objects', 'describe_object', 'validate_expression', 'query_records', 'get_record', 'aggregate_records'];
 const WRITE_TOOLS = ['create_record', 'update_record', 'delete_record'];
@@ -45,6 +46,7 @@ function makeBridge(): McpDataBridge & McpActionBridge & { calls: any[] } {
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object: string, id: string) { calls.push(['remove', object, id]); return { object, id, success: true }; },
+    deleteDoor: keptDeletes(),
     async listActions() { calls.push(['listActions']); return [{ name: 'complete_task', objectName: 'task' }]; },
     async runAction(name: string, input: any) { calls.push(['runAction', name, input]); return { ok: true }; },
   };

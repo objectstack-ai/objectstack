@@ -458,9 +458,9 @@ export type ApproveOutcomeIsExecutedHeldOrFailed = Assert<Eq<ApproveOutcomeStatu
 export type IAIServiceHasNoPendingActionMember = Assert<
   Eq<Extract<keyof IAIService, 'proposePendingAction' | 'approvePendingAction' | 'rejectPendingAction' | 'listPendingActions'>, never>
 >;
-/** The pending-confirmation service carries the whole lifecycle, every member required. */
+/** The pending-confirmation service carries the whole lifecycle, every member required but `accepts`. */
 export type ConfirmationServiceLifecycle = Assert<
-  Eq<keyof IActionConfirmationService, 'submit' | 'list' | 'get' | 'approve' | 'reject'>
+  Eq<keyof IActionConfirmationService, 'submit' | 'accepts' | 'list' | 'get' | 'approve' | 'reject'>
 >;
 
 /** A full pending-confirmation service, the in-app door's items included. */

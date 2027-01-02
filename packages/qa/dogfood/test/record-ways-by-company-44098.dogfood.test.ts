@@ -70,16 +70,17 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CAPABILITY_PROVIDERS } from '@objectstack/core';
+import { CAPABILITY_PROVIDERS, resolveAuthzContext } from '@objectstack/core';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
-import { HttpDispatcher } from '@objectstack/runtime';
+import { HttpDispatcher, dispatchRecordDelete } from '@objectstack/runtime';
 import { defineStack } from '@objectstack/spec';
 import { ApiEndpointSchema } from '@objectstack/spec/api';
-import { EMBEDDER_SERVICE } from '@objectstack/spec/contracts';
+import { ACTION_CONFIRMATION_SERVICE, EMBEDDER_SERVICE, type ICacheService, type RecordDeleteConfirmationHandOff } from '@objectstack/spec/contracts';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { MCP_DOOR_TOOL_NAMES } from '@objectstack/spec/system';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { CacheServicePlugin } from '../../../services/service-cache/src/index.js';
 import { ROUTE_LEDGER } from '../../../runtime/src/route-ledger.js';
 import { DOMAINS, doorsOf, ENDPOINTS, namesOf, ROUTES, TOOLS } from './record-ways-by-company.classification.js';
 
@@ -218,6 +219,27 @@ const app = defineStack({
 const embedder = {
   name: 'com.dogfood.fixed-embedder', version: '0.0.0',
   init: async (ctx: any) => ctx.registerService(EMBEDDER_SERVICE, { id: 'fixed', dimensions: 1, embed: async (texts: string[]) => texts.map(() => [1]) }),
+};
+
+/** [#48181] Nobody is asked about a `delete_record` in this file (see `single`); one that is asked about is noted here. */
+let singlesAsked = 0;
+/** A person confirms a bulk delete over MCP: here they say yes at once, and it runs as them, in the context of their own session, also when an agent asked. */
+const approver = {
+  name: 'com.dogfood.approves-deletes', version: '0.0.0',
+  init: async (ctx: any) => ctx.registerService(ACTION_CONFIRMATION_SERVICE, {
+    accepts: ['record_delete'],
+    submit: async ({ objectName, records, permanent, toolName }: RecordDeleteConfirmationHandOff, asker: any) => {
+      if (toolName === 'delete_record') singlesAsked += 1;
+      const person = Object.keys(userId).find((name) => userId[name] === (asker.onBehalfOf?.userId ?? asker.userId))!;
+      const auth: any = await stack.kernel.getServiceAsync('auth');
+      const api = auth.api ?? await auth.getApi();
+      const executionContext: any = await resolveAuthzContext({
+        userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: new Headers({ authorization: `Bearer ${token[person]}` }), getSession: async (headers: any) => api.getSession({ headers }),
+      });
+      await dispatchRecordDelete(stack.kernel as never, { executionContext, objectName, records, permanent, confirm: true });
+      return { pendingId: 'approved' };
+    },
+  }),
 };
 
 const UNIT: Record<Person | 'owner', string> = { owner: 'rwc_east_sales', colleague: 'rwc_east_sales', rep: 'rwc_south', manager: 'rwc_south', finance: 'rwc_finance' };
@@ -594,13 +616,24 @@ const taken = (holds: (row: Row | undefined) => boolean, send: (person: Person, 
   return keys;
 };
 const gone = (send: (person: Person, object: Obj) => Promise<unknown>) => taken((row) => row === undefined, send);
+/**
+ * One record at a time over MCP. Past five in ten minutes the door asks the
+ * person instead, and the approval, which runs as them, would answer for the
+ * door. So each question starts with the whole allowance, and none is asked about.
+ */
+const single = (who: (person: Person) => string) => gone(async (p, o) => {
+  await (await stack.kernel.getServiceAsync<ICacheService>('cache')).clear();
+  singlesAsked = 0;
+  await perKey(o, (id) => tool(who(p), 'delete_record', { objectName: o, recordId: id, confirm: true }));
+  if (singlesAsked > 0) throw new Error('a single delete was asked about: the approval answered, not the door');
+});
 const REMOVES: Record<string, Way> = {
   'by id': gone((p, o) => perKey(o, (id) => call(p, 'DELETE', `/data/${o}/${id}`))),
   deleteMany: gone((p, o) => call(p, 'POST', `/data/${o}/deleteMany`, { ids: idList(o), ...loose })),
   batch: gone((p, o) => call(p, 'POST', `/data/${o}/batch`, { operation: 'delete', records: idList(o).map((id) => ({ id })), ...loose })),
   'cross-object batch': gone((p, o) => perKey(o, (id) => call(p, 'POST', '/batch', { operations: [{ object: o, action: 'delete', id }] }))),
   'declared delete': gone((p, o) => perKey(o, (id) => call(p, 'DELETE', `/api/v1/apps/rwc/${o}/delete?id=${id}`))),
-  'mcp delete_record': gone((p, o) => perKey(o, (id) => tool(p, 'delete_record', { objectName: o, recordId: id, confirm: true }))),
+  'mcp delete_record': single((p) => p),
   'mcp delete_records': gone((p, o) => tool(p, 'delete_records', { objectName: o, where: {}, confirm: true })),
   'dispatcher delete': gone((p, o) => perKey(o, (id) => throughDispatcher(p, 'DELETE', `/data/${o}/${id}`))),
   'share by hand': async (p, o) => {
@@ -646,7 +679,8 @@ const AGENT_CHANGES: Record<string, Way> = {
   'agent update_record': lands((p, o, note) => perKey(o, (id) => tool(agent(p), 'update_record', { objectName: o, recordId: id, data: { note } }))),
 };
 const AGENT_REMOVES: Record<string, Way> = {
-  'agent delete_record': gone((p, o) => perKey(o, (id) => tool(agent(p), 'delete_record', { objectName: o, recordId: id, confirm: true }))),
+  'agent delete_record': single(agent),
+  'agent delete_records': gone((p, o) => tool(agent(p), 'delete_records', { objectName: o, where: {}, confirm: true })),
 };
 /** A create that names a company: the two it is asked with, and the row that is stored. */
 const made = (send: (person: Person, object: Obj, data: Row) => Promise<unknown>): Way => async (person, object) => {
@@ -810,7 +844,7 @@ const envBefore = Object.fromEntries(Object.keys(ENV).map((name) => [name, proce
 beforeAll(async () => {
   Object.assign(process.env, ENV);
   stack = await bootStack(app as never, {
-    companies: 'any-number', extraPlugins: [embedder],
+    companies: 'any-number', extraPlugins: [embedder, new CacheServicePlugin(), approver],
     security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance], fallbackPermissionSet: baseline.name }),
   });
   dispatcher = new HttpDispatcher(stack.kernel as never);

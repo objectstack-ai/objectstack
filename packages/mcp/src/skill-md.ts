@@ -37,6 +37,7 @@ import { DELETE_AI_SERVICE_ACCOUNT_REFUSED } from './delete-caller-gate.js';
 import {
   DELETE_AMBIGUOUS_ASKS_FIRST,
   DELETE_NAMED_RECORD_IS_APPROVAL,
+  DELETE_RECORD_ASKS_PERSON,
   DELETE_RECORDS_MAX_PER_CALL,
   grantsAuthoringTools,
 } from './mcp-http-tools.js';
@@ -517,6 +518,11 @@ create/update payload.
   (\`ACTION_CONFIRMATION_REQUIRED\`) and nothing is deleted.
   ${DELETE_NAMED_RECORD_IS_APPROVAL}
   ${DELETE_AMBIGUOUS_ASKS_FIRST}
+  ${DELETE_RECORD_ASKS_PERSON}
+  Records to delete one after another belong in one \`delete_records\` call, so
+  the person is asked once. Where nobody can be asked the call is refused
+  (\`details.reason\` \`no_confirmation_service\`): a person deletes the record
+  in the app.
   ${DELETE_AI_SERVICE_ACCOUNT_REFUSED}
   A deleted business record goes to the recycle bin and can be restored there until the
   deployment's retention ends (30 days by default); the answer names the entry
@@ -529,14 +535,20 @@ create/update payload.
   records of one object in one call, instead of one \`delete_record\` per row.
   Without \`confirm: true\` it deletes nothing and is REFUSED
   (\`ACTION_CONFIRMATION_REQUIRED\`) with a \`preview\`: how many records match
-  and sample ids. Show that to your human, then retry with \`confirm: true\`.
-  An AI service account acting for itself gets no preview: its call is refused
+  and sample ids. Show that to your human. \`confirm: true\` then only asks for
+  the delete, and a person confirms it, as on \`run_action\`: in your client
+  (accept deletes, any other answer deletes nothing), or in the app, when you
+  are answered \`status: "pending_confirmation"\`. Relay that message and do not
+  send the delete again. Where nobody can be asked the call is refused
+  (\`details.reason\` \`no_confirmation_service\`) and nothing is deleted.
+  A record changed since the person was asked stays, and is listed in
+  \`changed\`. An AI service account acting for itself gets no preview: its call is refused
   as on \`delete_record\`.
   A confirmed call deletes up to ${DELETE_RECORDS_MAX_PER_CALL} records (fewer on a deployment with
   a smaller read page; the answer's \`cap\` says), each under your permissions
   and the object's delete rules (no one bypasses them); refused records stay
   and come back grouped by reason with their ids, and \`remaining\` says how
-  many still match. Call again to continue. A fault (not a rule's refusal)
+  many still match. Call again to continue; the person is asked again. A fault (not a rule's refusal)
   stops the call and names the record it stopped at. \`recycleBinEntries\`
   lists each deleted record the recycle bin kept, with its
   \`recycleBinEntryId\`; a deleted record not listed was deleted permanently.
@@ -600,7 +612,8 @@ ${renderFileToolLines(options)}${renderDatasetToolLines(options)}${options.feder
 - **Writes are real and immediate.** There is no implicit dry-run. Confirm
   destructive actions (\`delete_record\`, bulk updates) with the user; a
   \`delete_record\` the user named, with exactly one record matching, is
-  already confirmed.
+  already confirmed when the recycle bin keeps it. For a permanent or a bulk
+  delete the server asks a person itself.
 - **Page large reads.** Use \`limit\`/\`offset\` rather than asking for everything.
 - **People are \`sys_user\` records.** A person field (owner, approver,
   employee) holds a user id. Find it with \`query_records\` on \`sys_user\`:

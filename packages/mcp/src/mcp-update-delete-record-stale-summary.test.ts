@@ -41,6 +41,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
+import { keptDeletes, registryWithBin } from './delete-door.testkit.js';
 
 const CHILD = {
   name: 'qsf_child',
@@ -100,6 +101,7 @@ function engineDouble(rows: Map<string, Record<string, unknown>>, writes: string
       throw staleRefusal(true);
     }),
     count: vi.fn(async () => rows.size),
+    registry: registryWithBin,
   } as unknown as IDataEngine;
 }
 
@@ -148,6 +150,7 @@ function runtimeShapedBridge(answers: { update: Record<string, unknown>; remove:
     // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
     async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove() { throw withEarnedAnswer(staleRefusal(true) as any, answers.remove); },
+    deleteDoor: keptDeletes(),
   } as unknown as McpDataBridge;
 }
 

@@ -32,7 +32,8 @@ import { readEnvWithDeprecation, isMcpServerEnabled, resolveMcpStdioAutoStart } 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
-import type { IAIService, IAuthService, IDataEngine, IMetadataService } from '@objectstack/spec/contracts';
+import { ACTION_CONFIRMATION_SERVICE } from '@objectstack/spec/contracts';
+import type { IAIService, IActionConfirmationService, IAuthService, IDataEngine, IMetadataService } from '@objectstack/spec/contracts';
 import { MCPServerRuntime, setRuntimeObjectView, setRuntimeStdioPrincipal } from './mcp-server-runtime.js';
 import { PACKAGE_VERSION, DEFAULT_SERVER_VERSION } from './package-version.js';
 import type { MCPServerRuntimeConfig, McpMergedMetadataRead } from './mcp-server-runtime.js';
@@ -895,6 +896,9 @@ export class MCPServerPlugin implements Plugin {
           protocol: protocolReads,
           resolvePrincipal,
           security: securityReads,
+          // [#48181] The host's pending-confirmation service, for a delete a
+          // person confirms; resolved at each use, and optional.
+          confirmationService: () => optionalService(ACTION_CONFIRMATION_SERVICE) as IActionConfirmationService | undefined,
           schemaReadDelegates,
           keyedDigest: storedHashDigest,
           // [ADR-0149 D2] Read here, in `start()`: every plugin's services are

@@ -27,6 +27,7 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/metadata';
 import { MCPServerRuntime } from '@objectstack/mcp';
 import { AI_ACTION_CONFIRMATION_MEMBER } from '@objectstack/spec/contracts';
+import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { isAiServiceAccountCaller } from '../action-execution.js';
 import { buildMcpBridge } from './mcp.js';
@@ -51,7 +52,9 @@ function harness(ec: Record<string, unknown> | undefined) {
         getData: vi.fn(async (req: any) => ({ object: req.object, id: req.id, record: { id: req.id } })),
         deleteData: vi.fn(async (req: any) => ({ object: req.object, id: req.id, success: true })),
     };
-    const services: Record<string, unknown> = { protocol };
+    // A composition with a recycle bin: one record's confirmed delete runs at once (#48181).
+    const objectql = { registry: { getObject: (name: string) => (name === RECYCLE_BIN_OBJECT ? { name } : undefined) } };
+    const services: Record<string, unknown> = { protocol, objectql };
     const kernel: any = { context: { getService: (n: string) => services[n] ?? null } };
     const ctx: any = {
         request: { method: 'POST', url: '/api/v1/mcp', headers: { host: 'acme.test' } },

@@ -12,7 +12,10 @@
  *    is REFUSED and deletes nothing; the refusal carries a `preview` beside
  *    `error` (how many records match, how many a confirmed call attempts, a
  *    sample of ids).
- *  - A confirmed call deletes each selected row through the bridge's
+ *  - A call with `confirm: true` runs once a person accepts it, here in an
+ *    answering client (`callAccepted`); who is asked and what happens otherwise
+ *    is `mcp-delete-person-confirms.test.ts`.
+ *  - That call deletes each selected row through the bridge's
  *    `remove`, the member `delete_record` deletes with, under the CALLER's
  *    resolved context, handed to the engine unchanged: the tool has no other
  *    path to a delete, so it has no way around a package's delete rules, for
@@ -47,6 +50,7 @@ import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 import { DELETE_RECORDS_MAX_PER_CALL, deleteRecordsCap, type McpDataBridge } from './mcp-http-tools.js';
 import { DELETE_AI_SERVICE_ACCOUNT_REFUSED } from './delete-caller-gate.js';
+import { askingClient, callAccepted, registryWithBin } from './delete-door.testkit.js';
 
 const OBJECT = 'dlr_task';
 
@@ -155,6 +159,7 @@ function engineDouble(rows: Map<string, Row>, opts: { aggregate?: boolean; count
       return { deleted: 1 };
     }),
     count: vi.fn(async () => rows.size),
+    registry: registryWithBin,
   };
   if (opts.aggregate !== false) {
     engine.aggregate = vi.fn(async (_o: string, query: any) => {
@@ -338,7 +343,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
   });
 
   it('a confirmed call deletes the rows the rules allow and answers the rest grouped by reason, with ids', async () => {
-    const result = await callTool(bridge, 'delete_records', {
+    const result = await callAccepted(bridge, 'delete_records', {
       objectName: OBJECT,
       where: { status: 'done' },
       [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -369,7 +374,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
   });
 
   it('runs as the caller: every engine read and delete carries the caller\'s resolved context, unchanged', async () => {
-    await callTool(bridge, 'delete_records', { objectName: OBJECT, where: { status: 'done' }, [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    await callAccepted(bridge, 'delete_records', { objectName: OBJECT, where: { status: 'done' }, [AI_ACTION_CONFIRMATION_MEMBER]: true });
 
     expect(double.contexts.length).toBeGreaterThan(5);
     for (const context of double.contexts) {
@@ -388,7 +393,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     expect(double.engine.delete).not.toHaveBeenCalled();
 
     const answer = parsed(
-      await callTool(bridge, 'delete_records', {
+      await callAccepted(bridge, 'delete_records', {
         objectName: OBJECT,
         recordIds: ['t3', 't1', 't3', 'gone', 't2'],
         [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -418,14 +423,14 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     expect(preview.sampleRecordIds).toHaveLength(10);
     expect(rows.size).toBe(205);
 
-    const first = parsed(await callTool(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+    const first = parsed(await callAccepted(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
     expect(first).toMatchObject({ matched: 205, attempted: 200, deleted: 200, refused: 0, remaining: 5 });
     expect(first.next).toContain('5 matching record(s) were past this call\'s cap of 200');
     expect(rows.size).toBe(5);
     // In id order: the 200 lowest ids went first.
     expect([...rows.keys()].sort()).toEqual(['r200', 'r201', 'r202', 'r203', 'r204']);
 
-    const second = parsed(await callTool(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+    const second = parsed(await callAccepted(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
     expect(second).toMatchObject({ matched: 5, attempted: 5, deleted: 5, remaining: 0 });
     expect(second.next).toBeUndefined();
     expect(rows.size).toBe(0);
@@ -437,7 +442,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
       const [id, row] = task(`r${String(i).padStart(3, '0')}`, i < 2 ? { locked: true } : {});
       rows.set(id, row);
     }
-    const answer = parsed(await callTool(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+    const answer = parsed(await callAccepted(bridge, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
     expect(answer).toMatchObject({ matched: 202, attempted: 200, deleted: 198, refused: 2, remaining: 4 });
     expect(answer.refusals).toEqual([{ code: 'RECORD_LOCKED', status: 409, reason: LOCKED_REASON, count: 2, recordIds: ['r000', 'r001'] }]);
     expect(answer.next).toContain('$nin');
@@ -457,7 +462,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     expect(preview).toMatchObject({ matchedMoreThan: DELETE_RECORDS_MAX_PER_CALL, wouldAttempt: DELETE_RECORDS_MAX_PER_CALL });
     expect('matched' in preview).toBe(false);
 
-    const answer = parsed(await callTool(noAggregate, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+    const answer = parsed(await callAccepted(noAggregate, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
     expect(answer).toMatchObject({ matchedMoreThan: DELETE_RECORDS_MAX_PER_CALL, attempted: 200, deleted: 200 });
     expect('remaining' in answer).toBe(false);
     expect(answer.next).toMatch(/^More matching record\(s\) were past this call's cap/);
@@ -476,7 +481,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
         },
       };
       const answer = parsed(
-        await callTool(partial, 'delete_records', { objectName: OBJECT, recordIds: ['t1', 't3', 't7'], [AI_ACTION_CONFIRMATION_MEMBER]: true }),
+        await callAccepted(partial, 'delete_records', { objectName: OBJECT, recordIds: ['t1', 't3', 't7'], [AI_ACTION_CONFIRMATION_MEMBER]: true }),
       );
       expect(answer).toMatchObject({ matched: 3, attempted: 3, deleted: 2, refused: 0, refusals: [], notRemoved: ['t3'], remaining: 1 });
       expect(rows.has('t7')).toBe(false);
@@ -490,7 +495,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     ['neither selection', {}, 'needs a selection'],
     ['both selections', { where: {}, recordIds: ['t1'] }, 'takes one selection'],
   ])('refuses %s before reading anything, and deletes nothing', async (_label, selection, words) => {
-    const result = await callTool(bridge, 'delete_records', { objectName: OBJECT, ...selection, [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    const result = await callAccepted(bridge, 'delete_records', { objectName: OBJECT, ...selection, [AI_ACTION_CONFIRMATION_MEMBER]: true });
 
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain(words);
@@ -531,7 +536,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
       const { preview } = parsed(previewed);
       expect(preview, previewed.content[0]!.text).toMatchObject({ matched: 205, wouldAttempt: 200, cap: 200 });
 
-      const answer = parsed(await callTool(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+      const answer = parsed(await callAccepted(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
       expect(answer).toMatchObject({ matched: 205, attempted: 200, deleted: 200, remaining: 5, cap: 200 });
       expect(rows.size).toBe(5);
       // Every selection read asked for at most the cap.
@@ -544,7 +549,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
       fillRows(rows, DELETE_RECORDS_MAX_PER_CALL);
       const host = windowedBridge(bridge);
 
-      const answer = parsed(await callTool(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+      const answer = parsed(await callAccepted(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
       expect(answer).toMatchObject({ matched: 200, attempted: 200, deleted: 200, remaining: 0 });
       expect(answer.next).toBeUndefined();
       expect(rows.size).toBe(0);
@@ -571,7 +576,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
       const { preview } = parsed(await callTool(host, 'delete_records', { objectName: OBJECT, where: {} }));
       expect(preview).toMatchObject({ matched: 60, wouldAttempt: 50, cap: 50 });
 
-      const answer = parsed(await callTool(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+      const answer = parsed(await callAccepted(host, 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
       expect(answer).toMatchObject({ matched: 60, attempted: 50, deleted: 50, remaining: 10, cap: 50 });
       expect(answer.next).toContain('cap of 50');
       for (const limit of host.limits) expect(limit).toBeLessThanOrEqual(50);
@@ -579,7 +584,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
 
     it('an id list longer than a lowered cap is refused before anything is read, and nothing is deleted', async () => {
       vi.stubEnv('OS_DATA_MAX_PAGE_SIZE', '2');
-      const result = await callTool(bridge, 'delete_records', {
+      const result = await callAccepted(bridge, 'delete_records', {
         objectName: OBJECT,
         recordIds: ['t1', 't3', 't6'],
         [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -601,7 +606,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     ])('%s ends the call at that row: an error naming it and what was already deleted', async (_label, thrown, code, status) => {
       rows.get('t3')!.throws = thrown;
 
-      const result = await callTool(bridge, 'delete_records', {
+      const result = await callAccepted(bridge, 'delete_records', {
         objectName: OBJECT,
         where: { status: 'done' },
         [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -639,7 +644,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
         innerMessage: sentence,
       });
 
-      const result = await callTool(bridge, 'delete_records', {
+      const result = await callAccepted(bridge, 'delete_records', {
         objectName: OBJECT,
         recordIds: ['t1', 't3', 't6'],
         [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -666,7 +671,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
         status: 409,
       });
 
-      const result = await callTool(bridge, 'delete_records', {
+      const result = await callAccepted(bridge, 'delete_records', {
         objectName: OBJECT,
         recordIds: ['t1', 't3', 't6'],
         [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -690,7 +695,7 @@ describe('MCP delete_records: many records of one object in one confirmed call (
       );
       const run = async (thrown: Error) => {
         rows.get('t3')!.throws = thrown;
-        return callTool(bridge, 'delete_records', {
+        return callAccepted(bridge, 'delete_records', {
           objectName: OBJECT,
           recordIds: ['t3', 't6'],
           [AI_ACTION_CONFIRMATION_MEMBER]: true,
@@ -708,27 +713,21 @@ describe('MCP delete_records: many records of one object in one confirmed call (
   });
 
   it('the long-lived server the stdio transport serves refuses, previews and deletes the same way', async () => {
-    const runtime = new MCPServerRuntime({ name: 'pin-stdio', version: '0.0.0' });
-    runtime.bridgeDataTools(bridge);
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await runtime.server.connect(serverTransport);
-    const client = new Client({ name: 'pin-client', version: '0.0.0' });
-    await client.connect(clientTransport);
+    const client = await askingClient(bridge, 'accept');
     try {
-      const refused: any = await client.callTool({ name: 'delete_records', arguments: { objectName: OBJECT, where: { status: 'done' } } });
+      const refused = await client.call('delete_records', { objectName: OBJECT, where: { status: 'done' } });
       expect(refused.isError).toBe(true);
-      const { error, preview } = JSON.parse(refused.content[0].text);
+      const { error, preview } = parsed(refused);
       expect(error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
       expect(error.details).toEqual({ actionName: 'delete_records', objectName: OBJECT, confirmationMember: AI_ACTION_CONFIRMATION_MEMBER });
       expect(preview).toMatchObject({ matched: 5, wouldAttempt: 5 });
+      expect(client.questions).toEqual([]);
       expect(rows.size).toBe(6);
 
-      const confirmed: any = await client.callTool({
-        name: 'delete_records',
-        arguments: { objectName: OBJECT, where: { status: 'done' }, [AI_ACTION_CONFIRMATION_MEMBER]: true },
-      });
-      expect(confirmed.isError, confirmed.content?.[0]?.text).toBeFalsy();
-      expect(JSON.parse(confirmed.content[0].text)).toMatchObject({ deleted: 2, refused: 3, remaining: 3 });
+      const confirmed = await client.call('delete_records', { objectName: OBJECT, where: { status: 'done' }, [AI_ACTION_CONFIRMATION_MEMBER]: true });
+      expect(confirmed.isError, confirmed.content[0]?.text).toBeFalsy();
+      expect(parsed(confirmed)).toMatchObject({ deleted: 2, refused: 3, remaining: 3 });
+      expect(client.questions).toHaveLength(1);
       expect([...rows.keys()]).toEqual(['t2', 't4', 't5', 't6']);
     } finally {
       await client.close();
@@ -746,8 +745,8 @@ describe('MCP delete_records: many records of one object in one confirmed call (
  * HTTP server and the long-lived server stdio serves), before anything else.
  *
  * Controls: a person and an agent acting for a person keep the confirmation
- * gate exactly as before (refused without the member, with the preview on the
- * bulk tool; deleted with it). A bridge that cannot say who the call runs as
+ * gate (refused without the member, with the preview on the bulk tool; with it,
+ * one record deleted, and a bulk delete once the person accepts). A bridge that cannot say who the call runs as
  * fails closed for both tools. The runtime's HTTP bridge supplies the same fact
  * (`packages/runtime/src/domains/mcp-delete-caller-principal.test.ts`), and the
  * live route with a real account key is driven in
@@ -851,7 +850,7 @@ describe('MCP delete tools: an AI service account acting for itself is refused w
 
     const one = await callTool(bridge, 'delete_record', { objectName: OBJECT, recordId: 't1', [AI_ACTION_CONFIRMATION_MEMBER]: true });
     expect(one.isError, one.content[0]?.text).toBeFalsy();
-    const many = await callTool(bridge, 'delete_records', { objectName: OBJECT, recordIds: ['t2', 't3'], [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    const many = await callAccepted(bridge, 'delete_records', { objectName: OBJECT, recordIds: ['t2', 't3'], [AI_ACTION_CONFIRMATION_MEMBER]: true });
     expect(many.isError, many.content[0]?.text).toBeFalsy();
     expect(parsed(many)).toMatchObject({ deleted: 2 });
     expect(rows.size).toBe(0);
