@@ -782,6 +782,7 @@ runProjectCliOverridePreflight({
 const DECLARATION_READER_SLICE = 1;
 export const DECLARATION_READER_FILES = Object.freeze([
   'src/sync/flow-scripts-47330.test.ts',
+  'src/sync/starting-point-47874.test.ts',
   'src/utils/typecheck-handlers.test.ts',
   'test/create-in-repo-scaffold-typechecks.test.ts',
   'test/generate-types-app-objects.test.ts',

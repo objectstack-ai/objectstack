@@ -20,6 +20,7 @@ import type { Knex } from 'knex';
 import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import { lowerFilterCondition } from '@objectstack/spec/data';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
+import { LONG_INSTANT_LIST_MEMBERS } from './instant-long-list.js';
 import { SqlDriver } from './sql-driver.js';
 
 const TABLE = 'long_list_rows';
@@ -261,3 +262,184 @@ function declareLongList(cell: DialectCell): void {
 }
 
 for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'a long list', declareLongList);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#46510] The same on a `datetime` column (`instant-long-list.ts`),
+// where a member names a millisecond and not one stored value. The reference is
+// again the list in runs short enough to keep the ranges.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const INSTANTS = 'long_list_instants';
+/** A table the platform did not make: the column types an instant can also be stored in. */
+const FOREIGN = 'long_list_foreign';
+
+/** One row a minute and a bit, so that the milliseconds differ. */
+const instant = (i: number): string => new Date(Date.UTC(2020, 0, 1) + i * 61_001).toISOString();
+const LAST = '9999-12-31T23:59:59.999Z';
+
+function declareLongInstantList(cell: DialectCell): void {
+  describe(`[#46510] driver-sql, a long list on a datetime column (${cell.label})`, () => {
+    let driver: SqlDriver;
+    let knex: Knex;
+
+    const idsOf = async (object: string, where: unknown): Promise<string[]> =>
+      (await driver.find(object, { where: lowerFilterCondition(where, { isDatetimeColumn: () => true }) as any })).map((r: any) => String(r.id)).sort();
+
+    const inRuns = async (object: string, field: string, op: '$in' | '$nin', list: readonly unknown[]): Promise<string[]> => {
+      let joined: string[] | undefined;
+      for (let i = 0; i < list.length; i += LONG_INSTANT_LIST_MEMBERS) {
+        const part = await idsOf(object, { [field]: { [op]: list.slice(i, i + LONG_INSTANT_LIST_MEMBERS) } });
+        joined = joined === undefined ? part : op === '$in' ? [...new Set([...joined, ...part])] : joined.filter((id) => part.includes(id));
+      }
+      return joined!.sort();
+    };
+
+    /** The values of the largest statement `run` sends. */
+    const boundBy = async (run: () => Promise<unknown>): Promise<number> => {
+      let bound = 0;
+      const onQuery = (q: { bindings?: readonly unknown[] }) => { bound = Math.max(bound, q.bindings?.length ?? 0); };
+      knex.on('query', onQuery);
+      try {
+        await run();
+      } finally {
+        knex.removeListener('query', onQuery);
+      }
+      return bound;
+    };
+
+    const drop = async () => {
+      for (const table of [INSTANTS, FOREIGN]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+    };
+
+    /** `text` with microseconds, as a clock of the database stamps it, where the column holds them. */
+    const fine = (i: number): string => {
+      const text = instant(i).slice(0, -1);
+      if (cell.id === 'sqlite') return `${text}Z`;
+      return cell.id === 'pg' ? `${text}456+00` : `${text.replace('T', ' ')}456`;
+    };
+
+    beforeAll(async () => {
+      driver = new SqlDriver(cell.config());
+      knex = (driver as any).knex;
+      await drop();
+      await driver.initObjects([{ name: INSTANTS, fields: { at: { type: 'datetime' }, label: { type: 'text', maxLength: 40 } } }] as any);
+      await driver.bulkCreate(INSTANTS, [
+        ...Array.from({ length: ROWS }, (_, i) => ({ id: `r${i}`, at: instant(i), label: instant(i) })),
+        // The neighbours of a listed millisecond, the last instant there is, and no value.
+        { id: 'before', at: new Date(Date.parse(instant(10)) - 1).toISOString() },
+        { id: 'after', at: new Date(Date.parse(instant(10)) + 1).toISOString() },
+        { id: 'last', at: LAST },
+        { id: 'empty' },
+      ]);
+
+      const type = { sqlite: ['text', 'text'], pg: ['timestamptz', 'timestamp'], mysql: ['datetime(6)', 'datetime'] }[cell.id as 'sqlite' | 'pg' | 'mysql'];
+      await driver.execute(`create table ${FOREIGN} (id varchar(36) primary key, fine ${type[0]}, plain ${type[1]}, words varchar(40))`);
+      driver.registerExternalObject({
+        name: FOREIGN,
+        fields: { fine: { type: 'datetime' }, plain: { type: 'datetime' }, words: { type: 'datetime' } },
+        external: { remoteName: FOREIGN },
+      } as any);
+      const stored = (i: number) => (driver as any).coerceFilterValue(FOREIGN, 'words', instant(i));
+      await knex(FOREIGN).insert([
+        ...Array.from({ length: ROWS }, (_, i) => ({ id: `f${i}`, fine: fine(i), plain: fine(i), words: stored(i) })),
+        { id: 'empty' },
+      ]);
+    }, 60_000);
+
+    afterAll(async () => {
+      await drop();
+      await driver?.disconnect?.();
+    });
+
+    /** `n` members: every other row's millisecond, then ones no row holds; not in order. */
+    const list = (n: number) => Array.from({ length: n }, (_, i) => instant(i * 2)).reverse();
+
+    for (const op of ['$in', '$nin'] as const) {
+      for (const n of [LONG_INSTANT_LIST_MEMBERS, LONG_INSTANT_LIST_MEMBERS + 1, LONG_LIST_MEMBERS, 1_100]) {
+        it(`${op} of ${n}: the rows of the list in short runs, on every column an instant is stored in`, async () => {
+          for (const [object, field] of [[INSTANTS, 'at'], [FOREIGN, 'fine'], [FOREIGN, 'plain'], [FOREIGN, 'words']] as const) {
+            const answer = await idsOf(object, { [field]: { [op]: list(n) } });
+            expect(answer, field).toEqual(await inRuns(object, field, op, list(n)));
+            // MySQL's `datetime` holds whole seconds: its rows are of other milliseconds, and may match none.
+            if (!(cell.id === 'mysql' && field === 'plain')) expect(answer.length, field).toBeGreaterThan(100);
+            expect(answer.includes('empty'), field).toBe(op === '$nin');
+          }
+        });
+      }
+
+      for (const n of [1_100, 33_000, 70_000]) {
+        it(`${op} of ${n}: the rows the same instants give on a text field`, async () => {
+          const only = { id: { $nin: ['before', 'after', 'last'] } };
+          const answer = await idsOf(INSTANTS, { $and: [{ at: { [op]: list(n) } }, only] });
+          expect(answer).toEqual(await idsOf(INSTANTS, { $and: [{ label: { [op]: list(n) } }, only] }));
+          expect(answer).toHaveLength(op === '$in' ? ROWS / 2 : ROWS / 2 + 1);
+        });
+      }
+
+      it(`${op}: neighbouring milliseconds, the last instant, a member named twice or spelled otherwise`, async () => {
+        const ten = Date.parse(instant(10));
+        const members = [
+          ...list(600), ...list(600), LAST, new Date(ten), new Date(ten + 1).toISOString().replace('Z', '+00:00'),
+          new Date(ten + 2).toISOString(), instant(11).replace('Z', '999Z'),
+        ];
+        const answer = await idsOf(INSTANTS, { at: { [op]: members } });
+        expect(answer).toEqual(await inRuns(INSTANTS, 'at', op, members));
+        for (const [id, listed] of [['r10', true], ['after', true], ['last', true], ['r11', true], ['before', false], ['r13', false]] as const) {
+          expect(answer.includes(id), id).toBe(listed === (op === '$in'));
+        }
+      });
+
+      it(`${op} inside $not, $or and $and answers as a short list does`, async () => {
+        const around: [string, (test: unknown) => unknown][] = [
+          ['$not', (test) => ({ $not: test })],
+          ['$or', (test) => ({ $or: [{ id: 'r1' }, test, { id: 'empty' }] })],
+          ['$not $or', (test) => ({ $not: { $or: [{ id: 'r1' }, test] } })],
+          ['$and $or', (test) => ({ $and: [{ id: { $ne: 'r2' } }, { $or: [test, { id: 'r3' }] }] })],
+        ];
+        // The long list adds only milliseconds no row holds.
+        const short = list(200);
+        const long = [...short, ...Array.from({ length: 1_000 }, (_, i) => instant(5_000 + i))];
+        for (const [name, wrap] of around) {
+          expect(await idsOf(INSTANTS, wrap({ at: { [op]: long } })), name).toEqual(await idsOf(INSTANTS, wrap({ at: { [op]: short } })));
+        }
+      });
+
+      it(`${op} with a member that is no instant answers as a short list with it does`, async () => {
+        for (const odd of [null, 'yesterday', 12]) {
+          const answer = async (absent: number) =>
+            idsOf(INSTANTS, { at: { [op]: [odd, instant(4), ...Array.from({ length: absent }, (_, i) => instant(5_000 + i))] } })
+              .catch((e) => ({ code: e.code, status: e.status }));
+          expect(await answer(1_200), String(odd)).toEqual(await answer(5));
+        }
+      });
+    }
+
+    it('two long lists in one statement, paged in the order of the column', async () => {
+      const where = { $and: [{ at: { $in: list(33_000) } }, { at: { $nin: [instant(0), ...list(33_000).slice(0, 32_990)] } }] } as any;
+      expect(await driver.find(INSTANTS, { where, orderBy: [{ field: 'at', order: 'asc' }], limit: 5 })).toHaveLength(5);
+      const bound = await boundBy(() => driver.find(INSTANTS, { where }));
+      if (cell.id !== 'mysql') expect(bound).toBeLessThan(100);
+    });
+
+    if (cell.id === 'sqlite') {
+      it('a column read through its repair expression', async () => {
+        await knex(INSTANTS).insert({ id: 'legacy', at: Date.parse(instant(20)) });
+        // As on a database whose column is not yet proved to hold one form.
+        const proved = (driver as any).canonicalDatetimeFields;
+        (driver as any).canonicalDatetimeFields = {};
+        try {
+          for (const op of ['$in', '$nin'] as const) {
+            const answer = await idsOf(INSTANTS, { at: { [op]: list(1_100) } });
+            expect(answer).toEqual(await inRuns(INSTANTS, 'at', op, list(1_100)));
+            expect(answer.includes('legacy')).toBe(op === '$in');
+          }
+        } finally {
+          (driver as any).canonicalDatetimeFields = proved;
+          await knex(INSTANTS).where({ id: 'legacy' }).del();
+        }
+      });
+    }
+  });
+}
+
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'a long list on a datetime column', declareLongInstantList);

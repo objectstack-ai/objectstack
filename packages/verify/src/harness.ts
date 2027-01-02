@@ -37,7 +37,7 @@
 // connected to the database it names. Ruling A of the composition rule
 // (`bootStack`, #22301) already swaps the app's own default store for an
 // ephemeral one; the same swap covers every declared managed store on an
-// engine the platform ships, `mongodb` included: verify's driver factory
+// engine the platform opens: verify's driver factory
 // builds it as a fresh in-memory store (`managed-datasource-stand-in.ts`), so
 // every write that reaches it — verify's derived writes, a REST create, the
 // app's seed, hooks and flows — lands in memory and dies with the kernel, and

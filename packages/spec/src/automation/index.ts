@@ -26,6 +26,7 @@ export { flowForm } from './flow.metadata-form';
 export * from './execution.zod';
 export * from './webhook.zod';
 export * from './approval.zod';
+export * from './approval-reassign.zod';
 // [ADR-0142 D5] Declared routing of an inserted row to a queue or a user.
 export * from './assignment-rule.zod';
 // `etl.zod.ts` (L2 "ETL Pipeline": ETLPipeline, ETLPipelineRun, their

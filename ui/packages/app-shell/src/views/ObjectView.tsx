@@ -82,7 +82,7 @@ import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
-import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemasWhen } from '@object-ui/react';
+import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemasWhen, useDefinitionsRevision } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import {
@@ -561,6 +561,8 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // Content keys, not identities (AGENTS.md #10): the views memo and the list
     // relay re-run when the reader's tab order changes, and on nothing else.
     const prefViewOrderKey = JSON.stringify(listLayout.layout.viewOrder ?? []);
+    // objectstack#48074 — a view published while the list is open is read again, in place.
+    const definitionsRevision = useDefinitionsRevision();
     useEffect(() => {
         let cancelled = false;
         const setSavedViews = (rows: any[]) => setSavedViewsRead({ of: objectName, rows });
@@ -608,7 +610,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         // saved views. The retired `sys_view` table is no longer read.
         setSavedViews(VIEWS_NOT_READ);
         return () => { cancelled = true; };
-    }, [dataSource, objectName, refreshKey, previewDrafts]);
+    }, [dataSource, objectName, refreshKey, previewDrafts, definitionsRevision]);
 
     // Persisted per-view config overrides: the rows stored under a view's id,
     // separately from `objectDef.listViews` (the embedded definition) — an
@@ -651,7 +653,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
             if (!cancelled) setViewOverrides(map);
         });
         return () => { cancelled = true; };
-    }, [dataSource, objectName, objectDef.listViews, objectDef.list_views, (objectDef as any).list, refreshKey]);
+    }, [dataSource, objectName, objectDef.listViews, objectDef.list_views, (objectDef as any).list, refreshKey, definitionsRevision]);
 
     // Resolve Views from objectDef.listViews (camelCase per @objectstack/spec)
     const { list: views, derivedColumnViewIds } = useMemo(() => {

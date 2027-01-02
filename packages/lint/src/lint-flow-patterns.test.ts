@@ -465,6 +465,14 @@ describe('lintFlowPatterns — user-less runAs unscoped (#1888 / ADR-0049 / ADR-
     }
   });
 
+  it('flags an approval_reassign node, which needs the same identity (#47724)', () => {
+    const unscoped = lintFlowPatterns(scheduledDataFlow({ nodeType: 'approval_reassign' })).filter((f) => f.rule === FLOW_RUNAS_UNSCOPED);
+    expect(unscoped).toHaveLength(1);
+    expect(unscoped[0].message).toContain("(approval_reassign)");
+    const elevated = lintFlowPatterns(scheduledDataFlow({ nodeType: 'approval_reassign', runAs: 'system' }));
+    expect(elevated.map((f) => f.rule)).not.toContain(FLOW_RUNAS_UNSCOPED);
+  });
+
   // #3760 — this rule FAILS the build. Every other rule in this file is
   // advisory; this one flags metadata the runtime refuses to execute, so a
   // warning would just be a slower way of finding out. If this assertion is ever
@@ -1337,6 +1345,14 @@ describe('flow-inert-node-condition (#4414)', () => {
     expect(fnds).toHaveLength(1);
     expect(fnds[0].where).toContain("node 'n' (save_notice)");
     expect(fnds[0].hint).toContain("incoming edge's `condition`");
+  });
+
+  it('flags it on an approval_reassign node (#47724)', () => {
+    const fnds = lintFlowPatterns(
+      conditionNodeFlow('approval_reassign', { to: 'usr_bob', condition: 'record.amount > 1000' }),
+    ).filter((f) => f.rule === FLOW_INERT_NODE_CONDITION);
+    expect(fnds).toHaveLength(1);
+    expect(fnds[0].where).toContain("node 'n' (approval_reassign)");
   });
 
   it('does NOT flag the start node — that is where the key is read', () => {

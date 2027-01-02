@@ -89,10 +89,11 @@ import {
   serverFaultMessage,
   type WriteFieldError,
 } from '@object-ui/react';
-import { useObjectLabel } from '@object-ui/i18n';
+import { useLocalization, useObjectLabel } from '@object-ui/i18n';
 import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
+  amountRefusals,
   collectRequiredWhenPromptFields,
   hasFieldEditWidget,
   RequiredFieldsDialog,
@@ -403,6 +404,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
 }) => {
   const { t } = useDetailTranslation();
   const inline = useInlineEdit();
+  const { currency: tenantCurrency } = useLocalization();
   // objectstack#44729 — a file still uploading is not in the draft yet.
   const uploadGate = useInlineEditUploadGate();
   const uploading = !!uploadGate?.uploading;
@@ -670,6 +672,16 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       inline.reset();
       return;
     }
+    // A typed amount past its currency's decimal places is refused before
+    // anything is written, and never rounded (objectstack#47742). The stored
+    // value is not judged.
+    const refused = amountRefusals({ fields: objectFields, changes: draft, saved: data, tenantCurrency, labelOf: labelForField, t });
+    if (refused) {
+      setRecordRefusal(null);
+      inline.setFieldErrors(refused);
+      inline.setError(Object.values(refused).join('; '));
+      return;
+    }
     // Asked in both modes before anything is written (objectstack#35995):
     // the callback mode's first `onFieldSave` would otherwise land the change
     // alone, and the server refuses it for the empty field. The callback mode
@@ -729,7 +741,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     } finally {
       inline.setSaving(false);
     }
-  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion, writable]);
+  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion, writable, labelForField, t, tenantCurrency]);
 
   const closeConflict = React.useCallback(() => {
     conflictWriteRef.current = null;

@@ -38,6 +38,10 @@
  * The NULL arm of the two negatives is the one every negative operator of this
  * driver carries (#5298): a row with no value is not equal to one.
  *
+ * [#46510] A long list is the same test written once for the whole list
+ * (`instant-long-list.ts`): one disjunct for each member is past
+ * what SQLite, PostgreSQL and the query builder take.
+ *
  * ## What is left as it was
  *
  * A comparand that is not an instant — `null`, a value the canonical form does
@@ -78,6 +82,7 @@
 
 import type { Knex } from 'knex';
 import { temporalStorageForm } from '@objectstack/core';
+import { applyLongInstantList } from './instant-long-list.js';
 import { coarseInstantColumn, firstHeldFrom } from './sql-driver-mssql-coarse-instant.js';
 
 /** The equality-family operators this module lowers. The bare `{ field: value }` spelling is `$eq`. */
@@ -100,6 +105,16 @@ export interface InstantGrainHost {
 /** The canonical millisecond form, four-digit year: the only spelling whose next millisecond is also one. */
 const CANONICAL_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+/** The last millisecond that has a canonical form. */
+const LAST_INSTANT = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
+/** The canonical form of `value`, or `null` when it is not an instant that has one (see the module head). */
+function canonicalInstant(value: unknown): string | null {
+  if (value == null) return null;
+  const canonical = temporalStorageForm(value, 'datetime');
+  return typeof canonical === 'string' && CANONICAL_INSTANT.test(canonical) ? canonical : null;
+}
+
 /** The millisecond one instant comparand names, as its bounds in the column's storage form. */
 interface MillisecondRange {
   /** `null` when the column can hold nothing at or after it (a coarse column's last value). */
@@ -113,9 +128,8 @@ interface MillisecondRange {
  * `value` is not an instant the canonical form recognises (see the module head).
  */
 function millisecondRange(host: InstantGrainHost, table: string | null, field: string, column: string, value: unknown): MillisecondRange | null {
-  if (value == null) return null;
-  const canonical = temporalStorageForm(value, 'datetime');
-  if (typeof canonical !== 'string' || !CANONICAL_INSTANT.test(canonical)) return null;
+  const canonical = canonicalInstant(value);
+  if (canonical === null) return null;
   const next = new Date(Date.parse(canonical) + 1).toISOString();
   const coarse = coarseInstantColumn(host.knex.client, table, column);
   const bound = (instant: string): unknown | null => {
@@ -177,14 +191,13 @@ export function applyInstantGrainEquality(
   const list = op === '$in' || op === '$nin';
   const members = list ? comparand : [comparand];
   if (!Array.isArray(members) || members.length === 0) return false;
-  const ranges: MillisecondRange[] = [];
-  for (const member of members) {
-    const range = millisecondRange(host, table, localField, column, member);
-    if (range === null) return false;
-    ranges.push(range);
-  }
+  const instants = members.map(canonicalInstant);
+  if (instants.includes(null)) return false;
   const col: Fragment = columnExpr ?? { sql: '??', bindings: [column] };
   const negative = op === '$ne' || op === '$nin';
+  const stored = (instant: number): unknown => host.coerceFilterValue(table, localField, new Date(instant).toISOString());
+  if (applyLongInstantList(builder, logicalOp, col, instants.map((i) => Date.parse(i!)), negative, stored, LAST_INSTANT)) return true;
+  const ranges = instants.map((instant) => millisecondRange(host, table, localField, column, instant)!);
   const test = negative
     ? joined(ranges.map((r) => outOfRange(col, r)), 'and')
     : joined(ranges.map((r) => inRange(col, r)), 'or');

@@ -73,7 +73,12 @@ const mockClient = vi.hoisted(() => {
       if (server.refuse) throw Object.assign(new Error(LOCKED_MESSAGE), { code: 'ITEM_LOCKED', status: 403 });
       return { type, name, item };
     }),
-    publish: vi.fn(async () => ({ success: true })),
+    // What was saved goes live: the open flow is read again after its own Save (objectstack#48074).
+    publish: vi.fn(async (type: string, name: string) => {
+      const saved = server.saves.filter((s) => s.type === type && s.name === name).at(-1);
+      if (saved) server.active.set(k(type, name), saved.body);
+      return { success: true };
+    }),
     reset: vi.fn(async () => ({})),
   };
 });

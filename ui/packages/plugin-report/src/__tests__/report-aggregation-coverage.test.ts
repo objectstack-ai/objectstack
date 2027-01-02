@@ -47,6 +47,12 @@ describe('computeReportAggregation covers ReportAggregationType', () => {
     });
   }
 
+  it('[#48120] adds decimals without the noise of binary fractions', () => {
+    const sum = (...amounts: unknown[]) => computeReportAggregation(amounts.map((amount) => ({ amount })), 'amount', 'sum');
+    expect([sum(0.1, 0.2), sum(0.3, -0.1), sum(0.1, 0.2, -0.3), sum(1.005, '2.1', null), sum(1e-7, 2e-7), sum(1e21, 1)])
+      .toEqual([0.3, 0.2, 0, 3.105, 3e-7, 1e21]);
+  });
+
   it('an out-of-vocabulary aggregation still yields the empty sentinel', () => {
     expect(computeReportAggregation(rows, 'amount', 'median')).toBe('');
   });

@@ -78,7 +78,7 @@ import { classifyResumeResult, pausedRunStoreDownRefusal } from './automation.js
 // [ADR-0150 D3/D4, #31696] A flow action's `target` read from the action's own
 // package; a run's flow read off the slot key it carries.
 import { flowHolderForCaller, flowServiceForCaller, runFlowOf, runSlotPackage } from '../flow-slot-view.js';
-import { withSuppliedRecordAdmission } from '../resume-record-admission.js';
+import { sentByCaller, withSuppliedRecordAdmission } from '../resume-record-admission.js';
 import { automationAddressRegistryOf, bareNameRefusal } from './automation-address.js';
 // [ADR-0106 D1/D5] The `/meta` door's object-schema masker and projection —
 // imported, never restated, so `describe_object` and `list_objects` answer a
@@ -3203,7 +3203,7 @@ async function continueAdmittedRun(
         // The run only needed to be continued, and no step of such a run takes
         // the signal. A step that does was reached since the check above.
         : {
-            ...carryAdmittedSession(ec, signal),
+            ...sentByCaller(ec, signal),
             [RESUME_SUPPLIED_ADMISSION]: async (step: ResumeSuppliedStep) => {
                 throw resumeDoorError(
                     deps,

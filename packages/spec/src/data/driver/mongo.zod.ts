@@ -22,13 +22,15 @@ import {
  *
  * Describes the MongoDB connection settings and capabilities.
  *
+ * Since 19.2 the platform no longer opens this driver. This definition only
+ * reads a configuration that is already stored, and protects its credentials.
+ *
  * ENFORCED as of #4410. This block used to claim it was "used by the Platform
  * to validate `datasource.config` when `driver: 'mongo'`", which was false: the
  * config slot was a bare `z.record` and this schema had no consumer at all —
  * not even an export, since `data/driver/` was reachable only from its own
  * tests. It is now what `DatasourceSchema` parses `config` against for a mongo
- * datasource, and the same schema is projected onto
- * {@link MongoDriverSpec}.configSchema for the connection form.
+ * datasource.
  */
 
 // ==========================================================================
