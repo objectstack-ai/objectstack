@@ -6757,7 +6757,7 @@
         "app": "showcase",
         "requires": [
           "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
-          "a local fixture upgrade of examples/app-crm (never committed): a later version that makes Account private, Opportunity public_read, renames crm_finance_approver with renamedFrom, adds a set to crm_sales_rep and still ships Lead, which the adjusted set names; rebuilt with `os build` and installed with `os package install`",
+          "a local fixture upgrade of examples/app-crm (never committed): a later version that makes Account private, Opportunity public_read, renames crm_finance_approver with renamedFrom, adds a set to crm_sales_rep, and gives the set CRM Sales User Delete on Lead (the upgrade has to touch the cell adjusted below: a finding it left unchanged shows no notice, and dropping Lead would void the whole set); rebuilt with `os build` and installed with `os package install`",
           "before the upgrade: Account public_read and Opportunity private by adjustment, Finance Approver with CRM Sales User removed, and the set CRM Sales User with Delete on Lead checked (without an adjusted set no permission set page carries a notice)"
         ],
         "knownGaps": [
@@ -6832,7 +6832,7 @@
         {
           "revision": 2,
           "date": "2027-01-01",
-          "change": "acceptance[1] and steps[5]: Setup has no object page. An object's notice is linked from its row on Access Overview, and only the set and position pages carry the banner (AccessOverviewPage.tsx, PermissionSetPage.tsx and PositionPage.tsx under ui/packages/app-shell/src/views/setup). All three places are still asked for. fixtures.requires[1] and [2]: a permission set is adjusted too, or no set page has a notice to show. The QA record of 2026-12-28 (#46581) named it. Not re-run.",
+          "change": "acceptance[1] and steps[5]: Setup has no object page. An object's notice is linked from its row on Access Overview, and only the set and position pages carry the banner (AccessOverviewPage.tsx, PermissionSetPage.tsx and PositionPage.tsx under ui/packages/app-shell/src/views/setup). All three places are still asked for. fixtures.requires[1] and [2]: a permission set is adjusted too, and the upgrade changes the same cell, or no set page has a notice to show (ui/packages/app-shell/src/views/setup/upgradeNotices/upgradeNoticesModel.ts#isOpenNotice). The QA record of 2026-12-28 (#46581) named it. Not re-run.",
           "ref": "#46637"
         }
       ]
