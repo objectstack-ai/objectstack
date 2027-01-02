@@ -115,10 +115,12 @@ import {
   AI_ACTION_CONFIRMATION_MEMBER,
   type AIActionConfirmation,
   type AIToolDefinition,
+  type ActionConfirmationRefusalReason,
   type ActionConfirmationRequiredDetails,
   type ImportObjectOpts,
   type ImportObjectResult,
   type Logger,
+  type RecordDeleteTarget,
   type RemoteTable,
 } from '@objectstack/spec/contracts';
 import {
@@ -160,7 +162,17 @@ import {
 // [#30892] The file seam and what `read_file` renders from it.
 import { READ_FILE_MAX_BYTES, renderReadFile, type McpFileBridge } from './file-content.js';
 import { ReadFileExtractionBusyError } from '@objectstack/core/document-text';
-import { actionCallDoorFor, type McpActionCallDoor, type McpActionCallDoorFacts } from './action-confirmation-elicitation.js';
+import { actionCallDoorFor, type McpActionCallDoor, type McpActionCallDoorFacts, type McpToolCallExtra } from './action-confirmation-elicitation.js';
+// [#48181] Which deletes a person confirms, and how they are asked.
+import {
+  confirmDelete,
+  deleteTargetFields,
+  deleteTargets,
+  isRecordChanged,
+  type DeleteTargetFields,
+  type DeleteToConfirm,
+  type McpDeleteDoor,
+} from './delete-confirmation.js';
 import type { McpLatestPer } from './types.js';
 // [ADR-0151 D3 rule 3] The delete tools' caller gate: who the call runs as, judged first.
 import { DELETE_AI_SERVICE_ACCOUNT_REFUSED, judgeDeleteCaller, type McpCallerPrincipal } from './delete-caller-gate.js';
@@ -369,7 +381,19 @@ export interface McpDataBridge {
   get(object: string, id: string): Promise<unknown>;
   create(object: string, data: Record<string, unknown>): Promise<unknown>;
   update(object: string, id: string, data: Record<string, unknown>): Promise<unknown>;
-  remove(object: string, id: string): Promise<unknown>;
+  /**
+   * Delete one record. With `expectedVersion` (the `updated_at` the caller read)
+   * the record is deleted only while it still holds it, else `409
+   * CONCURRENT_UPDATE`: sent for a delete a person confirmed.
+   */
+  remove(object: string, id: string, options?: { expectedVersion?: string }): Promise<unknown>;
+  /**
+   * [#48181] What the delete tools ask the host to know which deletes a person
+   * confirms, and to reach that person ({@link McpDeleteDoor}). OPTIONAL, and
+   * fail-closed: without it every delete counts as permanent, so each one asks a
+   * person in their client, or is refused where the client cannot ask.
+   */
+  deleteDoor?: McpDeleteDoor;
   /**
    * [ADR-0151 D3 rule 3] Who this bridge runs its calls as, in the two members
    * the delete tools judge ({@link McpCallerPrincipal}): read from the context
@@ -2526,20 +2550,22 @@ const DELETE_RECORD_TOOL = 'delete_record';
  * one record is the approval, so retry with the member; an ambiguous name or
  * a bulk delete asks the human first.
  *
+ * With the member, this gate is passed and the call goes on: a record the
+ * recycle bin keeps is deleted, and any other delete is one a person confirms
+ * (`delete-confirmation.ts`).
+ *
  * The runtime's builder is out of reach (`@objectstack/runtime` and this
  * package do not depend on each other), so the contract types and the shared
  * renderer are what hold the two refusals to one shape; the dogfood suite
  * serves both side by side to one caller.
  *
- * What it is NOT, as on `run_action`: `confirm: true` is an unverifiable
- * caller claim. The gate makes forgetting loud; it does not prove a human.
- * So an AI service account acting for itself, which no human stands behind,
+ * What it is NOT: `confirm: true` is an unverifiable caller claim. The gate
+ * makes forgetting loud; it does not prove a human. So an AI service account acting for itself, which no human stands behind,
  * never reaches this gate: {@link deleteCallerRefusal} refuses it first,
  * whatever it sends (ADR-0151 D3 rule 3).
  *
- * Scope, as decided: this tool only. REST `DELETE /api/v1/data/...` (the human
- * path) and `update_record` stay outside it, no object is exempt, and a future
- * bulk-delete tool takes the same gate.
+ * REST `DELETE /api/v1/data/...` (the human path) and `update_record` stay
+ * outside it, and no object is exempt.
  *
  * Returns `undefined` when the call may proceed.
  */
@@ -2614,13 +2640,14 @@ function isDeleteConfirmed(request: AIActionConfirmation): boolean {
  * and `details` shape (`ActionConfirmationRequiredDetails`) `run_action`'s gate
  * answers, with `details.actionName` naming the tool the refused call
  * addressed. `delete_record` and `delete_records` differ only in the sentence;
- * an AI service account's refusal adds `details.reason` ({@link deleteCallerRefusal}).
+ * an AI service account's refusal, and one for a delete a person had to confirm,
+ * add `details.reason`.
  */
 function deleteConfirmationRefusal(
   actionName: string,
   objectName: string,
   message: string,
-  reason?: 'service_account',
+  reason?: ActionConfirmationRefusalReason,
 ): DeleteConfirmationRefusal {
   return {
     code: ACTION_CONFIRMATION_REQUIRED,
@@ -2630,8 +2657,9 @@ function deleteConfirmationRefusal(
       actionName,
       objectName,
       confirmationMember: AI_ACTION_CONFIRMATION_MEMBER,
-      // Set only on the AI service account's refusal ({@link deleteCallerRefusal}),
-      // as `run_action` sets it: a refusal without it is the member gate's.
+      // Set on the AI service account's refusal ({@link deleteCallerRefusal}) and
+      // on a delete a person had to confirm and did not, as `run_action` sets
+      // it: a refusal without it is the member gate's.
       ...(reason !== undefined ? { reason } : {}),
     },
   };
@@ -2718,6 +2746,8 @@ interface ResolvedDeleteSelection {
   moreThanCap: boolean;
   /** The listed ids that name no record this caller can read (an id-list selection only). */
   notFound: string[];
+  /** The rows behind `attempt`, by id, with the fields the selection was read with. */
+  rows: ReadonlyMap<string, Record<string, unknown>>;
 }
 
 /** One group of refused rows: the same code, status and reason, as the delete answered each row. */
@@ -2761,41 +2791,43 @@ function idOfRow(row: Record<string, unknown>): string | undefined {
  * keeps the probe, the one way it has to tell "exactly the cap" from "more".
  * An id list is at most the cap long (the handler refuses a longer one before
  * reading), so one read of those ids answers both which exist and how many.
+ *
+ * `fields` is what a confirmed call reads of each row beside the id, so the
+ * records a person is asked about are the ones this read returned.
  */
 async function resolveDeleteSelection(
   bridge: McpDataBridge,
   objectName: string,
   selection: DeleteRecordsSelection,
   cap: number,
+  fields: string[] = ['id'],
 ): Promise<ResolvedDeleteSelection> {
+  const rows = new Map<string, Record<string, unknown>>();
+  const idsOf = (read: unknown): string[] =>
+    queriedRows(read, objectName).flatMap((row) => {
+      const id = idOfRow(row);
+      if (id !== undefined) rows.set(id, row);
+      return id !== undefined ? [id] : [];
+    });
   if (selection.recordIds) {
     const listed = [...new Set(selection.recordIds)];
-    const rows = queriedRows(
-      await bridge.query(objectName, { where: { id: { $in: listed } }, fields: ['id'], limit: listed.length }),
-      objectName,
-    );
-    const found = new Set(rows.map(idOfRow).filter((id): id is string => id !== undefined));
+    const found = new Set(idsOf(await bridge.query(objectName, { where: { id: { $in: listed } }, fields, limit: listed.length })));
     const attempt = listed.filter((id) => found.has(id));
-    return { cap, attempt, matched: attempt.length, moreThanCap: false, notFound: listed.filter((id) => !found.has(id)) };
+    return { cap, attempt, matched: attempt.length, moreThanCap: false, notFound: listed.filter((id) => !found.has(id)), rows };
   }
   const where = selection.where ?? {};
   const readIds = async (limit: number): Promise<string[]> =>
-    queriedRows(
-      await bridge.query(objectName, { where, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }], limit }),
-      objectName,
-    )
-      .map(idOfRow)
-      .filter((id): id is string => id !== undefined);
+    idsOf(await bridge.query(objectName, { where, fields, orderBy: [{ field: 'id', order: 'asc' }], limit }));
 
   if (typeof bridge.aggregate === 'function') {
     const ids = await readIds(cap);
-    if (ids.length < cap) return { cap, attempt: ids, matched: ids.length, moreThanCap: false, notFound: [] };
+    if (ids.length < cap) return { cap, attempt: ids, matched: ids.length, moreThanCap: false, notFound: [], rows };
     const count = await countSelection(bridge, objectName, where);
     if (count !== undefined) {
       // A count below the rows just read is a write landing between the two
       // reads; the read is the floor.
       const matched = Math.max(count, ids.length);
-      return { cap, attempt: ids, matched, moreThanCap: matched > cap, notFound: [] };
+      return { cap, attempt: ids, matched, moreThanCap: matched > cap, notFound: [], rows };
     }
   }
   const probed = await readIds(cap + 1);
@@ -2806,6 +2838,7 @@ async function resolveDeleteSelection(
     ...(moreThanCap ? {} : { matched: probed.length }),
     moreThanCap,
     notFound: [],
+    rows,
   };
 }
 
@@ -2859,6 +2892,8 @@ interface DeleteEachOutcome {
   /** The deleted rows the recycle bin kept, in delete order: each row's answered `recycleBinEntryId`. */
   recycled: RecycledRecord[];
   refusals: DeleteRefusalGroup[];
+  /** Rows that changed since the person was asked about them: not deleted. */
+  changed: string[];
   notRemoved: string[];
   /** Set when a fault stopped the walk; the rows after it were not attempted. */
   fault?: DeleteFault;
@@ -2905,12 +2940,15 @@ function rowRefusalOf(err: unknown, objectName: string): Omit<DeleteRefusalGroup
 }
 
 /**
- * Delete each id of the attempt set through the bridge's `remove`, the member
+ * Delete each record of a confirmed call through the bridge's `remove`, the member
  * `delete_record` deletes with, so each row passes exactly the checks a
  * one-row delete passes: the object's exposure, the caller's permissions and
  * row-level security, and the package's delete rules (`beforeDelete` hooks,
  * restricted relations). No row is deleted any other way, so no rule is
  * bypassed, for an administrator either (the maintainer's ruling on the card).
+ *
+ * A record that changed since it was read for the question stays, and is
+ * answered as `changed`: the person approved the record they were shown.
  *
  * A refused row stays, and its refusal is grouped: rows refused with the same
  * code, status and reason are one group ({@link rowRefusalOf}; a refusal's
@@ -2927,7 +2965,7 @@ function rowRefusalOf(err: unknown, objectName: string): Omit<DeleteRefusalGroup
 async function deleteEach(
   bridge: McpDataBridge,
   objectName: string,
-  ids: readonly string[],
+  records: readonly RecordDeleteTarget[],
 ): Promise<DeleteEachOutcome> {
   let deleted = 0;
   let attempted = 0;
@@ -2937,12 +2975,13 @@ async function deleteEach(
     if (recycleBinEntryId !== undefined) recycled.push({ recordId: id, recycleBinEntryId });
   };
   const notRemoved: string[] = [];
+  const changed: string[] = [];
   const groups = new Map<string, DeleteRefusalGroup>();
   let fault: DeleteFault | undefined;
-  for (const id of ids) {
+  for (const { id, version } of records) {
     attempted++;
     try {
-      const answer = await bridge.remove(objectName, id);
+      const answer = await removeAt(bridge, objectName, id, version);
       // `success: false` is the protocol's "matched, and deliberately NOT
       // removed" (a reset, not a delete); anything else is a deletion.
       if ((answer as { success?: unknown } | null | undefined)?.success === false) notRemoved.push(id);
@@ -2956,6 +2995,10 @@ async function deleteEach(
         for (const line of staleSummaryAnswerLines(err as SummaryRecomputeRefusal, objectName)) console.error(`[MCP] ${line}`);
         deleted++;
         kept(id, earned);
+        continue;
+      }
+      if (isRecordChanged(err)) {
+        changed.push(id);
         continue;
       }
       const refusal = rowRefusalOf(err, objectName);
@@ -2978,7 +3021,32 @@ async function deleteEach(
   }
   // Largest group first; a tie keeps the order the rows were refused in.
   const refusals = [...groups.values()].sort((a, b) => b.count - a.count);
-  return { attempted, deleted, recycled, refusals, notRemoved, ...(fault ? { fault } : {}), notAttempted: ids.length - attempted };
+  return { attempted, deleted, recycled, refusals, changed, notRemoved, ...(fault ? { fault } : {}), notAttempted: records.length - attempted };
+}
+
+/** One delete through the bridge, at the version the person was asked about when there is one. */
+function removeAt(bridge: McpDataBridge, objectName: string, id: string, version: string | undefined): Promise<unknown> {
+  return version === undefined ? bridge.remove(objectName, id) : bridge.remove(objectName, id, { expectedVersion: version });
+}
+
+/**
+ * The one record of a `delete_record` a person is asked about, read as the
+ * caller: its version, and its title. A record that is not there answers the
+ * data door's `404`; an object this caller's reads are refused on (one exposing
+ * deletes only) is asked about by id alone.
+ */
+async function readDeleteTarget(bridge: McpDataBridge, objectName: string, recordId: string): Promise<RecordDeleteTarget> {
+  const plan: DeleteTargetFields = deleteTargetFields(await servedDefinitionOf(bridge, objectName), objectName);
+  let selection: ResolvedDeleteSelection;
+  try {
+    selection = await resolveDeleteSelection(bridge, objectName, { recordIds: [recordId] }, 1, plan.fields);
+  } catch (err) {
+    if (rowRefusalOf(err, objectName) === undefined) throw err;
+    return { id: recordId };
+  }
+  const [target] = deleteTargets(selection.attempt, selection.rows, plan);
+  if (!target) throw recordNotFoundError(objectName, recordId);
+  return target;
 }
 
 /** How many records one call names: the exact count, or that more than the cap match. */
@@ -3025,7 +3093,7 @@ function deleteRecordsOutcome(objectName: string, resolved: ResolvedDeleteSelect
   if (resolved.moreThanCap && !done.fault) {
     next.push(
       `${beyondCap !== undefined ? beyondCap : 'More'} matching record(s) were past this call's cap of `
-        + `${resolved.cap}: call again with the same selection and confirm: true to continue.`,
+        + `${resolved.cap}: call again with the same selection and confirm: true to continue, and the person is asked again.`,
     );
   }
   if (refused > 0 && resolved.moreThanCap && !done.fault) {
@@ -3033,6 +3101,9 @@ function deleteRecordsOutcome(objectName: string, resolved: ResolvedDeleteSelect
       'Refused records still match the selection and are attempted again first; to move past them, exclude their ids '
         + '(for example {"id": {"$nin": [...]}} in where).',
     );
+  }
+  if (done.changed.length > 0) {
+    next.push('The records in changed were edited after the person was asked, and stay: read them again before asking to delete them.');
   }
   return {
     object: objectName,
@@ -3044,6 +3115,7 @@ function deleteRecordsOutcome(objectName: string, resolved: ResolvedDeleteSelect
     ...(done.recycled.length > 0 ? { recycleBinEntries: done.recycled } : {}),
     refused,
     refusals: done.refusals,
+    ...(done.changed.length > 0 ? { changed: done.changed } : {}),
     ...(done.notRemoved.length > 0 ? { notRemoved: done.notRemoved } : {}),
     ...(resolved.notFound.length > 0 ? { notFound: resolved.notFound } : {}),
     ...(done.fault ? { stoppedAt: done.fault.recordId, notAttempted: done.notAttempted } : {}),
@@ -5542,6 +5614,30 @@ export function registerObjectTools(
       },
     );
 
+    /**
+     * [#48181] Ask the person about a delete. `undefined` when they accepted in
+     * their client, and the delete goes on; else the tool's answer: waiting on
+     * them in the app, or refused.
+     */
+    const confirmedByPerson = async (asked: DeleteToConfirm, extra: McpToolCallExtra | undefined) => {
+      const door = bridge.deleteDoor;
+      const outcome = await confirmDelete(asked, { server, extra, door, showNames: canRead, offersBulkDelete: canRead });
+      if (outcome.kind === 'pending') return textResult(outcome.pending);
+      if (outcome.kind === 'refused') {
+        return codedErrorResult(deleteConfirmationRefusal(asked.toolName, asked.objectName, outcome.message, outcome.reason));
+      }
+      // They were told that the recycle bin keeps the records.
+      if (!asked.permanent && await door?.permanent(asked.objectName)) {
+        return codedErrorResult({
+          code: StandardErrorCode.enum.RESOURCE_CONFLICT,
+          message: `${asked.toolName} on '${asked.objectName}': nothing was deleted. The person was told that the recycle bin keeps `
+            + 'the records, and now a delete would be for good. Ask again.',
+          status: 409,
+        });
+      }
+      return undefined;
+    };
+
     // The two DELETE_* rule sentences ride on the tool description AND the
     // confirm member, so a client that shows only one of them still reads the
     // rule. The gate below is unchanged: a call without confirm: true is
@@ -5577,7 +5673,7 @@ export function registerObjectTools(
         ),
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       },
-      async (args) => {
+      async (args, extra) => {
         const { objectName, recordId } = args;
         const bad = guard(objectName);
         if (bad) return codedErrorResult(bad);
@@ -5592,7 +5688,35 @@ export function registerObjectTools(
           // nothing is read or deleted whichever bridge serves this server.
           const unconfirmed = recordDeleteConfirmationRefusal(objectName, recordId, args);
           if (unconfirmed) return codedErrorResult(unconfirmed);
-          return textResult(await bridge.remove(objectName, recordId));
+          // [#48181] One named record the recycle bin keeps: the call is the
+          // approval, within the person's allowance of single deletes.
+          const door = bridge.deleteDoor;
+          const permanent = door ? await door.permanent(objectName) : true;
+          const release = permanent ? undefined : await door?.takeSingleDelete();
+          if (release) {
+            let deleted = false;
+            try {
+              const answer = await bridge.remove(objectName, recordId);
+              deleted = (answer as { success?: unknown } | null | undefined)?.success !== false;
+              return textResult(answer);
+            } catch (err) {
+              deleted = earnedAnswerOf(err) !== undefined;
+              throw err;
+            } finally {
+              if (!deleted) await release();
+            }
+          }
+          // Any other delete is one a person confirms.
+          await door?.admit(objectName);
+          const record = await readDeleteTarget(bridge, objectName, recordId);
+          const answered = await confirmedByPerson({
+            toolName: DELETE_RECORD_TOOL,
+            objectName,
+            records: [record],
+            permanent,
+            cause: permanent ? 'permanent' : 'repeated',
+          }, extra);
+          return answered ?? textResult(await removeAt(bridge, objectName, recordId, record.version));
         } catch (err) {
           return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'delete_record', objectName, faultLogger));
         }
@@ -5682,7 +5806,7 @@ export function registerObjectTools(
           ),
           annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
         },
-        async (args) => {
+        async (args, extra) => {
           const { objectName, where, recordIds } = args;
           const bad = guard(objectName);
           if (bad) return codedErrorResult(bad);
@@ -5709,7 +5833,10 @@ export function registerObjectTools(
                   + `budget is ${cap}) — nothing was deleted. Send the list in parts of at most ${cap} ids.`,
               );
             }
-            const resolved = await resolveDeleteSelection(bridge, objectName, { where, recordIds }, cap);
+            const confirmed = isDeleteConfirmed(args);
+            if (confirmed) await bridge.deleteDoor?.admit(objectName);
+            const plan = confirmed ? deleteTargetFields(await servedDefinitionOf(bridge, objectName), objectName) : undefined;
+            const resolved = await resolveDeleteSelection(bridge, objectName, { where, recordIds }, cap, plan?.fields);
             // [ADR-0090 D10] A count a delegated read narrowed is served with the
             // narrowing stated, as `query_records` serves its rows. ⛔ The probe
             // never fails the call it annotates.
@@ -5718,7 +5845,7 @@ export function registerObjectTools(
               : undefined;
             const stated = (value: Record<string, unknown>): unknown =>
               narrowing?.narrowed && narrowing.statement ? withDelegationNotice(value, narrowing.statement) : value;
-            if (!isDeleteConfirmed(args)) {
+            if (!plan) {
               const refusal = deleteConfirmationRefusal(
                 DELETE_RECORDS_TOOL,
                 objectName,
@@ -5746,7 +5873,20 @@ export function registerObjectTools(
                 isError: true as const,
               };
             }
-            const done = await deleteEach(bridge, objectName, resolved.attempt);
+            // [#48181] A bulk delete is one a person confirms; a selection that
+            // matches nothing asks nobody.
+            const records = deleteTargets(resolved.attempt, resolved.rows, plan);
+            const answered = records.length === 0 ? undefined : await confirmedByPerson({
+              toolName: DELETE_RECORDS_TOOL,
+              objectName,
+              records,
+              more: resolved.moreThanCap,
+              ...(resolved.matched !== undefined ? { matched: resolved.matched } : {}),
+              permanent: bridge.deleteDoor ? await bridge.deleteDoor.permanent(objectName) : true,
+              cause: 'bulk',
+            }, extra);
+            if (answered) return answered;
+            const done = await deleteEach(bridge, objectName, records);
             const outcome = stated(deleteRecordsOutcome(objectName, resolved, done));
             if (done.fault) {
               const { fault } = done;
