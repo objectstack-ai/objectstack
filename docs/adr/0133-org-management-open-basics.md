@@ -1,6 +1,6 @@
 # ADR-0133: Organization management — the open basics; a mirror of cloud ADR-0081 D1/D3/D4 in the repository whose code enforces them
 
-**Status**: Accepted (2026-09-07) — accepted by the merge that landed it on `main` ([#16267](https://github.com/objectstack-ai/objectstack/pull/16267), commit `13c08356ab`), which is the acceptance act for a governed surface (Prime Directive #14). ⛔ Nothing in this file is a new decision; see [Provenance](#provenance--read-this-before-citing-this-file).
+**Status**: Accepted (2026-09-07) — accepted by the merge that landed it on `main` ([#16267](https://github.com/objectstack-ai/objectstack/pull/16267), commit `13c08356ab`), which is the acceptance act for a governed surface (Prime Directive #14). ⛔ Nothing in this file is a new decision, with one exception since 2027-01-02: the Setup menu entry, amended under [D3](#d3--the-in-shell-surface-is-the-organization-record-page-reached-by-a-templated-nav-deep-link). See [Provenance](#provenance--read-this-before-citing-this-file).
 - **Mirrors**: `objectstack-ai/cloud` **ADR-0081** (Status: Accepted, founder-decided in session, 2026-07-09) — **D1, D3 and D4 only**, the half whose mechanism is open code in this repository.
 - **Deliberately not mirrored**: cloud ADR-0081 **D2**, its non-goals, and its commercial consequences — cited as `cloud ADR-0081`, never restated here. ⚠️ D2 is absent for a stronger reason than the other two: it has been **reversed** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md), and the multi-organization machinery it packaged now ships in this repository (`packages/plugins/organizations`). What stays in cloud is that *record* — together with the non-goals and the commercial consequences, which the reversal leaves untouched. See [Relationship to the D2 reversal](#relationship-to-the-d2-reversal-adr-0132).
 - **Cross-checked against** (cite, do not duplicate): [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy mode; the membership lifecycle; D9 already anchors the active-organization resolution), [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md) (group tenancy posture; D12 anchors the multi-org entitlement), [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) (total organization ownership; D1/D7/D9)
@@ -13,7 +13,10 @@
 
 **The decisions restated below were taken in the sibling `objectstack-ai/cloud`
 repository, as cloud ADR-0081, on 2026-07-09.** They were founder-decided in
-session and accepted there. This file decides nothing. It is a mirror, written
+session and accepted there. This file decides nothing, with one exception since
+2027-01-02: the Setup menu entry, amended under
+[D3](#d3--the-in-shell-surface-is-the-organization-record-page-reached-by-a-templated-nav-deep-link).
+It is a mirror, written
 on 2026-09-06 from the cloud record plus the code in this repository that
 implements it.
 
@@ -25,7 +28,9 @@ Three facts make that disclosure load-bearing rather than decorative:
    belongs where the code is (Prime Directive #13). This file therefore carries
    **D1, D3 and D4** and stops. Where this document and the cloud record
    disagree, **the cloud record is the decision and this file is the bug** —
-   file an issue and this file gets corrected.
+   file an issue and this file gets corrected. ⚠️ The Setup menu entry is the
+   exception: there the amendment under D3 is the decision, and the entry is
+   ⛔ not restored to match the cloud record.
 
 2. ⚠️ **`ADR-0081` written bare resolves to the wrong document in this
    repository.** This repo's [ADR-0081](./0081-trusted-react-page-tier.md) is
@@ -120,7 +125,8 @@ number to cite.
 
 ## Decision
 
-⛔ **Nothing here is decided by this file.** The D-numbers are cloud ADR-0081's
+⛔ **Nothing here is decided by this file, except the 2027-01-02 amendment under
+D3, which took the organization's entry out of the Setup menu.** The D-numbers are cloud ADR-0081's
 own, deliberately **not** renumbered: a mirror that renumbers is a mirror a
 reader cannot check against its original. D2 is absent for the reason given
 above, so the sequence reads D1, D3, D4.
@@ -334,5 +340,6 @@ precedence rule (the cloud record decides) rather than a gate. The cloud record
 also owes a one-line pointer back to this number; that edit belongs to the cloud
 repository and is not made by the change that lands this file.
 
-**Reversibility.** Total — this file decides nothing, so deleting it costs only
-the citations that point at it.
+**Reversibility.** Total for what it mirrors: deleting that costs only the
+citations that point at it. The amendment under D3 is recorded nowhere else, so
+deleting this file would lose that decision.
