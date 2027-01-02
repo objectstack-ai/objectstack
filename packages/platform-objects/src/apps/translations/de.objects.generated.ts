@@ -1467,7 +1467,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Funktion in der Geschäftseinheit",
-        help: "`lead` ist die Leitung im Tagesgeschäft; `deputy` kann die Leitung beim Routing von Genehmigungen vertreten.",
+        help: "Was diese Person in der Geschäftseinheit tut. „Leitung“ führt sie im Tagesgeschäft, „Stellvertretung“ steht an zweiter Stelle, und „Mitglied“ sind alle anderen.",
         options: {
           member: "Mitglied",
           lead: "Leitung",
@@ -3688,7 +3688,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Gesendet am",
-        help: "Wird gesetzt, wenn der Status zu „sent“ wechselt"
+        help: "Wann die Nachricht gesendet wurde. Bis dahin leer."
       },
       related_object: {
         label: "Zugehöriges Objekt",
@@ -3774,7 +3774,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Gesendet am",
-        help: "Wird gesetzt, wenn der Status zu „sent“ wechselt"
+        help: "Wann die Nachricht gesendet wurde. Bis dahin leer."
       },
       related_object: {
         label: "Zugehöriges Objekt",
@@ -4542,7 +4542,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Benutzer",
-        help: "Besitzender Benutzer bei scope=user; sonst null."
+        help: "Der Benutzer, zu dem diese Einstellung gehört, wenn „Bereich“ auf „Benutzer“ steht. Sonst leer."
       },
       value: {
         label: "Wert",
@@ -5006,7 +5006,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "Aktive Schlüssel (`active`) prüfen Plugin-Signaturen; ein widerrufener Schlüssel (`revoked`) wird namentlich abgelehnt und nie wieder aktiviert.",
+        help: "Schlüssel mit dem Status „Aktiv“ prüfen Plugin-Signaturen. Ein Schlüssel mit dem Status „Widerrufen“ wird namentlich abgelehnt und nie wieder aktiviert.",
         options: {
           active: "Aktiv",
           revoked: "Widerrufen"
@@ -5127,7 +5127,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Übernommen am",
-        help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
+        help: "Wann ein Laden der Startdaten den Datensatz zu diesem Schlüssel in dieser Organisation zuletzt angelegt oder erstmals dort vorgefunden hat."
       }
     }
   },

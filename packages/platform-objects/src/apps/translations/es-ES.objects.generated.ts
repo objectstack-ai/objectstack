@@ -1467,7 +1467,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Función en la unidad de negocio",
-        help: "`lead` es el responsable del día a día; `deputy` puede sustituir al responsable en el enrutamiento de aprobaciones.",
+        help: "Qué hace esta persona en la unidad de negocio. «Responsable» la dirige en el día a día, «Sustituto» es la segunda persona al mando y «Miembro» son todas las demás.",
         options: {
           member: "Miembro",
           lead: "Responsable",
@@ -3680,7 +3680,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Error",
-        help: "Mensaje de error del transporte cuando status=failed."
+        help: "Por qué falló el mensaje: un error de transporte o la validación que lo rechazó antes de la entrega."
       },
       attempt_count: {
         label: "Intentos",
@@ -3688,7 +3688,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado el",
-        help: "Se establece cuando el estado pasa a \"sent\"."
+        help: "Cuándo se envió el mensaje. Vacío hasta entonces."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3766,7 +3766,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Error",
-        help: "Mensaje de error del transporte cuando status=failed."
+        help: "Por qué falló el mensaje: un error de transporte o la validación que lo rechazó antes de la entrega."
       },
       attempt_count: {
         label: "Intentos",
@@ -3774,7 +3774,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado el",
-        help: "Se establece cuando el estado pasa a \"sent\"."
+        help: "Cuándo se envió el mensaje. Vacío hasta entonces."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -4542,7 +4542,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuario",
-        help: "Usuario propietario cuando scope=user; null en caso contrario."
+        help: "El usuario al que pertenece este ajuste cuando «Ámbito» es «Usuario». Vacío en caso contrario."
       },
       value: {
         label: "Valor",
@@ -5006,7 +5006,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Estado",
-        help: "Las claves activas (`active`) verifican las firmas de plugins; una clave revocada (`revoked`) se rechaza por su nombre y nunca se reactiva.",
+        help: "Las claves con estado «Activa» verifican las firmas de plugins. Una clave con estado «Revocada» se rechaza por su nombre y nunca se reactiva.",
         options: {
           active: "Activa",
           revoked: "Revocada"
@@ -5127,7 +5127,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Cargada el",
-        help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+        help: "Cuándo una carga de los datos iniciales creó por última vez el registro de esta clave en esta organización, o lo encontró allí por primera vez."
       }
     }
   },

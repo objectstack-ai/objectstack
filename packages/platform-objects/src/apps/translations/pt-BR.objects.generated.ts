@@ -1467,11 +1467,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Função na unidade de negócios",
-        help: "`lead` é o responsável no dia a dia; `deputy` pode substituir o responsável no roteamento de aprovações.",
+        help: "O que esta pessoa faz na unidade de negócios. \"Líder\" a dirige no dia a dia, \"Substituto\" é a segunda pessoa no comando e \"Membro\" são todas as outras.",
         options: {
-          member: "membro",
-          lead: "líder",
-          deputy: "substituto"
+          member: "Membro",
+          lead: "Líder",
+          deputy: "Substituto"
         }
       },
       is_primary: {
@@ -3688,7 +3688,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3774,7 +3774,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -4542,7 +4542,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuário",
-        help: "Usuário proprietário quando scope=user; nulo caso contrário."
+        help: "O usuário a quem esta configuração pertence, quando \"Escopo\" é \"Usuário\". Vazio caso contrário."
       },
       value: {
         label: "Valor",
@@ -5006,7 +5006,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "Chaves ativas (`active`) verificam assinaturas de plugins; uma chave revogada (`revoked`) é recusada pelo nome e nunca é reativada.",
+        help: "Chaves com status \"Ativa\" verificam assinaturas de plugins. Uma chave com status \"Revogada\" é recusada pelo nome e nunca é reativada.",
         options: {
           active: "Ativa",
           revoked: "Revogada"
@@ -5127,7 +5127,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Carregada em",
-        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+        help: "Quando um carregamento dos dados iniciais criou pela última vez o registro desta chave nesta organização, ou o encontrou ali pela primeira vez."
       }
     }
   },

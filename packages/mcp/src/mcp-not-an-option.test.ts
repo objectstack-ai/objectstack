@@ -7,9 +7,16 @@
  * `ifNotAnOption`. What counts as such a value is the shared reading's
  * (`filterValuesNotAnOption`, `@objectstack/core`, and its test); here is what
  * each tool hands it and what each answer keeps.
+ *
+ * [#47902] So is a reference field compared with a value that is the id of no
+ * record the caller can read (`referenceValuesNotRecords`, its test beside the
+ * other), on the same three tools: here, which reads the tools make for it and
+ * what a door that refuses or breaks leaves. Over both live doors and the real
+ * security: `dataset-filter-by-record-name-47764` (dogfood).
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { REFERENCE_VALUES_MAX } from '@objectstack/core';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
 
@@ -155,5 +162,175 @@ describe('[#45413] what each tool hands the reading', () => {
     const { call, definitions } = rig({ localized: () => undefined });
     expect(noteOf(await call(tool, { ...args, where: { stage: 'Closed Won' } })).notAnOption).toEqual(NOTE);
     expect([...definitions].sort()).toEqual(['localized', 'served']);
+  });
+});
+
+describe('[#47902] a reference field compared with a value that is no record the caller can read', () => {
+  const DEFS: Record<string, unknown> = {
+    [OBJECT]: served('Closed Won', {
+      stage: stage('Closed Won'),
+      unit: { type: 'lookup', reference: 'hr_unit' },
+      payer: { type: 'master_detail', reference: 'hr_unit' },
+      owner: { type: 'user' },
+      org: { type: 'lookup', reference: 'sys_organization' },
+    }),
+    hr_unit: { name: 'hr_unit', nameField: 'name', fields: { name: { type: 'text' } } },
+    sys_user: { name: 'sys_user', nameField: 'name', fields: { name: { type: 'text' } } },
+  };
+  const UNITS = [{ id: 'u1', name: 'Sales' }, { id: 'u2', name: 'Twin' }, { id: 'u3', name: 'Twin' }];
+  const SPEECH = /^A field in notAnOption that refers to a record stores the id/;
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  afterEach(() => { warn.mockClear(); });
+
+  /** A door that groups {@link UNITS} as asked, and records the reads of any object but the one queried. */
+  const door = (opts: { refuse?: unknown; defs?: Record<string, unknown>; aggregate?: null } = {}) => {
+    const reads: Array<{ object: string; groupBy: unknown; where: any }> = [];
+    const removed: string[] = [];
+    const defs = { ...DEFS, ...opts.defs };
+    const bridge: McpDataBridge = {
+      async listObjects() { return []; },
+      async describeObject() { return null; },
+      async aiReadExposed(name) { return name === 'sys_user'; },
+      async servedObjectDefinitionOf(name) { return (defs[name] ?? null) as Record<string, unknown> | null; },
+      async callerPrincipal() { return { principalKind: 'human' as const }; },
+      async query() { return { records: [{ id: 'd1' }, { id: 'd2' }], total: 2 }; },
+      async get() { return null; },
+      async create() { return {}; },
+      async update() { return {}; },
+      async remove(_object, id) { removed.push(id); return { success: true }; },
+      async aggregateGroups() { return { rows: [{ n: 0 }], totalGroups: 1 }; },
+      ...(opts.aggregate === null ? {} : {
+        async aggregate(object, o) {
+          if (object === OBJECT) return [{ n: 0 }];
+          const groupBy = o.groupBy as string[];
+          reads.push({ object, groupBy, where: o.where });
+          if (opts.refuse !== undefined) throw opts.refuse;
+          const [[column, { $in }]] = Object.entries(o.where as Record<string, { $in: unknown[] }>);
+          const rows = UNITS.filter((unit) => $in.includes(unit[column as 'id']));
+          const keys = [...new Set(rows.map((row) => JSON.stringify(groupBy.map((name) => row[name as 'id']))))];
+          return keys.map((key) => ({
+            ...Object.fromEntries(groupBy.map((name, i) => [name, JSON.parse(key)[i]])),
+            _c: rows.filter((row) => JSON.stringify(groupBy.map((name) => row[name as 'id'])) === key).length,
+          }));
+        },
+      }),
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { objectName: OBJECT, ...args } } };
+      const res = await new MCPServerRuntime({ name: 't', version: '1.0.0' }).handleHttpRequest(
+        new Request('http://localhost/api/v1/mcp', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          body: JSON.stringify(body),
+        }),
+        { bridge, parsedBody: body },
+      );
+      return JSON.parse(((await res.json()) as any).result.content[0].text);
+    };
+    return { call, reads, removed };
+  };
+
+  it.each(TOOLS)('%s: names the field, the value, the object and the id of the one record it names', async (_title, tool, args, noteOf) => {
+    const { call, reads } = door();
+    const answer = noteOf(await call(tool, { ...args, where: { $or: [{ unit: { $in: ['u2', 'Sales', 'Twin'] } }, { payer: { $ne: 'nobody' } }] } }));
+    expect(answer.notAnOption).toEqual([
+      { field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }, { value: 'Twin' }], reference: 'hr_unit' },
+      { field: 'payer', values: [{ value: 'nobody' }], reference: 'hr_unit' },
+    ]);
+    expect(answer.ifNotAnOption).toMatch(SPEECH);
+    // One object, two fields: the ids, the names counted, the id of the one name one record has.
+    expect(reads.map(({ object, groupBy }) => [object, groupBy])).toEqual([['hr_unit', ['id']], ['hr_unit', ['name']], ['hr_unit', ['id', 'name']]]);
+  });
+
+  it.each(TOOLS)('%s: reads nothing for a filter that compares no reference field with a value', async (_title, tool, args, noteOf) => {
+    for (const where of [{}, { stage: 'Closed Won' }, { unit: null }, { unit: { $exists: true } }, { unit: { name: 'Sales' } }, { owner: '{current_user_id}' }]) {
+      const { call, reads } = door();
+      const answer = noteOf(await call(tool, { ...args, where }));
+      expect(reads, JSON.stringify(where)).toEqual([]);
+      expect(answer.ifNotAnOption ?? '', JSON.stringify(where)).not.toMatch(SPEECH);
+    }
+  });
+
+  it('a delete_records preview says so for a negated name and deletes nothing; a right id gets no note', async () => {
+    const { call, removed } = door();
+    const ask = async (value: string) => call('delete_records', { where: { unit: { $ne: value } } });
+    const named = await ask('Sales');
+    expect(named.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+    expect([named.preview.matched, named.preview.notAnOption]).toEqual([2, [{ field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }], reference: 'hr_unit' }]]);
+    expect(named.preview.ifNotAnOption).toMatch(SPEECH);
+    const right = await ask('u1');
+    expect(right.preview.matched).toBe(2);
+    expect(JSON.stringify(right)).not.toContain('otAnOption');
+    expect(removed).toEqual([]);
+  });
+
+  it('a confirmed delete_records, and a preview of an id list, read no record for a note and carry none', async () => {
+    const { call, reads, removed } = door();
+    const done = await call('delete_records', { where: { unit: { $ne: 'Sales' } }, confirm: true });
+    expect(done.error).toBeUndefined();
+    expect(JSON.stringify(done)).not.toContain('otAnOption');
+    expect(removed).toEqual(['d1', 'd2']);
+    expect(JSON.stringify(await call('delete_records', { recordIds: ['Sales'] }))).not.toContain('otAnOption');
+    expect(reads).toEqual([]);
+  });
+
+  it('a right id costs one read and gets no note, and at most the first values up to the cap are asked about', async () => {
+    const { call, reads } = door();
+    expect(await call('query_records', { where: { unit: 'u1' } })).not.toHaveProperty('notAnOption');
+    expect(reads).toHaveLength(1);
+    const many = Array.from({ length: REFERENCE_VALUES_MAX + 3 }, (_, i) => `v${i}`);
+    const answer = await call('query_records', { where: { unit: { $in: many } } });
+    expect(answer.notAnOption[0].values).toHaveLength(REFERENCE_VALUES_MAX);
+    for (const { where } of reads) expect(Object.values(where as Record<string, { $in: unknown[] }>)[0].$in.length).toBeLessThanOrEqual(REFERENCE_VALUES_MAX);
+  });
+
+  it('aggregate_records judges each aggregation\'s own filter beside where', async () => {
+    const answer = await door().call('aggregate_records', { aggregations: [{ function: 'count', alias: 'n', filter: { unit: 'Sales' } }] });
+    expect(answer.notAnOption).toEqual([{ field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }], reference: 'hr_unit' }]);
+  });
+
+  it('comes after a choice field\'s entry, whose words stay as they were', async () => {
+    const { call } = door();
+    const alone = await call('query_records', { where: { stage: 'Closed Won' } });
+    const both = await call('query_records', { where: { unit: 'Sales', stage: 'Closed Won' } });
+    expect(both.notAnOption).toEqual([...NOTE, { field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }], reference: 'hr_unit' }]);
+    expect(both.ifNotAnOption.startsWith(alone.ifNotAnOption)).toBe(true);
+  });
+
+  it('an object the caller may not read answers one thing for every value, and is not named', async () => {
+    const values = ['u1', 'Sales', 'made up'];
+    const note = [{ field: 'unit', values: values.map((value) => ({ value })) }];
+    const where = { unit: { $in: values } };
+    for (const refuse of [
+      Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 }),
+      Object.assign(new Error('off'), { code: 'OBJECT_API_DISABLED', status: 404 }),
+      Object.assign(new Error('get only'), { code: 'OBJECT_API_METHOD_NOT_ALLOWED', status: 405 }),
+    ]) expect((await door({ refuse }).call('query_records', { where })).notAnOption, refuse.message).toEqual(note);
+    // Not served to this caller at all, and the read tools' own guard: neither is read.
+    const unserved = door({ defs: { hr_unit: null } });
+    expect((await unserved.call('query_records', { where })).notAnOption).toEqual(note);
+    const guarded = door();
+    expect((await guarded.call('query_records', { where: { org: 'x', owner: 'u1' } })).notAnOption).toEqual([{ field: 'org', values: [{ value: 'x' }] }]);
+    expect([unserved.reads.length, guarded.reads.map(({ object }) => object)]).toEqual([0, ['sys_user']]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a name field the caller is not served, or that no read can filter by, offers no id', async () => {
+    for (const hr_unit of [
+      // Field-level security took the pointer and the field; what is left is not the name.
+      { name: 'hr_unit', fields: { title: { type: 'text' } } },
+      { name: 'hr_unit', nameField: 'name', fields: { name: { type: 'formula' } } },
+    ]) {
+      const { call, reads } = door({ defs: { hr_unit } });
+      expect((await call('query_records', { where: { unit: 'Sales' } })).notAnOption).toEqual([{ field: 'unit', values: [{ value: 'Sales' }], reference: 'hr_unit' }]);
+      expect(reads).toHaveLength(1);
+    }
+  });
+
+  it('a read that breaks is reported, and costs the note alone; a door without aggregation has none', async () => {
+    const answer = await door({ refuse: new Error('connection lost') }).call('query_records', { where: { unit: 'Sales', stage: 'Closed Won' } });
+    expect(answer.notAnOption).toEqual(NOTE);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('connection lost'));
+    expect(await door({ aggregate: null }).call('query_records', { where: { unit: 'Sales' } })).not.toHaveProperty('notAnOption');
   });
 });

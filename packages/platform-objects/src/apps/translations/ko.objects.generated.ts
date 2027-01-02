@@ -1467,7 +1467,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "사업부 내 기능",
-        help: "`lead`는 일상 업무의 책임자이며, `deputy`는 승인 라우팅에서 리더를 대신할 수 있습니다.",
+        help: "이 사람이 사업부에서 맡은 역할입니다. \"리더\"는 일상 업무를 책임지고, \"대리\"는 그다음 책임자이며, 나머지는 모두 \"구성원\"입니다.",
         options: {
           member: "구성원",
           lead: "리더",
@@ -3688,7 +3688,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -3774,7 +3774,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -4542,7 +4542,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "사용자",
-        help: "scope=user일 때의 소유 사용자이며, 그 외에는 null입니다."
+        help: "\"범위\"가 \"사용자\"일 때 이 설정이 속한 사용자입니다. 그 외에는 비어 있습니다."
       },
       value: {
         label: "값",
@@ -5006,7 +5006,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "상태",
-        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        help: "\"활성\" 키는 플러그인 서명을 검증합니다. \"취소됨\" 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
         options: {
           active: "활성",
           revoked: "취소됨"
@@ -5127,7 +5127,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "반영 시각",
-        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+        help: "초기 데이터 로드가 이 조직에서 이 키의 레코드를 마지막으로 만든 시각 또는 이미 있던 레코드를 처음 찾은 시각입니다."
       }
     }
   },

@@ -1,8 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { NotAnOption } from '@objectstack/spec/ai';
-import { classifyFilterToken, isMultiValueField, MULTI_OPTION_TYPES, SINGLE_OPTION_TYPES } from '@objectstack/spec/data';
+import {
+  classifyFilterToken,
+  isMultiValueField,
+  MULTI_OPTION_TYPES,
+  NUMERIC_STRING_PATTERN,
+  NUMERIC_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
+} from '@objectstack/spec/data';
 import { pickSentenceLocale } from './sentence-locale.js';
+import { presentRecordKey } from './utils/exact-number.js';
 
 /**
  * [#45413] The values a filter compares a choice field with that are none of
@@ -20,14 +28,15 @@ import { pickSentenceLocale } from './sentence-locale.js';
  * select can be an open vocabulary (`sys_activity.type`), so a filter on such a
  * value can be exactly right.
  *
- * Reads nothing itself. Each caller hands in the definition of a field as ITS
- * caller is served it, so a field that caller is not served is not judged, and
- * neither it nor its options are named.
+ * Holds no store and no permission of its own. Each caller hands in the
+ * definition of a field as ITS caller is served it, so a field that caller is
+ * not served is not judged, and neither it nor its options are named.
  *
  * [#47764] A reference field is in the same case: the filter compares a
- * record's id, and the caller sees its name. {@link referenceValuesCompared}
- * answers which values to look for; the caller looks, as ITS caller, and hands
- * the entries to {@link notAnOptionMembers}.
+ * record's id, and the caller sees its name. {@link referenceValuesNotRecords}
+ * judges those values, [#47902] for both tool families, over the one read each
+ * hands in ({@link ReferenceTargetReads}): that read runs as ITS caller, through
+ * its own door.
  */
 
 /** The slice of a served field definition the comparison reads. */
@@ -112,6 +121,143 @@ export function referenceValuesCompared(
     if (values.length > 0) found.set(key, values);
   });
   return found;
+}
+
+/**
+ * How many values are read per target object, at most, in the order the filter
+ * names them: one `$in` that stays under every driver's parameter limit. The
+ * values past it are not judged.
+ */
+export const REFERENCE_VALUES_MAX = 500;
+
+/** What a read of one target object, as the caller, says of the values asked about. */
+export interface ReferenceValueReading {
+  /** The caller may not read the object at all, or the door does not serve it: so none of its records. */
+  refused?: true;
+  /** The values that are the id of a record the caller can read. */
+  ids: ReadonlySet<string>;
+  /** The id by each value that is the exact name of ONE record the caller can read. */
+  idByName: ReadonlyMap<string, string>;
+}
+
+/** One target object, as {@link readReferenceValues} reads it: every read AS THE CALLER. */
+export interface ReferenceTargetReads {
+  /** The records matching `condition`, one row per combination of `groupBy`, each row with its count in `_c`. */
+  rowsBy(groupBy: string[], condition: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+  /** The declared type of the object's `id`. */
+  idType?: unknown;
+  /** The field whose value names a record. Unset: no record is looked for by name, and no id is offered. */
+  nameField?: string;
+  /** Whether a failed read says that this caller may not read, rather than that the read broke. */
+  isRefusal(error: unknown): boolean;
+  /** A by-name read that broke: no id is offered, and the judgement stands. */
+  nameReadFailed(error: unknown): void;
+}
+
+/**
+ * Judge `values` against the records of one object, in at most three reads.
+ * The first asks which values are ids. Only when a value is none, the records
+ * NAMED by the rest are counted per name, and the id of a name that one record
+ * has is read: so a name that many records share costs one row, not one row a
+ * record. The name is an offer, never the judgement: a caller who may not read
+ * it is refused that read and gets no offer.
+ */
+export async function readReferenceValues(
+  values: readonly string[],
+  { rowsBy, idType, nameField, isRefusal, nameReadFailed }: ReferenceTargetReads,
+): Promise<ReferenceValueReading> {
+  // A numeric key (an external table's) is no name's, and a database refuses
+  // the comparison, so a value that reads as no number is not asked about.
+  const askable = NUMERIC_VALUE_TYPES.has(String(idType)) ? values.filter((value) => NUMERIC_STRING_PATTERN.test(value.trim())) : values;
+  let found: ReadonlySet<unknown>;
+  try {
+    found = new Set((askable.length > 0 ? await rowsBy(['id'], { id: { $in: [...askable] } }) : []).map((row) => row.id));
+  } catch (e) {
+    if (isRefusal(e)) return { refused: true, ids: new Set(), idByName: new Map() };
+    throw e;
+  }
+  // The value as given first and its number second, so `"0010"` is not the number 10.
+  const ids = new Set(values.filter((value) => found.has(value) || found.has(presentRecordKey(value))));
+
+  const idByName = new Map<string, string>();
+  const names = values.filter((value) => !ids.has(value));
+  if (names.length === 0 || nameField === undefined) return { ids, idByName };
+  try {
+    const once = (await rowsBy([nameField], { [nameField]: { $in: names } }))
+      .filter((row) => Number(row._c) === 1)
+      .map((row) => row[nameField])
+      .filter((name): name is string => typeof name === 'string' && names.includes(name));
+    for (const row of once.length > 0 ? await rowsBy(['id', nameField], { [nameField]: { $in: once } }) : []) {
+      if (row.id != null) idByName.set(String(row[nameField]), String(row.id));
+    }
+  } catch (e) {
+    if (!isRefusal(e)) nameReadFailed(e);
+  }
+  return { ids, idByName };
+}
+
+/** What {@link referenceValuesNotRecords} asks of the door it answers for. */
+export interface ReferenceValueJudge {
+  /** The object the reference field behind a filter key points at; `undefined` for a key that is no such field. */
+  targetOf(key: string): string | undefined;
+  /** Whether this caller may be told of the field behind `key`. Every key, when unset. */
+  mayTell?(key: string): Promise<boolean>;
+  /** {@link readReferenceValues} over `target`, as the caller. Its throw is a read that broke. */
+  read(target: string, values: readonly string[]): Promise<ReferenceValueReading>;
+  /** The read of `target` broke: its fields go without an entry, since a made-up "no record" would be false. */
+  readFailed(target: string, error: unknown): void;
+}
+
+/**
+ * [#47764] An entry for each reference field `filters` compare with a value
+ * that is the id of no record the caller can read, in the order first named.
+ * Nothing is read for filters that compare none, and each target object is read
+ * once for all the fields that point at it.
+ *
+ * ⛔ An entry never says that a record exists which the caller cannot read: an
+ * id hidden from them, the name of a hidden record and a made-up value are one
+ * case here, a value with no record in that read.
+ */
+export async function referenceValuesNotRecords(
+  filters: readonly unknown[],
+  { targetOf, mayTell, read, readFailed }: ReferenceValueJudge,
+): Promise<NotAnOption[]> {
+  const byTarget = new Map<string, Set<string>>();
+  const judged: Array<{ key: string; target: string; values: SentValue[] }> = [];
+  for (const [key, values] of referenceValuesCompared(filters, (name) => targetOf(name) !== undefined)) {
+    if (mayTell && !(await mayTell(key))) continue;
+    const target = targetOf(key)!;
+    const asked = byTarget.get(target) ?? new Set<string>();
+    byTarget.set(target, asked);
+    judged.push({
+      key,
+      target,
+      values: values.filter((value) => asked.has(String(value)) || (asked.size < REFERENCE_VALUES_MAX && asked.add(String(value)))),
+    });
+  }
+
+  const readings = new Map<string, ReferenceValueReading>();
+  for (const [target, values] of byTarget) {
+    try {
+      readings.set(target, await read(target, [...values]));
+    } catch (e) {
+      readFailed(target, e);
+    }
+  }
+
+  return judged.flatMap(({ key, target, values }) => {
+    const reading = readings.get(target);
+    const unknown = reading ? values.filter((value) => !reading.ids.has(String(value))) : [];
+    if (!reading || unknown.length === 0) return [];
+    return [{
+      field: key,
+      values: unknown.map((value) => {
+        const storedValue = reading.idByName.get(String(value));
+        return storedValue === undefined ? { value } : { value, storedValue };
+      }),
+      ...(reading.refused ? {} : { reference: target }),
+    }];
+  });
 }
 
 /** The two members an answer carries, or none of them: with nothing to say the answer is what it was. */

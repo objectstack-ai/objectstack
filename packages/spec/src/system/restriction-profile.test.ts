@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { RestrictionProfileNodeType, RestrictionProfileSchema, type RestrictionProfile } from './restriction-profile.zod';
 import { FLOW_BUILTIN_NODE_TYPES, FLOW_STRUCTURAL_NODE_TYPES, FlowNodeAction } from '../automation/flow.zod';
+import { APPROVAL_REASSIGN_NODE_TYPE } from '../automation/approval-reassign.zod';
 import { APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE } from '../automation/approval.zod';
 import { PARALLEL_NODE_TYPE, TRY_CATCH_NODE_TYPE } from '../automation/control-flow.zod';
 import { RestrictionProfileSchema as FromSystemEntry, RestrictionProfileNodeType as NodeTypeFromSystemEntry } from './index';
@@ -41,11 +42,12 @@ describe('RestrictionProfileSchema', () => {
   });
 
   describe('the profile node vocabulary (RestrictionProfileNodeType)', () => {
-    it('is every FlowNodeAction id plus the spec-declared approval pair, and nothing else', () => {
+    it('is every FlowNodeAction id plus the spec-declared approval steps, and nothing else', () => {
       expect(RestrictionProfileNodeType.options).toEqual([
         ...FlowNodeAction.options,
         APPROVAL_NODE_TYPE,
         APPROVAL_REVISE_NODE_TYPE,
+        APPROVAL_REASSIGN_NODE_TYPE,
       ]);
     });
 

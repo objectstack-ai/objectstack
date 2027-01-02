@@ -40,6 +40,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // Pay the driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { ObjectQL } from '@objectstack/objectql';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import type { IDataDriver } from '@objectstack/spec/contracts';
@@ -65,13 +66,13 @@ const FEDERATION = { validation: { onMismatch: 'warn' as const } };
 /**
  * The datasources on the page. `warehouse` is the shape the tester created:
  * a runtime SQLite datasource saved with no `schemaMode`, so the spec's
- * default, `managed`. `qa_mem` is the tester's own runtime `memory` one.
+ * default, `managed`. `qa_mem` is the tester's own runtime one.
  */
 const RECORDS: StoredDatasource[] = [
   { name: 'default', driver: 'sqlite', origin: 'code', config: { filename: ':memory:' } },
   { name: 'warehouse', driver: 'sqlite', origin: 'runtime', config: { filename: ':memory:' } },
   { name: 'ledger', driver: 'sqlite', origin: 'runtime', schemaMode: 'managed', config: { filename: ':memory:' } },
-  { name: 'qa_mem', driver: 'memory', origin: 'runtime', config: {} },
+  { name: 'qa_mem', driver: 'sqlite', origin: 'runtime', config: { filename: ':memory:' } },
   { name: 'lake', driver: 'sqlite', origin: 'runtime', schemaMode: 'external', external: FEDERATION, config: { filename: ':memory:' } },
   { name: 'mirror', driver: 'sqlite', origin: 'runtime', schemaMode: 'validate-only', external: FEDERATION, config: { filename: ':memory:' } },
 ];

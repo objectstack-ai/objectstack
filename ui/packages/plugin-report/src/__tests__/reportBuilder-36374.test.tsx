@@ -294,6 +294,17 @@ describe('report builder page (objectstack#36374)', () => {
     await waitFor(() => expect(screen.getByTestId('report-builder-grouping-option-stage')).toBeInTheDocument());
   });
 
+  // No layout in this environment, so the classes stand for it: the stacked
+  // preview has a height the settings cannot take, and the settings, not the
+  // preview, give way and scroll (objectstack#47698).
+  it('stacked on a phone, the preview keeps a height of its own and the settings scroll', () => {
+    render(<Harness initial={EXISTING} members={MEMBERS} />);
+    expect(screen.getByTestId('report-builder-preview')).toHaveClass('h-2/5', 'min-h-48', 'shrink-0', 'md:flex-1');
+    const settings = screen.getByTestId('report-builder-settings');
+    expect(settings).toHaveClass('min-h-0', 'flex-1', 'overflow-auto', 'md:flex-none');
+    expect(settings).not.toHaveClass('shrink-0');
+  });
+
   it('switching the chart type rewrites the report; Discard puts it back', () => {
     render(<Harness initial={EXISTING} members={MEMBERS} />);
     fireEvent.click(screen.getByTestId('report-builder-chart-donut'));

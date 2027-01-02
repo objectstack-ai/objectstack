@@ -240,7 +240,7 @@ export const SysEmail = ObjectSchema.create({
     sent_at: Field.datetime({
       label: 'Sent At',
       required: false,
-      description: 'Set when status transitions to "sent"',
+      description: 'When the message was sent. Empty until then.',
       group: 'State',
     }),
 

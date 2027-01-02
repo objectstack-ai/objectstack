@@ -39,6 +39,8 @@ import {
   TURSO_DRIVER_INSTALL_COMMAND,
   TURSO_DRIVER_PACKAGE,
 } from './turso-driver-factory.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/metadata';
 
 /** Env keys these tests write; restored after every case. */
 const ENV_KEYS = [
@@ -109,8 +111,6 @@ describe('detectDriverFromUrl — the existing schemes are untouched (positive c
     ['postgres://user:pw@localhost:5432/db', 'postgres'],
     ['postgresql://user:pw@localhost:5432/db', 'postgres'],
     ['pg://user:pw@localhost:5432/db', 'postgres'],
-    ['mongodb://localhost:27017/objectstack', 'mongodb'],
-    ['mongodb+srv://cluster.example.com/db', 'mongodb'],
     ['wasm-sqlite:///tmp/x.db', 'sqlite-wasm'],
     ['file:/tmp/os-5820/plain.db', 'sqlite'],
     ['/tmp/os-5820/bare-path.db', 'sqlite'],

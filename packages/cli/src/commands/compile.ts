@@ -65,6 +65,7 @@ import {
   errorCodeFields,
   isReportedError,
 } from '../utils/format.js';
+import { builtSizeNotices } from '../utils/package-body-size.js';
 import { checkProtocolVersionGap, findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 import {
   checkDependencyRanges,
@@ -1820,6 +1821,7 @@ export default class Compile extends Command {
           `${path.join(path.dirname(output), runtimeBundle.outputFileName)} ${chalk.dim(`(${runtimeKB} KB, ${lowering.count} handler${lowering.count === 1 ? '' : 's'})`)}`,
         );
       }
+      for (const notice of builtSizeNotices(finalBundle)) printWarning(notice);
       if (protocolGap) {
         console.log('');
         console.log(chalk.yellow(`  ⚠ ${protocolGap.message}`));

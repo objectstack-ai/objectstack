@@ -124,6 +124,8 @@ export interface KeptSampleRows {
     needed: number;
     /** These carry a sample's key, and nothing shows whether the seed or somebody else created them. Absent when none does. */
     unclear?: number;
+    /** The audit log could not be read, or this runtime keeps none: why `unclear` ones are. Absent otherwise. */
+    auditLogUnread?: true;
 }
 
 /** The per-record outcome counts the purge route answers with. */
@@ -181,6 +183,8 @@ export interface SeedRowMatch {
     rows: MatchedSeedRow[];
     /** The rows that carry a seed record's key and may be the seed's or somebody's: never to be deleted. */
     unclear: MatchedSeedRow[];
+    /** Some of `unclear` are so because the audit log could not be read, or this runtime keeps none. */
+    auditLogUnread?: boolean;
     /**
      * Seed records no row in scope carries, naming a row an earlier record
      * already matched, or whose key only a row somebody else created carries.
@@ -350,7 +354,7 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
             }
         }
 
-        const { origins, unread } = await readSampleOrigins({
+        const { origins, unread, auditLogUnread } = await readSampleOrigins({
             engine,
             object,
             candidates: [...candidates.values()],
@@ -365,6 +369,7 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
             else { match.unclear.push({ object, id }); unclear++; }
         }
         if (unclear > 0) {
+            if (auditLogUnread) match.auditLogUnread = true;
             report({ object, kind: 'unclear', records: unclear, detail: unread ?? 'neither the record of loaded sample rows nor the audit log shows it' });
         }
         if (firstOnly && origins.size > 0 && match.rows.length + match.unclear.length > 0) return match;
@@ -384,10 +389,23 @@ function keptSampleRows(reasons: Iterable<SeedRowKeepReason>): KeptSampleRows | 
 }
 
 /** `kept` with the rows nobody's creation could be shown for. */
-function withUnclear(kept: KeptSampleRows | undefined, unclear: number): KeptSampleRows | undefined {
+function withUnclear(kept: KeptSampleRows | undefined, match: SeedRowMatch): KeptSampleRows | undefined {
+    const unclear = match.unclear.length;
     if (unclear === 0) return kept;
     const { count, holdingRecords, needed } = kept ?? { count: 0, holdingRecords: 0, needed: 0 };
-    return { count: count + unclear, holdingRecords, needed, unclear };
+    return { count: count + unclear, holdingRecords, needed, unclear, ...(match.auditLogUnread ? { auditLogUnread: true } : {}) };
+}
+
+/**
+ * [#47863] Record that this organization purged `packageId`'s samples, through
+ * the loader that keeps the record of landed rows: no later load adds a row of
+ * that package until somebody loads its samples again. An older runtime's
+ * loader keeps no such record, nor does a database without an organization:
+ * `false`. Throws when it could not be written.
+ */
+export async function recordSamplePurge(loader: unknown, packageId: string, organizationId?: string): Promise<boolean> {
+    const keeper = loader as { recordSamplePurge?: (id: string, organization?: string) => Promise<boolean> };
+    return typeof keeper.recordSamplePurge === 'function' && await keeper.recordSamplePurge(packageId, organizationId);
 }
 
 /** What {@link countSeedRows} answers: the purge's own reading, before it deletes. */
@@ -428,7 +446,7 @@ export async function countSeedRows(input: SampleDataCountInput): Promise<Sample
     const match = await matchSeedRows({ engine, datasets, graph, organizationId, report });
     const { keep, unread } = await seedRowsToKeep({ engine, rows: asRegistered(engine, match.rows), report: warn });
     for (const [row, why] of unread) warn?.(`${row}: what its delete would take along could not be read (${why})`);
-    const kept = withUnclear(keptSampleRows(keep.values()), match.unclear.length);
+    const kept = withUnclear(keptSampleRows(keep.values()), match);
     return {
         count: match.rows.length - keep.size - unread.size,
         unidentified: match.unidentified + unread.size,
@@ -470,7 +488,7 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
         report: (problem) => warn(describePurgeProblem(problem)),
     });
     const outcome = await deleteSampleRows({ engine, rows: match.rows, warn });
-    const kept = withUnclear(outcome.kept, match.unclear.length);
+    const kept = withUnclear(outcome.kept, match);
     return {
         ...outcome,
         skipped: outcome.skipped + match.absent,

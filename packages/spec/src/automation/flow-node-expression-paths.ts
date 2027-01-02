@@ -683,6 +683,35 @@ export const FLOW_NODE_EXPRESSION_PATHS: readonly FlowNodeExpressionPath[] = [
     role: 'value',
     label: 'create_record collection',
   },
+  {
+    // [#47724] The values of an `approval_reassign` step (a plugin's node type
+    // whose contract the spec declares, `ApprovalReassignNodeConfigSchema`):
+    // who takes over, whose place, which record, and the note. Each is
+    // evaluated by the executor in the run's scope and must give a text. Its
+    // `objectName` is a literal.
+    nodeType: 'approval_reassign',
+    path: 'to',
+    role: 'value',
+    label: 'approval_reassign to',
+  },
+  {
+    nodeType: 'approval_reassign',
+    path: 'from',
+    role: 'value',
+    label: 'approval_reassign from',
+  },
+  {
+    nodeType: 'approval_reassign',
+    path: 'recordId',
+    role: 'value',
+    label: 'approval_reassign recordId',
+  },
+  {
+    nodeType: 'approval_reassign',
+    path: 'comment',
+    role: 'value',
+    label: 'approval_reassign comment',
+  },
 ];
 
 /** The block `entry`'s path is rooted in. */

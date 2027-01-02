@@ -260,6 +260,7 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
     if (!noted) return 'in_progress';
   }
   if (parked !== 'ended') {
+    // Nobody reads what a batch this wakes answers: no language goes with it.
     const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, carryAdmittedSession(by, stop.wake ?? {}), { newerRequest: stop.newer, flow });
     if (left.length > 0 || await host.automation?.suspensionOf?.(stop.run)) return 'in_progress';
   }

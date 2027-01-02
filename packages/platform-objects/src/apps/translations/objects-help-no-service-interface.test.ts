@@ -12,6 +12,8 @@
 // column's or an object's (`value_enc`, `sys_secret`), or a code key's
 // (`adminScope`). It says what the field means, and names another field by its
 // label. The few names kept are values the reader types or sees in that field.
+//
+// #47961 — a choice is named by its label too, never by its stored value.
 
 import { describe, expect, it } from 'vitest';
 
@@ -83,7 +85,7 @@ const KEPT_VALUES: Readonly<Record<string, readonly string[]>> = {
 };
 
 describe('objects bundles: help carries no machine name', () => {
-  type FieldCopy = { help?: string };
+  type FieldCopy = { label?: string; help?: string; options?: Record<string, string> };
   type ObjectCopy = { description?: string; fields?: Record<string, FieldCopy> };
   const LOCALES = {
     en: enObjects, 'zh-CN': zhCNObjects, 'zh-Hant': zhHantObjects, 'ja-JP': jaJPObjects, ko: koObjects, de: deObjects,
@@ -119,5 +121,24 @@ describe('objects bundles: help carries no machine name', () => {
 
   it.each(Object.keys(LOCALES))('%s: the only machine names in object and field help are the kept values', (locale) => {
     expect(namesIn(LOCALES[locale]!)).toEqual(KEPT_VALUES);
+  });
+
+  /** Each quoted piece of a text, in the quotes of any shipped language. */
+  const quoted = (text: string): string[] =>
+    [...text.matchAll(/"([^"]+)"|“([^”]+)”|„([^“]+)“|«\s*([^»]+?)\s*»|「([^」]+)」/g)].map((m) => m.slice(1).find(Boolean)!);
+
+  it.each(Object.keys(LOCALES))('%s: help names a choice by its label (#47961)', (locale) => {
+    const field = (object: string, name: string): FieldCopy => LOCALES[locale]![object]!.fields![name]!;
+    const duty = field('sys_business_unit_member', 'function_in_business_unit');
+    expect(quoted(duty.help!).sort()).toEqual(Object.values(duty.options!).sort());
+    const key = field('sys_trusted_key', 'status');
+    expect(quoted(key.help!)).toEqual([key.options!.active, key.options!.revoked]);
+    const scope = field('sys_setting', 'scope');
+    expect(quoted(field('sys_setting', 'user_id').help!)).toEqual([scope.label, scope.options!.user]);
+    for (const object of ['sys_email', 'sys_identity_email']) {
+      for (const name of ['sent_at', 'error']) {
+        expect(field(object, name).help, `${object}.${name}`).not.toMatch(/status=|["“„«`]\s*sent\b/);
+      }
+    }
   });
 });
