@@ -80,8 +80,10 @@ export function stdioDeleteDoor(deps: StdioDeleteDoorDeps): McpDeleteDoor {
       });
     },
     takeSingleDelete: async () => {
-      const { userId } = await deps.resolvePrincipal();
-      const release = userId ? window.take(userId) : undefined;
+      // An agent's deletes count as those of the person it acts for.
+      const { userId, onBehalfOf } = await deps.resolvePrincipal();
+      const person = onBehalfOf?.userId ?? userId;
+      const release = person ? window.take(person) : undefined;
       return release && (async () => release());
     },
     submit: async (handOff) => {

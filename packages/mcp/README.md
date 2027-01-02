@@ -154,8 +154,8 @@ apply):
 'get_record'           // Fetch one by id
 'create_record'        // Create
 'update_record'        // Update by id
-'delete_record'        // Delete by id (destructive; refused without confirm: true)
-'delete_records'       // Delete many by filter or id list, ≤200 per call (refused with a preview without confirm: true)
+'delete_record'        // Delete by id (destructive; refused without confirm: true; a person confirms a permanent delete)
+'delete_records'       // Delete many by filter or id list, ≤200 per call (preview without confirm: true; with it, a person confirms)
 
 // Business actions — operate the app, not just its rows
 'list_actions'         // Business actions the caller may run: short rows, and one's full row by name

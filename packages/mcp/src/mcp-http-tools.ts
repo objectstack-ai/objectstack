@@ -113,6 +113,7 @@ import {
 // spelling at their input, so they key the refusal off this constant too.
 import {
   AI_ACTION_CONFIRMATION_MEMBER,
+  SINGLE_DELETE_CONFIRMATION_WINDOW,
   type AIActionConfirmation,
   type AIToolDefinition,
   type ActionConfirmationRefusalReason,
@@ -2547,8 +2548,8 @@ const DELETE_RECORD_TOOL = 'delete_record';
  * that refusal retries this call unchanged but for the member. The message
  * says when (maintainer ruling 「点名单条就算确认」, the rule of
  * {@link DELETE_NAMED_RECORD_IS_APPROVAL}): a request that named exactly this
- * one record is the approval, so retry with the member; an ambiguous name or
- * a bulk delete asks the human first.
+ * one record is the approval, so retry with the member; an ambiguous name
+ * asks the human first.
  *
  * With the member, this gate is passed and the call goes on: a record the
  * recycle bin keeps is deleted, and any other delete is one a person confirms
@@ -2601,8 +2602,8 @@ function recordDeleteConfirmationRefusal(
  * tools' descriptions, so the one-row and many-row text cannot disagree.
  */
 const DELETE_RECYCLE_BIN_FACT =
-  'A deleted business record goes to the recycle bin, which no MCP tool restores; a platform object\'s record '
-  + '(sys_, cloud_, ai_), or any record on a deployment with no recycle bin, is deleted permanently.';
+  'A business record goes to the recycle bin (no MCP tool restores it); a platform object\'s record '
+  + '(sys_, cloud_, ai_), or any on a deployment with no bin, is deleted permanently.';
 
 /**
  * When the human's request IS the approval of a `delete_record` (maintainer
@@ -2611,7 +2612,7 @@ const DELETE_RECYCLE_BIN_FACT =
  * Exported so the served skill (`skill-md.ts`) interpolates these two
  * sentences instead of restating them: the tool text and the skill an agent
  * installs from the same server cannot disagree. `delete_records` (bulk) does
- * not take this rule; its unconfirmed call is the preview.
+ * not take this rule; a person confirms every call of it.
  */
 export const DELETE_NAMED_RECORD_IS_APPROVAL =
   'A request in which the human names the record to delete, with exactly one record matching, is the '
@@ -2619,6 +2620,15 @@ export const DELETE_NAMED_RECORD_IS_APPROVAL =
 export const DELETE_AMBIGUOUS_ASKS_FIRST =
   'When the name matches more than one record, or the request does not identify one record, do not delete '
   + 'yet: list the candidates, ask the human which one, and send confirm: true only after the answer.';
+
+/**
+ * [#48181] Which single deletes a person confirms, and where: the rest of the
+ * rule {@link DELETE_NAMED_RECORD_IS_APPROVAL} starts. Exported for the served
+ * skill, as the two sentences above.
+ */
+export const DELETE_RECORD_ASKS_PERSON =
+  `A permanent delete, or one past ${SINGLE_DELETE_CONFIRMATION_WINDOW.deletes} in ${SINGLE_DELETE_CONFIRMATION_WINDOW.minutes} minutes, `
+  + 'then asks a person, in your client or in the app (status "pending_confirmation": do not resend).';
 
 /** The clause both delete refusals open their instruction with: true whether or not the bin keeps the record. */
 const DELETE_IS_DESTRUCTIVE = 'Deleting is destructive even where the recycle bin keeps the record';
@@ -3076,8 +3086,9 @@ function deleteRecordsRefusalMessage(objectName: string, resolved: ResolvedDelet
     : `more than ${resolved.cap} records`;
   return (
     `delete_records on '${objectName}' carries no confirmation — nothing was deleted. The selection matches ${count}; `
-    + `a confirmed call deletes up to ${resolved.cap} of them. ${DELETE_IS_DESTRUCTIVE}: show `
-    + `the preview to the human in the loop, then retry this call with '${AI_ACTION_CONFIRMATION_MEMBER}': true on the request.`
+    + `a confirmed call deletes up to ${resolved.cap} of them. ${DELETE_IS_DESTRUCTIVE}: show the preview to the human in the `
+    + `loop, then retry this call with '${AI_ACTION_CONFIRMATION_MEMBER}': true on the request, which asks a person to confirm it `
+    + 'in this client or in the app.'
   );
 }
 
@@ -5647,10 +5658,9 @@ export function registerObjectTools(
       note('delete_record'),
       {
         description:
-          'Delete a record by id. This is destructive. A call is REFUSED unless it also sends ' +
-          'confirm: true; nothing is deleted on a refused call. ' +
-          `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} ${DELETE_AI_SERVICE_ACCOUNT_REFUSED} ` +
-          `${DELETE_RECYCLE_BIN_FACT} An answer without recycleBinEntryId was a permanent delete.`,
+          'Delete a record by id. Destructive. A call is REFUSED unless it also sends confirm: true. ' +
+          `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} ${DELETE_RECORD_ASKS_PERSON} ` +
+          `${DELETE_AI_SERVICE_ACCOUNT_REFUSED} ${DELETE_RECYCLE_BIN_FACT} No recycleBinEntryId in the answer: permanent.`,
         inputSchema: strictToolInput(
           { surface: 'this delete_record call', aliases: { ...OBJECT_NAME_ALIASES, ...RECORD_ID_ALIASES } },
           {
@@ -5667,7 +5677,7 @@ export function registerObjectTools(
               .describe(
                 'Set to true only when the human in the loop has approved deleting THIS record. '
                 + `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} `
-                + 'Without it the call is refused and nothing is deleted.',
+                + 'Without it nothing is deleted.',
               ),
           },
         ),
@@ -5755,12 +5765,12 @@ export function registerObjectTools(
         {
           description:
             'Delete many records of ONE object in one call: those a filter (where) matches, or an id list (recordIds). '
-            + 'Destructive. A call without confirm: true deletes nothing: it is REFUSED (ACTION_CONFIRMATION_REQUIRED) '
-            + 'with a `preview` (how many match, sample ids); show it to the human and retry with confirm: true only '
-            + `once they approve. A confirmed call deletes at most ${DELETE_RECORDS_MAX_PER_CALL} records (the answer's `
-            + 'cap says), each under your permissions and the object\'s delete rules; refused records stay. '
+            + 'Destructive. Without confirm: true it is REFUSED with a `preview` (how many match, sample ids) for the human. '
+            + `confirm: true asks a person, in your client or in the app (status "pending_confirmation": do not resend), and `
+            + `deletes only what they accept: at most ${DELETE_RECORDS_MAX_PER_CALL} records per call (the answer's cap), each under `
+            + 'your permissions and the object\'s delete rules; refused records stay. '
             + `${DELETE_AI_SERVICE_ACCOUNT_REFUSED} `
-            + `${DELETE_RECYCLE_BIN_FACT} A deleted record not in the answer's recycleBinEntries was deleted permanently.`,
+            + `${DELETE_RECYCLE_BIN_FACT} A deleted record not in recycleBinEntries: permanent.`,
           inputSchema: strictToolInput(
             {
               surface: 'this delete_records call',
@@ -5799,8 +5809,8 @@ export function registerObjectTools(
                 .boolean()
                 .optional()
                 .describe(
-                  'Set to true only when the human in the loop has approved deleting the records this selection '
-                    + 'matches. Without it nothing is deleted: the call answers a preview.',
+                  'true asks a person to confirm the records this selection matches. Without it the call answers '
+                    + 'a preview. Neither deletes before they accept.',
                 ),
             },
           ),

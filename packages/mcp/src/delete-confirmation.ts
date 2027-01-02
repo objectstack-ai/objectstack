@@ -285,7 +285,7 @@ export async function confirmDelete(asked: DeleteToConfirm, channel: DeleteConfi
       (submitted.unavailable === 'not_accepted'
         ? 'This server\'s pending-confirmation service does not take deletes, so nobody can be asked through it. '
         : 'This server has no pending-confirmation service to ask them through. ')
-        + 'They delete in the app instead'
+        + 'A person deletes in the app instead'
         + (asksCapableClients(channel.server, channel.extra)
           ? ', or connect a client that supports confirmation (the MCP elicitation capability), which asks them in place.'
           : '.'),
