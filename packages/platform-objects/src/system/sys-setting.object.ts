@@ -162,7 +162,7 @@ export const SysSetting = ObjectSchema.create({
 
     user_id: Field.lookup('sys_user', {
       label: 'User',
-      description: 'Owning user when scope=user; null otherwise.',
+      description: 'The user this setting belongs to, when “Scope” is “User”. Empty otherwise.',
     }),
 
     value: Field.json({

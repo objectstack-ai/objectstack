@@ -100,7 +100,7 @@ describe('who created a row that carries a sample\'s key', () => {
     it.each([AUDIT, LANDED])('%s cannot be read: the row stays, the answer counts it, and the reason is said', async (offline) => {
         const tables = { acc: [{ ...ACME }], [LANDED]: [landed()], [AUDIT]: [created('r1', SEEDED)] };
         const engine = engineOver(tables, [offline]);
-        const kept = { count: 1, holdingRecords: 0, needed: 0, unclear: 1 };
+        const kept = { count: 1, holdingRecords: 0, needed: 0, unclear: 1, ...(offline === AUDIT ? { auditLogUnread: true } : {}) };
         const warn = vi.fn();
 
         expect(await countSeedRows({ engine, datasets: DATASETS, graph: GRAPH, report: vi.fn() })).toEqual({ count: 0, unidentified: 0, kept });

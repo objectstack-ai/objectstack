@@ -13,10 +13,16 @@
 // other write that reaches it during the run, the app's seed, hooks and flows
 // included — lands in memory and dies with the kernel.
 //
-// Every engine the platform ships has a stand-in ({@link hasManagedStandIn}),
-// and it is the same one for all of them, `memory` and `mongodb` included. "Ships"
-// is one reading, `resolveDriverId` from `@objectstack/spec`: the ids the default driver
+// Every engine the platform opens has a stand-in ({@link hasManagedStandIn}),
+// and it is the same one for all of them. "Ships" is one reading,
+// `resolveDriverId` from `@objectstack/spec`: the ids the default driver
 // factory `objectstack dev` builds with answers `supports()` for.
+//
+// A datasource on a RETIRED driver (`mongodb`, `memory`) gets none. The app does
+// not start on it, so a stand-in would report as working what `objectstack
+// start` refuses. It goes to the real factory, which opens nothing and refuses
+// it with the sentence every other door says; the connection service then stops
+// or starts the boot by its ADR-0062 D5 rule, as it does outside verify.
 //
 // A managed datasource on a driver id the platform does NOT ship (a plugin's)
 // has no stand-in and cannot get one here: the plugin constructs its driver
@@ -32,7 +38,7 @@
 // declares. So `bootStack` also mounts {@link createManagedDatasourceDriverGuard}
 // first, which refuses the boot when a driver verify's factory did not build
 // is registered under a managed datasource's name while verify's stand-in does
-// not hold that name, a shipped id (`mongodb`, `postgres`, …) included: before
+// not hold that name, a shipped id (`mysql`, `postgres`, …) included: before
 // any plugin starts for a `driver.*` service, and at the engine's
 // `registerDriver` for anything registered after that. Once the stand-in holds
 // the name, the engine keeps it and discards a later driver, so that boot runs
@@ -57,7 +63,7 @@
 // the boot refusal judges "managed" on the same reader too.
 
 import { resolveDriverId } from '@objectstack/spec/data';
-import { resolveDatasourceSchemaMode } from '@objectstack/service-datasource';
+import { resolveDatasourceSchemaMode, retiredDatabaseDriverOf } from '@objectstack/service-datasource';
 import { declaredCollection } from './artifact-collections.js';
 import type {
   DatasourceConnectionSpec,
@@ -75,7 +81,8 @@ const STAND_IN_ENGINE = 'sqlite-wasm';
 
 /**
  * Whether verify can build an in-memory store in place of a MANAGED datasource
- * on `driver`: the platform ships that driver id. `false` is a driver id a
+ * on `driver`: the platform ships that driver id. (A retired one is shipped by
+ * this reading, and refused by the factory instead, in its own words.) `false` is a driver id a
  * plugin supplies, and verify refuses to boot while a managed datasource names
  * one ({@link unstandableManagedDatasources}).
  */
@@ -264,7 +271,7 @@ function ownDriverName(driver: unknown): string | undefined {
  * id, so verify's factory is never asked. A plugin that puts a driver of its
  * own under a managed datasource's name before verify's stand-in is
  * registered would run the datasource on that driver, a SHIPPED id
- * (`mongodb`, `postgres`, …) included. The guard refuses that boot, naming the
+ * (`mysql`, `postgres`, …) included. The guard refuses that boot, naming the
  * datasource and its declared driver id, at two points:
  *
  * - Its `start()`, the first of the boot. The kernel initialises every plugin
@@ -406,6 +413,8 @@ export function createVerifyDatasourceDriverFactory(
     create(spec: DatasourceConnectionSpec): Promise<DatasourceDriverHandle> | DatasourceDriverHandle {
       // The one reader derive decides on too: what this keeps real, derive withholds.
       if (!isManagedDatasource(spec)) return opts.real.create(spec);
+      // No stand-in for a retired driver: the real factory refuses it, opening nothing.
+      if (retiredDatabaseDriverOf(spec.driver) !== undefined) return opts.real.create(spec);
       // A plugin's driver id: `bootStack` refuses such a boot before composing,
       // and the connection service never asks a factory whose `supports()` is
       // false for it. Any other caller is refused the same way, never handed a

@@ -488,7 +488,7 @@ export function buildDeclarationMap(pkgDir: string): ComposedMap {
  * precedence and collision behaviour — the edges the real surface cannot show
  * (both answers look plausible there).
  */
-function selfTest(): never {
+function selfTest(): 0 {
   const fail = (message: string): never => {
     console.error(`✗ self-test: ${message}`);
     process.exit(1);
@@ -607,57 +607,61 @@ function selfTest(): never {
       'and inline shapes; composition prefers the export half, applies the home rule, and drops ' +
       'ambiguity loudly.',
   );
-  process.exit(0);
+  return 0;
 }
 
-if (SELF_TEST) selfTest();
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
+if (SELF_TEST) process.exitCode = selfTest();
+else main();
 
 // ── Generate / check ─────────────────────────────────────────────────────────
 
-const composed = buildDeclarationMap(PKG_DIR);
-const shardTexts = declarationMapShardTexts(composed);
-const totals = `${composed.entries.size} declaration name(s) across ${shardTexts.size} categor(ies), ` +
-  `${composed.collisions.size} dropped as ambiguous`;
+function main(): void {
+  const composed = buildDeclarationMap(PKG_DIR);
+  const shardTexts = declarationMapShardTexts(composed);
+  const totals = `${composed.entries.size} declaration name(s) across ${shardTexts.size} categor(ies), ` +
+    `${composed.collisions.size} dropped as ambiguous`;
 
-if (!CHECK) {
-  const { written, removed } = writeShards(MAP_DIR, shardTexts);
-  console.log(
-    `✅  ${DECLARATION_MAP_DIR_NAME}/: ${totals} — ${written.length} shard(s) rewritten` +
-      `${removed.length ? `, ${removed.length} removed` : ''}.`,
+  if (!CHECK) {
+    const { written, removed } = writeShards(MAP_DIR, shardTexts);
+    console.log(
+      `✅  ${DECLARATION_MAP_DIR_NAME}/: ${totals} — ${written.length} shard(s) rewritten` +
+        `${removed.length ? `, ${removed.length} removed` : ''}.`,
+    );
+    return;
+  }
+
+  const problems: string[] = [];
+  const onDiskNames = fs.existsSync(MAP_DIR)
+    ? fs.readdirSync(MAP_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length))
+    : [];
+  for (const [name, text] of [...shardTexts].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const file = path.join(MAP_DIR, `${name}.json`);
+    if (!fs.existsSync(file)) {
+      problems.push(`missing shard ${DECLARATION_MAP_DIR_NAME}/${name}.json`);
+    } else if (fs.readFileSync(file, 'utf8') !== text) {
+      problems.push(`${DECLARATION_MAP_DIR_NAME}/${name}.json is stale — the sources compose differently`);
+    }
+  }
+  for (const name of onDiskNames) {
+    if (!shardTexts.has(name)) {
+      problems.push(`${DECLARATION_MAP_DIR_NAME}/${name}.json is for a category with no entries any more`);
+    }
+  }
+
+  if (problems.length === 0) {
+    console.log(`✅  ${DECLARATION_MAP_DIR_NAME}/ is current: ${totals}.`);
+    return;
+  }
+
+  console.error(`❌  ${problems.length} problem(s) with ${DECLARATION_MAP_DIR_NAME}/:\n`);
+  for (const problem of problems) console.error(`    • ${problem}`);
+  console.error(
+    `\nThis artifact maps TS DECLARATION names to the spec registry names the authorable surface\n` +
+      `keys by (ObjectSchemaBase → data/Object). Diff-side tooling reads it to decide whether a\n` +
+      `changed declaration is an authorable container at all, so a stale map silently misroutes\n` +
+      `that decision. Regenerate and commit the diff:\n\n` +
+      `    pnpm --filter @objectstack/spec gen:declaration-map\n`,
   );
-  process.exit(0);
+  process.exitCode = 1;
 }
-
-const problems: string[] = [];
-const onDiskNames = fs.existsSync(MAP_DIR)
-  ? fs.readdirSync(MAP_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length))
-  : [];
-for (const [name, text] of [...shardTexts].sort(([a], [b]) => (a < b ? -1 : 1))) {
-  const file = path.join(MAP_DIR, `${name}.json`);
-  if (!fs.existsSync(file)) {
-    problems.push(`missing shard ${DECLARATION_MAP_DIR_NAME}/${name}.json`);
-  } else if (fs.readFileSync(file, 'utf8') !== text) {
-    problems.push(`${DECLARATION_MAP_DIR_NAME}/${name}.json is stale — the sources compose differently`);
-  }
-}
-for (const name of onDiskNames) {
-  if (!shardTexts.has(name)) {
-    problems.push(`${DECLARATION_MAP_DIR_NAME}/${name}.json is for a category with no entries any more`);
-  }
-}
-
-if (problems.length === 0) {
-  console.log(`✅  ${DECLARATION_MAP_DIR_NAME}/ is current: ${totals}.`);
-  process.exit(0);
-}
-
-console.error(`❌  ${problems.length} problem(s) with ${DECLARATION_MAP_DIR_NAME}/:\n`);
-for (const problem of problems) console.error(`    • ${problem}`);
-console.error(
-  `\nThis artifact maps TS DECLARATION names to the spec registry names the authorable surface\n` +
-    `keys by (ObjectSchemaBase → data/Object). Diff-side tooling reads it to decide whether a\n` +
-    `changed declaration is an authorable container at all, so a stale map silently misroutes\n` +
-    `that decision. Regenerate and commit the diff:\n\n` +
-    `    pnpm --filter @objectstack/spec gen:declaration-map\n`,
-);
-process.exit(1);

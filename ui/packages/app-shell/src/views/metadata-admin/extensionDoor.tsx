@@ -9,7 +9,8 @@
  * picklist's page has "Add option". The generic create form cannot ask it, so
  * Studio offers these types no New: their list says where one is made
  * ({@link ExtensionDoorHint}) and their create address opens that list
- * ({@link ExtensionCreateRedirect}, registered as their `CreatePage`).
+ * (`ExtensionCreateRedirect` of `./extensionDoorTypes.tsx`, registered as their
+ * `CreatePage`).
  *
  * A position's and a permission set's adjustments are not here: Studio only
  * lists those, on any package, and Setup writes them
@@ -17,10 +18,11 @@
  */
 
 import * as React from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { customizationBasePackageId, isOrganizationCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { useCustomizeDoorWalled } from '../studio-design/customizeOverride.js';
 import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
+import { isMadeOnExtendedItem, type ExtensionDoorType } from './extensionDoorTypes.js';
 import { t, tFormat } from './i18n.js';
 import { useMetadataAreaHost, type MetadataAreaHost } from './metadataAreaHost.js';
 
@@ -33,7 +35,7 @@ interface ExtensionDoor {
   linkKey: string;
 }
 
-const EXTENSION_DOORS: Readonly<Record<string, ExtensionDoor>> = Object.freeze({
+const EXTENSION_DOORS: Readonly<Record<ExtensionDoorType, ExtensionDoor>> = Object.freeze({
   object_extension: {
     target: 'object',
     hintKey: 'engine.list.extensionDoor.object',
@@ -47,14 +49,6 @@ const EXTENSION_DOORS: Readonly<Record<string, ExtensionDoor>> = Object.freeze({
     linkKey: 'engine.list.extensionDoor.picklistLink',
   },
 });
-
-/** The types an extension of which is made on the extended item's page. */
-export const EXTENSION_DOOR_TYPES: readonly string[] = Object.freeze(Object.keys(EXTENSION_DOORS));
-
-/** Whether an item of `type` is made on the page of the item it extends, never by New. */
-export function isMadeOnExtendedItem(type: string): boolean {
-  return EXTENSION_DOOR_TYPES.includes(type);
-}
 
 /**
  * The list the door's link opens: the package's own objects or picklists,
@@ -83,7 +77,7 @@ export function ExtensionDoorHint({ type, locale }: { type: string; locale: stri
   const host = useMetadataAreaHost();
   const walled = useCustomizeDoorWalled();
   const to = extensionTargetListPath(type, host);
-  if (to === null) return null;
+  if (to === null || !isMadeOnExtendedItem(type)) return null;
   if (walled) return <>{t('engine.studio.customize.walled', locale)}</>;
   const door = EXTENSION_DOORS[type];
   return (
@@ -98,10 +92,4 @@ export function ExtensionDoorHint({ type, locale }: { type: string; locale: stri
       </Link>
     </>
   );
-}
-
-/** The create address (`…/<type>/new`) of such a type: its list, which says where one is made. The query is kept. */
-export function ExtensionCreateRedirect(_props: { type: string }): React.ReactElement {
-  const { pathname, search } = useLocation();
-  return <Navigate to={{ pathname: pathname.replace(/\/new\/?$/, ''), search }} replace />;
 }

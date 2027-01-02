@@ -7,6 +7,7 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine, StepLogEntry } from '../engine.js';
 import { parseNodeConfig } from './parse-config.js';
 import { collectionNotAList, resolveCollectionSlot } from './value-slot-map.js';
+import { appendSteps } from '../append-steps.js';
 import { attachPartialSteps } from '../partial-steps.js';
 import { runInLoopIteration } from './loop-frame.js';
 
@@ -145,7 +146,7 @@ export function registerLoopNode(engine: AutomationEngine, ctx: PluginContext): 
               childSteps,
             ),
           );
-          childSteps.push(...iterSteps);
+          appendSteps(childSteps, iterSteps);
           iterations++;
         }
       } catch (err) {

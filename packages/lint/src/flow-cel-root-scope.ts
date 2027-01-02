@@ -160,6 +160,7 @@
 import { firstUndeclaredReference, parseCelToAst, SCOPE_ROOTS } from '@objectstack/formula';
 import {
   APPROVAL_NODE_TYPE,
+  APPROVAL_REASSIGN_NODE_TYPE,
   APPROVAL_REVISE_NODE_TYPE,
   collectFlowGraphs,
   LOOP_NODE_TYPE,
@@ -192,7 +193,7 @@ const ENGINE_BOUND_ROOTS: readonly string[] = ['previous', 'vars', 'current_user
  *
  * | type | binds |
  * |---|---|
- * | `start`, `end`, `decision`, `http`, `notify`, `save_notice`, `delete_record` | nothing but its node id's outputs |
+ * | `start`, `end`, `decision`, `http`, `notify`, `save_notice`, `delete_record`, `approval_reassign` | nothing but its node id's outputs |
  * | `assignment` | its targets |
  * | `create_record`, `update_record`, `get_record` | `outputVariable`; a `create_record` over a list also its item and index names, for its own `fields` alone ({@link flowCelRootScopeWith}) |
  * | `loop` | `iteratorVariable` (default `item`), `indexVariable` |
@@ -222,6 +223,7 @@ const CLOSED_BINDER_NODE_TYPES: ReadonlySet<string> = new Set([
   TRY_CATCH_NODE_TYPE,
   APPROVAL_NODE_TYPE,
   APPROVAL_REVISE_NODE_TYPE,
+  APPROVAL_REASSIGN_NODE_TYPE,
 ]);
 
 /** The run-user spellings formulas, RLS and the client accept and flow CEL does not bind. */

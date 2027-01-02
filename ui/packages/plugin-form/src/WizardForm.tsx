@@ -614,7 +614,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // gate reads them. A re-read replaces `formData` wholesale, so it is taken
   // only when both are clear; it never touches `currentStep`.
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
-    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
+    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create', { dataSource, setObjectSchema });
   const stepDirtyRef = React.useRef(false);
   const unsavedStepValuesRef = React.useRef(false);
   const reportUnsavedInput = useCallback(() => {

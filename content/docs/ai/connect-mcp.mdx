@@ -673,7 +673,7 @@ empty list until then.
 **A skill is offered only where its tools are.** A skill's instructions teach
 the model to call the tools it binds, so `prompts/list` and `prompts/get` offer
 a skill only when the connection's own tool list carries every entry of its
-`tools`: a plain name by a tool of that name, and any entry that starts with
+`tools` that it does not mark in `optionalTools`: a plain name by a tool of that name, and any entry that starts with
 `action_` also by `run_action`. A trailing wildcard is a platform-skill pattern
 (`os validate` refuses one in an app skill): where a skill carries one, it is
 served by any listed tool it matches. `case_triage` above is offered on a
@@ -681,8 +681,10 @@ connection that lists `query_records` and `run_action`. A token without the `act
 lists no `run_action`, so it is not offered `case_triage`, and `prompts/get`
 answers it as it answers an unknown prompt name. A skill that binds no tool is
 offered as before. When a prompt you expect is missing, connect with a grant
-that registers the skill's tools, or bind the skill only to tools its intended
-connections serve.
+that registers the skill's tools, bind the skill only to tools its intended
+connections serve, or mark a tool the skill can do without in `optionalTools`:
+a connection that lacks only marked tools is offered the skill
+([how to word the instructions](/docs/ai/agents#a-skill-has-two-halves-and-they-run-in-different-places)).
 
 An action entry names the tool the in-product runtime materialises. An
 object-bound Action's tool is `action_<object>__<action>` (the object name, two
@@ -739,7 +741,7 @@ and decides when a skill activates. MCP has neither step: the model lives in
 *your* client, driving one flat tool list, and your AI-exposed actions are
 already reachable there as `list_actions` / `run_action`. So on the open
 framework a skill contributes its judgment (as a prompt), not its wiring — its
-`tools` are read only to decide the offer above — and the same skill file keeps
+`tools` and `optionalTools` are read only to decide the offer above — and the same skill file keeps
 its full meaning when the app runs on the cloud runtime. See
 [AI Agents](/docs/ai/agents#you-extend-the-platform-with-skills-and-with-agents-of-your-own).
 
