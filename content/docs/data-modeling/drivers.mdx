@@ -925,6 +925,11 @@ On MySQL:
 - Never change or empty the table. A request that finds no row fails with
   `LOCK_CONFLICT`, and the next one makes the rows again.
 - Two objects can share a row. They then wait for each other, and nothing else changes.
+- The same table has rows for records. A save locks the row of each record it links to,
+  and a delete locks the row of the record it removes, so that
+  [no link to a deleted record is stored](/docs/data-modeling/fields#a-delete-and-a-save-at-the-same-moment).
+  Where the table could not be made, saves go on without this, and the log has a
+  warning that names the table.
 - The transaction must be one that `driver.beginTransaction()` opened, because the
   server does not say at which isolation level another one runs. Any other fails with
   `PRECONDITION_REQUIRED` (428).

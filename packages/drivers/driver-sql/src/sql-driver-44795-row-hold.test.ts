@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { SqlDriver } from '../src/index.js';
-import { DIALECT_CELLS, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
+import { DIALECT_CELLS, MYSQL_CELL, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const TABLE = 'os44795_row_hold';
 const SHAPE = { name: TABLE, fields: { status: { type: 'string' } } } as any;
@@ -21,6 +21,7 @@ const row = { object: TABLE, where: { id: 'r1' }, fields: ['id'] } as any;
 describe('[#44795] rowHoldFor: which databases promise a hold', () => {
   const driverFor = (client: string) => new SqlDriver({ client, connection: {} } as any);
 
+  // `mysql2` here has not read its server yet; what a connected one promises is in `sql-driver-48445-row-hold-mysql.test.ts`.
   it.each(['mysql2', 'mssql', 'oracledb'])('%s promises none', async (client) => {
     const driver = driverFor(client);
     expect(driver.rowHoldFor(TABLE, 'keep')).toBeUndefined();
@@ -62,10 +63,11 @@ function sqliteSuite(cell: DialectCell) {
   });
 }
 
-function postgresSuite(cell: DialectCell) {
+function liveSuite(cell: DialectCell) {
   let driver: SqlDriver;
   beforeEach(async () => {
     driver = new SqlDriver(cell.config());
+    await driver.connect();
     await driver.initObjects([SHAPE]);
     // The live table outlives the case before.
     await driver.delete(TABLE, 'r1');
@@ -75,8 +77,9 @@ function postgresSuite(cell: DialectCell) {
 
   /** Does the second read or write wait while the first one's transaction is open? */
   async function waits(first: 'keep' | 'remove' | 'change', second: 'keep' | 'remove' | 'change' | 'update' | 'delete'): Promise<boolean> {
-    const a = await driver.beginTransaction();
-    const b = await driver.beginTransaction();
+    // The level the contract assumes, and the engine asks for: on MySQL it is not the server's default.
+    const a = await driver.beginTransaction({ isolationLevel: 'read_committed' });
+    const b = await driver.beginTransaction({ isolationLevel: 'read_committed' });
     await driver.rowHoldFor(TABLE, first)!(row, { transaction: a });
     let done = false;
     const other = (second === 'update' ? driver.update(TABLE, 'r1', { status: 'changed' }, { transaction: b })
@@ -96,7 +99,8 @@ function postgresSuite(cell: DialectCell) {
     expect(await waits('keep', 'update')).toBe(false);
     expect(await waits('keep', 'change')).toBe(false);
     expect(await waits('keep', 'remove')).toBe(true);
-    expect(await waits('keep', 'delete')).toBe(true);
+    // On MySQL only a delete that asks for `remove` waits: the hold is not on the record.
+    expect(await waits('keep', 'delete')).toBe(cell.id === 'pg');
   });
 
   it('remove: everybody waits, a keep too', async () => {
@@ -112,4 +116,5 @@ function postgresSuite(cell: DialectCell) {
 }
 
 declareDialectCell(DIALECT_CELLS[0]!, '[#44795] rowHoldFor', sqliteSuite);
-declareDialectCell(PG_CELL, '[#44795] rowHoldFor', postgresSuite);
+declareDialectCell(PG_CELL, '[#44795] rowHoldFor', liveSuite);
+declareDialectCell(MYSQL_CELL, '[#48445] rowHoldFor', liveSuite);

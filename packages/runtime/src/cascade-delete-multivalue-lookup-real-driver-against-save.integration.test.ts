@@ -2,8 +2,8 @@
 
 /**
  * [#44795] A delete and a save that names the deleted record, at the same
- * moment, on a real engine over a real driver: SQLite, and PostgreSQL when
- * `OS_TEST_POSTGRES_URL` names a server.
+ * moment, on a real engine over a real driver: SQLite, and PostgreSQL and MySQL
+ * when `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` name a server.
  *
  * Whichever of the two is first, the answer must be one that the same two
  * calls give one after the other. Before the fix each looked first and wrote
@@ -15,14 +15,14 @@
  * second one has finished or has shown that it waits. So one run of a case
  * says as much as many.
  *
- * MySQL is not here: the repair does not cover it (`rowHoldFor` in
- * `packages/drivers/driver-sql/src/sql-driver-read-statement.ts` says why). A
+ * [#48445] MySQL holds the named record by a row of the driver's own table
+ * (`packages/drivers/driver-sql/src/sql-driver-row-hold-mysql.ts`). A
  * driver without the hold is in `packages/objectql/src/reference-row-lock.test.ts`.
  *
- * The live cell has a schema of its own, named from this file's path, as in
+ * A live cell has a schema of its own (a database on MySQL), named from this file's path, as in
  * `cascade-delete-multivalue-lookup-real-driver.integration.test.ts`, which
  * says why the derivation is copied and not imported. This file's name begins
- * with that one's, because the CI step that runs it on live PostgreSQL selects
+ * with that one's, because the CI step that runs it on live databases selects
  * by that name.
  */
 
@@ -36,6 +36,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
+const MYSQL_URL = process.env.OS_TEST_MYSQL_URL;
 /** `1` when the runner has provisioned the live server, so a missing URL is a defect in the runner. */
 const EXPECT_LIVE_DIALECTS = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
 /** The budget of a live cell, above the driver's own ten-second connect bound. */
@@ -84,18 +85,28 @@ function currentLiveSchema(): string {
 
 const LIVE_SCHEMA = currentLiveSchema();
 
-async function dropLiveSchema(recreate: boolean): Promise<void> {
-    const boot = new SqlDriver({ client: 'pg', connection: PG_URL });
+type LiveCell = 'pg' | 'mysql';
+
+async function dropLiveSchema(id: LiveCell, recreate: boolean): Promise<void> {
+    const boot = new SqlDriver(id === 'pg' ? { client: 'pg', connection: PG_URL } : { client: 'mysql2', connection: MYSQL_URL });
+    const [kind, name, cascade] = id === 'pg' ? ['SCHEMA', `"${LIVE_SCHEMA}"`, ' CASCADE'] : ['DATABASE', `\`${LIVE_SCHEMA}\``, ''];
     try {
-        await boot.execute(`DROP SCHEMA IF EXISTS "${LIVE_SCHEMA}" CASCADE`);
-        if (recreate) await boot.execute(`CREATE SCHEMA "${LIVE_SCHEMA}"`);
+        await boot.execute(`DROP ${kind} IF EXISTS ${name}${cascade}`);
+        if (recreate) await boot.execute(`CREATE ${kind} ${name}`);
     } finally {
         await boot.disconnect();
     }
 }
 
+function mysqlUrlOfSchema(): string {
+    const url = new URL(MYSQL_URL!);
+    url.pathname = `/${LIVE_SCHEMA}`;
+    return url.toString();
+}
+
 afterAll(async () => {
-    if (PG_URL) await dropLiveSchema(false);
+    if (PG_URL) await dropLiveSchema('pg', false);
+    if (MYSQL_URL) await dropLiveSchema('mysql', false);
 });
 
 // ── The objects ──────────────────────────────────────────────────────────────
@@ -159,14 +170,15 @@ const refusalOf = (settled: PromiseSettledResult<unknown>) => {
     return { code, status, fields };
 };
 
-interface DialectCell { id: 'sqlite' | 'pg'; label: string; available: boolean }
+interface DialectCell { id: 'sqlite' | LiveCell; label: string; available: boolean; env?: string }
 const DIALECT_CELLS: readonly DialectCell[] = [
     { id: 'sqlite', label: 'better-sqlite3', available: true },
-    { id: 'pg', label: 'live postgres', available: !!PG_URL },
+    { id: 'pg', label: 'live postgres', available: !!PG_URL, env: 'OS_TEST_POSTGRES_URL' },
+    { id: 'mysql', label: 'live mysql', available: !!MYSQL_URL, env: 'OS_TEST_MYSQL_URL' },
 ];
 
 function declareCell(cell: DialectCell): void {
-  describe(`[#44795] a delete against a save that names the record (${cell.label})`, cell.id === 'pg' ? { timeout: LIVE_CELL_TIMEOUT_MS } : {}, () => {
+  describe(`[#44795] a delete against a save that names the record (${cell.label})`, cell.id === 'sqlite' ? {} : { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
     let dir: string | null = null;
     let engine: ObjectQL | null = null;
     let driver: SqlDriver;
@@ -179,8 +191,13 @@ function declareCell(cell: DialectCell): void {
 
     async function rig(): Promise<ObjectQL> {
         if (cell.id === 'pg') {
-            await dropLiveSchema(true);
+            await dropLiveSchema('pg', true);
             driver = new SqlDriver({ client: 'pg', connection: PG_URL, searchPath: [LIVE_SCHEMA] });
+        } else if (cell.id === 'mysql') {
+            await dropLiveSchema('mysql', true);
+            driver = new SqlDriver({ client: 'mysql2', connection: mysqlUrlOfSchema() });
+            // As a server does at its start: which MySQL it is decides whether it holds.
+            await driver.connect();
         } else {
             dir = mkdtempSync(join(tmpdir(), 'os-44795-'));
             driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
@@ -477,9 +494,9 @@ function declareCell(cell: DialectCell): void {
             const orders = [await add(ql, 'zs_order', { name: 'x' }), await add(ql, 'zs_order', { name: 'y' })];
             const id = await add(ql, 'zs_tagged', { name: 't', orders });
             const settled = await Promise.allSettled(orders.map((order) => ql.delete('zs_order', { where: { id: order }, ...USER } as any)));
-            // Each delete writes the other record back, so on PostgreSQL the two can wait for each other and one is refused.
+            // Each delete writes the other record back, so on a live server the two can wait for each other and one is refused.
             const refused = settled.map(refusalOf).filter((refusal) => refusal !== null);
-            expect(refused.length).toBeLessThanOrEqual(cell.id === 'pg' ? 1 : 0);
+            expect(refused.length).toBeLessThanOrEqual(cell.id === 'sqlite' ? 0 : 1);
             for (const refusal of refused) expect(refusal).toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
             const left = (await stored('zs_order', { id: { $in: orders } })).map((row) => row.id);
             expect(left).toHaveLength(refused.length);
@@ -539,8 +556,8 @@ for (const cell of DIALECT_CELLS) {
     if (cell.available) declareCell(cell);
     else {
         describe(`[#44795] a delete against a save that names the record (${cell.label})`, () => {
-            it.skipIf(!EXPECT_LIVE_DIALECTS)('is provisioned: set OS_TEST_POSTGRES_URL to run this cell', () => {
-                expect.fail('OS_TEST_POSTGRES_URL is unset while OS_EXPECT_LIVE_DIALECT_MATRIX=1: this runner declared a live server, and the locks are only real there.');
+            it.skipIf(!EXPECT_LIVE_DIALECTS)(`is provisioned: set ${cell.env} to run this cell`, () => {
+                expect.fail(`${cell.env} is unset while OS_EXPECT_LIVE_DIALECT_MATRIX=1: this runner declared a live server, and the locks are only real there.`);
             });
         });
     }

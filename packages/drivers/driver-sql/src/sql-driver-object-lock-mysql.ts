@@ -26,6 +26,10 @@
  * the engine takes a statement to read; and each request looks again, so nothing
  * has to be restarted once the table is put right.
  *
+ * [#48445] The rows after those of the objects are for records, one of them for
+ * the record a save names or a delete removes (`sql-driver-row-hold-mysql.ts`).
+ * A table that an earlier release made has none, and gets them at the next start.
+ *
  * ⛔ Neither the table's name, nor the count of rows, nor the number may change,
  * not even between releases: a server that locks another row for the same name
  * keeps nobody in order, and nothing says so. The test pins them.
@@ -65,6 +69,10 @@ import { openMysqlTransaction } from './sql-driver-transactions.js';
 export const OBJECT_LOCK_TABLE = '_objectstack_object_lock';
 /** A power of two, so the row of a number is its low bits. */
 export const OBJECT_LOCK_ROWS = 4096;
+/** [#48445] The rows for records follow those for objects, so that neither ever waits for the other. A power of two as well. */
+export const RECORD_LOCK_ROWS = 4096;
+/** Every row of the table: 0 up to this number. */
+export const LOCK_TABLE_ROWS = OBJECT_LOCK_ROWS + RECORD_LOCK_ROWS;
 
 /** The row an object locks. */
 export function objectLockRow(number: number): number {
@@ -82,6 +90,19 @@ export function mysqlGivesObjectLocks(knex: Knex): boolean {
 
 /** The table of a driver's database, being made or found whole. One that failed is tried again. */
 const tables = new WeakMap<object, Promise<void>>();
+/** The drivers whose table was found whole, for a caller that has to answer at once. */
+const whole = new WeakSet<object>();
+
+/** [#48445] Whether the table was there with all its rows when it was last looked at. */
+export function lockTableIsWhole(knex: Knex): boolean {
+  return whole.has(knex);
+}
+
+/** The table, or a row of it, was not there: the next request looks again. */
+export function forgetLockTable(knex: Knex): void {
+  tables.delete(knex);
+  whole.delete(knex);
+}
 
 /** Make the table and its rows where they are missing. Runs on a connection of its own, never on a caller's transaction: DDL would commit it. */
 export function ensureObjectLockTable(knex: Knex): Promise<void> {
@@ -89,7 +110,7 @@ export function ensureObjectLockTable(knex: Knex): Promise<void> {
   if (known) return known;
   const made = makeTable(knex);
   tables.set(knex, made);
-  made.catch(() => tables.delete(knex));
+  made.then(() => whole.add(knex), () => tables.delete(knex));
   return made;
 }
 
@@ -113,10 +134,14 @@ async function makeTable(knex: Knex): Promise<void> {
   if (found.engine?.toLowerCase() !== 'innodb') {
     throw new WrongEngine(`The table ${OBJECT_LOCK_TABLE} uses the storage engine ${found.engine} and has to use InnoDB.`);
   }
-  if (Number(found.n) >= OBJECT_LOCK_ROWS) return;
+  if (Number(found.n) >= LOCK_TABLE_ROWS) return;
+  // Only the missing ones: one that is there may be locked by a save, and the insert would wait for it.
+  const [there] = await knex.raw<[Array<{ number: number }>]>(`select number from ${OBJECT_LOCK_TABLE}`);
+  const numbers = new Set(there.map(({ number }) => number));
+  const missing = Array.from({ length: LOCK_TABLE_ROWS }, (_, number) => number).filter((number) => !numbers.has(number));
+  if (missing.length === 0) return;
   // One statement, so the rows are there all or not at all. Another server may be making them too.
-  const all = Array.from({ length: OBJECT_LOCK_ROWS }, (_, number) => `(${number})`).join(',');
-  await knex.raw(`insert into ${OBJECT_LOCK_TABLE} (number) values ${all} on duplicate key update number = number`);
+  await knex.raw(`insert into ${OBJECT_LOCK_TABLE} (number) values ${missing.map((number) => `(${number})`).join(',')} on duplicate key update number = number`);
 }
 
 /** Why a request got no answer. `fault` is any other error of the database. */
@@ -143,7 +168,7 @@ export async function takeMysqlObjectLock(
   const failed = (error?: unknown): Error => {
     const why = error === undefined ? 'no-row' : error instanceof WrongEngine ? 'wrong-engine' : (FAILURES.get(codeOf(error)) ?? 'fault');
     // The row, or the whole table, was taken away under this process: the next request makes it again.
-    if (why === 'no-row') tables.delete(knex);
+    if (why === 'no-row') forgetLockTable(knex);
     return refused(why, error);
   };
   // Awaited in here: knex sends a statement at its `then`, and that has to be inside the scope of the limit.

@@ -15,7 +15,7 @@ import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { SAVEPOINT_ON_FIRST_STATEMENT, type LateSavepoint } from './savepoint-on-first-statement.js';
 import { objectLockNumber } from './sql-driver-object-lock.js';
-import { OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE, objectLockRow } from './sql-driver-object-lock-mysql.js';
+import { LOCK_TABLE_ROWS, OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE, objectLockRow } from './sql-driver-object-lock-mysql.js';
 import { MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45965_lock';
@@ -110,7 +110,7 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
 
   describe('the table', () => {
     it('is made with all its rows with the schema, and a later start asks once and writes nothing', async () => {
-      expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
+      expect(await rowsNow()).toBe(LOCK_TABLE_ROWS);
       const next = new SqlDriver(cell.config());
       await next.connect();
       drivers.push(next);
@@ -138,7 +138,7 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
           return answer;
         }));
         expect(answers).toEqual([HELD, HELD, HELD]);
-        expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
+        expect(await rowsNow()).toBe(LOCK_TABLE_ROWS);
         expect(await drivers[0]!.count(T, { where: {} }), 'making the table committed nobody\'s work').toBe(0);
       } finally {
         await Promise.all(fresh.map((driver) => driver.disconnect()));
@@ -154,7 +154,7 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
       await expect(take(1, trx, 'shared')).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409, message: expect.stringContaining(OBJECT_LOCK_TABLE) });
       await drivers[1]!.rollback(trx);
       expect(await take(1, await begin(1), 'shared')).toEqual(HELD);
-      expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
+      expect(await rowsNow()).toBe(LOCK_TABLE_ROWS);
     });
 
     it.each(['MyISAM', 'MEMORY'])('one of the storage engine %s is refused, the start says so, and it serves once it is InnoDB', async (engine) => {
@@ -187,7 +187,7 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
         expect(await stored(), 'and nothing is stored').toBe(0);
         await drivers[0]!.execute(`alter table ${OBJECT_LOCK_TABLE} engine = InnoDB`);
         expect(await ask()).toEqual(HELD);
-        expect([await rowsNow(), await stored()]).toEqual([OBJECT_LOCK_ROWS, 1]);
+        expect([await rowsNow(), await stored()]).toEqual([LOCK_TABLE_ROWS, 1]);
         await drivers[0]!.deleteMany(T, { where: {} });
       } finally {
         await next.disconnect();
