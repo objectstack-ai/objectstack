@@ -905,6 +905,10 @@ export {
   type VouchedReference,
 } from './vouched-reference.js';
 
+// #48372: a door that writes many records asks once per person whether a new
+// owner may read the object. Opened by the doors, read by objectql's check.
+export { askingOwnersOnce, ownerReadScope } from './owner-read-answers.js';
+
 // #30205 — a banned user's open work: the per-object counts, the optional bulk
 // hand-over (both read and written as the caller), and the ban-in-force
 // predicate objectql's write-time reference check refuses a new assignment by.

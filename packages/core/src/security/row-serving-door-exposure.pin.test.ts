@@ -191,6 +191,13 @@ const CALLERS: Record<string, Classification> = {
       + 'narrows what is read (`true` still reads as the caller, through the engine middleware; anything else serves the '
       + "refused marker), and it serves no row of its own; the record read it hydrates was admitted by that read's door",
   },
+  // [#48372] The write-time ask about the person a record is handed to.
+  'packages/objectql/src/owner-object-read-check.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the write-time reference check (`ownerReadsObject`): it asks whether the person a write names as the owner may read '
+      + 'the object, and only refuses the write or lets it through; it reads and serves no row.',
+  },
   // [#29460] `referenceNameVisible`'s ask, inside the `$expand` sub-read.
   'packages/objectql/src/engine-reference-name-visible.ts': {
     kind: 'not-a-door',

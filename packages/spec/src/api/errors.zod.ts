@@ -234,6 +234,10 @@ export const FieldErrorCode = z.enum([
   // ADDS work for someone who cannot sign in, so it is refused (a value the
   // row already stores is not the write's, as for `reference_not_found`).
   'reference_user_banned',
+  // `owner_id` names a person who may not read the object at all: the record
+  // would wait with somebody who cannot open it. Only an owner the caller names
+  // and the write adds; never whether that person sees this one record today.
+  'reference_owner_cannot_read',
   // an import cell that names more than one unit of measure. Not
   // `reference_ambiguous`: a unit is no record, and the way out is to write
   // one unit's code, never a record id.

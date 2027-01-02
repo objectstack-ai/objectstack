@@ -64,6 +64,7 @@ import {
   type ImportAction, type ImportProtocolLike, type ImportProtocolRequest, type ImportRowResult, type ImportRunSummary,
   type ImportUndoLog, type RunImportOptions,
 } from './import-runner.js';
+import { askingOwnersOnce } from '../security/owner-read-answers.js';
 import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
 import { CompanyReferences, companyOfRecord, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
@@ -201,7 +202,13 @@ const LINE_FINDINGS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** Import documents with their lines. Every option means what it means to `runImport`. */
-export async function runDocumentImport(opts: RunDocumentImportOptions): Promise<ImportDocumentSummary> {
+export function runDocumentImport(opts: RunDocumentImportOptions): Promise<ImportDocumentSummary> {
+  // [#48372] As `runImport`: each new owner is asked about once.
+  return askingOwnersOnce(() => runDocuments(opts));
+}
+
+/** The body of {@link runDocumentImport}. */
+async function runDocuments(opts: RunDocumentImportOptions): Promise<ImportDocumentSummary> {
   const {
     p, objectName, environmentId, context, rows, metaMap, filled, lines, unit, documentLabel, closedStates, translate, deleteLines,
     writeMode, matchFields, dryRun, nullValues, onProgress, shouldCancel, shouldStop, onBeforeCreate,

@@ -52,6 +52,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { askedByAWrite } from '@objectstack/core';
 import { assertReferencesResolve, type ReferentialIntegrityHost } from './engine-referential-integrity.js';
 import { isFederatedObject } from './federated-object.js';
+import { ownerQuestionKey } from './owner-object-read-check.js';
 
 /**
  * The most ids one batch read names, so that the bound-parameter count of a
@@ -91,6 +92,8 @@ export class BatchReferenceAnswers {
   private readonly asked = new Map<string, Asked>();
   /** By {@link keyOf}: the row a row question found, `true` for an existence question. */
   private readonly found = new Map<string, Record<string, unknown> | true>();
+  /** [#48372] Whether a new owner may read the object, by {@link ownerQuestionKey}. */
+  private readonly owners = new Map<string, boolean>();
   private collecting = true;
 
   /**
@@ -125,6 +128,13 @@ export class BatchReferenceAnswers {
         this.row('callerReadableReferenceRow', target, id, extraFields, () => host.callerReadableReferenceRow(target, id, context, extraFields)),
       referenceRow: (target, id, context, extraFields) =>
         this.row('referenceRow', target, id, extraFields, () => host.referenceRow(target, id, context, extraFields)),
+      ownerReadsObject: async (object, userId, organizationId) => {
+        if (this.collecting) return null;
+        const key = ownerQuestionKey(object, userId, organizationId);
+        const answer = this.owners.get(key) ?? await host.ownerReadsObject(object, userId, organizationId);
+        if (answer !== null) this.owners.set(key, answer);
+        return answer;
+      },
     };
   }
 

@@ -108,6 +108,7 @@ import { buildEvalUser, buildProvenance, buildSession, buildUser } from './engin
 // members it reads (`ReferentialIntegrityHost`).
 import { masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
 import { resolveReferencesAnswered, type BatchReferenceAnswers } from './reference-check-batch.js';
+import { ownerReadsObject } from './owner-object-read-check.js';
 // [#25522 cut 11] File-field hydration on read; the methods of the same names
 // below hand each body the members it reads (`FileReferenceHydrationHost`).
 import { callerMayReadSysFile, readParentDerivedFiles, resolveFileReferences, servableFileRows, serveRefusedFileHydration } from './engine-file-reference-hydration.js';
@@ -2682,7 +2683,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: any,
     msgCtx?: { locale?: string; translate?: any; objectName?: string },
     storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean, answers?: BatchReferenceAnswers, // [#45182]
-    treeLoops?: () => Promise<void>,
+    treeLoops?: () => Promise<void>, previewedFor?: ExecutionContext, sent?: Record<string, unknown>, // [#48372] The caller, when a preview asks; what the caller sent.
   ): Promise<void> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
@@ -2695,8 +2696,9 @@ export class ObjectQL implements IObjectQLEngine {
       callerReadableReferenceRow: (...a) => this.callerReadableReferenceRow(...a),
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
+      ownerReadsObject: (...a) => ownerReadsObject(this, this.logger, previewedFor, ...a),
     };
-    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization, treeLoops);
+    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization, treeLoops, sent);
   }
 
   private referenceRow(target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {

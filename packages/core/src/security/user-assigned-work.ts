@@ -101,6 +101,7 @@ import {
   unprovisionedInjectedColumns,
 } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { askingOwnersOnce } from './owner-read-answers.js';
 import { isUserBanInForce, USER_BAN_FIELDS } from './user-ban.js';
 import {
   countPendingApprovals,
@@ -486,17 +487,20 @@ export async function transferUserAssignedWork(
       }
     }
     const outcome: UserWorkTransferOutcome = { object: ref.object, field: ref.field, updated: 0, failed: 0, failures: [] };
-    for (const row of Array.isArray(rows) ? rows : []) {
-      if (row?.id === undefined || row?.id === null) continue;
-      budget -= 1;
-      try {
-        await engine.update(ref.object, { [ref.field]: toUserId }, { where: { id: row.id }, context });
-        outcome.updated += 1;
-      } catch (err) {
-        outcome.failed += 1;
-        if (outcome.failures.length < USER_WORK_FAILURE_SAMPLE) outcome.failures.push(failureOf(row.id, err, ref.object, options.describeFailure));
+    // [#48372] Every row goes to the one person, who is asked about once per object.
+    await askingOwnersOnce(async () => {
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (row?.id === undefined || row?.id === null) continue;
+        budget -= 1;
+        try {
+          await engine.update(ref.object, { [ref.field]: toUserId }, { where: { id: row.id }, context });
+          outcome.updated += 1;
+        } catch (err) {
+          outcome.failed += 1;
+          if (outcome.failures.length < USER_WORK_FAILURE_SAMPLE) outcome.failures.push(failureOf(row.id, err, ref.object, options.describeFailure));
+        }
       }
-    }
+    });
     try {
       remaining += await engine.count(ref.object, { where: holdsUser(ref, fromUserId), context });
     } catch {

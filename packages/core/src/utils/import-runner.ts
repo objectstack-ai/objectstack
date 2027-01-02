@@ -14,6 +14,7 @@ import {
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateDataRequest, ValidateDataIssue, ValidateDataRequest, ValidateDataResponse } from '@objectstack/spec/api';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { askingOwnersOnce } from '../security/owner-read-answers.js';
 import { isFederatedObject } from '../security/tenant-field.js';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
@@ -1377,6 +1378,12 @@ export const importWriteContext = (
 });
 
 export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
+  // [#48372] A file mostly names the same few owners: each is asked about once.
+  return askingOwnersOnce(() => runImportRows(opts));
+}
+
+/** The body of {@link runImport}. */
+async function runImportRows(opts: RunImportOptions): Promise<ImportRunSummary> {
   const {
     p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
     writeMode, matchFields, dryRun, runAutomations, treatAsHistorical,

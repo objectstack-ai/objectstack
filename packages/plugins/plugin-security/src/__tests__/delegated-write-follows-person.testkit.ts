@@ -77,6 +77,8 @@ export const RIGHTS = [
   right('dwp_viewer', { viewAllRecords: true }),
   right('dwp_giver', { readScope: 'org', writeScope: 'org', allowTransfer: true }),
 ];
+/** Read on a deal and nothing else: what a person needs to be given one. */
+const RECEIVES_DEALS = PermissionSetSchema.parse({ name: 'dwp_receives_deals', label: 'Receives deals', objects: { [DEAL]: { allowRead: true } } });
 /** A ceiling with a rule of its own, which no OAuth scope carries: for a context built by hand. */
 const CHECKING_CEILING = PermissionSetSchema.parse({
   name: 'dwp_ceiling_checks', label: 'Checks', objects: { '*': CRUD },
@@ -163,7 +165,7 @@ export async function boot({ posture, companies, bin = false }: Pick<World, 'pos
     const anyNumber: IMultiCompanyGate = { companiesAllowed: () => ({ allowed: 'unlimited' }) };
     ctx.registerService(MULTI_COMPANY_GATE_SERVICE, anyNumber);
   }, ['com.objectstack.engine.objectql']));
-  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...defaultPermissionSets, ...RIGHTS, CHECKING_CEILING] }));
+  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...defaultPermissionSets, ...RIGHTS, RECEIVES_DEALS, CHECKING_CEILING] }));
   await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');
@@ -184,6 +186,8 @@ export async function boot({ posture, companies, bin = false }: Pick<World, 'pos
     await sys('sys_member', { user_id: id, organization_id: ORG, role: id === 'portal' ? 'external' : 'member' });
     await sys('sys_business_unit_member', { user_id: id, business_unit_id: unit, organization_id: ORG });
   }
+  // A deal is given to these two below, and to nobody who may not read one. They never write.
+  for (const receiver of [NEARBY, FAR]) await sys('sys_user_permission_set', { user_id: receiver, permission_set: RECEIVES_DEALS.name });
   for (const person of PEOPLE) {
     await sys('sys_user_position', { user_id: person, position: `at_${rightOf(person)}`, business_unit_id: 'east_dept', organization_id: ORG });
   }

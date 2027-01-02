@@ -862,7 +862,10 @@ export async function validate(
         : undefined))
     : [];
   const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>
-    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers, treeLoops);
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs,
+      // [#48372] The stored row, whose organization a new owner is asked in. Not in the pass that only
+      // collects ids (no `treeLoops`), which would judge its tree parent too early.
+      treeLoops ? async () => [storedRows[i]] : undefined, undefined, answers, treeLoops, options?.context);
   const updateReferenceAnswers = updateReferences.length > 1
     ? await BatchReferenceAnswers.read({
         resolveObjectName: (target) => this.resolveObjectName(target),
@@ -1072,7 +1075,7 @@ export async function validate(
       const treeRow = mode === 'insert' ? { id: row?.id } : storedRows[i] ? { id: storedIds[i], stored: storedRows[i] } : undefined;
       const checkReferences = async (): Promise<void> => {
         if (mode === 'insert' && mayWrite) {
-          await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+          await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i), undefined, undefined, options?.context);
           // [ADR-0117] The company the row names, judged as the write judges it.
           // Named limit: the company the write would derive for a row that names
           // none is not worked out here, so a rule that reads it sees it empty.
