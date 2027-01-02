@@ -109,6 +109,31 @@ export class ReferenceReadFault extends Error {
 }
 
 /**
+ * The caller is an assistant, and its read of a referenced record was refused
+ * because the object is marked private, by the assistant's ceiling alone: the
+ * person it acts for could read the object. The security layer judged that and
+ * marked its refusal (`details.reason`, `agent-private-object.ts` in
+ * `@objectstack/plugin-security`); `message` is its sentence. Refused before
+ * any row was read, so it says nothing about the record the write named.
+ *
+ * Thrown where {@link ReferenceReadFault} is, and as far. The record is still
+ * one the caller does not read, so the write is refused as it was; only the
+ * sentence differs.
+ */
+export class ReferenceReadClosedToAssistant extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'ReferenceReadClosedToAssistant';
+  }
+}
+
+/** The security layer's sentence on a refusal it marked `agent_private_object`, or `undefined`. */
+function closedToAssistantReason(err: unknown): string | undefined {
+  const refusal = err as { message?: unknown; details?: { reason?: unknown } | null } | null | undefined;
+  return refusal?.details?.reason === 'agent_private_object' && typeof refusal.message === 'string' ? refusal.message : undefined;
+}
+
+/**
  * [#4441] "The caller did not name a record here."
  *
  * `null` / `undefined` / `''` mean NO LINK — exactly what
@@ -433,6 +458,10 @@ async function referencesTheWriteAdds<T extends { name: string; value: unknown }
  * or any error that declares no server fault, still answers
  * `reference_not_found`, so an unreadable record stays indistinguishable from
  * an absent one.
+ *
+ * One access refusal keeps that answer and changes its words: the one only an
+ * assistant's ceiling gave ({@link ReferenceReadClosedToAssistant}). It closes
+ * the whole object, so every id of it is answered with the same sentence.
  */
 export async function assertReferencesResolve(
   this: Pick<ReferentialIntegrityHost, 'logger' | 'find' | 'callerReadableReferenceExists' | 'callerReadableReferenceRow' | 'referenceExists' | 'referenceRow'>,
@@ -465,7 +494,7 @@ export async function assertReferencesResolve(
   const fields = schema?.fields;
   if (!fields || !data) return;
 
-  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
+  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown; closedReason?: string }> = [];
   for (const { name, def, target, value: v, callerReads } of referencesTheCallerNames(schema, data, supplied, context, storedRows !== undefined, wallJudgesOrganization === true)) {
     if (def?.type !== 'master_detail' && target === BAN_CHECKED_USER_OBJECT) {
       // [#30205] One probe answers both: the row's existence and its ban.
@@ -479,6 +508,10 @@ export async function assertReferencesResolve(
       } catch (err) {
         if (err instanceof ReferenceReadFault) {
           refused.push({ name, def, value: v, target, fault: err.fault });
+          continue;
+        }
+        if (err instanceof ReferenceReadClosedToAssistant) {
+          refused.push({ name, def, value: v, target, closedReason: err.message });
           continue;
         }
         // Fails open like the existence probe: a check that cannot run refuses nothing.
@@ -498,6 +531,10 @@ export async function assertReferencesResolve(
         ? await this.callerReadableReferenceExists(target, v, context)
         : await this.referenceExists(target, v, context);
     } catch (err) {
+      if (err instanceof ReferenceReadClosedToAssistant) {
+        refused.push({ name, def, value: v, target, closedReason: err.message });
+        continue;
+      }
       if (!(err instanceof ReferenceReadFault)) throw err;
       refused.push({ name, def, value: v, target, fault: err.fault });
       continue;
@@ -528,6 +565,9 @@ export async function assertReferencesResolve(
         def: r.def,
         value: String(r.value),
         constraint: { target: r.target },
+        ...(r.closedReason !== undefined
+          ? { messageKey: 'reference_closed_to_assistant', messageParams: { reason: r.closedReason } }
+          : {}),
       },
       msgCtx as any,
     ));
@@ -775,7 +815,9 @@ export function referencesBesideStoredMembers(
  * missing, as the preview binds them and as the write's own failed header
  * read does; ⛔ never as readable. [#42785] The reference check alone asks for
  * `faults: 'throw'`: a DECLARED server fault is then thrown as a
- * {@link ReferenceReadFault} instead of being answered as a missing record.
+ * {@link ReferenceReadFault} instead of being answered as a missing record,
+ * and a refusal only an assistant's ceiling gave as a
+ * {@link ReferenceReadClosedToAssistant}, which carries the reason.
  *
  * A SYSTEM caller (seed replay, boot) has no read door to ask: every id goes
  * straight to read 2, and its write resolves exactly as before.
@@ -816,6 +858,8 @@ export async function masterDetailHeadersCallerReads(
     this.logger?.warn?.('the caller\'s read of the referenced record failed — it answers as a record that does not exist', {
       object: master, error: err,
     });
+    const closed = faults === 'throw' ? closedToAssistantReason(err) : undefined;
+    if (closed !== undefined) throw new ReferenceReadClosedToAssistant(closed);
     return new Set();
   }
 }
@@ -962,7 +1006,8 @@ export class NamedReferenceReads {
         served = await askedByAWrite(() => masterDetailHeadersCallerReads.call(this.host, target, [...ids.values()], this.context, 'throw'));
       } catch (err) {
         // [#42785] A declared server fault is the write's answer, as it is the check's.
-        throw err instanceof ReferenceReadFault ? err.fault : err;
+        if (!(err instanceof ReferenceReadClosedToAssistant)) throw err instanceof ReferenceReadFault ? err.fault : err;
+        served = new Set();
       }
       for (const id of ids.keys()) this.returned.set(keyOf({ target, value: id }), served.has(id));
     }

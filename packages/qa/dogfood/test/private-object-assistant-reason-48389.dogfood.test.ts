@@ -12,7 +12,11 @@
 // askers — a person whose permission set grants the object by name, a platform
 // administrator, and a member without the grant — and, beside the object, a
 // name that exists nowhere. For the member, and for the made-up name, every
-// answer stays what it was, so neither tells that the object is there.
+// answer stays what it was.
+//
+// Two more answers belong to an OPEN object that looks up the private one: a
+// dataset split by that lookup, which reads the private records for their
+// names, and a write that names one of them.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -29,6 +33,7 @@ const LEAVE = 'apr_leave';
 const ROOM = 'apr_room';
 const LEAVE_FIGURES = 'apr_leave_figures';
 const BOOKED_FIGURES = 'apr_room_leave_figures';
+const ROOMS_BY_LEAVE = 'apr_rooms_by_leave';
 const MADE_UP = 'apr_nowhere';
 const REDIRECT_URI = 'http://127.0.0.1:33419/callback';
 const HOLDER = { email: 'apr-holder@verify.test', password: 'Member-Pass-123' };
@@ -69,6 +74,12 @@ const stackConfig = defineStack({
       // An open object that joins the private one.
       name: BOOKED_FIGURES, label: 'Rooms by leave', object: ROOM, include: ['leave'],
       dimensions: [{ name: 'leave_title', label: 'Leave', field: 'leave.title', type: 'string' }],
+      measures: [{ name: 'rooms', label: 'Rooms', aggregate: 'count' }],
+    },
+    {
+      // An open object split by its own lookup to the private one.
+      name: ROOMS_BY_LEAVE, label: 'Rooms by leave record', object: ROOM,
+      dimensions: [{ name: 'leave', label: 'Leave', field: 'leave' }],
       measures: [{ name: 'rooms', label: 'Rooms', aggregate: 'count' }],
     },
   ],
@@ -125,12 +136,22 @@ const OBJECT_CALLS: readonly Call[] = [
 ];
 const DATASET_CALL: Call = ['query_dataset', (datasetName) => ({ datasetName, selection: { measures: [datasetName === BOOKED_FIGURES ? 'rooms' : 'days_left'] } })];
 
+/** The open object's own rows, split by its lookup to the private one. */
+const SPLIT_BY_LEAVE: Call = ['query_dataset', (datasetName) => ({ datasetName, selection: { measures: ['rooms'], dimensions: ['leave'] } })];
+/** Writes of the open object that name a record of the private one. */
+const namingLeave = (leave: string): readonly Call[] => [
+  ['create_record', (objectName) => ({ objectName, data: { title: 'By the assistant', leave } })],
+  ['update_record', (objectName) => ({ objectName, recordId: 'apr_room_free', data: { leave } })],
+];
+
 const READS = OBJECT_CALLS.slice(0, 4);
 const WRITES = OBJECT_CALLS.slice(4);
 
 const say = (key: string, locale = 'en') => BUILTIN_OPERATION_MESSAGES[locale]![key]!;
 type Answer = { isError: boolean; text: string };
 const refused = (message: string, code = 'PERMISSION_DENIED', status = 403): Answer => ({ isError: true, text: JSON.stringify({ error: { code, message, status } }) });
+const invalid = (message: string): Answer => ({ isError: true, text: JSON.stringify({ error: { code: 'VALIDATION_FAILED', message } }) });
+const notFoundLeave = (id: string) => invalid(`Leave: no ${LEAVE} record that you have permission to read has id "${id}"`);
 
 /** Why: the reason, in each door's own shape. `describe_object` has no code to keep. */
 const reasonFor = ([tool]: Call): Answer => (
@@ -180,6 +201,9 @@ describe('an assistant signed in through the browser, and an object marked priva
       const minted: any = await (await stack.apiAs(session, 'POST', '/keys', { name: `apr-${name}` })).json();
       keys[name] = String(minted?.data?.key);
     }
+    const room = { title: 'Room', organization_id: organization };
+    await ql.getDriver(ROOM).create(ROOM, { ...room, id: 'apr_room_free' });
+    await ql.getDriver(ROOM).create(ROOM, { ...room, id: 'apr_room_booked', leave: 'apr_leave_1' });
     assistants.admin = await connect(stack, ADMIN, WRITE_SCOPE);
     assistants.holderActionsOnly = await connect(stack, HOLDER, ACTIONS_SCOPE);
   }, 300_000);
@@ -207,6 +231,19 @@ describe('an assistant signed in through the browser, and an object marked priva
     it('a person who may only read it: the reads name the reason, the writes stay as they were', async () => {
       for (const call of READS) expect(await callTool(asAssistant('reader'), call, LEAVE), call[0]).toEqual(reasonFor(call));
       for (const call of WRITES) expect(await callTool(asAssistant('reader'), call, LEAVE), call[0]).toEqual(withoutReason(call, LEAVE));
+    });
+
+    it.each(['holder', 'admin', 'reader'])('%s: an open object split by its lookup to the private one', async (who) => {
+      expect(await callTool(asAssistant(who), SPLIT_BY_LEAVE, ROOMS_BY_LEAVE)).toEqual(refused(say('agent_private_object')));
+    });
+
+    it.each(['holder', 'admin', 'reader'])('%s: a create or an update that names a private record, whatever id it names', async (who) => {
+      for (const leave of ['apr_leave_1', 'apr_leave_nope']) {
+        for (const call of namingLeave(leave)) {
+          expect(await callTool(asAssistant(who), call, ROOM), `${call[0]} ${leave}`).toEqual(invalid(`Leave: ${say('agent_private_object')}`));
+        }
+      }
+      expect(await callTool({ ...asAssistant(who), 'Accept-Language': 'zh-CN' }, namingLeave('apr_leave_1')[0]!, ROOM)).toEqual(invalid(`Leave:${say('agent_private_object', 'zh-CN')}`));
     });
 
     it('in the language of the request, and validate_expression too', async () => {
@@ -241,12 +278,12 @@ describe('an assistant signed in through the browser, and an object marked priva
     });
   });
 
-  describe('the person may not read it, or there is no such name', () => {
+  describe('every other case keeps its answer', () => {
     it('a member without the grant: every answer is what it was', async () => {
       for (const call of OBJECT_CALLS) expect(await callTool(asAssistant('member'), call, LEAVE), call[0]).toEqual(withoutReason(call, LEAVE));
     });
 
-    it('describe_object and query_dataset answer a hidden name and a made-up one alike, for everybody', async () => {
+    it('describe_object and query_dataset, for a made-up name and for everybody', async () => {
       const describeCall = OBJECT_CALLS[0]!;
       for (const who of ['holder', 'reader', 'admin', 'member']) {
         expect(await callTool(asAssistant(who), describeCall, MADE_UP), who).toEqual(withoutReason(describeCall, MADE_UP));
@@ -256,7 +293,20 @@ describe('an assistant signed in through the browser, and an object marked priva
       for (const dataset of [LEAVE_FIGURES, BOOKED_FIGURES]) expect(await callTool(asAssistant('member'), DATASET_CALL, dataset), dataset).toEqual(withoutReason(DATASET_CALL, dataset));
     });
 
-    it('a made-up object is refused by the record tools as it was, for a person with the grant and without', async () => {
+    it('a split by the lookup, and a write that names a record through it', async () => {
+      for (const auth of [asAssistant('member'), asKey('member')]) expect(await callTool(auth, SPLIT_BY_LEAVE, ROOMS_BY_LEAVE)).toEqual(refused(say('permission_denied')));
+      // The one private record is the holder's own, so the reader's own key names none either.
+      for (const auth of [asAssistant('member'), asKey('member'), asKey('reader')]) {
+        for (const leave of ['apr_leave_1', 'apr_leave_nope']) {
+          for (const call of namingLeave(leave)) expect(await callTool(auth, call, ROOM), `${call[0]} ${leave}`).toEqual(notFoundLeave(leave));
+        }
+      }
+      for (const call of namingLeave('apr_leave_nope')) expect(await callTool(asKey('holder'), call, ROOM), call[0]).toEqual(notFoundLeave('apr_leave_nope'));
+      for (const call of namingLeave('apr_leave_1')) expect((await callTool(asKey('holder'), call, ROOM)).isError, call[0]).toBe(false);
+      for (const who of ['holder', 'reader']) expect((await callTool(asKey(who), SPLIT_BY_LEAVE, ROOMS_BY_LEAVE)).isError, who).toBe(false);
+    });
+
+    it('the record tools, for a made-up object and a person with the grant or without', async () => {
       for (const call of OBJECT_CALLS.slice(1)) {
         const [holder, member] = [await callTool(asAssistant('holder'), call, MADE_UP), await callTool(asAssistant('member'), call, MADE_UP)];
         expect(holder, call[0]).toEqual(member);

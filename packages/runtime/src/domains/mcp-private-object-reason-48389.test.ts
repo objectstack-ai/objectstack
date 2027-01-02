@@ -9,7 +9,7 @@
  * where the person the assistant acts for could read the object
  * (`agent-private-object.test.ts` there). This file holds that the bridge reads
  * the MARK, never the code or the sentence, asks nothing for a caller that acts
- * for nobody, and keeps the answer of a made-up name for every other outcome.
+ * for nobody, and that every other outcome keeps its answer.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +85,7 @@ describe('an object the assistant is not served', () => {
         ['refused for another reason', async () => { throw denied({ reason: 'another' }); }],
         ['a fault', async () => { throw new Error('store down'); }],
         ['admitted', async () => ({ records: [] })],
-    ])('%s: the answer of a made-up name', async (_title, read) => {
+    ])('%s: the answer stays as it was', async (_title, read) => {
         const { bridge, diagnose } = await bridgeFor(ASSISTANT, read);
         expect(await settled(bridge.describeObject(LEAVE.name))).toEqual({ value: null });
         expect(await settled(bridge.describeObject('nowhere'))).toEqual({ value: null });

@@ -2,8 +2,7 @@
 
 /**
  * A bridge that will not serve an object may say why: `describeObject` throws a
- * 404 whose message is the reason, in place of the `null` of a hidden or made-up
- * name. Each record tool that asks the object's schema first gives that reason
+ * 404 whose message is the reason, in place of answering `null`. Each record tool that asks the object's schema first gives that reason
  * with the code and status it had, and nothing else about the answer moves.
  */
 
@@ -41,7 +40,7 @@ async function call(bridge: McpDataBridge, name: string, args: Record<string, un
 const EXPAND = { expand: ['room'] };
 
 describe('a bridge that says why an object is not served', () => {
-  it('describe_object answers the sentence alone, where a hidden name is "not found"', async () => {
+  it('describe_object answers the sentence alone, where `null` is "not found"', async () => {
     expect(await call(makeBridge(), 'describe_object', { objectName: 'leave' })).toBe(WHY);
     expect(await call(makeBridge(), 'describe_object', { objectName: 'hidden' })).toBe('Object "hidden" not found');
   });
@@ -58,7 +57,7 @@ describe('a bridge that says why an object is not served', () => {
     expect(JSON.parse(await call(makeBridge(down), 'query_records', { objectName: 'leave', ...EXPAND })).error.message).toContain("'leave'");
   });
 
-  it('a read refused for its own fault says of the object what it says of a hidden one', async () => {
+  it('a read refused for its own fault says of the object what it says without a reason', async () => {
     const [told, hidden] = await Promise.all(['leave', 'hidden'].map(async (objectName) => JSON.parse(await call(makeBridge(), 'query_records', { objectName }))));
     expect(told.error).toEqual(hidden.error);
     expect(told.notRecorded).toEqual({ object: 'leave' });

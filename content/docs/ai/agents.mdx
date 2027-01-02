@@ -246,7 +246,8 @@ An object marked `access: { default: 'private' }` is closed to an assistant a
 person signed in through the browser, for reads and writes alike, whatever the
 person holds. The consent scopes cover objects as a `'*'` grant does, and such
 an object needs a grant by name, which a person can hold and the connection never
-does. A dataset on that object, or one that joins it, is closed with it.
+does. A dataset on that object, or one that joins it, is closed with it, and on
+another object the assistant can save no lookup that names one of its records.
 
 - **Where you could read the object yourself**, the refusal says so: the app
   marks these records as private, and the app itself is the place for them. The

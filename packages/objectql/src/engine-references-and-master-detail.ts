@@ -339,6 +339,9 @@ export class ReferencesAndMasterDetailFacet {
    * the read door does not return is `false` — `reference_not_found`, exactly
    * as a row that exists nowhere. [#42785] A read door that failed with a
    * declared server fault throws a `ReferenceReadFault`: it answered nothing.
+   * One refused by an assistant's ceiling alone throws a
+   * `ReferenceReadClosedToAssistant`, here and in
+   * {@link callerReadableReferenceRow}.
    *
    * [ruling 6429330267] The read door is asked on the write's behalf
    * (`askedByAWrite`, `@objectstack/core`), here and in
