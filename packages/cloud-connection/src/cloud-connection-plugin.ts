@@ -2084,11 +2084,13 @@ export class CloudConnectionPlugin implements Plugin {
                     }, 403);
                 }
 
+                const manifestId = String(c.req.param('manifestId') ?? '').trim();
+                if (!manifestId) return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'The address names no app.' } }, 400);
                 const answer = await answerSampleDataCall(
                     call,
                     session.readFrom.kernel ?? ctx.getKernel?.() ?? ctx,
                     {
-                        manifestId: String(c.req.param('manifestId') ?? '').trim(),
+                        manifestId,
                         userId: session.userId,
                         ...(walled ? { organizationId: grants?.organizationId } : {}),
                     },

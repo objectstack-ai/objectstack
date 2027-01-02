@@ -26,7 +26,7 @@
  */
 
 import { isServiceNotRegisteredError } from '@objectstack/core';
-import { resolveThrownHttpError } from '@objectstack/types';
+import { declaredRefusalMessage, looksLikeInternalErrorLeak, resolveThrownHttpError } from '@objectstack/types';
 
 /** The service name a host registers its {@link SampleDataCleanup} under, on the environment's kernel. */
 export const SAMPLE_DATA_CLEANUP_SERVICE = 'sample-data-cleanup';
@@ -39,14 +39,25 @@ export interface SampleDataRequest {
      * read into the numbers, or deleted.
      */
     manifestId: string;
-    /** The signed-in user who asked. The door has checked `manage_metadata`; the service asks no right again. */
+    /**
+     * The signed-in user who asked, for the service's log of who purged. It is
+     * no right to ask about: the door has checked `manage_metadata`, and the
+     * service reads and deletes as the system. So the count and the purge never
+     * depend on which records this user may see or delete. The chat's removal of
+     * sample data works with the person's own rights, and may leave more.
+     */
     userId: string;
     /**
      * The caller's active organization, checked against their memberships. Set
      * exactly when the environment separates its organizations; then only rows
-     * of this organization are counted and deleted. Absent: the environment
-     * keeps no such separation, and the app's sample rows are judged wherever
-     * they are.
+     * of this organization are counted and deleted. A row that names no
+     * organization, or whose object has none, is then in no number and stays.
+     * Absent: the environment keeps no such separation, and the app's sample
+     * rows are judged wherever they are.
+     *
+     * It limits which sample rows the call is about, not what can hold one: a
+     * record of any organization, and of any app, holds the sample row it
+     * depends on.
      */
     organizationId?: string;
 }
@@ -62,11 +73,23 @@ export interface KeptSampleData {
     needed: number;
     /** The row is where a sample belongs, and nothing shows that it is one. */
     unclear?: number;
-    /** A sample row that somebody changed. */
+    /**
+     * A sample row with a stored value that was changed after the load, by a
+     * person, a flow or a hook. A load of the app's own seed data (an upgrade,
+     * a re-seed) is no such change, and neither is a value the platform
+     * computes. When the service cannot tell whether the row was changed, it
+     * stays and counts here.
+     */
     edited?: number;
 }
 
-/** What a purge would do now, by the purge's own rule. */
+/**
+ * What a purge would do now, by the purge's own rule.
+ *
+ * A row that cannot be judged (two rows carry one sample's key, or what hangs
+ * under it cannot be read) is in no number here: a purge would leave it and
+ * count it in {@link SampleDataPurge.errors}. Write it to the log.
+ */
 export interface SampleDataCount {
     /** Rows a purge would delete now. */
     count: number;
@@ -74,13 +97,21 @@ export interface SampleDataCount {
     kept?: KeptSampleData;
 }
 
-/** What a purge did. */
+/**
+ * What a purge did. A sample row that was gone already, also one that another
+ * call deleted meanwhile, is in no number. So a second call is safe, and so are
+ * two at once.
+ */
 export interface SampleDataPurge {
-    /** Rows the purge deleted. */
+    /**
+     * Sample rows the purge deleted, each once, also one that went with its
+     * parent. Rows of the platform's own bookkeeping that went along are not
+     * counted.
+     */
     deleted: number;
     /**
-     * Rows the purge should have deleted and could not. They are still there,
-     * and they are in no other number.
+     * Sample rows the purge should have deleted and could not, or could not
+     * judge. They are still there, and they are in no other number.
      */
     errors: number;
     /** Rows the purge left on purpose, when there are any. */
@@ -93,15 +124,24 @@ export interface SampleDataPurge {
  *
  * A sample row is a row the app's own seed data loaded. Rows of a seed set the
  * app declares with `sample: false` are no sample rows: neither method counts
- * or deletes them, and they are in no reason of `kept`.
+ * or deletes them, and they are in no reason of `kept`. One that depends on a
+ * sample row holds it, as a record somebody added does.
  *
- * Both answer `null` for an app that is not installed in this environment. An
- * installed app that holds no sample rows answers `count` 0 / `deleted` 0.
+ * Both answer `null` for an app that no installation brought into this
+ * environment: one that is not there, one built in the environment, one the
+ * environment starts from its configuration. An installed app that holds no
+ * sample rows answers `count` 0 / `deleted` 0.
  *
- * To refuse, throw an error with a `status` and a registered `code` (not ready:
- * `503` / `SERVICE_UNAVAILABLE`); its message is passed on. ⛔ A purge that
- * refuses this way has deleted nothing. A purge that deleted some rows answers
- * with `errors`, and does not throw.
+ * To refuse, throw an error with `refusal: true`, a `status` from 400 to 599
+ * and a registered `code` (not ready: `503` / `SERVICE_UNAVAILABLE`). Its
+ * message is passed on, unless it reads like an internal one. ⛔ A purge that
+ * refuses this way has deleted nothing.
+ *
+ * Every other error that leaves a method is a failure, also one with a `status`
+ * and a `code` of its own, such as the engine's `403` for one row. The door
+ * answers `500 INTERNAL_ERROR`, says of a purge that some records may be
+ * deleted, and logs the cause. So a purge catches what one row throws, counts
+ * the row in `errors`, goes on, and answers.
  *
  * Telling the control plane that an installation no longer holds sample data
  * is the host's part, and its failure is no failure of the purge.
@@ -131,6 +171,19 @@ const refusal = (status: number, code: string, message: string): SampleDataAnswe
     ({ status, body: { success: false, error: { code, message } } });
 
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/**
+ * The answer to an error the service meant as a refusal, by the three marks
+ * {@link SampleDataCleanup} asks for; `undefined` for every other error, which
+ * is a failure whatever status it carries.
+ */
+function declaredRefusal(err: unknown): SampleDataAnswer | undefined {
+    if ((err as { refusal?: unknown } | null | undefined)?.refusal !== true) return undefined;
+    const { declaredStatus, declaredCode, code, message } = resolveThrownHttpError(err);
+    if (declaredStatus === undefined || declaredStatus < 400 || declaredStatus > 599 || declaredCode !== code) return undefined;
+    const said = declaredStatus >= 500 ? declaredRefusalMessage(err) : looksLikeInternalErrorLeak(message) ? undefined : message;
+    return refusal(declaredStatus, code, said?.trim() ? said : 'The environment refused. Nothing was deleted.');
+}
 
 /**
  * The wire's `kept`: its parts and their sum, or `undefined` when nothing
@@ -196,24 +249,24 @@ export async function answerSampleDataCall(
             : `The purge of the sample data of '${manifestId}' did not finish, and some of its records may be deleted. Open the app's page again to see what is left.`);
     };
 
-    let data: Record<string, unknown>;
+    let answer: SampleDataCount | SampleDataPurge | null;
     try {
-        const answer = call === 'count' ? await service.countAppSampleData(request) : await service.purgeAppSampleData(request);
-        if (!answer) return refusal(404, 'RESOURCE_NOT_FOUND', `No app '${manifestId}' is installed in this environment.`);
-        const kept = keptOnWire(answer.kept);
-        if (kept === null) return unread();
-        if ('deleted' in answer) {
-            const { deleted, errors } = answer;
-            if (!isCount(deleted) || !isCount(errors)) return unread();
-            data = { manifestId, deleted, errors, ...(kept ? { kept } : {}), withSampleData: errors > 0 || kept !== undefined };
-        } else {
-            if (!isCount(answer.count)) return unread();
-            data = { manifestId, count: answer.count, ...(kept ? { kept } : {}) };
-        }
+        answer = call === 'count' ? await service.countAppSampleData(request) : await service.purgeAppSampleData(request);
     } catch (err) {
-        const declared = resolveThrownHttpError(err);
-        if (declared.declaredStatus === undefined) return unread(err);
-        return refusal(declared.declaredStatus, declared.code, declared.message);
+        return declaredRefusal(err) ?? unread(err);
     }
-    return { status: 200, body: { success: true, data } };
+    if (answer === null) return refusal(404, 'RESOURCE_NOT_FOUND', `No app '${manifestId}' is installed in this environment.`);
+    // The call decides which numbers are due, not the shape that came back.
+    const { count, deleted, errors, kept: left } = (answer ?? {}) as Partial<SampleDataCount & SampleDataPurge>;
+    const kept = keptOnWire(left);
+    if (kept === null) return unread();
+    const stays = kept ? { kept } : {};
+    if (call === 'count') {
+        return isCount(count) ? { status: 200, body: { success: true, data: { manifestId, count, ...stays } } } : unread();
+    }
+    if (!isCount(deleted) || !isCount(errors)) return unread();
+    return {
+        status: 200,
+        body: { success: true, data: { manifestId, deleted, errors, ...stays, withSampleData: errors > 0 || kept !== undefined } },
+    };
 }

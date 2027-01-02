@@ -109,10 +109,10 @@ async function mount(opts: {
         ...(opts.singleEnvironment ? { singleEnvironment: true, environmentId: 'env-1' } : {}),
     }).start(ctx as any);
     await hooks.get('kernel:ready')?.();
-    const drive = async (route: string, query = '') => {
-        const url = `http://env.test${route.split(' ')[1].replace(':manifestId', APP)}${query}`;
+    const drive = async (route: string, query = '', app = APP) => {
+        const url = `http://env.test${route.split(' ')[1].replace(':manifestId', encodeURIComponent(app))}${query}`;
         const res = await routes.get(route)!({
-            req: { url, raw: new Request(url), json: async () => ({}), param: (name: string) => (name === 'manifestId' ? APP : undefined) },
+            req: { url, raw: new Request(url), json: async () => ({}), param: (name: string) => (name === 'manifestId' ? app : undefined) },
             json: (payload: any, status?: number) => ({ payload, status: status ?? 200 }),
         });
         if (res.payload.success === false) {
@@ -207,6 +207,17 @@ describe('who is admitted: the install door\'s rule, and the active organization
     });
 });
 
+it('an address that names no app is refused, and the service is not asked', async () => {
+    const service = stub();
+    const { drive } = await mount({ service });
+    for (const route of [COUNT, PURGE]) {
+        const res = await drive(route, '', ' ');
+        expect([res.status, res.payload.error.code]).toEqual([400, 'VALIDATION_ERROR']);
+    }
+    expect(service.countAppSampleData).not.toHaveBeenCalled();
+    expect(service.purgeAppSampleData).not.toHaveBeenCalled();
+});
+
 describe('an environment that cannot answer', () => {
     it('without the service, or with one from before the two methods, answers 404 and calls nothing on it', async () => {
         const older = { deleteSampleRows: vi.fn(), purge: vi.fn(), countAppSampleData: vi.fn() };
@@ -237,7 +248,7 @@ describe('an environment that cannot answer', () => {
     });
 
     it('a refusal the service declares is passed on', async () => {
-        const notReady = Object.assign(new Error('The environment is starting.'), { status: 503, code: 'SERVICE_UNAVAILABLE' });
+        const notReady = Object.assign(new Error('The environment is starting.'), { refusal: true, status: 503, code: 'SERVICE_UNAVAILABLE' });
         const { drive } = await mount({ service: stub({ purge: () => { throw notReady; } }) });
         expect(await drive(PURGE)).toEqual({
             status: 503,
@@ -252,6 +263,42 @@ describe('an environment that cannot answer', () => {
         expect(res.payload.error.message).toContain('may be deleted');
         expect(res.payload.error.message).not.toContain('SQLITE_BUSY');
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('SQLITE_BUSY at row 7'));
+    });
+
+    it('a refusal whose text reads like an internal one keeps its status and code, not the text', async () => {
+        for (const [status, code] of [[409, 'RESOURCE_CONFLICT'], [503, 'SERVICE_UNAVAILABLE']] as const) {
+            const leak = Object.assign(new Error('SQLITE_ERROR: no such table: crm_lead'), { refusal: true, status, code });
+            const { drive } = await mount({ service: stub({ purge: () => { throw leak; } }) });
+            const res = await drive(PURGE);
+            expect([res.status, res.payload.error.code]).toEqual([status, code]);
+            expect(res.payload.error.message).not.toContain('crm_lead');
+        }
+    });
+
+    it.each([
+        ['the engine\'s refusal of one row', { status: 403, code: 'PERMISSION_DENIED' }],
+        ['a fault with a status', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
+        ['a refusal with a code nobody registered', { refusal: true, status: 409, code: 'MADE_UP_CODE' }],
+        ['a refusal without a code', { refusal: true, status: 403 }],
+        ['a refusal without a status', { refusal: true, code: 'PERMISSION_DENIED' }],
+        ['a refusal with a status that is none', { refusal: true, status: 200, code: 'PERMISSION_DENIED' }],
+    ])('%s is a purge that broke off', async (_case, marks) => {
+        const { drive, logger } = await mount({ service: stub({ purge: () => { throw Object.assign(new Error('row 7 said no'), marks); } }) });
+        const res = await drive(PURGE);
+        expect([res.status, res.payload.error.code]).toEqual([500, 'INTERNAL_ERROR']);
+        expect(res.payload.error.message).toContain('may be deleted');
+        expect(res.payload.error.message).not.toContain('row 7');
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('row 7 said no'));
+    });
+
+    it('an answer that is not the one asked for is no answer, and only `null` says that the app is not there', async () => {
+        for (const wrong of [undefined, 0, '', {}, { count: 3 }]) {
+            const { drive } = await mount({ service: stub({ purge: () => wrong as unknown as SampleDataPurge }) });
+            const res = await drive(PURGE);
+            expect([res.status, res.payload.error?.code], JSON.stringify(wrong)).toEqual([500, 'INTERNAL_ERROR']);
+        }
+        const { drive } = await mount({ service: stub({ count: () => ({ deleted: 3, errors: 0 } as unknown as SampleDataCount) }) });
+        expect((await drive(COUNT)).status).toBe(500);
     });
 
     it('numbers that are no whole numbers are no answer', async () => {
