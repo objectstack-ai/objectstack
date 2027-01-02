@@ -21,8 +21,8 @@
  *    update the `issue` callback that owns the WHERE and the tenant scope.
  *  - `updatedAtStampIsPresumed`, `stampsUpdatedAt` and the other readers of
  *    `updatedAtColumnState` stay; the state map itself stays a class field.
- *  - `attemptWithoutPoisoning` is the sequence-counter path's fence too, and
- *    subclasses may override it; the body reaches it through the host.
+ *  - `attemptWithoutPoisoning` stays: subclasses may override it, and the body
+ *    reaches it through the host.
  *
  * ## How the moved bodies reach the class
  *

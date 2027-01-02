@@ -2330,19 +2330,9 @@ export class SqlDriver implements IDataDriver {
    * rides the parent's connection and never asks the pool for a second one —
    * the deadlock #4250 exists to prevent).
    *
-   * Chosen over `INSERT … ON CONFLICT DO NOTHING` on two pieces of evidence:
-   *
-   *  1. It is the only form that covers BOTH speculative sites here — the other
-   *     one is a `SELECT … FOR UPDATE`, and there is no `ON CONFLICT` for a
-   *     read.
-   *  2. `ON CONFLICT (object, tenant_id, field)` — the columns the legacy key
-   *     shape uses when `sequencesHasKeyHash` is false — raises `42P10 there is
-   *     no unique or exclusion constraint matching the ON CONFLICT
-   *     specification` against an INTERIM table whose primary key is the FOUR
-   *     columns `(object, tenant_id, field, scope)`. That pairing is reachable:
-   *     it is exactly what a failed {@link ensureSequencesKeyHashShape}
-   *     migration leaves behind. It would have replaced this bug with a harder
-   *     one on the deployments least able to absorb it.
+   * The autonumber counter no longer asks for it: its seed is an idempotent
+   * INSERT and its statements run outside the caller's transaction on Postgres
+   * ({@link autonumberConnection}). The presumed-timestamp update still does.
    *
    * Returns a discriminated result rather than rethrowing, so the caller keeps
    * the ORIGINAL error to inspect or rethrow — an `ON CONFLICT DO NOTHING` that
@@ -2419,8 +2409,8 @@ export class SqlDriver implements IDataDriver {
    *    asked for a value, got one, and abandoned it. That is what every
    *    standard sequence does, and nothing here tries to reclaim it.
    *  - **A *persistently failing* insert used to burn one number per attempt —
-   *    that was the defect.** The bootstrap below runs exactly once, in the
-   *    `if (!existing)` branch: after it, the data table is never consulted
+   *    that was the defect.** The bootstrap runs exactly once, while
+   *    the counter row is missing: after it, the data table is never consulted
    *    again. Any row landing by a path that bypasses `fillAutoNumberFields`
    *    (an `isSystem` seed replay or a `preserveAudit` import — both
    *    strip-exempt under #5503 and keeping their explicit numbers — or direct
