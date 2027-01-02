@@ -152,12 +152,11 @@ export async function inAfterAbortUnit<T>(
  *
  * The row's post-write state is `row ⊕ payload` — the pre-image the matched
  * set already gave us, overlaid with the payload the driver just applied.
- * Composing keeps the issue's performance guardrail literal: the matched row
- * set is read ONCE and reused for every per-row evaluation. Re-reading the
- * batch after the write to capture driver-side stamps would be a second
+ * Composing keeps the issue's performance guardrail: no read per row. Reading
+ * the batch after the write to capture driver-side stamps would be one more
  * full-set query for fields the after-view has never carried on this path.
- * [#44793] After an update that stores an expression, `rows` are the matched
- * rows as they were read again just before the write.
+ * [#44793] [#47876] After an update, `rows` are the matched rows as they were
+ * read again just before the write.
  *
  * For a DELETE there is no post-state, so `result` is left unset and
  * `input` carries no `data`: consumers fall back to `previous` (the deleted

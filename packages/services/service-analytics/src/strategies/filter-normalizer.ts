@@ -12,7 +12,7 @@
  *     widget `filter`, RLS, etc.
  *
  * `normalizeAnalyticsFilters` flattens the FilterCondition tree into
- * the internal array form used by the SQL/Mongo pipeline strategies.
+ * the internal array form the strategies compile.
  * Strategies stay simple — they only need to know one shape — and the
  * spec is honoured: dashboard metadata is authored once in the
  * canonical MongoDB form and the server normalizes at the boundary.
@@ -36,8 +36,7 @@
  *     the `$between` arm of {@link fieldLeaves});
  *   - structural — `$and` / `$or` / `$not`, carried as tree nodes;
  *   - anything else THROWS. An operator outside the vocabulary is a caller
- *     error, and a loud one beats a silently widened read — the call
- *     driver-memory made for the same shape in #3948.
+ *     error, and a loud one beats a silently widened read.
  *
  * `$or` / `$not` were the last of that family, and they were dropped for a
  * structural reason rather than an oversight: this module produced a flat
@@ -77,7 +76,7 @@
  * # `$not` and the negative-polarity operators are NULL-safe (#5146, #5298)
  *
  * SQL is three-valued and a `WHERE` keeps only TRUE, so a bare `NOT (col = ?)`
- * or `col <> ?` drops every row whose `col` is NULL, while `driver-memory`,
+ * or `col <> ?` drops every row whose `col` is NULL, while
  * `formula` and `driver-sql` return those rows. #5146 ruled the JS answer
  * canonical for `$not`; #5298 ruled it for `$ne` / `$nin` / `$notContains`.
  *
@@ -106,8 +105,8 @@
  * genuinely store, so "stage is not empty" EXCLUDED exactly the rows it was asked
  * to keep.
  *
- * The pair is not merely similar to `{$null: true|false}` — `driver-mongodb`
- * TRANSLATES `$null` into it — so {@link fieldLeaves} now emits the same
+ * The pair is not merely similar to `{$null: true|false}`, it is the same
+ * predicate, so {@link fieldLeaves} now emits the same
  * `notSet` / `set` leaves for all three spellings. The #5146 guard table moved
  * in the same commit (it is the shared lowering's now, which reads a `null`
  * comparand of `$eq` / `$ne` as already total); a guard that still described the
@@ -165,7 +164,7 @@
  *   - `{amount: {$gt: null}}` compiled to `amount > ''`, a real comparison
  *     against the empty string. It then bound NULL, so the predicate was UNKNOWN
  *     and the widget drew nothing — the honest answer for an unordered
- *     comparand, and the one `driver-memory` / `formula` gave. (#5332 named this
+ *     comparand, and the one `formula` gave. (#5332 named this
  *     comparand position as covered by no ruling and left the `''` placeholder
  *     alone; deleting the encoder decided it by construction.) [#20010] The
  *     position has a ruling now (2026-09-01, #14080) and it is a refusal, at the
@@ -414,9 +413,7 @@
  * Row-result cover: `filter-operator-coverage.test.ts` for the operator
  * vocabulary, `native-sql-filter-logic-conformance.test.ts`, which runs the
  * SHARED combinator table (`FILTER_LOGIC_CASES`, #3774) that the SQL compiler,
- * `driver-memory`'s query path (its in-memory reference matcher, which ran the
- * table too, was retired by commit `8fec76a2b`), `formula` and `read-scope-sql`
- * are already held to,
+ * `formula` and `read-scope-sql` are already held to,
  * `filter-normalizer-not-null-safe.test.ts` for the two squares that table
  * deliberately does not carry (NULL handling, boolean identities),
  * `filter-array-lowering.test.ts` for the array door (#5334),
@@ -481,7 +478,7 @@ export interface NormalizedAnalyticsFilter {
  * [#5334, generalised by #5352] A filter refusal in the ADR-0112 envelope every
  * sibling filter refusal in the repo speaks — `INVALID_FILTER` / 400.
  *
- * The twin of `driver-sql`'s and `driver-memory`'s `unsupportedFilterError`.
+ * The twin of `driver-sql`'s `unsupportedFilterError`.
  * A caller that writes a filter this module cannot compile has made a
  * 400-class mistake, and a coded refusal is what lets the `/analytics` face
  * answer it as one instead of as an opaque 500.
@@ -1140,7 +1137,7 @@ function fieldLeaves(key: string, raw: unknown): NormalizedFilterNode[] {
   if (typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date)) {
     const wrapper = raw as Record<string, unknown>;
     // A field constrained by ZERO operators, ruled on in #5240: REFUSE it, the
-    // way `driver-sql`, `driver-memory` and `formula` now do. This module used
+    // way `driver-sql` and `formula` now do. This module used
     // to produce no leaf for it — and "no leaf" is the constant TRUE, which is
     // load-bearing since #5325 made TRUE absorb a `$or`: left alone,
     // `{$or: [{a: {}}, {b: 2}]}` would have gone from `b = 2` to EVERY row.
@@ -1193,8 +1190,7 @@ function fieldLeaves(key: string, raw: unknown): NormalizedFilterNode[] {
           if (!Array.isArray(v) || v.length !== 2) {
             // Never drop it: an unbounded read is the failure mode this whole
             // branch exists to prevent, and it is indistinguishable from a
-            // legitimately wide query. Same stance driver-memory took for the
-            // same shape (#3948).
+            // legitimately wide query.
             throw invalidFilterError(
               `[analytics] "$between" on "${key}" needs a two-element [min, max] array, got ` +
               `${JSON.stringify(v)}. Dropping the predicate would silently widen the query to every row.`,
@@ -1253,11 +1249,9 @@ function fieldLeaves(key: string, raw: unknown): NormalizedFilterNode[] {
         // comparison: `$eq: null` is `IS NULL` (`notSet`) and `$ne: null` is
         // `IS NOT NULL` (`set`) — the same two leaves the `raw === null` branch
         // above and `{$null: true|false}` beside it already produce. `$eq: null`
-        // and `$null: true` are not merely similar spellings; `driver-mongodb`
-        // TRANSLATES the latter into the former (`mongodb-filter.ts`'s `$null`
-        // arm), so they are one predicate in the contract, and
-        // `read-scope-sql.ts`'s `compileOperator`, `driver-sql`, `driver-memory`
-        // and `formula` all compile them alike.
+        // and `$null: true` are one predicate in the contract, and
+        // `read-scope-sql.ts`'s `compileOperator`, `driver-sql` and `formula`
+        // all compile them alike.
         //
         // Without this branch the pair fell through to MONGO_TO_CUBE_OP and
         // `stringifyForCube(null)` → `''`, i.e. `stage = ''` / `stage != ''`
@@ -1306,7 +1300,6 @@ function fieldLeaves(key: string, raw: unknown): NormalizedFilterNode[] {
           // legitimately broad query and invisible to any test that asserts
           // the emitted SQL. That failure mode is #3650's, and skipping
           // unmapped operators is how `$between` reproduced it (#4128).
-          // driver-memory made the same call for the same reason in #3948.
           throw invalidFilterError(
             `[analytics] Unsupported filter operator "${opKey}" on "${key}". ` +
             `Supported: ${Object.keys(MONGO_TO_CUBE_OP).join(', ')}, $between, $null, $exists, $empty, ` +
@@ -1451,8 +1444,7 @@ function buildNode(cond: Record<string, unknown>): NormalizedFilterNode | null {
       // NULL-safe negation (#5146): the operand's leaves arrive TOTAL — the
       // shared lowering guarded each one as structure before this function ran
       // (see the module header) — so the negation can never be UNKNOWN and
-      // this path admits the rows `driver-memory` / `formula` / `driver-sql`
-      // admit, on the ObjectQL engine path too.
+      // this path admits the rows `formula` / `driver-sql` admit, on the ObjectQL engine path too.
       const inner = buildNode(raw);
       // `notOf` turns a TRUE operand into FALSE instead of nothing: `{$not: {}}`
       // is the zero-row filter, and emitting nothing for it charted every row.
@@ -1479,8 +1471,7 @@ function buildNode(cond: Record<string, unknown>): NormalizedFilterNode | null {
  * [#5334] A `where` array this door cannot lower.
  *
  * Deliberately the same refusal the other doors give, in the same envelope:
- * `driver-sql` / `driver-memory` / `driver-mongodb`'s
- * `filterArrayReachedDriverError` (#5158/#5329) and the engine's own
+ * `driver-sql`'s `filterArrayReachedDriverError` (#5158/#5329) and the engine's own
  * `lowerWhereFilterArray`. The INFIX join form (`[condA, 'or', condB]`) is the
  * shape that makes this branch load-bearing — no schema declares it,
  * `FilterArraySchema` excludes it and `parseFilterAST` has no lowering for it,
@@ -1883,10 +1874,10 @@ function describeFlagComparand(value: unknown): string {
  * `{ $field }` reference all pass it. #5347 (`$null`) and #5369 (`$exists`)
  * ruled such a flag REFUSED, in every position and on every backend, because
  * the backends read one in OPPOSITE directions: `driver-sql` compiled IS NULL
- * for anything but `false`, the JS drivers IS NOT NULL for anything but
- * `true`. The faces that hold it: `driver-sql`'s
+ * for anything but `false`, the JS drivers of the time IS NOT NULL for
+ * anything but `true`. The faces that hold it: `driver-sql`'s
  * `nonBooleanNullComparandError` / `nonBooleanExistsComparandError`,
- * `driver-memory` and `driver-mongodb`'s `$null` twins, and this package's
+ * and this package's
  * read-scope compiler (`read-scope-sql.ts`'s `assertBooleanFlagComparands`,
  * #6387) in its own fail-closed envelope.
  *
@@ -1989,8 +1980,7 @@ function assertBooleanNullFlags(node: unknown, path = 'where'): void {
  * fix, on the door that serves stored dashboard widget filters.
  *
  * The sentence is the data door's, built the way each of its faces builds it
- * (`driver-memory`'s and `driver-sql`'s `retiredFilterOperatorError`,
- * `driver-mongodb`, `driver-turso`'s remote transport, `objectql`'s `having`):
+ * (`driver-sql`'s `retiredFilterOperatorError`, `driver-turso`'s remote transport, `objectql`'s `having`):
  * a lead-in naming the operator and the field, ` Write "TO" instead.`, then
  * `RETIRED_FILTER_OPERATORS[op].why` VERBATIM, then every OTHER retired key of
  * the same constraint, because `{ $regex: '^acme', $options: 'i' }` is ONE
