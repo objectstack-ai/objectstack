@@ -157,7 +157,7 @@ import {
 } from '../studio-design/metadataError.js';
 import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
-import { holdsTexts, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
+import { holdsTexts, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -3579,7 +3579,9 @@ function MetadataResourceEditPageImpl({
       </div>
     );
 
-  if (loading) {
+  // The names are typed over what their stored translations show, so the page
+  // opens once those are read (objectstack#47973).
+  if (loading || ownTexts.reading) {
     return (
       <DraftVerdictContext.Provider value={serverDiagnostics}>
         {renderFrame(
@@ -3601,6 +3603,18 @@ function MetadataResourceEditPageImpl({
         {renderFrame(
           <div className="p-6">
             <StudioRefusalStrip refusal={draftRefused} locale={locale} className="px-3 py-2 text-sm" />
+          </div>,
+        )}
+      </DraftVerdictContext.Provider>
+    );
+  }
+
+  if (ownTexts.unread) {
+    return (
+      <DraftVerdictContext.Provider value={serverDiagnostics}>
+        {renderFrame(
+          <div className="p-6">
+            <StudioRefusalStrip refusal={{ message: textsUnreadSentence(name, ownTexts.unread, locale) }} locale={locale} className="px-3 py-2 text-sm" />
           </div>,
         )}
       </DraftVerdictContext.Provider>

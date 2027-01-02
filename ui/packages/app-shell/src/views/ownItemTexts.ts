@@ -34,9 +34,10 @@
 
 import { fetchDeploymentLocales, labelLanguageOf, type DeploymentLocales } from '../layout/designModeMenuSave.js';
 import * as React from 'react';
+import { formatMetadataError } from '@object-ui/data-objectstack';
 import { clearLocalized, pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslation.js';
-import { tFormat, type SupportedLocale } from './metadata-admin/i18n.js';
+import { tFormat, translateMetadataType, type SupportedLocale } from './metadata-admin/i18n.js';
 import { isRecord, isTextItemType, mapItemTexts, textKey, translationNodePath, withTextEdits, type TextPath } from './itemTextSlots.js';
 import {
   planTranslationItems,
@@ -302,37 +303,54 @@ export async function writeHeldTexts(
  * `null` until it is read, where it cannot be, and for an item that
  * `packageId` does not name a writable package of.
  */
-export function useHeldTexts(options: {
+export function useHeldTexts(options: HeldTextsOptions): HeldTexts | null {
+  return useHeldRead(options).held;
+}
+
+interface HeldTextsOptions {
   readonly client: Pick<TranslationItemClient, 'list'>;
   readonly type: string;
   readonly name: string;
   readonly packageId: string | null | undefined;
   readonly doc: ItemDocument;
   readonly reads: number;
-}): HeldTexts | null {
+}
+
+/** What is known of the texts of an open item: read, still `reading`, or not read for the reason `unread`. */
+interface HeldRead {
+  readonly held: HeldTexts | null;
+  readonly reading: boolean;
+  readonly unread: unknown;
+}
+
+function useHeldRead(options: HeldTextsOptions): HeldRead {
   const { client, type, name, packageId, doc, reads } = options;
   const { language } = useObjectTranslation();
   const node = JSON.stringify(name ? heldTextNode(type, name, doc) : null);
   const of = JSON.stringify([type, name, packageId, language, node]);
-  const [read, setRead] = React.useState<{ of: string; held: HeldTexts | null } | null>(null);
+  const [read, setRead] = React.useState<(Omit<HeldRead, 'reading'> & { readonly of: string }) | null>(null);
+  const asked = !!packageId && !!language && node !== 'null';
   const docRef = React.useRef(doc);
   React.useLayoutEffect(() => {
     docRef.current = doc;
   });
   React.useEffect(() => {
-    if (!packageId || !language || node === 'null') return;
+    if (!asked || !packageId) return;
     let live = true;
     void readHeldTexts(client, { type, name, packageId, language, doc: docRef.current }).then(
       (held) => {
-        if (live) setRead({ of, held });
+        if (live) setRead({ of, held, unread: null });
       },
-      () => undefined,
+      (err: unknown) => {
+        if (live) setRead({ of, held: null, unread: err ?? new Error('translation') });
+      },
     );
     return () => {
       live = false;
     };
-  }, [client, type, name, packageId, language, node, of, reads]);
-  return read?.of === of ? read.held : null;
+  }, [client, type, name, packageId, language, asked, of, reads]);
+  const known = asked && read?.of === of ? read : null;
+  return { held: known?.held ?? null, reading: asked && !known, unread: known?.unread ?? null };
 }
 
 /** Whether a translation stands in for one of `doc`'s texts, those `which` picks when given. */
@@ -344,6 +362,12 @@ export function holdsTexts(doc: ItemDocument, held: HeldTexts | null, which: (pa
     return value;
   });
   return found;
+}
+
+/** What a page says in place of the names of `name` when their translations could not be read. */
+export function textsUnreadSentence(name: string, err: unknown, locale: SupportedLocale): string {
+  const type = translateMetadataType('translation', locale, 'translation');
+  return tFormat('engine.edit.loadFailed', locale, { type, name, message: formatMetadataError(err) });
 }
 
 /** The line an editor says over the names it edits: the language they are in, or `null` where an edit changes the name itself. */
@@ -358,8 +382,15 @@ export function useHeldTextNote(shown: boolean, held: HeldTexts | null, locale: 
  * keeps itself: what the page draws, and an edit of that taken apart
  * ({@link editHeld}). Another item, language or `generation` starts with none.
  */
-export function useHeldEdits(options: Parameters<typeof useHeldTexts>[0] & { readonly generation?: number }): {
+export function useHeldEdits(options: HeldTextsOptions & { readonly generation?: number }): {
   readonly held: HeldTexts | null;
+  /**
+   * Whether the texts are still read, and why they could not be. Until they
+   * are, a page lets no name be typed: a translation typed over the stored
+   * text, before the page knew of one, became the item's own name.
+   */
+  readonly reading: boolean;
+  readonly unread: unknown;
   readonly pending: PendingTexts;
   /** The document to draw for `options.doc`. */
   readonly shown: ItemDocument;
@@ -370,7 +401,7 @@ export function useHeldEdits(options: Parameters<typeof useHeldTexts>[0] & { rea
   readonly save: (client: TranslationItemClient, said: TranslationItemTexts) => Promise<void>;
 } {
   const { type, name, packageId, doc } = options;
-  const held = useHeldTexts(options);
+  const { held, reading, unread } = useHeldRead(options);
   const { language } = useObjectTranslation();
   const of = JSON.stringify([type, name, packageId, language, options.generation]);
   const [buffer, setBuffer] = React.useState<{ of: string; pending: PendingTexts }>({ of, pending: NO_PENDING_TEXTS });
@@ -406,5 +437,5 @@ export function useHeldEdits(options: Parameters<typeof useHeldTexts>[0] & { rea
     [held, keep],
   );
   const shown = React.useMemo(() => shownHeld({ doc, pending }, held), [doc, pending, held]);
-  return { held, pending, shown, edit, cancel, save };
+  return { held, reading, unread, pending, shown, edit, cancel, save };
 }

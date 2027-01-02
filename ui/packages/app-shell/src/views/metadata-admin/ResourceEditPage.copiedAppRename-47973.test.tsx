@@ -36,13 +36,19 @@ const srv = vi.hoisted(() => ({
   page: {} as Record<string, any>,
   translations: [] as Array<Record<string, any>>,
   refuse: null as string | null,
+  /** What the read of the translations waits for. */
+  reading: null as (() => Promise<void>) | null,
   saves: [] as Array<{ type: string; name: string; body: any }>,
 }));
 const mockClient = vi.hoisted(() => {
   const copy = <T,>(doc: T): T => JSON.parse(JSON.stringify(doc)) as T;
   const held = (type: string, name: string) => (type === 'translation' ? srv.translations.find((item) => item.name === name) : srv.page);
   return {
-    list: vi.fn(async (type: string) => (type === 'translation' ? copy(srv.translations) : [])),
+    list: vi.fn(async (type: string) => {
+      if (type !== 'translation') return [];
+      await srv.reading?.();
+      return copy(srv.translations);
+    }),
     listDrafts: vi.fn(async () => []),
     layered: vi.fn(async (type: string, name: string) => {
       const doc = held(type, name);
@@ -95,6 +101,7 @@ beforeEach(() => {
   srv.page = { ...PAGE };
   srv.translations = [itemOf('en'), itemOf('zh-CN')];
   srv.refuse = null;
+  srv.reading = null;
   srv.saves.length = 0;
   registerMetadataPreview('page', StubCanvas as never);
 });
@@ -105,7 +112,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-async function open(language: string) {
+function mount(language: string) {
   const at = `/metadata/page/home?package=${COPY}`;
   window.history.replaceState(null, '', at);
   const instance = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: {} } });
@@ -116,6 +123,9 @@ async function open(language: string) {
       </MemoryRouter>
     </I18nProvider>,
   );
+}
+async function open(language: string) {
+  mount(language);
   const input = await screen.findByLabelText('canvas name', undefined, { timeout: 8000 });
   await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }), { timeout: 8000 });
   return input;
@@ -188,5 +198,32 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     await save();
     await waitFor(() => expect(items()).toEqual(['page/home']), { timeout: 8000 });
     expect(srv.saves[0]!.body).toEqual({ ...PAGE, label: 'Start' });
+  });
+
+  it('while the translations are still read, no name can be typed: the box opens on the stored translation', async () => {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    srv.reading = () => slow;
+    mount('zh-CN');
+    await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }), { timeout: 8000 });
+    expect(screen.queryByLabelText('canvas name')).toBeNull();
+    expect(screen.getByText('正在加载 page/home…')).toBeInTheDocument();
+    answer();
+    const input = await screen.findByLabelText('canvas name', undefined, { timeout: 8000 });
+    expect(input).toHaveValue('首页');
+    rename(input, '主页');
+    await save();
+    await waitFor(() => expect(items()).toEqual(['translation/crm_zh_cn']), { timeout: 8000 });
+    expect(srv.page).toStrictEqual(PAGE);
+  });
+
+  it('translations that cannot be read are said, and no name can be typed', async () => {
+    srv.reading = () => Promise.reject(new Error('the list was refused'));
+    mount('zh-CN');
+    const said = await screen.findByTestId('studio-refusal-message', undefined, { timeout: 8000 });
+    expect(said.textContent).toMatch(/^加载 .+\/home 失败：the list was refused$/);
+    expect(screen.queryByLabelText('canvas name')).toBeNull();
   });
 });

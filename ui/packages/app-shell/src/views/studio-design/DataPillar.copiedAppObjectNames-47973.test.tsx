@@ -128,7 +128,7 @@ afterEach(() => {
 const saved = (type: string) => srv.saves.filter((s) => s.type === type);
 
 /** Opens the object's Settings tab, its console reading `language`, and answers its Label box. */
-async function openSettings(language: Language) {
+async function mount(language: Language) {
   const instance = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: {} } });
   render(
     <I18nProvider instance={instance}>
@@ -140,6 +140,9 @@ async function openSettings(language: Language) {
     </I18nProvider>,
   );
   await userEvent.click((await screen.findAllByRole('button', { name: t('engine.studio.data.tab.settings', language) }, { timeout: 8000 }))[0]!);
+}
+async function openSettings(language: Language) {
+  await mount(language);
   const panel = within(await screen.findByTestId('object-inspector-business', undefined, { timeout: 8000 }));
   await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }));
   const label = t('designer.object.label', language);
@@ -198,5 +201,42 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     expect(saved('object')[0]!.body.label).toBe('Case');
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
     expect(saved('translation')).toEqual([]);
+  });
+
+  it('while the translations are still read, no name can be typed: the box opens on the stored translation', async () => {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const list = mockClient.list.getMockImplementation()!;
+    mockClient.list.mockImplementation(async (type: string) => {
+      if (type === 'translation') await slow;
+      return list(type);
+    });
+    try {
+      await mount('zh-CN');
+      await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }), { timeout: 8000 });
+      expect(screen.queryByTestId('object-inspector-business')).toBeNull();
+      answer();
+      const panel = within(await screen.findByTestId('object-inspector-business', undefined, { timeout: 8000 }));
+      expect(panel.getByLabelText(t('designer.object.label', 'zh-CN'))).toHaveValue('工单');
+    } finally {
+      mockClient.list.mockImplementation(list);
+    }
+  });
+
+  it('translations that cannot be read are said, and no name can be typed', async () => {
+    const list = mockClient.list.getMockImplementation()!;
+    mockClient.list.mockImplementation(async (type: string) => {
+      if (type === 'translation') throw new Error('the list was refused');
+      return list(type);
+    });
+    try {
+      await mount('zh-CN');
+      await waitFor(() => expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent(/^加载 .+\/tiny_ticket 失败：the list was refused$/), { timeout: 8000 });
+      expect(screen.queryByTestId('object-inspector-business')).toBeNull();
+    } finally {
+      mockClient.list.mockImplementation(list);
+    }
   });
 });

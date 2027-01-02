@@ -125,7 +125,7 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
-import { holdsTexts, pendingMatches, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
+import { holdsTexts, pendingMatches, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
 import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
@@ -301,7 +301,7 @@ interface ObjDraftSend {
 /** The line over names shown in one language: the one an edit of them changes (objectstack#47973). */
 function TextLanguageNote({ children }: { children: string }) {
   return (
-    <p role="note" className="shrink-0 px-4 pt-3 text-2xs leading-snug text-muted-foreground" data-testid="studio-text-language-note">
+    <p role="note" className="mb-3 shrink-0 px-4 pt-3 text-2xs leading-snug text-muted-foreground" data-testid="studio-text-language-note">
       {children}
     </p>
   );
@@ -2503,6 +2503,19 @@ export function DataPillar({
                   <span className="font-medium text-foreground">{t('engine.form.objectNotFound', locale)}</span>
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
+              ) : (viewMode === 'settings' || viewMode === 'actions') && (ownTexts.reading || ownTexts.unread) ? (
+                // objectstack#47973 — the two views that edit its names open once their stored translations are read.
+                ownTexts.reading ? (
+                  <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
+                  </div>
+                ) : (
+                  <StudioRefusalStrip
+                    refusal={{ message: textsUnreadSentence(current.name, ownTexts.unread, locale) }}
+                    locale={locale}
+                    className={cn('my-3 px-3 py-2 text-xs', bodyFlush && 'mx-6')}
+                  />
+                )
               ) : viewMode === 'rules' ? (
                 <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
                   <DraftVerdictBodyContext.Provider value={rulesStanding?.judged}>
