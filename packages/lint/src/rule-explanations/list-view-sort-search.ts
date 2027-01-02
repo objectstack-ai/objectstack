@@ -185,7 +185,7 @@ export const SEARCHABLE_FIELD_UNSEARCHABLE_EXPLANATION: RuleExplanation = {
     VIRTUAL_FIELD_STORAGE,
     'A formula entry is refused on EVERY surface, the object\'s own set included — the REST ingress ' +
       'answers `400 INVALID_FIELD`, the same answer a stale entry gets: measured, it ' +
-      'matched 0 rows on driver-memory, and 0 rows with no error on driver-sql. Otherwise, apart ' +
+      'matched 0 rows with no error on driver-sql. Otherwise, apart ' +
       'from a credential entry, the object\'s own `searchableFields` is existence-only: its declared ' +
       'branch scans any stored column, so a json or lookup column declared there is a narrow choice ' +
       'the engine executes, not a finding. A system column outside the allowed set is not judged ' +

@@ -35,7 +35,7 @@
  *
  * What stays undecided, and dispatches for every row read as before: several
  * rows read, a count above 0 and below that number, and no row lock (the
- * memory, MongoDB and OData drivers, remote libSQL, a federated object). Too
+ * OData driver, remote libSQL, a federated object). Too
  * many notices are better than a missing one.
  *
  * A federated object is never addressed by a second read of its ids here. Its

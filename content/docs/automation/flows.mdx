@@ -827,8 +827,8 @@ list. Use it instead of a `loop` around a `create_record`: the records are writt
 in groups, so a long list takes about a third of the time. That holds for an
 object on the default datasource, where that is a database with savepoints:
 SQLite, PostgreSQL, MySQL or a local Turso file. Elsewhere the records are written
-one by one, which saves no time: an object on another datasource, a remote Turso
-database, MongoDB and the in-memory store.
+one by one, which saves no time: an object on another datasource, and a remote Turso
+database.
 
 ```typescript
 {
@@ -909,8 +909,8 @@ does not read as done when nothing was created:
 
 **The first refusal fails the step** in these two cases:
 
-- **The flow runs inside an open transaction on a store without savepoints**:
-  MongoDB or the in-memory store. A flow that your code starts in
+- **The flow runs inside an open transaction on a store without savepoints**, as
+  the driver of a plugin may be. A flow that your code starts in
   `engine.transaction()` does, and so does a `record-before-*` flow when a
   transaction is open. Such a store can end the whole transaction at a refused
   write, so the step writes nothing after one. The records created before it
@@ -4535,14 +4535,11 @@ independent axes, and a sweep carrying only the first is a cross-organization
 scheduled task however its runs are stamped.
 
 <Callout type="warn">
-Two cases where a declaration cannot deliver containment, and both say so rather
-than going quiet. A store with no row-level tenant isolation
-(`@objectstack/driver-memory`) **refuses** a scoped sweep instead of answering it
-unscoped, and the failure is logged at `error` naming the flow — multi-organization
-deployments use `@objectstack/driver-sql`. And on a platform-global object
-(`tenancy: { enabled: false }`) or a federated one, the engine applies no tenant
-scope at all, so the sweep still selects across every organization while its runs
-act as the declared one; the trigger warns at bind, naming the object.
+In one case a declaration cannot deliver containment, and it says so rather than
+going quiet. On a platform-global object (`tenancy: { enabled: false }`) or a
+federated one, the engine applies no tenant scope at all, so the sweep still
+selects across every organization while its runs act as the declared one; the
+trigger warns at bind, naming the object.
 </Callout>
 
 <Callout type="warn">

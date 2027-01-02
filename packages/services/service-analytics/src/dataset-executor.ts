@@ -774,8 +774,8 @@ export function lowerDatasetCompareDateRange(
 // [#17973] [#27172] [#27272] The calendar days a lowered window covers
 // (`inclusiveCalendarDayWindow`) and the bound pair a window filters one column
 // by (`dateRangeWindowBounds`) live in `@objectstack/core`, beside the
-// lowering: `driver-memory`'s cube face filters by the same rule and cannot
-// import this package. Re-exported so this package's faces keep one import.
+// lowering, for a driver that answers a cube itself and cannot import this
+// package. Re-exported so this package's faces keep one import.
 export { dateRangeWindowBounds };
 
 /**

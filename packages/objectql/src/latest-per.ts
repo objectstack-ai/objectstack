@@ -52,7 +52,7 @@
  *
  * Prime Directive 5 (ruling record 6888468549): only a driver that compiles
  * the window in SQL serves it ({@link driverCompilesLatestPer}). Every other
- * driver — the in-memory driver, MongoDB, OData, the remote face of the Turso
+ * driver — OData, the remote face of the Turso
  * driver — is refused with `INVALID_QUERY` / 400 before anything is read; no
  * in-process evaluation and no slower path exist. So is a read of an object
  * whose rows can be narrowed after the driver call — an `afterFind` hook or

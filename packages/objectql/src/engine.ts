@@ -3530,7 +3530,7 @@ export class ObjectQL implements IObjectQLEngine {
    *     configuration, missing capability, not just an unreachable socket — is
    *     expressed by throwing from `connect()`, and every one of them used to
    *     be silently downgraded to a runtime error. (That is why
-   *     driver-mongodb's multi-tenancy guard had to be hoisted into its
+   *     the MongoDB driver's multi-tenancy guard had to be hoisted into its
    *     constructor in #3734; `connect()` is a supported place for it now.)
    *
    * Operators who need the old lenient behaviour opt in explicitly with
@@ -5385,12 +5385,7 @@ export class ObjectQL implements IObjectQLEngine {
    *   callback
    *   runs directly with the supplied base context (no rollback). This keeps
    *   the API safe to call on drivers that cannot roll back (a test double
-   *   with no `beginTransaction`, remote Turso, OData). The in-memory driver
-   *   is not one: it implements `beginTransaction` / `rollback` over a
-   *   snapshot of its whole store, so the callback runs inside a
-   *   transaction there, with no isolation: its rollback restores the whole
-   *   store to its state at begin, discarding what other callers wrote since
-   *   then too (unsafe with concurrent writers). The
+   *   with no `beginTransaction`, remote Turso, OData). The
    *   degrade is DECLARED behaviour (ADR-0119 D1), not
    *   a bug to be discovered — but since v17 it is no longer *silent*: the
    *   degrade warns once per driver (#4619, {@link warnTransactionUnsupported}),
@@ -5650,7 +5645,7 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * `undefined` when there is nothing to ask: no such object, no driver for
    * it, a federated (external) object whose remote owns its schema, or a
-   * driver without the door (memory, Mongo — no column type or constraint to
+   * driver without the door (OData — no column type or constraint to
    * bring to a declaration).
    */
   async applyPublishedColumnChanges(objectName: string): Promise<PublishedColumnChangeReport | undefined> {

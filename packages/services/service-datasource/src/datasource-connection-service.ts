@@ -63,6 +63,7 @@ import {
   type DatasourceEnvCredentialSource,
 } from './datasource-env-credential.js';
 import { urlCredentialKeys } from './datasource-credential-migration.js';
+import { retiredDatasourceDriverError, RetiredDatabaseDriverError } from './retired-database-driver.js';
 import { resolveDriverId } from '@objectstack/spec/data';
 
 /** Does this connection take a credential that its config does not bring itself? */
@@ -948,6 +949,13 @@ export class DatasourceConnectionService {
         opts.mappedObjects,
       );
     }
+    // A retired driver (MongoDB, the in-memory engine) is refused before its
+    // credential is looked for: no credential makes it connect, and blaming the
+    // secret would send the operator after the wrong fault.
+    const retired = retiredDatasourceDriverError(record);
+    if (retired) {
+      return this.handleFailure(record, 'failed-degraded', retired.message, opts.context, opts.objects, opts.mappedObjects, retired);
+    }
 
     // Credential resolution (ADR-0062 D3) — FAIL-CLOSED, and done *before* the
     // build try-block so a fail-fast verdict propagates (rather than being
@@ -1627,7 +1635,9 @@ export class DatasourceConnectionService {
     if (!resolveAllowDriverConnectFailure()) {
       throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause, isDefault)}`);
     }
-    const until = recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.';
+    const until = recovery ?? (cause instanceof RetiredDatabaseDriverError
+      ? 'until it is pointed at a supported database AND the server is restarted.'
+      : 'until it is reachable AND the server is restarted: nothing re-runs the connect.');
     const consequence = isDefault
       ? defaultDegradedBootConsequence(cause, until)
       : `starting anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE ` +

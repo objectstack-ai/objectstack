@@ -2572,8 +2572,7 @@ A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
 A number or a boolean written to a `select`, `radio`, `multiselect`,
 `checkboxes` or `tags` field is stored as the option code string it was judged
 by: `3` as `"3"`, `true` as `"true"`. Rows written before that rule keep the
-form the database stored: the raw number or boolean on driver-memory with
-persistence, the text `"3.0"`, `"1.0"` or `"0.0"` on SQLite, and raw elements
+form the database stored: the text `"3.0"`, `"1.0"` or `"0.0"` on SQLite, and raw elements
 inside a multi-value array on every driver. A filter on `"3"` does not find
 those rows, nor does a filter on `3`, which a filter reads as `"3"` (a number or
 boolean compared with an option field compares as its string); a read hands
@@ -2602,8 +2601,7 @@ A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
 A number or a boolean written to a text field (`text`, `textarea`, `email`,
 `url`, `phone`, `password`, `markdown`, `html`, `richtext`, `code`,
 `signature`, `qrcode`) is stored as its string: `42` as `"42"`, `true` as
-`"true"`. Rows written before that rule keep the form the database stored: the
-raw number or boolean on driver-memory with persistence, the text `"42.0"`,
+`"true"`. Rows written before that rule keep the form the database stored: the text `"42.0"`,
 `"1.0"` or `"0.0"` on SQLite. A filter on `"42"` does not find those rows, nor
 does a filter on `42`, which a filter reads as `"42"` (a number or boolean
 compared with a text field compares as its string); a read hands back the old
@@ -3736,7 +3734,7 @@ Platform objects are **not** filtered out — that filter is right for a repair
 and wrong for a report, which must not silently omit a real duplicate. Anything
 that could not be probed is listed under `skipped` with its reason, because
 "found nothing" and "never looked" must not read the same. For the same reason
-a driver with no raw SQL seam (memory, MongoDB) fails the whole run with
+a driver with no raw SQL seam (OData) fails the whole run with
 `error: "no_sql_seam"` rather than returning an empty inventory.
 
 ##### The runtime index pre-flight
@@ -4322,8 +4320,7 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    on purpose. A write the app itself makes there, its seed or a hook or flow
    that a stage's write fires, goes where the app sends it, as under `os dev`.
    A declared managed datasource (`schemaMode: 'managed'`, or none declared) is
-   not connected to the database it names, on any engine the platform ships
-   (`mongodb` included): verify runs it on a fresh in-memory store, as it runs
+   not connected to the database it names, on any engine the platform ships: verify runs it on a fresh in-memory store, as it runs
    its own default one, so every write to its objects, the app's seed, hooks
    and flows included, stays in memory and they are exercised by every stage.
    A managed datasource on a driver id the platform does not ship (a
