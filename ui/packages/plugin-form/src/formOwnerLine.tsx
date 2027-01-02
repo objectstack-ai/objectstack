@@ -29,6 +29,10 @@
  * Change Owner where the object offers it and the explain engine allows this
  * caller to transfer this record). Without a provider nothing is drawn, so an
  * embedded form is unchanged.
+ *
+ * An object that declares `owner_id` with `hidden: true` gets no line, as the
+ * form leaves out every other hidden field. Its Change Owner stays in the
+ * record page's menu.
  */
 
 import * as React from 'react';
@@ -68,6 +72,7 @@ export function FormOwnerLine({ mode, objectName, recordId, record, objectSchema
   const { fieldLabel } = useSafeFieldLabel();
   const ownerField = ownerFieldOf(objectSchema);
   if (!host || mode !== 'edit' || recordId == null || recordId === '' || !record || !ownerField) return null;
+  if (ownerField.hidden === true) return null;
   const declared = typeof ownerField.label === 'string' && ownerField.label ? ownerField.label : 'Owner';
   const label = fieldLabel(objectName, OWNER_FIELD, declared);
   const field = { name: OWNER_FIELD, type: 'user', label, readonly: true };

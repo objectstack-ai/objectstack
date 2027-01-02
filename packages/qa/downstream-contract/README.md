@@ -40,7 +40,3 @@ So if a change here turns red:
 - `pnpm --filter @objectstack/downstream-contract test` — runs each bare-literal fixture
   through its schema's `.parse()` and assembles everything via `defineStack` (schema +
   cross-reference validation — the heart of `objectstack validate`).
-
-For the live counterpart, the release pipeline can additionally run hotcrm's own
-`validate && typecheck && build` against the unreleased spec; this package is the fast,
-deterministic, in-CI floor.

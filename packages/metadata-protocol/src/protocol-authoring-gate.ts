@@ -74,7 +74,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
-import type { RuntimePackageScope, StoredObjectExtension } from '@objectstack/lint/runtime';
+import { heldReadSupportIn, type RuntimePackageScope, type StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
@@ -1136,6 +1136,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(agentSkills !== undefined ? { agentSkills } : {}),
         // [#43823] With it the finding the live webhook already has is an advisory.
         ...(replacesNeverFiringWebhook ? { replacesNeverFiringWebhook } : {}),
+        // [#48213] With it a body that holds records its database cannot hold is an advisory.
+        heldReadSupport: heldReadSupportIn(this.engine, [...judgedObjects, ...(pending?.objects ?? [])]),
     });
     // [#42179] Judged first with every served field as the object serves it.
     // Refused there, and only where a disabled package redeclares a field of

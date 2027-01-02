@@ -67,7 +67,7 @@ function makeDriver() {
   const storeFor = (o: string) => stores.get(o) ?? (stores.set(o, new Map()), stores.get(o)!);
   const rolledBack: unknown[] = [];
   const snapshots = new Map<unknown, typeof stores>();
-  const state = { refuseBucket: false, failRollback: false };
+  const state: { refuseBucket: boolean; failRollback: boolean; bucketError?: Error } = { refuseBucket: false, failRollback: false };
   let n = 0;
   const driver: any = {
     name: 'primary', version: '0.0.0', supports: {}, rolledBack, state,
@@ -85,7 +85,7 @@ function makeDriver() {
       return row;
     },
     async update(o: string, id: string, data: Row) {
-      if (state.refuseBucket && o === 'bucket') throw new Error('bucket store refused the write');
+      if (state.refuseBucket && o === 'bucket') throw state.bucketError ?? new Error('bucket store refused the write');
       const row = { ...storeFor(o).get(String(id)), ...data, id };
       storeFor(o).set(String(id), row);
       return row;
@@ -287,5 +287,63 @@ describe('[#29527] isUnlandedWriteRefusal answers the conversion and nothing els
     for (const e of [original, new Error('x'), lookAlike, { ...(inner as object) }, undefined]) {
       expect(isUnlandedWriteRefusal(e)).toBe(false);
     }
+  });
+});
+
+describe('[#48270] a roll-up that lost its lock to another save', () => {
+  const lost = () => Object.assign(new Error('lost'), { code: 'LOCK_CONFLICT', status: 409 });
+  const stale = (...errors: unknown[]) => new SummaryRecomputeError(
+    errors.map((error) => ({ childObject: 'sub', parentObject: 'bucket', parentId: 'b1', field: 'sub_count', error })), true);
+  const answer = (e: unknown) => [(e as any).status, (e as any).code];
+
+  it('the whole unit rolled back: 409 LOCK_CONFLICT, nothing stored, the refusal as cause', async () => {
+    const { engine, driver } = await makeEngine();
+    driver.state.bucketError = lost();
+    const err = await refusal(engine.transaction(async (trx: any) => engine.delete('sub', { where: { id: 's1' }, context: trx })));
+    expect(answer(err)).toEqual([409, 'LOCK_CONFLICT']);
+    expect(err.message).toContain('nothing written inside it was stored. Send it again.');
+    expect(err.message).not.toContain('summaryOperations');
+    expect(err.cause?.code).toBe('ERR_SUMMARY_RECOMPUTE');
+    expect(isUnlandedWriteRefusal(err)).toBe(true);
+    expect(ids(driver.rowsOf('sub'))).toEqual(['s1']);
+  });
+
+  it('one other reason beside it, or none at all, stays 500', () => {
+    for (const original of [stale(lost(), new Error('no such column')), stale(null), stale()]) {
+      expect(answer(rolledBackRefusal(original))).toEqual([500, 'INTERNAL_ERROR']);
+    }
+  });
+
+  it('no transaction to roll back: a stopped cascade or hook stays 500, what was written before it may stay', async () => {
+    for (const e of [cascadeStoppedRefusal(stale(lost()), 'line'), hookStoppedRefusal(stale(lost()), 'afterInsert', 'case', 'h')]) {
+      expect(answer(e)).toEqual([500, 'INTERNAL_ERROR']);
+      expect(answer(rollbackFailedRefusal(e))).toEqual([500, 'INTERNAL_ERROR']);
+    }
+    const { engine, driver } = await makeEngine();
+    driver.supports.transactions = false;
+    driver.beginTransaction = undefined;
+    driver.state.bucketError = lost();
+    const err = await refusal(engine.delete('line', { where: { id: 'l1' } }));
+    expect(answer(err)).toEqual([500, 'INTERNAL_ERROR']);
+    expect(driver.rowsOf('sub')).toHaveLength(0);
+  });
+
+  it('wrapped again on its way out, it is 409 once the outer unit is rolled back', async () => {
+    const inner = rolledBackRefusal(stale(lost()));
+    const wrapped = hookStoppedRefusal(inner, 'afterInsert', 'case', 'h');
+    // The hook's own unit is gone; the row it is hooked to may still be stored.
+    expect(answer(wrapped)).toEqual([500, 'INTERNAL_ERROR']);
+    expect(answer(rolledBackRefusal(wrapped))).toEqual([409, 'LOCK_CONFLICT']);
+    expect(answer(rolledBackRefusal(inner))).toEqual([409, 'LOCK_CONFLICT']);
+    const { engine, driver } = await makeEngine();
+    driver.state.bucketError = lost();
+    const err = await refusal(engine.delete('acct', { where: { id: 'a1' } }));
+    expect(answer(err)).toEqual([409, 'LOCK_CONFLICT']);
+    expect(ids(driver.rowsOf('sub'))).toEqual(['s1']);
+  });
+
+  it('a total above the total that lost its lock counts as the same reason', () => {
+    expect(answer(rolledBackRefusal(stale(stale(lost()))))).toEqual([409, 'LOCK_CONFLICT']);
+    expect(answer(rolledBackRefusal(stale(stale(lost(), new Error('x')))))).toEqual([500, 'INTERNAL_ERROR']);
   });
 });

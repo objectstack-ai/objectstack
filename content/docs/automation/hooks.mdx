@@ -754,6 +754,13 @@ no entry. People who only read the record do not wait.
   deadlock. The answer keeps your order. This covers one call. Two calls that
   hold different records can still deadlock with a body that makes them in the
   other order, so hold all records of one object in one call.
+- **Roll-up totals lock records too.** A save in a transaction locks the records
+  whose totals it moves when its hooks have run: the one nearest the line first
+  (the order, then the region of the order). A body that holds several of them
+  itself should hold them in that order. A transaction that changes an order and
+  then adds a line with an automatic number can still deadlock with another
+  numbered line saved on that order. The one refused answers `LOCK_CONFLICT`
+  (409) and can be sent again.
 - **The query is asked first, then the records are held.** A record that stopped
   matching while the read waited is left out. One that came to match meanwhile
   is not added, so `lockRows` does not stop new records from being created. One
@@ -812,6 +819,27 @@ There a record can be held only inside a short transaction, which needs
 - **It ends after 5 seconds.** Every later call and the commit are then refused
   (`409 ERR_TRANSACTION_TIME_LIMIT`), and nothing is stored. A mail or a call to
   another service made meanwhile is not undone.
+
+#### Find out before the first run
+
+You are told which code cannot hold its records before anybody presses the button:
+
+- **Saving or publishing** an action, a hook or an object with actions answers a
+  `held-read-unsupported` warning in `advisories` for each body whose held read
+  this deployment's database would refuse. The save goes through.
+- **Installing** a package answers the same, also in a dry run, and the server logs
+  it at the install and at every start.
+- **`os validate`, `os build` and `os lint`** do not know where the app will run.
+  They name the bodies that hold records in one note (`held-read-needs-database`).
+
+What to change depends on the body. An action, or a hook that runs after the save,
+puts the read and the writes that depend on it into one `ctx.api.transaction`. A
+`before*` hook cannot do that on Turso's remote transport: move the read and the
+save into one action, or save through an atomic batch. Where the database holds
+nothing at all, use an `update` with the condition in `where`.
+
+Only a read that names its object in place, with `lockRows` in its own options, is
+found.
 
 ### `async: true` after hooks run after the commit
 
