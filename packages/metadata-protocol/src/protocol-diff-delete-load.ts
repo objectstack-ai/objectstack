@@ -43,6 +43,7 @@ import {
     findUndeclarableFieldType,
     isObjectFieldTypeRefused,
     readLegacyOrganizationRows,
+    storedMetadataTypesWithheldFrom,
 } from '@objectstack/metadata-core';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -2156,6 +2157,7 @@ export class ProtocolDiffDeleteLoadFacet {
     static async findReferencesToMeta(host: Pick<ProtocolHost, 'getMetaItems'>, request: {
             type: string;
             name: string;
+            caller?: unknown;
         }): Promise<{
             references: Array<{
                 type: string;
@@ -2352,6 +2354,13 @@ export class ProtocolDiffDeleteLoadFacet {
             connectorSite: connectorSites?.get(fromType),
         }));
 
+        // The stored types this caller may not read (the `/meta` doors' own row,
+        // `STORED_METADATA_TYPE_READ_CAPABILITIES`). An item of one still counts
+        // as a use, so the answer is never empty for a target in use, but its
+        // row names no item: `name` is empty and there is no label. An absent
+        // caller holds nothing.
+        const withheldTypes = new Set(storedMetadataTypesWithheldFrom(request.caller));
+
         const seen = new Set<string>(); // dedup key: `${fromType}|${itemName}|${path}`
         const out: Array<{ type: string; name: string; label?: string; path: string; kind: string }> = [];
 
@@ -2389,6 +2398,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 const result = await host.getMetaItems({
                     type: matcher.fromType,
                 });
+                const withheld = withheldTypes.has(matcher.fromType);
                 const items = (result?.items ?? []) as unknown[];
                 for (const raw of items) {
                     if (!raw || typeof raw !== 'object') continue;
@@ -2407,17 +2417,20 @@ export class ProtocolDiffDeleteLoadFacet {
                         // many (an object's own field pointing back at it) is
                         // a real edge an admin needs to see before a delete.
                         if (isSelfReference && !path.includes('[]') && !path.includes('{}')) continue;
-                        const key = `${matcher.fromType}|${sourceName}|${path}`;
+                        // One row per path for a withheld type, however many
+                        // items hold it: the count is not told either.
+                        const servedName = withheld ? '' : sourceName;
+                        const key = `${matcher.fromType}|${servedName}|${path}`;
                         if (seen.has(key)) continue;
                         seen.add(key);
-                        const label = (raw as any).label as string | undefined;
+                        const label = withheld ? undefined : (raw as any).label as string | undefined;
                         // `kind` is a human label for the edge, derived from the
                         // property that produced it rather than hand-written per
                         // row — a curated label is the same maintenance debt as
                         // a curated path, one field over.
                         out.push({
                             type: matcher.fromType,
-                            name: sourceName,
+                            name: servedName,
                             ...(label ? { label } : {}),
                             path,
                             kind: `${matcher.fromType} ${property}`,

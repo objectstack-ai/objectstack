@@ -11349,10 +11349,15 @@ export class ObjectStackProtocolImplementation implements
      * reads as "nothing depends on this" and licenses the destructive action.
      * A `sys_metadata` outage therefore propagates as the 503 `getMetaItems`
      * already raises for it, rather than being swallowed per matcher.
+     *
+     * `caller` is the request's execution context. An item of a stored type the
+     * caller may not read is answered as a row with an empty `name` and no
+     * label: in use, by something this caller is not shown.
      */
     async findReferencesToMeta(request: {
         type: string;
         name: string;
+        caller?: unknown;
     }): Promise<{
         references: Array<{
             type: string;

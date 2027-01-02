@@ -12,6 +12,7 @@
 import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { FlowSchema } from '@objectstack/spec/automation';
+import { FindReferencesToMetaResponseSchema } from '@objectstack/spec/api';
 import { DatasourceSchema, MappingSchema } from '@objectstack/spec/data';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -51,8 +52,18 @@ const FLOW = flow('notify_erp', [call('erp_api')]);
 const NESTED = flow('sync_lines', [
     { id: 'each', type: 'loop', label: 'Each', config: { collection: '{lines}', iteratorVariable: 'line', body: { nodes: [call('erp_api')], edges: [] } } },
 ]);
+const BRANCHED = flow('sync_two', [
+    { id: 'both', type: 'parallel', label: 'Both', config: { branches: [
+        { name: 'crm', nodes: [{ ...call('crm_api'), id: 'call_crm' }] },
+        { name: 'erp', nodes: [call('erp_api')] },
+    ] } },
+]);
 const MAPPING = mapping('erp_accounts', { connector: 'erp_api', action: 'request' });
 const DATASOURCE = { name: 'erp', label: 'ERP', driver: 'rest_records', schemaMode: 'external', config: {}, external: { connector: 'erp_api' } };
+
+/** A caller the `/meta` doors serve every stored type to, and one they do not. */
+const ADMIN = { userId: 'u_admin', systemPermissions: ['manage_platform_settings'] };
+const MEMBER = { userId: 'u_member', systemPermissions: ['manage_metadata'] };
 
 /** Each holds the name `erp_api` as DATA; none of them uses the connector. */
 const NOT_A_USE = {
@@ -66,14 +77,14 @@ const NOT_A_USE = {
 
 describe('[#47900] a connector in use is never answered as used by nothing', () => {
     it('the fixtures are items their schemas accept', () => {
-        for (const [schema, item] of [[FlowSchema, FLOW], [FlowSchema, NESTED], [MappingSchema, MAPPING], [DatasourceSchema, DATASOURCE]] as const) {
+        for (const [schema, item] of [[FlowSchema, FLOW], [FlowSchema, NESTED], [FlowSchema, BRANCHED], [MappingSchema, MAPPING], [DatasourceSchema, DATASOURCE]] as const) {
             expect(schema.safeParse(item).error).toBeUndefined();
         }
     });
 
-    it('names the flows, the mapping and the datasource, a step inside a loop included, and the same under the plural', async () => {
+    it('names the flows, the mapping and the datasource, a step inside a loop or a branch included, and the same under the plural', async () => {
         const protocol = protocolWith({
-            flow: [FLOW, NESTED, ...NOT_A_USE.flow],
+            flow: [FLOW, NESTED, BRANCHED, ...NOT_A_USE.flow],
             mapping: [MAPPING, ...NOT_A_USE.mapping],
             datasource: [DATASOURCE, ...NOT_A_USE.datasource],
         });
@@ -81,10 +92,33 @@ describe('[#47900] a connector in use is never answered as used by nothing', () 
             { type: 'datasource', name: 'erp', label: 'ERP', path: 'external.connector', kind: 'datasource connector' },
             { type: 'flow', name: 'notify_erp', label: 'notify_erp', path: 'nodes[].connectorConfig.connectorId', kind: 'flow connectorId' },
             { type: 'flow', name: 'sync_lines', label: 'sync_lines', path: 'nodes[].config.body.nodes[].connectorConfig.connectorId', kind: 'flow connectorId' },
+            { type: 'flow', name: 'sync_two', label: 'sync_two', path: 'nodes[].config.branches[].nodes[].connectorConfig.connectorId', kind: 'flow connectorId' },
             { type: 'mapping', name: 'erp_accounts', label: 'erp_accounts', path: 'connectorSource.connector', kind: 'mapping connector' },
         ];
         for (const type of ['connector', 'connectors']) {
-            expect((await protocol.findReferencesToMeta({ type, name: 'erp_api' })).references, type).toEqual(expected);
+            expect((await protocol.findReferencesToMeta({ type, name: 'erp_api', caller: ADMIN })).references, type).toEqual(expected);
+        }
+    });
+
+    it('follows the read permission of the stored type: in use is said, the item is named only to a caller who may read it', async () => {
+        const protocol = protocolWith({
+            flow: [FLOW],
+            datasource: [DATASOURCE, { ...DATASOURCE, name: 'erp_archive', label: 'ERP archive' }, ...NOT_A_USE.datasource],
+        });
+        const ask = async (caller?: unknown) =>
+            (await protocol.findReferencesToMeta({ type: 'connector', name: 'erp_api', caller })).references;
+        const flowRow = { type: 'flow', name: 'notify_erp', label: 'notify_erp', path: 'nodes[].connectorConfig.connectorId', kind: 'flow connectorId' };
+        expect((await ask(ADMIN)).map((r) => [r.type, r.name, r.label])).toEqual([
+            ['datasource', 'erp', 'ERP'], ['datasource', 'erp_archive', 'ERP archive'], ['flow', 'notify_erp', 'notify_erp'],
+        ]);
+        for (const caller of [MEMBER, undefined]) {
+            const references = await ask(caller);
+            expect(references).toEqual([
+                { type: 'datasource', name: '', path: 'external.connector', kind: 'datasource connector' }, flowRow,
+            ]);
+            expect(references[0]).not.toHaveProperty('label');
+            // The answer stays one its declaration accepts: a refused body reads as a failed check.
+            expect(FindReferencesToMetaResponseSchema.safeParse({ references }).error).toBeUndefined();
         }
     });
 
