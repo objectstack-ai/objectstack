@@ -25,6 +25,18 @@ describe('flowExpressionProblems', () => {
     expect(brace!.message).toMatch(/Big:.*map literal/);
   });
 
+  it('reads a brace inside quoted text as text, unless it names a record field, on a start condition and on an edge', () => {
+    const problems = (condition: string) => flowExpressionProblems({
+      nodes: [{ ...startUpdate, config: { ...startUpdate.config, condition } }, { id: 'end', type: 'end' }],
+      edges: [{ source: 'start', target: 'end', condition }],
+    });
+    expect(problems("notes == '{x}'")).toEqual([]);
+    expect(problems("'{record.status}' == 'open'").map((p) => p.target)).toEqual([
+      { kind: 'node', nodeId: 'start' },
+      { kind: 'edge', source: 'start', target: 'end' },
+    ]);
+  });
+
   it('reads a bracket inside quoted text as text, on a start condition and on an edge', () => {
     const problems = (condition: string) => flowExpressionProblems({
       nodes: [{ ...startUpdate, config: { ...startUpdate.config, condition } }, { id: 'end', type: 'end' }],
