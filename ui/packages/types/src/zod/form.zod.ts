@@ -1092,7 +1092,9 @@ const CURRENCY_FIELD_SCALE_REFUSAL =
   + 'USD, 0 for JPY, 3 for KWD) decide how the amount displays, and the field\'s write allowance '
   + 'stays unconstrained — a currency write is accepted with the decimals it carries, as it always '
   + 'was on a currency field that declared no `scale`. The key\'s one enforced effect was refusing '
-  + 'writes with more decimals, which this field type no longer does.';
+  + 'writes with more decimals, which this field type no longer does by itself: to refuse an '
+  + 'amount with more decimals than its currency has, declare `currencyConfig.maxDecimals: '
+  + '\'currency\'`.';
 
 export const FormFieldSchema = z.looseObject({
   id: z.string().optional().describe('Field ID'),
