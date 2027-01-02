@@ -13,6 +13,7 @@ import {
   VISIBILITY_PREDICATE_OVER_BUDGET,
   VISIBILITY_PREDICATE_UNKNOWN_FUNCTION,
   VISIBILITY_PREDICATE_HAS_ARGUMENT,
+  VISIBILITY_PREDICATE_TYPE_FAULT,
 } from './validate-visibility-predicates.js';
 import { explainRule } from './rule-explanations.js';
 import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
@@ -1172,37 +1173,17 @@ describe('visibility-predicate-syntax (#6253)', () => {
         .toEqual([VISIBILITY_BARE_IDENTIFIER]);
     });
 
-    it('does NOT widen to type-checking — the CEL-type blind spot stays blind, function existence excepted', () => {
-      // `type == 'grid'` PARSES; only `celEngine.compile`'s type checker rejects
-      // it (`no such overload: type == string`). Routing this rule through
-      // `compile` / `validateExpression` would silently overturn the deliberate,
-      // separately-pinned decision to stay conservative there — and would widen
-      // an error-level gate from "does not parse" to "does not type-check" on a
-      // surface whose predicates are overwhelmingly `dyn`.
-      expect(validateVisibilityPredicates(formStack("type == 'grid'"))).toEqual([]);
-      // The legitimate CEL the overload message cannot be told apart from.
-      expect(validateVisibilityPredicates(formStack('type(record.x) == string'))).toEqual([]);
-      // A registered function called with arguments no overload accepts is the
-      // same class and stays blind too — cel-js phrases it identically to an
-      // unknown call, and telling this author their function does not exist
-      // would be a fresh false statement.
-      expect(validateVisibilityPredicates(formStack('upper(1, 2)'))).toEqual([]);
-
-      // ── #13594 and #25281 narrow this pin by exactly two axes ────────
-      //
-      // The maintainer's 2026-08-31 ruling is a SCOPED supersession of the
-      // parse-only decision quoted above: a call to a name the environment does
-      // not register is now an error, and nothing else about the type checker
-      // is read. Updated here as part of the ruling rather than silently, so
-      // the narrowing is visible where the old absolute claim used to be.
-      expect(validateVisibilityPredicates(formStack('totallyBogusFn(1,2)')).map((f) => f.rule))
-        .toEqual([VISIBILITY_PREDICATE_UNKNOWN_FUNCTION]);
-      // The second axis, ruling 6351260886 on #25281, updated the same way: a
-      // `has()` whose argument is not a field selection. Data-independent like
-      // the first — the CEL definition refuses the shape before any type is
-      // known — and every line above it stays exactly as blind as it was.
-      expect(validateVisibilityPredicates(formStack('has(status)')).map((f) => f.rule))
-        .toEqual([VISIBILITY_PREDICATE_HAS_ARGUMENT]);
+    it('a type fault is its own rule, never this one, and a `dyn` predicate is no fault', () => {
+      // Until ruling 8281038699 (#47796) this pinned `type == 'grid'` and
+      // `upper(1, 2)` as judged by nobody: #13594 had kept type checking off
+      // this surface. They parse, and the engine refuses them on every record.
+      const rules = (predicate: string) => validateVisibilityPredicates(formStack(predicate)).map((f) => f.rule);
+      expect(rules("type == 'grid'")).toEqual([VISIBILITY_PREDICATE_TYPE_FAULT]);
+      expect(rules('upper(1, 2)')).toEqual([VISIBILITY_PREDICATE_TYPE_FAULT]);
+      expect(rules('type(record.x) == string')).toEqual([]);
+      // The two verdicts that came first keep their own ids (#13594, #25281).
+      expect(rules('totallyBogusFn(1,2)')).toEqual([VISIBILITY_PREDICATE_UNKNOWN_FUNCTION]);
+      expect(rules('has(status)')).toEqual([VISIBILITY_PREDICATE_HAS_ARGUMENT]);
     });
 
     it('a `DEFAULT_LIMITS` overrun is NOT this rule any more — it is `over-budget` (#7217)', () => {
@@ -1471,13 +1452,13 @@ describe('visibility-predicate-unknown-function (#13594)', () => {
   describe('the boundaries — what this rule must never widen into', () => {
     it.each([
       ["upper('a')", 'a registered function, called correctly'],
-      ['upper(1, 2)', 'a registered function, WRONG arguments — a type fault, not existence'],
+      ['upper(1, 2)', 'a registered function, WRONG arguments — `visibility-predicate-type-fault`, not existence'],
       ["split('a,b')", 'a registered receiver-only name called bare — a call-FORM fault'],
       ["record.name.split(',')", 'the same name used correctly'],
       ['record.created.getFullYear() > 2020', 'a registered name absent from CEL_STDLIB_FUNCTIONS'],
       ['type(record.x) == string', 'the legitimate CEL the blind-spot pin protects'],
-      ["type == 'grid'", 'the CEL-type blind spot itself'],
-      ["1 + 'a'", 'an operator overload fault — no call in it at all'],
+      ["type == 'grid'", 'a type fault — `visibility-predicate-type-fault`'],
+      ["1 + 'a'", 'a type fault — no call in it at all'],
       ["record.tags.all(t, t != '')", 'a comprehension macro'],
       ['has(record.status)', 'the sparse-binding guard idiom'],
       ['size(record.tags) > 0', 'a cel-js built-in'],
@@ -1940,12 +1921,12 @@ describe('visibility-predicate-has-argument (#25281)', () => {
     });
   });
 
-  describe('the boundaries — #13594\'s scope discipline stands verbatim', () => {
+  describe('the boundaries — what is not a `has()` fault', () => {
     it.each([
-      ["type == 'grid'", 'a CEL type name compared — refused by `compile`, not by this'],
+      ["type == 'grid'", 'a CEL type name compared — `visibility-predicate-type-fault`, not this'],
       ['type(record.x) == string', 'legitimate CEL over the same names'],
       ['upper(1, 2)', 'a registered function called wrongly'],
-      ["1 + 'a'", 'an operator overload nobody judges'],
+      ["1 + 'a'", 'a type fault — `visibility-predicate-type-fault`, not this'],
       ["record.note == 'has(x)'", 'a `has(` inside a string literal'],
       ['record.tags.has(x)', 'a member call named `has`, not the macro'],
       ['has()', 'no argument — the engine refuses it under another message'],

@@ -90,6 +90,19 @@ describe('runFilesToReferencesMigration (#3617)', () => {
     expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(false);
   });
 
+  it('notExamined: a clean run over the rest does not pass, and no verified run is recorded', async () => {
+    const engine = fakeEngine({ product: [], sys_file: [] });
+    const unseen = 'crm_far is kept in a datasource that could not be connected.';
+
+    const result = await run(engine, { apply: true, notExamined: unseen });
+    expect(result).toMatchObject({ gatePassed: false, gateFailures: [unseen], verify: { blocking: 0 } });
+    expect(result.flag).toMatchObject({ verified_at: null });
+    expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(false);
+
+    expect(await run(engine, { apply: true, notExamined: null })).toMatchObject({ gatePassed: true, gateFailures: [] });
+    expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(true);
+  });
+
   it('apply + clean reconciliation records a verified flag — the gate opens', async () => {
     const engine = fakeEngine({
       product: [{ id: 'p1', image: '/api/v1/storage/files/f1' }],
