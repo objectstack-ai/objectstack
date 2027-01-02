@@ -48,6 +48,22 @@ const typeOf = (def: unknown): string => String((isRow(def) && def.type) || '');
 const isTotal = (def: unknown): boolean => typeOf(def) === 'summary';
 const isComputed = (def: unknown): boolean => isTotal(def) || typeOf(def) === 'formula' || isExpressionComputedField(def);
 
+/**
+ * The fields the engine writes beside an amount (ADR-0144 D5): its value in
+ * the home currency and the rate that took, which follow an amount over a
+ * total. Both are declared `readonly`, and one that is not is a person's too.
+ */
+function homeAmountFields(fields: Row): ReadonlySet<string> {
+  const names = Object.values(fields).flatMap((def) => {
+    const config = isRow(def) && isRow(def.currencyConfig) ? def.currencyConfig : undefined;
+    return config?.currencyMode === 'record' && isRow(config.homeAmount) ? [config.homeAmount.field, config.homeAmount.rateField] : [];
+  });
+  return new Set(names.filter((name): name is string => {
+    const def = typeof name === 'string' ? fields[name] : undefined;
+    return isRow(def) && def.readonly === true;
+  }));
+}
+
 /** One spelling for two reads of a value: a reference or a file is its id, and the blanks are one. */
 function comparable(value: unknown, byId: boolean): unknown {
   if (value === undefined || value === null || value === '') return null;
@@ -64,19 +80,20 @@ function sameValue(a: unknown, b: unknown, def: unknown): boolean {
 
 /**
  * Do `read` and `now`, one record at two versions, differ in a total and in
- * nothing a person or the app writes? Formulas and stored expressions may
- * differ too, since they follow the total. `false` wherever that is not
+ * nothing a person or the app writes? Formulas, stored expressions and stored
+ * home amounts may differ too, since they follow the total. `false` wherever that is not
  * certain: a field only one of the two carries, or a last write made by a
  * person (the server stamps `updated_by: null` when it works a total out).
  */
 export function onlyTotalsMoved(read: unknown, now: unknown, fields: unknown): boolean {
   if (!isRow(read) || !isRow(now) || !isRow(fields)) return false;
   if (now.updated_by !== undefined && now.updated_by !== null) return false;
+  const homeAmounts = homeAmountFields(fields);
   let totalMoved = false;
   for (const name of new Set([...Object.keys(read), ...Object.keys(now)])) {
     if (STAMPS.has(name)) continue;
     const def = Object.prototype.hasOwnProperty.call(fields, name) ? fields[name] : undefined;
-    if (isComputed(def)) {
+    if (isComputed(def) || homeAmounts.has(name)) {
       totalMoved ||= isTotal(def) && name in read && name in now && !sameValue(read[name], now[name], def);
     } else if (!(name in read) || !(name in now) || !sameValue(read[name], now[name], def)) {
       return false;

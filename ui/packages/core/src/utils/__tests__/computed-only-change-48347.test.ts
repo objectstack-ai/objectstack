@@ -54,6 +54,25 @@ const refusal = (currentRecord: Record<string, unknown> = NOW, more: object = {}
   Object.assign(new Error('stale'), { code: 'CONCURRENT_UPDATE', currentVersion: currentRecord.updated_at, currentRecord, ...more });
 const loadFields = () => FIELDS;
 
+describe('a stored home amount', () => {
+  const homeAmount = { field: 'due_home', rateDate: 'day', rateField: 'due_rate' };
+  const fieldsWith = (readonly: boolean) => ({
+    ...FIELDS,
+    due: { type: 'currency', expression: 'record.hours * 10', currencyConfig: { currencyMode: 'record', homeAmount } },
+    due_home: { type: 'currency', readonly },
+    due_rate: { type: 'number', readonly },
+  });
+  const read = { ...READ, due: 30, due_home: 3, due_rate: 0.1 };
+  const now = { ...NOW, due: 50, due_home: 10, due_rate: 0.2 };
+
+  it('follows its amount, with the rate it took', () => {
+    expect(onlyTotalsMoved(read, now, fieldsWith(true))).toBe(true);
+  });
+  it('is a change like any other where a person may write it', () => {
+    expect(onlyTotalsMoved(read, now, fieldsWith(false))).toBe(false);
+  });
+});
+
 describe('versionPastMovedTotals', () => {
   it('reads the version and the record on the error, or in the details of a refused batch', async () => {
     expect(await versionPastMovedTotals(refusal(), READ, loadFields)).toBe('v2');
