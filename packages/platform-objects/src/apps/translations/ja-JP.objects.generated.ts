@@ -5098,7 +5098,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "投入日時",
-        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+        help: "初期データの読み込みが、この組織でこのキーのレコードを最後に作成した日時、または既にあったレコードを最初に見つけた日時。"
       }
     }
   },

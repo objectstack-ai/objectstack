@@ -5098,7 +5098,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "寫入時間",
-        help: "種子載入器首次在本組織中記錄該鍵的時間。"
+        help: "載入初始資料時，最近一次在本組織中建立該鍵的記錄的時間，或首次發現它已存在的時間。"
       }
     }
   },

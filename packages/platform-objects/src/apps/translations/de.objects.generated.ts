@@ -5098,7 +5098,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Übernommen am",
-        help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
+        help: "Wann ein Laden der Startdaten den Datensatz zu diesem Schlüssel in dieser Organisation zuletzt angelegt oder erstmals dort vorgefunden hat."
       }
     }
   },

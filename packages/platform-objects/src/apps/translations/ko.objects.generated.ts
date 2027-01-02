@@ -5098,7 +5098,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "반영 시각",
-        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+        help: "초기 데이터 로드가 이 조직에서 이 키의 레코드를 마지막으로 만든 시각 또는 이미 있던 레코드를 처음 찾은 시각입니다."
       }
     }
   },
