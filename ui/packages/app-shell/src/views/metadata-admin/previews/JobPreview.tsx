@@ -34,6 +34,7 @@
  */
 
 import * as React from 'react';
+import { ORGANIZATION_TIME_ZONE } from '@objectstack/spec/system';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { getDisplayTimeZone } from '@object-ui/core';
 import {
@@ -52,9 +53,6 @@ import { EmptyDescription } from '@object-ui/components';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
-
-/** The reserved `timezone` of a job that runs on its organization's clock (`ORGANIZATION_TIME_ZONE` in the spec). */
-const ORGANIZATION_TIME_ZONE = 'organization';
 
 const CRON_ALIASES: Record<string, string> = {
   '@yearly': '0 0 1 1 *',
