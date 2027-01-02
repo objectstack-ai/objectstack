@@ -4220,7 +4220,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Возможности",
-        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send или activity.append."
+        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append или calendar.read."
       },
       "body.memoryMb": {
         label: "Лимит памяти (МБ)",
@@ -5094,6 +5094,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Инструменты",
         helpText: "Имена инструментов, по одному на запись (действие объекта — action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Необязательные инструменты",
+        helpText: "Инструменты из списка выше, без которых этот навык может обойтись. Подключение MCP, где такого инструмента нет, всё равно получает навык, поэтому в инструкциях укажите, что делать без него"
       },
       context: {
         label: "Пакет контекста",

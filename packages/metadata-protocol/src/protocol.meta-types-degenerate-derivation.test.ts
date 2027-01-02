@@ -427,6 +427,8 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // lock (no person edits the field at the console; writes keep it).
     // [#37141] `skill` 17 → 18: `context`, the context pack a skill works
     // from (ADR-0160 D8), which gives its MCP prompt a record argument.
+    // [#47762] `skill` 19 → 20: `optionalTools`, the bound tools a skill can do
+    // without, which a connection may lack and still be offered its MCP prompt.
     // [#37402] `object` 52 → 53: `uiReadonlyWhen`, the whole-record hand lock
     // (no person edits a field of the record at the console; writes keep it).
     // [ADR-0162 D1] `object` 53 → 54: `closedStates`, the states in which a
@@ -458,7 +460,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // value is empty.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 28, app: 24, dashboard: 21, dataset: 17, field: 92, flow: 24,
-        hook: 27, object: 57, page: 28, position: 14, report: 27, skill: 19, tool: 17,
+        hook: 27, object: 57, page: 28, position: 14, report: 27, skill: 20, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

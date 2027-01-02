@@ -46,18 +46,31 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Causa del bloqueo",
-        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
+        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Desactivado por la sincronización del directorio: la sincronización de un directorio de organización conectado detectó que la persona se ha ido o está desactivada allí, o no la encontró durante un día. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
         options: {
           service_account_suspended: "Cuenta de servicio de IA suspendida",
           owner_left: "El responsable dejó la organización",
           owner_deactivated: "El responsable fue desactivado por el directorio",
           owner_banned: "El responsable fue bloqueado por un administrador",
-          scim_deactivated: "Desactivado por el directorio"
+          scim_deactivated: "Desactivado por el directorio",
+          directory_sync_disabled: "Desactivado por la sincronización del directorio"
         }
       },
       ban_expires: {
         label: "El bloqueo caduca el",
         help: "Si se establece, el bloqueo se elimina automáticamente en ese momento."
+      },
+      ban_ended_at: {
+        label: "Fin del último bloqueo",
+        help: "Cuándo terminó el último bloqueo de este usuario, o cuándo vence el actual. No cuentan los de la sincronización del directorio."
+      },
+      ban_lifted_at: {
+        label: "Bloqueo retirado a mano",
+        help: "Cuándo alguien retiró a mano el último bloqueo. Vacío si venció por sí solo; se borra con el siguiente bloqueo que no proceda de la sincronización del directorio."
+      },
+      directory_disable_lifted_at: {
+        label: "Desactivación por sincronización retirada",
+        help: "Cuándo alguien retiró a mano un bloqueo puesto por la sincronización del directorio. Se borra con el siguiente bloqueo que no sea suyo."
       },
       failed_login_count: {
         label: "Intentos fallidos consecutivos",
@@ -378,6 +391,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Establecer gerente",
         description: "Establece el gerente de este usuario. La cadena de reporte decide quién aprueba las solicitudes de este usuario y permite a los gerentes ver los registros de las personas que les reportan.",
         successMessage: "Gerente actualizado",
+        outcomeMessages: {
+          manager_banned: "Gerente actualizado, pero el nuevo gerente está bloqueado. Mientras dure el bloqueo, no se le pedirá que apruebe las solicitudes de este usuario."
+        },
         params: {
           managerId: {
             label: "Gerente",
@@ -713,6 +729,22 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "Hashes de contraseñas anteriores",
         help: "Hashes de contraseñas anteriores, en JSON. Solo sirven para impedir que se reutilicen; el ajuste «Historial de contraseñas (sin reutilización)» limita cuántos se guardan. Gestionado por el sistema."
+      },
+      held_at: {
+        label: "Inicio de sesión en pausa desde",
+        help: "Desde cuándo este método de inicio de sesión no da acceso a nadie, porque es posible que la persona ya no figure en el directorio de la organización. Vacío: no está en pausa."
+      },
+      held_by: {
+        label: "Inicio de sesión pausado por",
+        help: "El ID del administrador de la plataforma que puso en pausa este método de inicio de sesión. Vacío si lo hizo la propia sincronización del directorio."
+      },
+      hold_notice_at: {
+        label: "Aviso de pausa enviado",
+        help: "Cuándo avisó por última vez la sincronización del directorio a los administradores de la plataforma de esta pausa."
+      },
+      hold_return_from: {
+        label: "Regreso contado desde",
+        help: "El día desde el que se cuentan los 30 días para un regreso automático, una vez que la sincronización del directorio ha desactivado la cuenta durante esta pausa."
       }
     },
     _views: {
@@ -1438,7 +1470,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Función en la unidad de negocio",
-        help: "`lead` es el responsable del día a día; `deputy` puede sustituir al responsable en el enrutamiento de aprobaciones.",
+        help: "Qué hace esta persona en la unidad de negocio. «Responsable» la dirige en el día a día, «Sustituto» es la segunda persona al mando y «Miembro» son todas las demás.",
         options: {
           member: "Miembro",
           lead: "Responsable",
@@ -3651,7 +3683,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Error",
-        help: "Mensaje de error del transporte cuando status=failed."
+        help: "Por qué falló el mensaje: un error de transporte o la validación que lo rechazó antes de la entrega."
       },
       attempt_count: {
         label: "Intentos",
@@ -3659,7 +3691,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado el",
-        help: "Se establece cuando el estado pasa a \"sent\"."
+        help: "Cuándo se envió el mensaje. Vacío hasta entonces."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3737,7 +3769,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Error",
-        help: "Mensaje de error del transporte cuando status=failed."
+        help: "Por qué falló el mensaje: un error de transporte o la validación que lo rechazó antes de la entrega."
       },
       attempt_count: {
         label: "Intentos",
@@ -3745,7 +3777,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado el",
-        help: "Se establece cuando el estado pasa a \"sent\"."
+        help: "Cuándo se envió el mensaje. Vacío hasta entonces."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -4513,7 +4545,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuario",
-        help: "Usuario propietario cuando scope=user; null en caso contrario."
+        help: "El usuario al que pertenece este ajuste cuando «Ámbito» es «Usuario». Vacío en caso contrario."
       },
       value: {
         label: "Valor",
@@ -4977,7 +5009,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Estado",
-        help: "Las claves activas (`active`) verifican las firmas de plugins; una clave revocada (`revoked`) se rechaza por su nombre y nunca se reactiva.",
+        help: "Las claves con estado «Activa» verifican las firmas de plugins. Una clave con estado «Revocada» se rechaza por su nombre y nunca se reactiva.",
         options: {
           active: "Activa",
           revoked: "Revocada"
@@ -5098,7 +5130,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Cargada el",
-        help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+        help: "Cuándo una carga de los datos iniciales creó por última vez el registro de esta clave en esta organización, o lo encontró allí por primera vez."
       }
     }
   },

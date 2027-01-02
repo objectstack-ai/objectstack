@@ -7,6 +7,8 @@
  * clones of `organization-ownership-settled-clones.ts` are owed.
  */
 
+import type { CelFilterFieldTypes } from '@objectstack/formula';
+
 import {
   checkpointFromDetails,
   judgeDeclaredSharingRules,
@@ -31,6 +33,13 @@ async function declaredItems(kernel: ServiceLookup, type: string): Promise<unkno
   const metadata = kernel.getService('metadata') as { list?(type: string): unknown } | undefined;
   const listed = await metadata?.list?.(type);
   return Array.isArray(listed) ? listed : [];
+}
+
+/** The declared columns of `object` as the registry serves it, as plugin-sharing's enforcement reads them. */
+function declaredFields(kernel: ServiceLookup, object: string): CelFilterFieldTypes | undefined {
+  const engine = kernel.getService('objectql') as { registry?: unknown; _registry?: unknown };
+  const registry = (engine.registry ?? engine._registry) as { getObject?(name: string): { fields?: CelFilterFieldTypes } | undefined } | undefined;
+  return registry?.getObject?.(object)?.fields;
 }
 
 /** The items of `type` a disabled package declares, which no listing serves: each by name and package. */
@@ -60,7 +69,7 @@ export function declaredPortsOf(kernel: ServiceLookup): {
       // registry's declared rules, else the metadata service's — each
       // judged by the plugin's own translation, so a name it refuses to
       // serve is never one a mirror's grants are renamed onto.
-      rules: async () => judgeDeclaredSharingRules(await declaredItems(kernel, 'sharing_rule')),
+      rules: async () => judgeDeclaredSharingRules(await declaredItems(kernel, 'sharing_rule'), (object) => declaredFields(kernel, object)),
       disabled: async () => disabledItems(kernel, 'sharing_rule'),
     },
     declaredWebhooks: {

@@ -48,7 +48,6 @@ describe('readDeclaredDefaultOfArtifact: a server declared by host and port', ()
     ['postgres', { database: 'app', username: 'svc' }, 'localhost/app'],
     ['mysql', { host: 'my.internal', port: 3307, database: 'app' }, 'my.internal:3307/app'],
     ['mysql', { port: 3307, database: 'app' }, 'localhost:3307/app'],
-    ['mongodb', { host: 'mo.internal', port: 27017, database: 'app' }, 'mo.internal:27017/app'],
   ])('%s %j is named, and the opened file beside it', async (driver, config, database) => {
     const { source, declared } = await read(home(driver, config));
     expect(source).toBe('unified-default');
@@ -112,13 +111,16 @@ describe('readDeclaredDefaultOfArtifact: a multi-package `preserve` artifact', (
     const artifact = composed({}, { datasources, datasourceMapping });
     artifact.manifest.engines = { protocol: '^16.0.0' };
     artifact.packages[1]!.manifest.datasources[0].driver = 'mongo'; // `mongodb` since protocol 17
-    expect((await read(artifact)).declared).toEqual(HOME);
+    // Converted, it is MongoDB, which the boot selects by its scheme and refuses.
+    // Left as written, the fold refuses it and the unified default answers.
+    expect(await read(artifact)).toEqual({ source: 'config-datasource', declared: undefined });
   });
 });
 
 describe('readDeclaredDefaultOfArtifact: every other setup answers as before', () => {
   it.each([
     ['a declared url', home('postgres', { url: 'postgres://svc@db.internal:5433/app' }), {}, 'config-datasource'],
+    ['MongoDB by host and port, which the boot refuses', home('mongodb', { host: 'mo.internal', port: 27017, database: 'app' }), {}, 'config-datasource'],
     ['a declared SQLite file', home('sqlite', { filename: './data/main.db' }), {}, 'config-datasource'],
     ['OS_DATABASE_URL', home('postgres', SERVER), { env: { OS_DATABASE_URL: 'file:/x.db' } }, 'env'],
     ['--database', home('postgres', SERVER), { explicitUrl: 'postgres://svc@elsewhere/app' }, 'explicit'],

@@ -4220,7 +4220,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
       },
       "body.memoryMb": {
         label: "記憶體上限（MB）",
@@ -5094,6 +5094,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       tools: {
         label: "工具",
         helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
+      },
+      optionalTools: {
+        label: "選用工具",
+        helpText: "「工具」中此技能沒有也能運作的工具。透過 MCP 連線時，缺少這些工具仍會提供此技能，因此指令中應寫明沒有該工具時怎麼做"
       },
       context: {
         label: "上下文包",

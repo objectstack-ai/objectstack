@@ -178,6 +178,7 @@ These all compile:
 | Comparison (`!=`, `>`, `>=`, `<`, `<=`) | `amount > 1000` |
 | Set membership | `owner_id in current_user.org_user_ids` |
 | Null check | `deleted_at == null` |
+| A yes/no field alone, or negated | `active`, `!record.active` |
 | Prefix / suffix / substring | `code.startsWith('EU-')` |
 | Boolean combination (`&&`, `\|\|`, `!`) | `owner_id == current_user.id && status == 'open'` |
 | Always true | `1 == 1` |
@@ -191,6 +192,17 @@ subquery, a cross-object / relation hop (`account.region`), arithmetic
 The legacy SQL-ish spellings (`=` for equality, `IN (...)`) still compile through
 a transitional bridge that rewrites them to `==` / `in`, but canonical CEL is the
 authoring form — the bridge logs a deprecation warning.
+
+A yes/no field (`boolean` or `toggle`) may stand alone. `active` means
+`active == true`, and `!active` means `active == false`, in `using` and in
+`check`. A record where nobody has answered the field matches **neither** of
+them; write `active != true` to take it with the "no" ones. That also holds inside
+a negated group: `!(active || amount > 1000)` leaves out every record where
+either field is empty, while `!(active == true || amount > 1000)` can take one. A field of any other
+type needs a comparison (`code != null`), and so does a field whose type is not
+known where the policy is judged: `os validate` refuses a field alone on an
+object the project does not declare, or under `object: '*'`. If the field is
+later removed or changed to another type, the policy matches zero rows.
 
 <Callout type="info">
 **Two ways to combine conditions.** Within one policy, use CEL `&&` / `||` —

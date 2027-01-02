@@ -4220,7 +4220,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capacités",
-        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
       },
       "body.memoryMb": {
         label: "Limite de mémoire (Mo)",
@@ -5094,6 +5094,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Outils",
         helpText: "Noms des outils, un par entrée (une action sur un objet s’écrit action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Outils facultatifs",
+        helpText: "Outils de la liste ci-dessus dont cette compétence peut se passer. Une connexion MCP à laquelle il en manque un reçoit quand même la compétence : les instructions doivent donc dire quoi faire sans lui"
       },
       context: {
         label: "Pack de contexte",

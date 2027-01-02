@@ -4220,7 +4220,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "القدرات",
-        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append."
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read."
       },
       "body.memoryMb": {
         label: "حد الذاكرة (ميغابايت)",
@@ -5094,6 +5094,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "الأدوات",
         helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "أدوات اختيارية",
+        helpText: "أدوات من القائمة أعلاه يمكن لهذه المهارة العمل بدونها. يظل اتصال MCP الذي تنقصه إحداها يحصل على المهارة، لذا ينبغي أن توضح التعليمات ما يجب فعله بدونها"
       },
       context: {
         label: "حزمة السياق",

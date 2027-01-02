@@ -4220,7 +4220,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
       },
       "body.memoryMb": {
         label: "内存上限（MB）",
@@ -5094,6 +5094,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       tools: {
         label: "工具",
         helpText: "工具名，每项一个（对象上的操作写作 action_<object>__<action>）"
+      },
+      optionalTools: {
+        label: "可选工具",
+        helpText: "“工具”中此技能没有也能工作的工具。通过 MCP 连接时，缺少这些工具仍会提供此技能，因此指令中应写明没有该工具时怎么做"
       },
       context: {
         label: "上下文包",

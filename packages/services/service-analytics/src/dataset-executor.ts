@@ -7,6 +7,7 @@ import type {
   DatasetSelection,
   DatasetCompareTo,
 } from '@objectstack/spec/contracts';
+import { decimalTotal } from '@objectstack/core';
 import { datasetCompareKindRefusalMessage } from '@objectstack/spec/api';
 import { emptyGroupValueFor, type FilterCondition } from '@objectstack/spec/data';
 import { previousWindow } from '@objectstack/spec/shared';
@@ -356,6 +357,28 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * [#48120] The product of decimal numbers as the double nearest to the exact
+ * one: `0.1 * 0.2` is `0.02`. Each factor is the decimal it prints as, so the
+ * digits are multiplied as whole numbers and the places are added.
+ */
+function decimalProduct(nums: readonly number[]): number {
+  let digits = 1n;
+  let exponent = 0;
+  for (const n of nums) {
+    const [mantissa, e = '0'] = String(n).split('e');
+    const [whole, fraction = ''] = mantissa.split('.');
+    digits *= BigInt(whole + fraction);
+    exponent += Number(e) - fraction.length;
+  }
+  return Number(`${digits}e${exponent}`);
+}
+
+/**
+ * [#48120] `difference`, `sum` and `product` of exact amounts are exact too, by
+ * the rule the amounts themselves were added with (`decimalTotal`). A `ratio` is
+ * the plain quotient.
+ */
 function computeDerived(d: DerivedMeasureSpec, row: Record<string, unknown>): number | null {
   const vals = d.of.map((name) => num(row[name]));
   if (vals.some((v) => v === null)) return null;
@@ -366,11 +389,12 @@ function computeDerived(d: DerivedMeasureSpec, row: Record<string, unknown>): nu
       return nums[0] / nums[1];
     }
     case 'difference':
-      return nums.slice(1).reduce((acc, v) => acc - v, nums[0]);
+      // `+ 0`: what is left of nothing is 0, never -0.
+      return decimalTotal(nums.map((v, i) => (i === 0 ? v : -v))).sum() + 0;
     case 'sum':
-      return nums.reduce((acc, v) => acc + v, 0);
+      return decimalTotal(nums).sum() + 0;
     case 'product':
-      return nums.reduce((acc, v) => acc * v, 1);
+      return decimalProduct(nums);
     default:
       return null;
   }

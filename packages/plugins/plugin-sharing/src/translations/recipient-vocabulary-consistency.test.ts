@@ -178,3 +178,45 @@ describe('the help of a shared record names the Object column by its label', () 
     }
   });
 });
+
+// objectstack#47961 — the help of a choice names the choices as the form shows
+// them: by label, and all of them.
+describe('help names a choice by its label', () => {
+  type Copy = { label: string; help: string; options?: Record<string, string> };
+  const field = (objs: Record<string, unknown>, object: string, name: string): Copy =>
+    (objs[object] as { fields: Record<string, Copy> }).fields[name]!;
+
+  /** The two choices the console draws itself (`setupAccess.sharingRule` of `@object-ui/i18n`). */
+  const RECORD_UNIT: Record<string, readonly [string, string]> = {
+    en: ['Business unit on the record', 'Business unit on the record and subordinates'],
+    'es-ES': ['Unidad de negocio del registro', 'Unidad de negocio del registro y subordinadas'],
+    'zh-Hant': ['記錄上的業務單位', '記錄上的業務單位及下級'],
+    ar: ['وحدة الأعمال في السجل', 'وحدة الأعمال في السجل والوحدات التابعة لها'],
+    fr: ['Unité commerciale de l’enregistrement', 'Unité commerciale de l’enregistrement et subordonnées'],
+    'pt-BR': ['Unidade de negócios do registro', 'Unidade de negócios do registro e subordinadas'],
+    ru: ['Подразделение из записи', 'Подразделение из записи и подчинённые'],
+    de: ['Geschäftsbereich im Datensatz', 'Geschäftsbereich im Datensatz und untergeordnete'],
+    ko: ['레코드의 사업부', '레코드의 사업부 및 하위 사업부'],
+    'zh-CN': ['记录上的业务单元', '记录上的业务单元及下级'],
+    'ja-JP': ['レコード上のビジネスユニット', 'レコード上のビジネスユニットと下位階層'],
+  };
+  /** Each quoted piece of a text, in the quotes of any shipped language. */
+  const quoted = (text: string): string[] =>
+    [...text.matchAll(/"([^"]+)"|“([^”]+)”|„([^“]+)“|«\s*([^»]+?)\s*»|「([^」]+)」/g)].map((m) => m.slice(1).find(Boolean)!);
+
+  it.each(LOCALES)('%s: the recipient type help names every choice of the form, and no other', (locale, objs) => {
+    const { help, options } = field(objs, 'sys_sharing_rule', 'recipient_type');
+    expect(quoted(help).sort()).toEqual([...Object.values(options!), ...RECORD_UNIT[locale]!].sort());
+  });
+
+  it.each(LOCALES)('%s: the recipient help names the record choice by its label', (_locale, objs) => {
+    const { options } = field(objs, 'sys_sharing_rule', 'recipient_type');
+    expect(quoted(field(objs, 'sys_sharing_rule', 'recipient_id').help)).toEqual([options!.field]);
+  });
+
+  it.each(LOCALES)('%s: the allowed addresses name their audience by its label', (_locale, objs) => {
+    const { options } = field(objs, 'sys_share_link', 'audience');
+    expect(quoted(field(objs, 'sys_share_link', 'email_allowlist').help)).toEqual([options!.email]);
+    expect(field(objs, 'sys_record_share', 'source_id').help).not.toMatch(/source|manual\b/);
+  });
+});

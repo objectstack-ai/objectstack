@@ -101,6 +101,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:optional-value-as-function-argument-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -252,12 +254,14 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:settled-when-unbound-root-and-parent-form-label-refused': ['objects', 'objectExtensions', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
+  '19:public-form-section-group-refused': ['forms'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],
   '19:sort-by-a-dotted-path-refused': ['views', 'viewItems', 'objects', 'pages'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:transfer-cascade-publish-door-refused': ['objects', 'objectExtensions'],
+  '19:react-chart-record-mode-total-ungrouped-refused': ['pages'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
   '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],

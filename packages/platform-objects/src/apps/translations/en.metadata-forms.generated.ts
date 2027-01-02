@@ -4220,7 +4220,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capabilities",
-        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send or activity.append."
+        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append or calendar.read."
       },
       "body.memoryMb": {
         label: "Memory limit (MB)",
@@ -5094,6 +5094,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Tools",
         helpText: "Tool names, one per entry (an action on an object as action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Optional Tools",
+        helpText: "Entries of the list above that this skill can do without. An MCP connection that lacks one is still offered the skill, so the instructions should say what to do without it"
       },
       context: {
         label: "Context",

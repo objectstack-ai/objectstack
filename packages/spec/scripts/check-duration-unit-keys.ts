@@ -985,7 +985,7 @@ export function scanTree(root?: string): { sites: DurationKey[]; findings: Findi
 // ⛔ AN EXIT CODE IS NOT A HANDSHAKE, and in this file that is worth spelling
 // out, because the code travels further than it does in the pattern this is
 // copied from: `selfTest()` RETURNS a number, `main()` returns that number and
-// `process.exit(main(...))` reports it. A 0 rides that whole path just as
+// `process.exitCode = main(...)` reports it. A 0 rides that whole path just as
 // happily when it comes from a `return` placed above the verdict. The flag is
 // the thing an early return cannot carry with it.
 let selfTestReachedVerdict = false;
@@ -1654,7 +1654,7 @@ function main(argv: string[]): number {
   if (argv.includes('--self-test')) {
     const selfTestCode = selfTest();
     // The handshake. Without it a `return` above the verdict prints nothing,
-    // hands back a 0 that travels `selfTest()` → `main()` → `process.exit()`
+    // hands back a 0 that travels `selfTest()` → `main()` → `process.exitCode`
     // unchanged, and reports a self-test that never finished as one that
     // passed. The self-test's own exit code stays load-bearing — this only
     // refuses to believe a SILENT one.
@@ -1731,4 +1731,5 @@ function main(argv: string[]): number {
 }
 
 const invokedDirectly = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
-if (invokedDirectly) process.exit(main(process.argv.slice(2)));
+// `process.exitCode`, and no `process.exit()`: in Node 24 it can wait for ever (nodejs/node#64274).
+if (invokedDirectly) process.exitCode = main(process.argv.slice(2));

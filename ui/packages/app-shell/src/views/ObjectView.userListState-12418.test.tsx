@@ -723,6 +723,18 @@ describe('the density stays the reader\'s; the hidden fields are the draft\'s (o
     expect(listProps.schema.hiddenFields).toEqual(['name']);
   });
 
+  // objectstack#48000 — the list tells a choice from none by this: the view's
+  // own value in both places is no choice, also when a choice names the same.
+  it('the list is handed one and the same hidden fields twice until the reader chose, and another list after', async () => {
+    mount(makeDataSource());
+    await listReady();
+    expect(listProps.schema.hiddenFields).toBe(listProps.viewDefaults.hiddenFields);
+
+    act(() => listProps.onHiddenFieldsChange([...AUTHORED_HIDDEN]));
+    expect(listProps.schema.hiddenFields).toEqual(listProps.viewDefaults.hiddenFields);
+    expect(listProps.schema.hiddenFields).not.toBe(listProps.viewDefaults.hiddenFields);
+  });
+
   const STORED = { perView: { [SYSTEM_ID]: { rowHeight: 'compact' } } };
 
   it('the list opens on the kept density; hidden fields found in the entry are not one of its parts and do not apply', async () => {

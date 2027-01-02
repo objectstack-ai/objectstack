@@ -207,6 +207,7 @@ function makeClient(over: Partial<Record<'getDraft' | 'layered' | 'save' | 'publ
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: null, overlay: null, effective: stored })),
     save: vi.fn(async () => undefined),
+    list: vi.fn(async () => []),
     publish: vi.fn(async () => undefined),
     reset: vi.fn(async () => undefined),
     ...over,

@@ -4220,7 +4220,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "기능",
-        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append."
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read."
       },
       "body.memoryMb": {
         label: "메모리 상한(MB)",
@@ -5094,6 +5094,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "도구",
         helpText: "도구 이름, 항목당 하나(객체의 작업은 action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "선택 도구",
+        helpText: "\"도구\" 중에서 이 스킬이 없어도 동작할 수 있는 도구입니다. MCP 연결에 해당 도구가 없어도 스킬은 제공되므로, 도구가 없을 때 할 일을 지침에 적어 주세요"
       },
       context: {
         label: "컨텍스트 팩",

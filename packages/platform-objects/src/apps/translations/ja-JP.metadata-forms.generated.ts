@@ -4220,7 +4220,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "ケイパビリティ",
-        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append。"
+        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read。"
       },
       "body.memoryMb": {
         label: "メモリ上限（MB）",
@@ -5094,6 +5094,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       tools: {
         label: "ツール",
         helpText: "ツール名（1 項目に 1 つ。オブジェクトのアクションは action_<object>__<action>）"
+      },
+      optionalTools: {
+        label: "任意のツール",
+        helpText: "「ツール」のうち、このスキルがなくても動作できるツール。MCP 接続にそのツールがなくてもスキルは提供されるため、ツールがない場合の手順を指示に書いてください"
       },
       context: {
         label: "コンテキストパック",

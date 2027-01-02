@@ -15,7 +15,7 @@ An action with an `objectName` stands twice in `dist/objectstack.json`, with its
 - An object is sent with its own `actions` when a server would not put back the same list: when it declares an action of its own, or when another action of the artifact has the same name.
 - A dry run and an upgrade find no difference between an app installed from one shape and a file in the other.
 - `os package publish` still sends the artifact as it is built.
-- The general request limit of a server is unchanged: a body over 10 MiB still needs `OS_HTTP_MAX_BODY_BYTES`.
+- The general request limit of a server is unchanged, 10 MiB by default. A package install is read under a limit of its own, 32 MiB.
 - **On a 19.1 server**, a button that an administrator customized moves behind the buttons of equal `order` at the next install. It works as before, and a declared `order` still decides. From this version on the server keeps its place.
 - When an older server refuses the file for its size, the command names the upgrade.
 - A server that boots from an artifact whose objects lack their bound actions now lists the actions on the objects in the metadata service too, not only in what it serves.

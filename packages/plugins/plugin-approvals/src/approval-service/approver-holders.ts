@@ -15,13 +15,13 @@
 // service's declaration stays the only one.
 
 import {
-  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants,
-  UNIT_MEMBERSHIP_DATE_COLUMNS,
+  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, isUserBanInForce, readAccountRow, readPrincipalRowsTogether, resolveUserAuthzGrants,
+  UNIT_MEMBERSHIP_DATE_COLUMNS, USER_BAN_FIELDS,
 } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
-import { addressedPosition, readsAsPlatformAdminAddress } from '../approver-address.js';
+import { actingAddresses, addressedPosition, readsAsPlatformAdminAddress } from '../approver-address.js';
 import {
   ApproverCompanyLevels, companyOf, groupedBy, recordCompanies, type ApprovalSubject, type HeldPlace, type ReadRows,
 } from './approver-company-levels.js';
@@ -34,9 +34,16 @@ import {
   holderReadRefusal,
   holdsTenantAdminRung,
 } from './approver-directory.js';
-import { peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
+import { bannedAmong, membershipsUnread, peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
-import { accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
+import { accountNamedBy, accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
+
+/** [#47939] Why a slot is not handed to a banned person; {@link ApproverHolders.reassignTargetRefusal} answers it. */
+export const BANNED_TARGET_REFUSAL =
+  'it names a user whose account is banned, who cannot sign in to decide. Choose someone else, or end the ban first.';
+
+/** Said where a position turns out to have no holder: everyone in it may be banned. */
+export const NOT_COUNTING_BANNED = ', not counting anyone whose account is banned';
 
 /** What `ApprovalService` hands its one {@link ApproverHolders}. */
 export interface ApproverHoldersDeps {
@@ -95,6 +102,9 @@ export class ApproverHolders {
    * membership, so every expansion here answers through this screen.
    * `group` names what was expanded, for the one warning the drop is logged at.
    * {@link peopleOutsideOrganization} says who is dropped and when nobody is.
+   * A member whose ban is in force is left off with them
+   * ({@link ApproverHolders.notBannedAmong}); where the memberships could not
+   * be read, nobody is.
    */
   async currentMembersAmong(
     userIds: string[],
@@ -102,7 +112,8 @@ export class ApproverHolders {
     group: string,
   ): Promise<string[]> {
     const outside = await peopleOutsideOrganization(this.membershipDeps, userIds, organizationId);
-    if (!outside.size) return userIds;
+    if (membershipsUnread(outside)) return userIds;
+    if (!outside.size) return this.notBannedAmong(userIds, group);
     const dropped = userIds.filter((id) => outside.has(id));
     const org = String(organizationId);
     this.logger?.warn?.(
@@ -116,7 +127,28 @@ export class ApproverHolders {
         droppedMemberOrganizationIds: dropped.map((id) => outside.get(id) ?? []),
       },
     );
-    return userIds.filter((id) => !outside.has(id));
+    return this.notBannedAmong(userIds.filter((id) => !outside.has(id)), group);
+  }
+
+  /**
+   * [#47939] `userIds` without the people whose ban is in force
+   * ({@link bannedAmong}), in their order. `group` names what was expanded.
+   */
+  private async notBannedAmong(userIds: string[], group: string): Promise<string[]> {
+    const banned = await bannedAmong(this.membershipDeps, userIds);
+    if (!banned.size) return userIds;
+    this.logger?.warn?.(
+      `[approvals] ${banned.size} person(s) in ${group} were left off the approver slate — `
+      + `${[...banned].map((id) => `'${id}'`).join(', ')} cannot sign in while banned. The others in ${group} are `
+      + `asked; take the banned out of it, or end the ban.`,
+      { bannedUserIds: [...banned] },
+    );
+    return userIds.filter((id) => !banned.has(id));
+  }
+
+  /** [#47939] Is `userId` a person whose ban is in force? `false` where that cannot be read. */
+  async isBanned(userId: string): Promise<boolean> {
+    return (await bannedAmong(this.membershipDeps, [userId])).has(userId);
   }
 
   /**
@@ -699,7 +731,10 @@ export class ApproverHolders {
         const batch = members.slice(at, at + 8);
         const verdicts = await Promise.all(batch.map(async (userId) => {
           const grants = await resolveUserAuthzGrants(this.engine, userId, { tenantId: org });
-          return holdsTenantAdminRung(this.engine, grants);
+          if (!holdsTenantAdminRung(this.engine, grants)) return false;
+          // [#47939] A banned administrator is neither asked nor told. Judged on
+          // the account row the resolution above read, which the request holds.
+          return !isUserBanInForce(await readAccountRow(this.engine, userId));
         }));
         batch.forEach((userId, i) => { if (verdicts[i]) administrators.push(userId); });
       }
@@ -741,10 +776,11 @@ export class ApproverHolders {
     if (!tier) return [];
     const filter: Record<string, unknown> = { role: tier };
     if (organizationId) filter.organization_id = organizationId;
-    return this.readHoldersToCompletion(
+    const holders = await this.readHoldersToCompletion(
       'sys_member', filter,
       `the holders of membership tier '${tier}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
     );
+    return this.notBannedAmong(holders, `membership tier '${tier}'`);
   }
 
   /**
@@ -876,6 +912,18 @@ export class ApproverHolders {
   }
 
   /**
+   * Every address a slot of the person `address` names can hold: their user id
+   * and their account's email, whichever of the two `address` is
+   * (`actingAddresses`, `approver-address.ts`). Positions they hold are left
+   * out: such a slot is not theirs alone. An address that names no account (a
+   * `kind:value` one, an unknown id) is only itself. A failed read throws.
+   */
+  async personSlotAddresses(address: string): Promise<string[]> {
+    const account = await accountNamedBy(this.membershipDeps, address);
+    return account ? actingAddresses({ userId: account.id, email: account.email }) : [address];
+  }
+
+  /**
    * Why `to` resolves to no one in `organizationId` — the sentence a refusal
    * carries — or `undefined` when someone can take a slot under it. The ONE
    * predicate behind `ApprovalService.assertReassignTargetResolves` (the door),
@@ -893,14 +941,15 @@ export class ApproverHolders {
     if (position !== undefined) {
       if ((await this.expandPositionUsers(position, organizationId, subject)).length) return undefined;
       return subject?.byCompany
-        ? `no one holds position '${position}' in the company of this request's record or above it.`
-        : `no one holds position '${position}' in this request's organization.`;
+        ? `no one holds position '${position}' in the company of this request's record or above it${NOT_COUNTING_BANNED}.`
+        : `no one holds position '${position}' in this request's organization${NOT_COUNTING_BANNED}.`;
     }
     if (to.includes(':')) {
       return 'it is a slot literal no approver acts under, so no one could ever decide the request.';
     }
     const noUser = 'it names no user in this request\'s organization.';
     let userId: string;
+    let banned: boolean;
     if (to.includes('@')) {
       const accounts = await accountsOfAddress(this.membershipDeps, to);
       // The caller is told what every target naming no user is told; which
@@ -914,16 +963,35 @@ export class ApproverHolders {
         );
       }
       userId = accounts.length === 1 ? accounts[0].id : '';
+      banned = userId !== '' && await this.isBanned(userId);
     } else {
       const rows = await this.engine.find('sys_user', {
-        where: { id: to }, fields: ['id'], limit: 1, context: this.systemContext,
+        where: { id: to }, fields: [...USER_BAN_FIELDS], limit: 1, context: this.systemContext,
       } satisfies EngineQueryOptions);
-      userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
+      const row = Array.isArray(rows) ? rows[0] : undefined;
+      userId = row?.id != null ? String(row.id) : '';
+      banned = isUserBanInForce(row);
     }
     if (!userId) return noUser;
-    if (!organizationId) return undefined;
-    const outside = await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId);
-    return outside.has(userId) ? noUser : undefined;
+    // Membership first: a ban is told only of a member of the request's
+    // organization. Where the memberships cannot be read nobody is judged
+    // outside, and nobody is judged banned either.
+    if (organizationId) {
+      try {
+        if (await this.isOutsideOrganization(userId, organizationId)) return noUser;
+      } catch (err) {
+        this.logger?.warn?.('[approvals] the memberships behind a hand-over could not be read, so its target was not judged by them', {
+          requestOrganizationId: organizationId, error: err instanceof Error ? err.message : String(err),
+        });
+        return undefined;
+      }
+    }
+    return banned ? BANNED_TARGET_REFUSAL : undefined;
+  }
+
+  /** Whether `userId` is no current member of `organizationId` ({@link peopleOutsideOrganization}). A failed read throws. */
+  async isOutsideOrganization(userId: string, organizationId: string | null): Promise<boolean> {
+    return (await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId, 'throw')).has(userId);
   }
 
   /**

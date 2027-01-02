@@ -816,3 +816,38 @@ describe('[#22161] one-line fixes — the two anchor ids', () => {
     for (const fact of MOVED_FROM_FIX[rule]) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
   });
 });
+
+describe('[#47569] a yes/no field alone is judged by the type the anchor object declares', () => {
+  const DEAL = {
+    name: 'deal', label: 'Deal', sharingModel: 'private',
+    fields: {
+      active: { type: 'boolean' }, starred: { type: 'toggle' }, title: { type: 'text' },
+      account: { type: 'lookup', reference: 'account' },
+    },
+  };
+  const judged = (condition: string, stack: Record<string, unknown> = { objects: [DEAL] }) => validateSharingRuleEnforceability({
+    ...stack,
+    sharingRules: [{ name: 'r', object: 'deal', type: 'criteria', condition, sharedWith: { type: 'position', value: 'rep' }, accessLevel: 'read' }],
+  });
+
+  it.each(['record.active', '!record.active', '!record.starred', "!(record.active && record.title == 'x')"])('%s is accepted', (condition) => {
+    expect(judged(condition)).toEqual([]);
+  });
+
+  it.each([
+    ['record.title', '"title" is a "text" field, not a yes/no field'],
+    ['!record.ghost', 'ghost'],
+    ['record.account.active', 'account.active'],
+    ['record.active && record.account.active', 'account.active'],
+  ])('%s is refused, as the run refuses it', (condition, why) => {
+    const findings = judged(condition);
+    expect(findings.map((f) => [f.severity, f.rule])).toEqual([['error', SHARING_RULE_UNLOWERABLE_CONDITION]]);
+    expect(findings[0].message).toContain(why);
+  });
+
+  it('a field another package adds counts, and an object the stack does not declare has no known fields', () => {
+    const extension = { extend: 'deal', fields: { vip: { type: 'boolean' } } };
+    expect(judged('record.vip', { objects: [DEAL], objectExtensions: [extension] })).toEqual([]);
+    expect(judged('record.active', { objects: [] }).map((f) => f.rule)).toEqual([SHARING_RULE_UNLOWERABLE_CONDITION]);
+  });
+});

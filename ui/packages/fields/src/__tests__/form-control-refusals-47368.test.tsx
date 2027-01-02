@@ -211,3 +211,59 @@ describe('a widget that marks its own control', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+/** objectstack#47742 — the box used to round a typed amount as the person left it, for Save. */
+describe('an amount with more decimal places than its currency has', () => {
+  const USD = { currency: 'USD' };
+
+  // A browser counts steps from the `value` attribute, which React moves to the
+  // typed text on blur, so its own verdict is gone by the time Save is pressed.
+  it('is refused on Save, never rounded, and a corrected one is saved', async () => {
+    const onSubmit = vi.fn();
+    renderForm('currency', { stored: 5, meta: USD, onSubmit });
+    type('10.999');
+    fireEvent.blur(boxes()[0]);
+    save();
+    await waitFor(() => expect(said('Decimal places allowed in Amount: 2')).toBe(1));
+    expect(boxes()[0]).toHaveValue(10.999);
+    expect(onSubmit).not.toHaveBeenCalled();
+    type('10.99');
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ v: 10.99 });
+  });
+
+  it('is judged by its own currency: no decimals in yen', async () => {
+    const onSubmit = vi.fn();
+    renderForm('currency', { meta: { currency: 'JPY' }, onSubmit });
+    type('10.5');
+    fireEvent.blur(boxes()[0]);
+    save();
+    await waitFor(() => expect(said('Amount must be a whole number')).toBe(1));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a third place in dinars', { currency: 'KWD' }],
+    ['any while the record names no currency', { currencyConfig: { currencyMode: 'record', currencyField: 'code' } }],
+  ])('takes %s', async (_what, meta) => {
+    const onSubmit = vi.fn();
+    renderForm('currency', { meta, onSubmit });
+    type('1.234');
+    fireEvent.blur(boxes()[0]);
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ v: 1.234 });
+  });
+
+  it('does not hold up the save of another field when the record stored it so', async () => {
+    const onSubmit = vi.fn();
+    renderForm('currency', { stored: 10.999, meta: USD, onSubmit });
+    fireEvent.focus(boxes()[0]);
+    fireEvent.blur(boxes()[0]);
+    fireEvent.change(document.querySelector('[data-field="title"] input')!, { target: { value: 'Renamed' } });
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ title: 'Renamed', v: 10.999 });
+  });
+});

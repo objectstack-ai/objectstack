@@ -4220,7 +4220,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "Recursos",
-        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
       },
       "body.memoryMb": {
         label: "Limite de memória (MB)",
@@ -5094,6 +5094,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       tools: {
         label: "Ferramentas",
         helpText: "Nomes das ferramentas, um por entrada (uma ação de um objeto como action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Ferramentas opcionais",
+        helpText: "Ferramentas da lista acima que esta habilidade pode dispensar. Uma conexão MCP sem uma delas ainda recebe a habilidade, portanto as instruções devem dizer o que fazer sem ela"
       },
       context: {
         label: "Pacote de contexto",
