@@ -358,8 +358,8 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
 // with the per-forward credential. Each asking object's flow waits on the
 // approver, then creates one row of its target as the decider (`runAs:
 // 'user'`):
-//   - `dlgd_secret`: a `private`-posture object the approver is granted by
-//     name; the write agent's wildcard ceiling does not reach it;
+//   - `dlgd_secret`: an object behind a capability the approver holds; the
+//     write agent's ceiling carries no capability, so it does not reach it;
 //   - `dlgd_vault`: an object the approver holds no grant on;
 //   - `dlgd_note`: an object both the ceiling and the approver reach.
 
@@ -401,13 +401,13 @@ const dsStackConfig = defineStack({
   requires: ['automation', 'triggers'],
   objects: [
     ...DS_TARGETS.map(dsAsk),
-    ObjectSchema.create({ name: 'dlgd_secret', label: 'Secret', sharingModel: 'public_read_write', access: { default: 'private' }, fields: { title: text() } } as never),
+    ObjectSchema.create({ name: 'dlgd_secret', label: 'Secret', sharingModel: 'public_read_write', requiredPermissions: ['dlgd_open_secret'], fields: { title: text() } } as never),
     ObjectSchema.create({ name: 'dlgd_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { title: text() } } as never),
     ObjectSchema.create({ name: 'dlgd_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() } } as never),
   ],
   flows: DS_TARGETS.map(dsDecided),
 } as never);
-/** Every member: the asking objects and notes in full, the secret by name, the vault not at all. */
+/** Every member: the asking objects and notes in full, the secret with its capability, the vault not at all. */
 const dsBaselineSet: PermissionSet = PermissionSetSchema.parse({
   name: 'dlgd_baseline', label: 'Delegated agent decision segment baseline',
   objects: {
@@ -415,6 +415,7 @@ const dsBaselineSet: PermissionSet = PermissionSetSchema.parse({
     dlgd_note: { allowRead: true, allowCreate: true, allowEdit: true },
     dlgd_secret: { allowRead: true, allowCreate: true, allowEdit: true },
   },
+  systemPermissions: ['dlgd_open_secret'],
 });
 
 describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a segment bounded as that delegation', () => {
@@ -533,8 +534,8 @@ let priorDsOidc: string | undefined;
 // with the per-forward credential. Each asking object's flow waits on the
 // approver; the step the continuation runs creates one row of its target as
 // the run's user (`runAs: 'user'`):
-//   - `dlgc_secret`: a `private`-posture object every member is granted by
-//     name; the write agent's wildcard ceiling does not reach it;
+//   - `dlgc_secret`: an object behind a capability every member holds; the
+//     write agent's ceiling carries no capability, so it does not reach it;
 //   - `dlgc_note`: an object both the ceiling and the person reach.
 
 const DC_SUBMITTER = { email: 'dlgc-submitter@verify.test', password: 'Submitter-Pass-123' };
@@ -611,12 +612,12 @@ const dcStackConfig = defineStack({
   requires: ['automation', 'triggers'],
   objects: [
     ...DC_PAIRS.map(([door, target]) => dcAsk(door, target)),
-    ObjectSchema.create({ name: 'dlgc_secret', label: 'Secret', sharingModel: 'public_read_write', access: { default: 'private' }, fields: { title: text() } } as never),
+    ObjectSchema.create({ name: 'dlgc_secret', label: 'Secret', sharingModel: 'public_read_write', requiredPermissions: ['dlgc_open_secret'], fields: { title: text() } } as never),
     ObjectSchema.create({ name: 'dlgc_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() } } as never),
   ],
   flows: DC_PAIRS.map(([door, target]) => dcFlow(door, target)),
 } as never);
-/** Every member: the asking objects and notes in full, the secret by name. */
+/** Every member: the asking objects and notes in full, the secret with its capability. */
 const dcBaselineSet: PermissionSet = PermissionSetSchema.parse({
   name: 'dlgc_baseline', label: 'Delegated agent continuation baseline',
   objects: {
@@ -624,6 +625,7 @@ const dcBaselineSet: PermissionSet = PermissionSetSchema.parse({
     dlgc_note: { allowRead: true, allowCreate: true, allowEdit: true },
     dlgc_secret: { allowRead: true, allowCreate: true, allowEdit: true },
   },
+  systemPermissions: ['dlgc_open_secret'],
 });
 let priorDcOidc: string | undefined;
 

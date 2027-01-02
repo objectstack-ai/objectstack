@@ -21,13 +21,14 @@
  *
  * ## What stays closed
  *
- * A private SYSTEM object: named `sys_*`, or declaring `isSystem: true`, the
- * reading `@objectstack/lint` uses (`validate-security-posture.ts`). An object
- * whose declaration cannot be read counts as one, so the answer fails closed.
+ * A private SYSTEM object: named `sys_*`, or declaring `isSystem: true`
+ * (`isPlatformObjectSchema`, the one spelling of that test). An object whose
+ * declaration cannot be read counts as one, so the answer fails closed.
  */
 
 import type { PermissionSet } from '@objectstack/spec/security';
 import { MCP_AGENT_PERMISSION_SETS } from '@objectstack/spec/ai';
+import { isPlatformObjectSchema } from '@objectstack/spec/data';
 
 /** Reads a registered object's declaration by name; nothing when it is not registered. */
 export type ReadObjectDeclaration = (objectName: string) => unknown;
@@ -36,8 +37,8 @@ const AGENT_CEILING_SETS: ReadonlySet<string> = new Set<string>(MCP_AGENT_PERMIS
 
 function isBusinessObject(objectName: string, readObject: ReadObjectDeclaration | undefined): boolean {
   if (objectName.startsWith('sys_')) return false;
-  const declared = readObject?.(objectName) as { isSystem?: unknown } | null | undefined;
-  return !!declared && declared.isSystem !== true;
+  const declared = readObject?.(objectName);
+  return !!declared && !isPlatformObjectSchema(declared);
 }
 
 /** Does this set's plain `'*'` cover the private object `objectName`? Only a ceiling set's does, and only on a business object. */
