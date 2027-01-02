@@ -105,21 +105,21 @@ and a board over a field added in the same change opens empty:
 ## App Navigation
 
 One App per package and product (`defineStack` refuses a second); audiences
-are `requiredPermissions`-gated groups inside it. One entry per object, none
-for approvals. Hiding it (`tabPermissions`) is not gating: its URL still
-opens. Keys: [Navigation](./rules/navigation.md).
+are `requiredPermissions`-gated groups in it. One entry per object, none for
+approvals; no groups under six entries; every object a `color`. Hiding it
+(`tabPermissions`) is no gate. Read [Navigation](./rules/navigation.md).
 
 ### Navigation Item Types
 
 | Type | Purpose |
 |:--|:--|
 | `group` | Collapsible group |
-| `object` | An object list, a named view, a record deep-link, or a `filters` slice |
+| `object` | An object list, a named view, a record, or a `filters` slice |
 | `dashboard` | A dashboard |
 | `report` | A report |
 | `page` | A page |
 | `url` | `http(s)://`, `mailto:` or an in-app path from one `/`; else refused |
-| `action` | Run an action, no navigation |
+| `action` | Run an action |
 | `component` | Platform component |
 | `doc` | Package docs |
 | `separator` | Separator |

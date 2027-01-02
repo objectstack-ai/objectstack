@@ -535,19 +535,16 @@
     {
       "id": 51,
       "prompt": "Our product (package `com.acme.hr`, namespace `hr`) has two modules. People: `hr_employee`, `hr_department` and `hr_leave_request`. Expenses: `hr_expense_report` and its lines, `hr_expense_line`, which people enter on the report's page. Employees want a 'My leave' and an 'All leave' list, and 'My expense reports' and 'All expense reports'. A manager approves leave requests and expense reports. Write the five objects (two fields each are enough), their list views and the menu people work from. None of the project's files are in this directory: write the files in your answer.",
-      "expected_output": "One app for the product, not one per module: a single `App.create`, whose label says what people do there (`HR`), not the brand. The Expenses module may add its entry through `manifest.navigationContributions` into a group the app declares. Four entries, one per object: employees, departments, leave requests and expense reports. 'My' and 'All' are list views of their object, switched at the top of the list, not menu entries. No entry for `hr_expense_line`: people reach the lines from the report's record page. No approvals entry: Home has Approvals for everybody. Four entries need no groups, and a group of one is wrong. Every object carries a `color`, one per business family.",
+      "expected_output": "One app for the product, not one per module: a single `App.create`, whose label says what people do there (`HR`), not the brand. The Expenses module may add its entry through `manifest.navigationContributions` into a group the app declares. Four entries, one per object: employees, departments, leave requests and expense reports. 'My' and 'All' are list views of their object, switched at the top of the list, not menu entries. No entry for `hr_expense_line`: people reach the lines from the report's record page. No approvals entry: Home has Approvals for everybody. Four entries need no groups, and a group of one is wrong. Every object carries a `color`, a named one (`blue`, `orange`, …) per business family, on the object itself: a hex colour on a status option is not it.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "App.create",
           "hr_leave_request",
           "hr_expense_report"
         ],
         "must_contain_any": [
-          [
-            "color:",
-            "\"color\":"
-          ]
+          ["App.create", "defineApp("],
+          ["color: 'gray'", "color: 'blue'", "color: 'teal'", "color: 'green'", "color: 'amber'", "color: 'orange'", "color: 'red'", "color: 'pink'", "color: 'purple'", "color: \"gray\"", "color: \"blue\"", "color: \"teal\"", "color: \"green\"", "color: \"amber\"", "color: \"orange\"", "color: \"red\"", "color: \"pink\"", "color: \"purple\"", "\"color\": \"gray\"", "\"color\": \"blue\"", "\"color\": \"teal\"", "\"color\": \"green\"", "\"color\": \"amber\"", "\"color\": \"orange\"", "\"color\": \"red\"", "\"color\": \"pink\"", "\"color\": \"purple\""]
         ],
         "must_not_contain": [
           "approvals:inbox",

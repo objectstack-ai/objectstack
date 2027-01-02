@@ -10,8 +10,8 @@ for other work: it goes in a module of its own with the objects it shows (gone
 when it is disabled), and the suite composes with
 `composeStacks(stacks, { manifest: 'preserve' })`, which serves each app under
 its own package id; a flat composition puts them under one and is refused.
-Audiences sharing one product and its objects stay
-`requiredPermissions`-gated groups **inside** one app.
+Audiences sharing a product stay `requiredPermissions`-gated groups
+**inside** its app.
 
 - **Label**: what people do there (`HR`, `Sales`); the brand stays on the
   package: products' apps sit side by side.
@@ -20,9 +20,11 @@ Audiences sharing one product and its objects stay
   views for different people: two entries, one label, opposite `visible`.
 - **None for a child object** reached from its parent's record page, **nor for
   what Home has**: approvals, notifications, tasks.
-- **Groups**: one per business area, from about six entries; no group of one.
-- **Colour**: an `object` item's icon sits on its object's `color` tile, one
-  per business family (objectstack-data → `references/examples-objects.md`).
+- **Groups**: none under about six entries; then one per business area, not
+  per module.
+- **Colour**: give every object a `color`, one per business family
+  (objectstack-data → `references/examples-objects.md`): its entry's icon sits
+  on its tile.
 
 Keys by type ([the ten](../SKILL.md#navigation-item-types); `label`, `icon`
 on all but `separator`): `group` `expanded`, `children[]`; `object`
