@@ -4548,13 +4548,9 @@ export class AnalyticsService implements IAnalyticsService {
           ranges[d.name] = { field: d.field as string, gte: dayBound(cal.start, instant), lt: dayBound(cal.end, instant) };
         }
       }
-      // One value lies inside any bucket of the same field, and a drill filter
-      // keys by FIELD, so the value takes that bucket's place in its entry too.
       for (const { d, form } of valueDims) {
         const bounds = drillValueBounds(row[d.name], form);
-        if (!bounds) continue;
-        for (const r of Object.values(ranges)) if (r.field === d.field) Object.assign(r, bounds);
-        ranges[d.name] = { field: d.field as string, ...bounds };
+        if (bounds) ranges[d.name] = { field: d.field as string, ...bounds };
       }
       // A window on a field a bucket above already bounds narrows that
       // entry: an edge bucket can be wider than the window, and a drill

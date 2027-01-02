@@ -338,6 +338,29 @@ describe('#45463 — a comparison states its own ranges, or none', () => {
   });
 });
 
+describe('#48593 — a date grouped with no granularity', () => {
+  const byDay = DatasetSchema.parse({
+    ...pipeline, name: 'by_day_48593',
+    dimensions: [{ name: 'day', field: 'close_date', type: 'date' }],
+  });
+  const ask = (value: unknown, type: 'date' | 'datetime' | undefined, extra: object = {}) =>
+    service([{ day: value, close_date: value, cnt: 1 }], type).queryDataset(byDay, { dimensions: ['day'], measures: ['cnt'], ...extra }, CTX);
+
+  it.each([
+    ['a day', '2026-12-31', 'date', { gte: '2026-12-31', lt: '2027-01-01' }],
+    ['a day a driver answers as a Date', new Date('2026-02-28T00:00:00.000Z'), 'date', { gte: '2026-02-28', lt: '2026-03-01' }],
+    ['an instant', '2026-07-01T10:00:00.999Z', 'datetime', { gte: '2026-07-01T10:00:00.999Z', lt: '2026-07-01T10:00:01.000Z' }],
+    ['an instant stored as milliseconds', Date.parse('2026-07-01T10:00:00.000Z'), 'datetime', { gte: '2026-07-01T10:00:00.000Z', lt: '2026-07-01T10:00:00.001Z' }],
+  ] as const)('%s is its own range', async (_label, value, type, bounds) => {
+    expect((await ask(value, type)).drillRanges).toEqual([{ day: { field: 'close_date', ...bounds } }]);
+  });
+
+  it('an empty value has no entry, and a field of unknown type states none at all', async () => {
+    expect((await ask(null, 'date')).drillRanges).toEqual([{}]);
+    expect(await ask('2026-12-31', undefined)).not.toHaveProperty('drillRanges');
+  });
+});
+
 // ── The real engine: the drill list lists what the row counted ───────────────
 
 const OBJECT = 'deal_27074';
@@ -347,7 +370,7 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return q
  * Deals either side of each edge of Q3 2026, in Shanghai and in UTC. Shanghai
  * is UTC+8 with no DST, so its July midnight is `2026-06-30T16:00Z`.
  */
-const DEALS: Array<{ id: string; stage: string; closed_at: string; close_on: string }> = [
+const DEALS: Array<{ id: string; stage: string; closed_at: string | null; close_on: string | null }> = [
   { id: 'd1', stage: 'won', closed_at: '2026-06-30T15:59:59.000Z', close_on: '2026-06-30' }, // Shanghai Jun 30 23:59
   { id: 'd2', stage: 'won', closed_at: '2026-06-30T16:00:00.000Z', close_on: '2026-07-01' }, // Shanghai Jul 1 00:00
   { id: 'd3', stage: 'won', closed_at: '2026-07-15T08:00:00.000Z', close_on: '2026-07-15' },
@@ -364,6 +387,9 @@ const DEALS: Array<{ id: string; stage: string; closed_at: string; close_on: str
   { id: 'e2', stage: 'won', closed_at: '2025-08-14T16:00:00.000Z', close_on: '2025-08-15' },
   { id: 'e3', stage: 'lost', closed_at: '2025-08-31T15:59:59.000Z', close_on: '2025-08-31' },
   { id: 'e4', stage: 'won', closed_at: '2025-08-31T16:00:00.000Z', close_on: '2025-09-01' },
+  // [#48593] Undated.
+  { id: 'n1', stage: 'won', closed_at: null, close_on: null },
+  { id: 'n2', stage: 'won', closed_at: null, close_on: null },
 ];
 
 const deals = DatasetSchema.parse({
@@ -372,6 +398,9 @@ const deals = DatasetSchema.parse({
     { name: 'stage', field: 'stage', type: 'string' },
     { name: 'closed', field: 'closed_at', type: 'date', dateGranularity: 'month' },
     { name: 'closed_on', field: 'close_on', type: 'date', dateGranularity: 'month' },
+    // [#48593] The same two fields with no granularity: one stored value per row.
+    { name: 'instant', field: 'closed_at', type: 'date' },
+    { name: 'day', field: 'close_on', type: 'date' },
   ],
   measures: [{ name: 'cnt', aggregate: 'count' }],
 });
@@ -496,6 +525,28 @@ describe('#27074 — on a real engine, each row drill lists exactly the records 
         expect(listed).toEqual(expected);
       });
     }
+
+    // [#48593] A date with no granularity: each row lists its own value, in any
+    // zone. An empty one has no entry; the host lists it as the records with no value.
+    it.each([
+      ['the day', ['stage', 'day'], 'UTC'],
+      ['the day, Los Angeles', ['stage', 'day'], LOS_ANGELES],
+      ['the instant, Shanghai', ['stage', 'instant'], SHANGHAI],
+    ])(`a line by %s lists the records it counted (${face})`, async (_label, dimensions, timezone) => {
+      const answer = await faces[face].queryDataset(deals, { measures: ['cnt'], dimensions, timezone } as never, CTX);
+      const listed: string[] = [];
+      for (const [i, row] of answer.rows.entries()) {
+        if (row[dimensions[1]] == null) {
+          expect(answer.drillRanges![i]).toEqual({});
+          expect(row.cnt).toBe(2);
+          continue;
+        }
+        const ids = await drilled(answer, i);
+        expect(ids).toHaveLength(Number(row.cnt));
+        listed.push(...ids);
+      }
+      expect(listed.sort()).toEqual(DEALS.filter((d) => d.close_on).map((d) => d.id).sort());
+    });
 
     // A date grouped through its `timeDimensions` entry alone splits the rows as
     // one named in `dimensions` does, so a row lists its own bucket.
