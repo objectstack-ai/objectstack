@@ -176,6 +176,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "金额字段",
         helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：不显示合计。只能与「相关列表」一起使用。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "审批期间可改的理由",
+        helpText: "审批会锁定记录和它的主从子表行，但不锁定通过查找字段关联的表格行。如果这是有意的，在这里写明理由：相应的检查会把警告改成一条引用该理由的说明。它本身不锁定任何内容。能读取对象定义的人都能看到这段文字。只能与「相关列表」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "折叠",
         helpText: "该分区能否折叠。录入表单按设置执行；默认记录页上读者可以折叠每个有标题的分组，因此那里只决定初始状态：collapsed 先收起，其余先展开。未设置：none。",
