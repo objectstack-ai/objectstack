@@ -3997,6 +3997,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateJobsOff': '以下后台任务会自动运行，因此在副本中保存为关闭状态：{jobs}。如需运行，请在副本的「{place}」中打开该任务并启用。',
   'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的字段映射改为写入单独的对象。',
   'engine.studio.packageMenu.duplicateJobInto': '{job}（写入{object}）',
+  'engine.studio.packageMenu.duplicateUniqueNotInForce': '以下“唯一”设置尚未生效，因为已有记录存在重复值：{rules}。目前仍可录入重复值。请先修改或删除重复的记录，再在副本中打开该对象并重新保存。',
+  'engine.studio.packageMenu.duplicateUniqueField': '{object} › {field}',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',

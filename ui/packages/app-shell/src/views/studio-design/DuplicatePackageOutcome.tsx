@@ -5,7 +5,8 @@
  * (objectstack#43598): the copy exists, what it does not carry over, which of
  * its webhooks (objectstack#43631), its flows (objectstack#43947) and its jobs
  * (objectstack#44525) are switched off, which of those jobs still write to the
- * original's objects, what was not copied, and the way to the copy.
+ * original's objects, which unique rules its records already break
+ * (objectstack#47640), what was not copied, and the way to the copy.
  *
  * Drawn for every answer, a partial one too: the server writes the copy's
  * package before its items, so whatever failed, there is a package to open.
@@ -36,6 +37,18 @@ function sharingJobs(answer: DuplicatePackageResponse, locale: string): string {
       job: pickLocalized(label, locale) || name,
       object: pickLocalized(sharedObject.label, locale) || sharedObject.name,
     })] : []))
+    .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
+}
+
+/** The unique rules of the copy that do not hold, each by its object and, for a rule on one field, the field, as one list. */
+function brokenUniqueRules(answer: DuplicatePackageResponse, locale: string): string {
+  return (answer.notes ?? [])
+    .flatMap(({ name, label, uniqueRule }) => {
+      if (!uniqueRule) return [];
+      const object = pickLocalized(label, locale) || name;
+      const field = pickLocalized(uniqueRule.label, locale) || uniqueRule.field;
+      return [field ? tFormat('engine.studio.packageMenu.duplicateUniqueField', locale, { object, field }) : object];
+    })
     .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
 }
 
@@ -73,6 +86,7 @@ export function DuplicatePackageOutcome({
   const flows = notedItems(answer, 'flow_switched_off', locale);
   const jobs = notedItems(answer, 'job_switched_off', locale);
   const shared = sharingJobs(answer, locale);
+  const unique = brokenUniqueRules(answer, locale);
   const headline =
     answer.failedCount > 0
       ? tFormat('engine.studio.packageMenu.duplicatePartial', locale, { name, count: answer.failedCount })
@@ -117,6 +131,11 @@ export function DuplicatePackageOutcome({
       {shared && (
         <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-jobs-shared">
           {tFormat('engine.studio.packageMenu.duplicateJobsShared', locale, { jobs: shared })}
+        </p>
+      )}
+      {unique && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-unique">
+          {tFormat('engine.studio.packageMenu.duplicateUniqueNotInForce', locale, { rules: unique })}
         </p>
       )}
       <div className="flex items-center gap-1.5">
