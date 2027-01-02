@@ -47,6 +47,7 @@
  * an operation turn carries the request and whom the agent acts for.
  */
 
+import type { AppCard, AppQuestion } from '../app-card.js';
 import type { LoadedScenario } from '../loader.js';
 import { PERSON_USER_FIELD, scenarioNamespace, type LocalizedText, type ScenarioCard, type ScenarioExpect } from '../schema.js';
 import { personLookups, rowOwner, userHandleFields } from '../row-owner.js';
@@ -619,6 +620,17 @@ export function templateIteratePrompt(card: Card, server: TemplateServer, choice
     '',
     screenRules(choice, 'iterate'),
   ].join('\n');
+}
+
+/**
+ * A question of an app card as the client is sent it: the ask, the fixed day
+ * when the question or its card names one (never moved to the day of the run),
+ * and the way to the data. It asks for no source line: the answer is judged as
+ * the app's own users would get it.
+ */
+export function appQuestionPrompt(card: AppCard, q: AppQuestion, choice?: PromptChoice): string {
+  const day = q.asOf ?? card.asOf;
+  return `${text(q.ask, choice, `run.questions[${q.id}].ask`)}${day ? ` Today is ${day}.` : ''}\n\nAnswer from the app’s data using the \`app\` tools.`;
 }
 
 /**

@@ -51,6 +51,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
+import { APP_CHECKS } from '../score/app-answer.js';
+import type { AppTally } from './app-round.js';
 import { askSkillsText, type AskSkillsInfo } from './ask-skills.js';
 import { doorArmText, type DoorArm } from './door.js';
 import { schemaMaskingText } from './schema-masking.js';
@@ -318,6 +320,10 @@ function suppliedAxis(entry: SummaryRecord, mode: 'template' | 'ask', sc: LooseM
   return { key: `${base.key} · iterate ${it.key}`, label: `${base.label} · iterate by ${it.label}` };
 }
 
+/** What an app card's answers were given on: the app's build, when the round was given its file. */
+const appBuildAxis = (r: LooseRecord): Axis =>
+  r.template?.sha256 ? { key: `template:${r.template.sha256}`, label: `\`${r.template.file}\` (sha256 ${r.template.sha256.slice(0, 12)})` } : { key: 'app-build:not-recorded', label: 'the app’s own build, not recorded' };
+
 function entriesOf(r: SummaryRecord): ModeEntry[] {
   const dims = dimensionsOf(r.record);
   return r.record.scorecard.modes.map((sc) => ({
@@ -326,7 +332,7 @@ function entriesOf(r: SummaryRecord): ModeEntry[] {
     mode: sc.mode,
     sc,
     dims,
-    row: sc.mode === 'scratch' || sc.mode === 'door' ? authorAxis(sc.first?.build) : suppliedAxis(r, sc.mode, sc),
+    row: sc.first?.app ? appBuildAxis(r.record) : sc.mode === 'scratch' || sc.mode === 'door' ? authorAxis(sc.first?.build) : suppliedAxis(r, sc.mode, sc),
     col: askAxis(sc),
   }));
 }
@@ -488,6 +494,22 @@ const esc = (s: string): string => s.replace(/\|/g, '\\|');
 
 /** The halves a table's cells show, in the scorecard's order; the Iterate rows only when a run of the table iterated. */
 function halfRows(t: SummaryTable): Array<[string, (es: readonly ModeEntry[]) => string]> {
+  const apps = t.entries.flatMap((e) => e.sc.first?.app ?? []);
+  if (apps.length > 0) {
+    // An app card's round: the four parts add up to every turn asked, so words left to judge never read as a pass.
+    const sum = (es: readonly ModeEntry[], of: (a: AppTally) => number) => es.reduce((n, e) => n + (e.sc.first?.app ? of(e.sc.first.app) : 0), 0);
+    const count = (of: (a: AppTally) => number) => (es: readonly ModeEntry[]) => String(sum(es, of));
+    return [
+      ['Runs', (es) => String(es.length)],
+      ['Answers passed', (es) => `${sum(es, (a) => a.passed)}/${sum(es, (a) => a.total)}`],
+      ['Failed', (es) => `${sum(es, (a) => a.failed)}${sum(es, (a) => a.leaks) ? ` ⚠ ${sum(es, (a) => a.leaks)} leaking` : ''}`],
+      ['Words to judge', count((a) => a.toJudge)],
+      ['Not measured', count((a) => a.notMeasured)],
+      ...APP_CHECKS.filter((k) => apps.some((a) => a.checks[k])).map((k): [string, (es: readonly ModeEntry[]) => string] => [`Check · ${k}`, (es) => `${sum(es, (a) => a.checks[k]?.passed ?? 0)}/${sum(es, (a) => a.checks[k]?.total ?? 0)}`]),
+      ['Ask cost', (es) => spendCell(es, askCostText)],
+      ['Ask time', (es) => spendCell(es, askTimeText)],
+    ];
+  }
   const supplied = t.mode === 'template' || t.mode === 'ask';
   const rows: Array<[string, (es: readonly ModeEntry[]) => string]> = [
     ['Runs', (es) => String(es.length)],
