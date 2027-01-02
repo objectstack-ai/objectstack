@@ -170,7 +170,7 @@ When a user holds several permission sets (through positions, direct grants and 
 
 **Landing app.** After a sign-in that carries no deep link, the Console opens, in order: the app that declares `isDefault: true`; else the first visible app (in the order the user's app list serves them) whose merged value is `default_on`; else the user's own choice between the workbench and the app they last had open; else the user's first product app. The order is the same on a desktop and on a phone; [Where a sign-in lands](/docs/ui/apps#where-a-sign-in-lands) states it in full. So `default_on` is how an administrator sets the landing for the holders of a set, ahead of their last-used app and their own choice: to send every holder of a position to its work app, set that app to `default_on` in a permission set the position distributes. An app that declares `isDefault: true` is one answer for the whole product and comes first, so leave it undeclared where positions land on different apps.
 
-**Note:** `hidden` removes the app from the user's app list (`GET /api/v1/me/apps`); `default_on` picks the landing app as above. `default_off` behaves like `visible`: the per-user toggle default it implies is not implemented.
+**Note:** `hidden` removes the app from the user's app list (`GET /api/v1/me/apps`). An app whose menu leaves the user nothing to open is not on that list either, without any setting here, unless they hold `setup.access` or `studio.access`: see [Which apps a person is offered](/docs/ui/apps#which-apps-a-person-is-offered). `default_on` picks the landing app as above. `default_off` behaves like `visible`: the per-user toggle default it implies is not implemented.
 
 ## System Permissions
 

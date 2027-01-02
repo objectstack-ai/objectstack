@@ -3838,9 +3838,9 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少{min}个字符）',
+      passwordPlaceholder: '至少 {min} 个字符',
       confirmPasswordLabel: '确认密码',
-      confirmPasswordPlaceholder: '确认您的密码',
+      confirmPasswordPlaceholder: '再输入一次',
       passwordMismatchError: '两次输入的密码不一致',
       passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
@@ -4029,6 +4029,7 @@ const zh = {
     shell: {
       tenantHostHint: '您正在登录本系统',
       poweredBy: '由 ObjectStack 提供技术支持',
+      poweredByProduct: 'Powered by {{product}}',
     },
     layout: {
       headline: '更快地构建强大的业务应用。',

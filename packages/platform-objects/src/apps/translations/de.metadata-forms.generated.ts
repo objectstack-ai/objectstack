@@ -564,11 +564,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "Herkunft des Unternehmens",
-        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Ein Datensatz, den ein Flow oder Hook als System anlegt, übernimmt das Unternehmen des auslösenden Datensatzes vor dem seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
+        helpText: "Welche verknüpften Datensätze einem Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Ein Datensatz, den ein Flow oder Hook als System anlegt, übernimmt das Unternehmen des auslösenden Datensatzes vor dem seines Eigentümers. Wird beim Anlegen gelesen und erneut, wenn eine Aktualisierung einem Datensatz ohne Unternehmen einen Eigentümer gibt."
       },
       "owningCompany.inheritFrom": {
         label: "Lookup-Felder",
-        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem neuen Datensatz."
+        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem Datensatz."
       },
       sharingModel: {
         label: "Freigabemodell",

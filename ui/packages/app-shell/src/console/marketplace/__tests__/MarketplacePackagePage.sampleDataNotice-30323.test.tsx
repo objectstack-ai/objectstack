@@ -97,7 +97,7 @@ let calls: Array<{ method: string; path: string; body?: any }> = [];
  * repeats); a function is awaited, so a read can be held. Absent: the route answers 404.
  * `purged`: what the purge answers in place of its 369 rows.
  */
-type Kept = { count: number; holdingRecords: number; needed: number; unclear?: number };
+type Kept = { count: number; holdingRecords: number; needed: number; unclear?: number; auditLogUnread?: true };
 type Served = { count: number; unidentified?: number; kept?: Kept } | number | (() => Promise<{ count: number }>);
 async function boot(installData: Record<string, unknown>, opts: { installed?: Record<string, unknown>; served?: Served[]; purged?: { deleted: number; kept?: Kept } } = {}) {
   resetRuntimeConfigForTesting();
@@ -223,6 +223,18 @@ describe('the install note says how many sample records the install loaded (obje
     expect(note).not.toHaveTextContent('marketplace.detail.sampleDataLoaded');
     expect(note).toHaveTextContent('«marketplace.detail.sampleDataKept|count=482»');
     expect(note).toHaveTextContent('«marketplace.detail.sampleDataReinstall»');
+  });
+
+  it('an upgrade after the sample data was removed never says that records were deleted (objectstack#48121)', async () => {
+    const objects = [{ object: 'crm_account', inPackage: true, inserted: 0, updated: 0, existing: 0, withdrawn: 0, heldBack: 5, noRowToUpdate: 0, errors: 0 }];
+    await boot({ ...MANAGED, seeded: { mode: 'inline', inserted: 0, updated: 0, skipped: 5, errors: 0, objects } }, { installed: { ...ENTRY, withSampleData: false } });
+    await install();
+
+    const note = await screen.findByTestId('install-sample-data');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataHeldBack|count=5»');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataKept');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataReinstall');
+    expect(within(note).queryByTestId('install-sample-data-clear')).not.toBeInTheDocument();
   });
 
   it('records and links that did not load are counted, and each is named under the details disclosure', async () => {
@@ -505,6 +517,20 @@ describe('sample rows that records people added depend on stay, and the page say
 
     fireEvent.click(within(dialog).getByTestId('purge-sample-data-confirm'));
     expect(await screen.findByText('«marketplace.detail.purgeSuccess|count=20» «marketplace.detail.purgeUnclear|count=3»')).toBeInTheDocument();
+  });
+
+  it('says that the audit log could not be read, where records are unclear (objectstack#48121)', async () => {
+    const unread = { count: 3, holdingRecords: 0, needed: 0, unclear: 3, auditLogUnread: true as const };
+    await boot({ ...MANAGED }, {
+      installed: { ...ENTRY, withSampleData: true }, served: [{ count: 20, kept: unread }], purged: { deleted: 20, kept: unread },
+    });
+    render(<MarketplacePackagePage />);
+    fireEvent.click(await openMenu());
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('«marketplace.detail.purgeAuditLogUnread|count=3»'));
+
+    fireEvent.click(within(dialog).getByTestId('purge-sample-data-confirm'));
+    expect(await screen.findByText(/purgeSuccess\|count=20.*purgeUnclear\|count=3.*purgeAuditLogUnread/)).toBeInTheDocument();
   });
 
   it('CONTROL: a count that keeps nothing draws no such line', async () => {

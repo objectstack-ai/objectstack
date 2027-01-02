@@ -341,7 +341,7 @@ describe.each(BOOTS)('ADR-0139 D7 on %s', (boot, driver, config, posture) => {
     }, BOOT_TIMEOUT);
 
     afterAll(async () => {
-      // What this driver served, kept for the comparison at the end of the file.
+      // What this driver served, kept for the checks at the end of the file.
       const served: Record<string, string[]> = {};
       for (const caller of ['creator', 'reader', 'stranger'] as const) {
         for (const [object] of OBJECTS) served[`${caller} ${object}`] = idsIn(JSON.parse(await listed(caller, object)));

@@ -421,9 +421,9 @@ export function declaresOwnOwningCompanyColumn(object: unknown): boolean {
 export function owningCompanyColumnReserved(subject: string): string {
   return (
     `${subject} declares a field named \`${SystemFieldName.OWNING_COMPANY_ID}\`. The platform adds that column ` +
-    'itself and writes in it the company each record belongs to when the record is created, so an app cannot ' +
+    'itself and writes in it the company each record belongs to, so an app cannot ' +
     'declare it. Rename the field (for example `selling_company`) and copy its data. To choose which related ' +
-    "record gives a new record its company, declare `owningCompany: { inheritFrom: ['sales_order'] }`."
+    "record gives a record its company, declare `owningCompany: { inheritFrom: ['sales_order'] }`."
   );
 }
 

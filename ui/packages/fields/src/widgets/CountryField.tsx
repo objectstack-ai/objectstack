@@ -33,46 +33,9 @@ import { Check, ChevronsUpDown, X } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
-import { COUNTRY_CODE_VALUE_DOMAIN, countryCodes, countryName, isCountryCode } from './address-format.js';
+import { countryName, countryOptions, isCountryCode, isCountryCodeField, matchingCountries } from './address-format.js';
 
-/** Whether `field` is a text field the `iso_3166_alpha2` domain governs. */
-export function isCountryCodeField(field: unknown): boolean {
-  return (field as { valueDomain?: unknown } | null | undefined)?.valueDomain === COUNTRY_CODE_VALUE_DOMAIN;
-}
-
-/** Lower case, no accents: "cote d'ivoire" finds "Côte d’Ivoire". */
-function searchable(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").trim().toLowerCase();
-}
-
-interface CountryOption {
-  code: string;
-  label: string;
-  /** The reader's name and the English one, so either finds the country. */
-  names: string[];
-}
-
-function countryOptions(locale: string): CountryOption[] {
-  return countryCodes()
-    .map((code) => {
-      const label = countryName(code, locale);
-      return { code, label, names: [searchable(label), searchable(countryName(code, 'en'))] };
-    })
-    .sort((a, b) => a.label.localeCompare(b.label, locale));
-}
-
-/** The best match first: the code or a whole name, then a name's start, then any part of one. */
-function matching(options: CountryOption[], query: string): { found: CountryOption[]; exact: boolean } {
-  const wanted = searchable(query);
-  if (!wanted) return { found: options, exact: false };
-  const ranked: CountryOption[][] = [[], [], []];
-  for (const option of options) {
-    if (option.code.toLowerCase() === wanted || option.names.includes(wanted)) ranked[0].push(option);
-    else if (option.names.some((name) => name.startsWith(wanted))) ranked[1].push(option);
-    else if (option.names.some((name) => name.includes(wanted))) ranked[2].push(option);
-  }
-  return { found: ranked.flat(), exact: ranked[0].length > 0 };
-}
+export { isCountryCodeField };
 
 export interface CountryPickerProps
   extends Omit<React.ComponentProps<typeof Button>, 'onChange' | 'children'> {
@@ -103,9 +66,9 @@ export function CountryPicker({
   const { t } = useFieldTranslation();
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
-  // Named once per reader's language, and only once the list is opened.
+  // Read only once the list is opened.
   const options = React.useMemo(() => (open ? countryOptions(locale) : []), [open, locale]);
-  const { found, exact } = matching(options, search);
+  const { found, exact } = matchingCountries(options, search);
   const typed = search.trim();
   const offerTyped = !!onTyped && typed !== '' && !exact;
 

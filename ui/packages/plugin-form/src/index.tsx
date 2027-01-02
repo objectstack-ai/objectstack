@@ -19,6 +19,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import type { DataSource } from '@object-ui/types';
 import { ObjectForm } from './ObjectForm';
 import { ObjectFormContainer, isObjectFormContainerType } from './ObjectFormContainer';
+import { PageFormChanges } from './PageFormChanges';
 import { hasInlineFieldSource } from './submitTarget';
 
 export { ObjectForm };
@@ -327,7 +328,11 @@ const ObjectFormRenderer: React.FC<{ schema: any; dataSource?: unknown }> = elem
           `ObjectForm` itself only lays the form out. */}
       {(bound) => isObjectFormContainerType(bound?.formType)
         ? <ObjectFormContainer schema={bound} dataSource={dataSource} />
-        : <ObjectForm schema={bound} dataSource={dataSource} />}
+        : (
+          <PageFormChanges recordId={bound?.recordId}>
+            <ObjectForm schema={bound} dataSource={dataSource} />
+          </PageFormChanges>
+        )}
     </ElementDataSourceGate>
   );
 });
@@ -515,7 +520,7 @@ const EmbeddableFormRenderer: React.FC<{ schema: any }> = elementDataSourceBlock
       // form with a Submit button (objectui#11605).
       requiresObject
     >
-      {(bound) => <EmbeddableForm config={bound} dataSource={dataSource} />}
+      {(bound) => <PageFormChanges><EmbeddableForm config={bound} dataSource={dataSource} /></PageFormChanges>}
     </ElementDataSourceGate>
   );
 });
@@ -606,7 +611,11 @@ const MasterDetailFormRenderer: React.FC<{ schema: any }> = elementDataSourceBlo
       // hint about a missing link to a blank parent (objectui#11605).
       requiresObject
     >
-      {(bound) => <MasterDetailForm schema={bound} dataSource={dataSource} />}
+      {(bound) => (
+        <PageFormChanges recordId={bound?.recordId}>
+          <MasterDetailForm schema={bound} dataSource={dataSource} />
+        </PageFormChanges>
+      )}
     </ElementDataSourceGate>
   );
 });

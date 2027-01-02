@@ -213,7 +213,7 @@ export async function resolveWhereTokens(
  * **Refused up front on a driver that compiles no semi-join.** [#33876, the
  * maintainer's ruling A on #33626's Q2] A single-valued relation condition on
  * a read verb whose driver lacks the `DriverCapabilities.readableIdsLeaf` bit
- * (MongoDB, OData) is refused before ANY related read is planned or run —
+ * (OData) is refused before ANY related read is planned or run —
  * every site is judged first — `INVALID_FILTER` / 400, naming the driver and
  * the two-step route (`relationSemiJoinDriverRefusal`). It is not served by
  * the id read: SQL first, and a driver that cannot run the subquery refuses
@@ -356,7 +356,7 @@ export type ReadScopeComparand = ReadableIds | unknown[];
  *   `target` the caller reads, under the engine's cap, and past it the call
  *   is refused (`INVALID_FILTER` / 400), never a cut-off list;
  * - the driver of `object` does not declare
- *   `DriverCapabilities.readableIdsLeaf` (MongoDB, OData) — refused
+ *   `DriverCapabilities.readableIdsLeaf` (OData) — refused
  *   `INVALID_FILTER` / 400 before anything is planned or read (SQL first:
  *   AGENTS.md Prime Directive 5);
  * - `object` is not registered — `OBJECT_NOT_FOUND`.

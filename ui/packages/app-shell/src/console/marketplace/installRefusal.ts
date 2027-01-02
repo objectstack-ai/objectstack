@@ -53,6 +53,8 @@ const KEY_BY_CODE: ReadonlyMap<string, string> = new Map([
   ['DEPENDENCY_MISSING', `${K}.dependency`],
   ['MANIFEST_CONFLICT', 'marketplace.install.localManifestConflict'],
   ['RESOURCE_CONFLICT', `${K}.nameTaken`],
+  // The control plane's, of an install that names no version (objectstack#48431).
+  ['PACKAGE_HAS_NO_RELEASE', `${K}.noRelease`],
   ['INSTALL_MODE_NOT_PERMITTED', `${K}.mode`],
   ['UNMANAGED_INSTALL_WALLED_POSTURE', `${K}.copyShared`],
   ['CODE_PLUGIN_UNSUPPORTED', 'marketplace.detail.notInstallableHostedReason'],

@@ -2698,7 +2698,8 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     'Destructive opt-in, default false: also drop the object\'s physical '
     + 'table after the metadata row is removed (`object` type + `active` '
     + 'state only; never `sys_` tables). Used by the "discard a previewed '
-    + 'object" flow so a publish-to-preview leaves no orphan table.',
+    + 'object" flow so a publish-to-preview leaves no orphan table. A table '
+    + 'that could not be dropped stays, and the answer\'s `advisories` name it.',
   ),
   member: z.string().optional().describe(BUNDLE_MEMBER_SELECTOR_DESCRIPTION),
   packageId: z.string().nullable().optional().describe(
@@ -2864,7 +2865,10 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
     + 'such field, the fill of the object\'s existing rows the save door also '
     + 'runs: `stored-expression-filled` (`info`, the rows written) or '
     + '`stored-expression-fill-incomplete` (`warning`, what is left and how to '
-    + 'fill it). The delete itself SUCCEEDED either way.',
+    + 'fill it). With `dropStorage`, one `object-storage-left` (`warning`) when '
+    + 'the object\'s table could not be dropped: it names the table and the '
+    + 'datasource it is in, or says that it may be in the default database. '
+    + 'The delete itself SUCCEEDED either way.',
   ),
 }));
 

@@ -128,7 +128,7 @@ instant, or the UTC day — only the day-granular *string* carries whole-day int
 On a `date` field the two forms are equivalent (`< next day` and `<= day` order
 identically over `YYYY-MM-DD` text) and no time zone is applied, so the rule needs no
 special handling there. The engine applies it before a driver sees the filter, so it is
-the same on every SQL dialect, the in-memory and MongoDB drivers, analytics windows, and
+the same on every SQL dialect, analytics windows, and
 the RLS write-side `check` evaluator.
 
 <Callout type="info">
@@ -271,7 +271,7 @@ large object combine it with a filter.
 
 <Callout type="info">
 **Walking the pages visits every row exactly once**, whatever you sort by — or
-whether you sort at all. The SQL and MongoDB drivers get there by ordering on a
+whether you sort at all. The SQL drivers get there by ordering on a
 unique column of their own, on top of whatever `orderBy` you gave, because a
 sort key like `status` does not identify a row and no backend promises equal
 keys keep the same arrangement between two queries. Without that, page 2 repeats
@@ -427,8 +427,8 @@ querying the related object directly.
 
 <Callout type="warn">
 `count_distinct` is computed on every backend. The SQL drivers (`SqlDriver`, and both
-Turso transports) lower it to `COUNT(DISTINCT field)`; the MongoDB driver, the in-memory
-driver and the engine's in-memory fallback count the distinct non-null values. Nulls are
+Turso transports) lower it to `COUNT(DISTINCT field)`; elsewhere the
+engine's in-memory fallback counts the distinct non-null values. Nulls are
 not counted, and a `count_distinct` with no `field` is refused `400 INVALID_QUERY`
 (`COUNT(DISTINCT *)` is not SQL).
 
@@ -496,8 +496,7 @@ combines with `orderBy`, `offset` and `limit`, is in the
 
 <Callout type="warn">
 `query.joins` was **removed in `@objectstack/spec` 17**:
-no driver's `find()` ever executed a join — the SQL, in-memory, and
-MongoDB drivers all ignored the array, so it only ever declared a capability that did
+no driver's `find()` ever executed a join — every one of them ignored the array, so it only ever declared a capability that did
 not run. The key is tombstoned: authoring it is a `tsc` error, and a query carrying it
 (even `joins: []`) fails to parse with the upgrade prescription. The
 `JoinNode`/`JoinType`/`JoinStrategy` exports left with it.
@@ -697,8 +696,8 @@ removed with it. What actually deduplicates:
 { object: 'task', aggregations: [{ function: 'count_distinct', field: 'category', alias: 'categories' }] }
 ```
 
-A separate `driver.distinct(object, field)` method also exists on the SQL and
-in-memory drivers (driver-level; not called by `ObjectQL.find()`/`.aggregate()`).
+A separate `driver.distinct(object, field)` method also exists on the SQL
+drivers (driver-level; not called by `ObjectQL.find()`/`.aggregate()`).
 
 ### Group By with Having
 

@@ -1051,6 +1051,10 @@ export const CEILINGS = new Map([
   // included. PAID IN FULL BY DELETION, same file: the two examples of a rerun in the `dedupKey`
   // bullet, whose "one send per key" says what they illustrate. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8969 / 4)
+  // 2243 -> 2243 (#47653): who adds to an append-only object. PAID IN FULL BY DELETION, same file: the
+  // save notice's translation path, which the linked page gives, and words in the `dedupKey` bullet
+  // and three other places. 8992 -> 8992 bytes.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8972 / 4)
   ['skills/objectstack-automation/SKILL.md', 2243],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
@@ -1584,6 +1588,10 @@ export const CEILINGS = new Map([
   // says so of a dotted path and of any such field, paid by the parenthesis it replaces.
   // 8977 -> 8980 bytes, inside the 9 KB entry budget; the row does not move.
   //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(8960 / 4)
+  // 2240 -> 2240 (#47609, #47760): a `phone` field is searched by its digits, and the user object is
+  // `sys_user`. PAID IN FULL BY DELETION, same file: restatement in traps 1, 5 and 6, the clause that
+  // a relation condition is a filter, and a pointer under Removed keys. 8980 -> 8979 bytes.
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(8959 / 4)
   ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —
@@ -1886,7 +1894,10 @@ export const CEILINGS = new Map([
   // change the record", "as on insert") and by "recycle-bin" in the overlap hook's known limits.
   // 42127 -> 42123 bytes.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42123 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10531],
+  // 10531 -> 10522 (#47878): which databases take `increment`. PAID BY DELETION, same file: a code
+  // comment and three clauses that say again what stands beside them. 42123 -> 42087 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42087 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10522],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
   // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
@@ -2112,7 +2123,11 @@ export const CEILINGS = new Map([
   // 2495 -> 2482 (#47836): LOWERED. The sentence on MongoDB and `unique: 'company'` goes.
   // 9980 -> 9927 bytes.
   //   ceil($(wc -c < skills/objectstack-data/rules/indexing.md) / 4) == ceil(9927 / 4)
-  ['skills/objectstack-data/rules/indexing.md', 2482], // -746 to the measurement (was 3241)
+  // 2482 -> 2474 (#47639): a new unique rule over repeated records is refused. PAID BY DELETION, same
+  // file: the general benefits of a partial index, and the example that repeats the paragraph above it
+  // on access methods. 9927 -> 9894 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/rules/indexing.md) / 4) == ceil(9894 / 4)
+  ['skills/objectstack-data/rules/indexing.md', 2474], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
   // `class: 'record'` + retention example (home: the Lifecycle Classes `record` row,
@@ -2567,7 +2582,18 @@ export const CEILINGS = new Map([
   // of the open-core boundary, the `defineStack` error and the two CLI reports that are gone.
   // Pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24431 / 4)
-  ['skills/objectstack-data/rules/security.md', 6108],
+  // 6108 -> 6320: § Object-level permissions says how a `controlled_by_parent` detail under a
+  // record the companies of a group share is held to its own company
+  // (`sharing.controlledByParent.withinRecordCompany`): who then reads a row, that it is inert
+  // with one company, `owningCompany.inheritFrom` beside it, what `readScope: 'org'` does there,
+  // rows with no company, and the two refusals. A rule the file did not state. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: nothing could be; CHECKED: the file was read whole, no sentence restates another of
+  // this file, and the new bullet leaves whose company a record takes to
+  // `references/examples-objects.md`. 24429 -> 25279 bytes; the measured remainder, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(25279 / 4)
+  ['skills/objectstack-data/rules/security.md', 6320],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2736,7 +2762,10 @@ export const CEILINGS = new Map([
   // MongoDB and the in-memory driver answer them.
   // 10361 -> 10276 bytes.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10276 / 4)
-  ['skills/objectstack-query/rules/filters.md', 2569],
+  // 2569 -> 2560 (#47878): the quoted refusal text goes; each face writes its own. 10274 -> 10240
+  // bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10240 / 4)
+  ['skills/objectstack-query/rules/filters.md', 2560],
   // 1137 -> 1174 (#44474): § Keyset pagination says a sort by a single-value `select` / `radio`
   // field follows the declared option order while `$gt` / `$lt` compare the stored code, so that
   // sort is paged by offset, and that a multi-value field sorts by what it stores: the long form
@@ -2748,7 +2777,9 @@ export const CEILINGS = new Map([
   // Sorting with Pagination) are cut. 4548 -> 4694 bytes; the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/pagination.md) / 4) == ceil(4694 / 4)
-  ['skills/objectstack-query/rules/pagination.md', 1174], // -93 to the measurement (was 1382), then -152 (was 1289)
+  // 1174 -> 1173 (#47760): two examples name `sys_user` and a field it has. 4694 -> 4692 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/pagination.md) / 4) == ceil(4692 / 4)
+  ['skills/objectstack-query/rules/pagination.md', 1173], // -93 to the measurement (was 1382), then -152 (was 1289)
 
   // objectstack-ui `rules/` — the five files the #14296 item 1 split created.
   // Each row is an INITIAL measurement AT its landed count, so every one starts
@@ -3016,6 +3047,10 @@ export const CEILINGS = new Map([
   // `rules/field-types.md` § Lookup states. 18250 -> 18401 bytes, the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18401 / 4)
+  // 4601 -> 4601 (#47662): `handlerReads`, and when to write it. PAID BY DELETION, same file:
+  // restatement in `disabledReason`, `submitText`, `helpText`, `texts` and the sentence it joins.
+  // 18404 -> 18404 bytes.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18404 / 4)
   ['skills/objectstack-ui/rules/actions.md', 4601],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,

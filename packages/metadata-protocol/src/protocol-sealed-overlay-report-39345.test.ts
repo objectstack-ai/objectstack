@@ -23,7 +23,7 @@
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './lint-root-preload.testkit.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { reportSealedOverlayRows, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { packagesStoringRowBeside, reportSealedOverlayRows, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { ProtocolWriteGatesFacet } from './protocol-write-gates.js';
 import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
 import { originGatedRemovalRefusal } from './protocol-packaged-base-refusal.js';
@@ -211,5 +211,44 @@ describe('[#39652] the census asks the verdict deleteMetaItem applies on the ker
         expect(line).toContain('A row of type hook is sealed against removal as well');
         expect(line).not.toContain('type queue');
         expect(line!.endsWith(`For every other row: ${OLD_REMEDY}`)).toBe(true);
+    });
+});
+
+describe('[#48176] a row of no package beside a package\'s stored row of the name', () => {
+    const row = (type: string, name: string, package_id: string | null) => ({ type, name, package_id });
+
+    it('packagesStoringRowBeside names the packages, sorted, for the package-less row only', () => {
+        const old = row('page', 'home', null);
+        const records = [old, row('page', 'home', 'com.b.custom'), row('pages', 'home', 'com.a.custom'), row('page', 'other', 'com.c'), row('book', 'home', 'com.d')];
+        expect(packagesStoringRowBeside(records, old)).toEqual(['com.a.custom', 'com.b.custom']);
+        expect(packagesStoringRowBeside(records, records[1]!)).toEqual([]);
+        expect(packagesStoringRowBeside([old], old)).toEqual([]);
+    });
+
+    it('the line says it needs no delete and names the row to leave; every other row keeps the remedy it had', () => {
+        const [line] = censusLine([
+            { type: 'page', name: 'home', beside: ['com.acme.crm.custom'] },
+            { type: 'page', name: 'managed', beside: [] },
+        ]);
+        expect(line).toContain('needs no delete: page home beside the row of com.acme.crm.custom. It stays at rest');
+        expect(line).not.toContain('page managed beside');
+        expect(line!.endsWith(`For every other row: ${OLD_REMEDY}`)).toBe(true);
+    });
+
+    it('alone, it prescribes no delete; past ten rows it counts the rest', () => {
+        const [line] = censusLine(Array.from({ length: 12 }, (_, i) => ({ type: 'page', name: `p${i}`, beside: ['com.x'] })));
+        expect(line).not.toContain('delete the stored row');
+        expect(line).toContain('page p9 beside the row of com.x; +2 more.');
+    });
+
+    it('the package\'s own row of the name, reported too, is not told to delete', () => {
+        const [line] = censusLine([{ type: 'page', name: 'home', beside: ['com.x'] }, { type: 'page', name: 'home', beside: [] }]);
+        expect(line).toContain('page×2');
+        expect(line).not.toContain('delete the stored row');
+    });
+
+    it('a row the delete refuses, or with a pair of its own, keeps that remedy', () => {
+        const [line] = censusLine([{ type: 'hook', name: 'h', removalRefused: true, beside: ['com.x'] }]);
+        expect(line).not.toContain('beside the row of');
     });
 });

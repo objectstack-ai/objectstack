@@ -1360,6 +1360,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   private samplesLeftOut: SamplesLeftOut = readSamplesLeftOut([]);
   /** [#48059] The results of datasets declared `sample: false`: see {@link isNeededResult}. */
   private readonly neededResults = new WeakSet<object>();
+  /** [#48121] The results of datasets a purge mark held back: see {@link isHeldBackResult}. */
+  private readonly heldBackResults = new WeakSet<object>();
   /** [#41986] The keys this load's writing datasets wrote or matched, per object and package (`seed-repeated-key.ts`). */
   private seedLoadKeys = new SeedLoadKeys();
   /** [#42086] The CURRENT load's {@link SeedLoadOptions.ahead}; reset per `load`. */
@@ -1453,6 +1455,16 @@ export class SeedLoaderService implements ISeedLoaderService {
    */
   isNeededResult(result: unknown): boolean {
     return typeof result === 'object' && result !== null && this.neededResults.has(result);
+  }
+
+  /**
+   * [#48121] Is `result`, an entry of a {@link load}'s `results`, the one of a
+   * dataset whose package's samples this organization purged, in a load that
+   * honours that? Each row it did not find was then kept out by the purge,
+   * whether or not it ever landed: nobody deleted that row.
+   */
+  isHeldBackResult(result: unknown): boolean {
+    return typeof result === 'object' && result !== null && this.heldBackResults.has(result);
   }
 
   /** [#34458] How many person references {@link resolveHeldPersonReferences} still holds. */
@@ -1848,6 +1860,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       );
       allResults.push(result);
       if (isNeededSeed(dataset)) this.neededResults.add(result);
+      if (this.purgedPackageOf(dataset) !== undefined) this.heldBackResults.add(result);
 
       if (config.haltOnError && result.errored > 0) {
         // Deliberately `warn`, and audited as such in #4729: this line reports

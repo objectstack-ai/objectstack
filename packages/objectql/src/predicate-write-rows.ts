@@ -35,7 +35,7 @@
  *
  * What stays undecided, and dispatches for every row read as before: several
  * rows read, a count above 0 and below that number, and no row lock (the
- * memory, MongoDB and OData drivers, remote libSQL, a federated object). Too
+ * OData driver, remote libSQL, a federated object). Too
  * many notices are better than a missing one.
  *
  * A federated object is never addressed by a second read of its ids here. Its
@@ -70,6 +70,12 @@ export interface PredicateWrite {
    * other ({@link reachOf}).
    */
   settled?: Row[];
+  /**
+   * [#47830] The statements of `settled`, where its rows do not all get the same
+   * values (`first-owner-company.ts`). Each writes its own rows by their ids, so
+   * a row that came to match since is not written.
+   */
+  groupsOf?: (rows: Row[]) => PredicateWriteGroup[];
   /** The most ids one statement binds. */
   idLimit: number;
   /**
@@ -103,8 +109,16 @@ export interface PredicateWrite {
    * and takes one write, so none is sent here that may find no row on purpose.
    */
   standIn?: boolean;
-  /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
-  write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
+  /** The driver's `updateMany` / `deleteMany`, bound to the payload, or to the group's own. */
+  write: (ast: QueryAST, driverOptions: DriverOptions | undefined, group?: PredicateWriteGroup) => Promise<unknown>;
+}
+
+/** Rows of one predicate update that get the same values. */
+export interface PredicateWriteGroup {
+  rows: Row[];
+  payload: Row;
+  /** Values the rows must still hold, beside the write's own condition. */
+  expect?: Row;
 }
 
 export interface PredicateWriteOutcome {
@@ -121,7 +135,9 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
     const heard = w.matchedOnly && matched ? new Set(matched.map((row) => String(row?.id))) : undefined;
     const rows = heard ? settled.filter((row) => heard.has(String(row?.id))) : settled;
     if (rows.length === 0) return { result: 0, written: matched && [] };
-    const result = w.matchedOnly && rows.length > w.idLimit
+    const result = w.groupsOf
+      ? await writeGroups(w, w.groupsOf(rows), driverOptions)
+      : w.matchedOnly && rows.length > w.idLimit
       ? await writeInSlices(w, rows, driverOptions)
       : await w.write(reachOf(ast, rows, w.schema, w.idLimit), driverOptions);
     return matched === null ? { result, written: null } : byCount(matched, result);
@@ -219,6 +235,18 @@ async function writeLocked(w: PredicateWrite, matched: Row[] | null, driverOptio
   // every predicate write did before.
   const bound = rows.length <= w.idLimit ? withinIds(w.ast, rows.map((row) => row.id)) : w.ast;
   return { result: await w.write(bound, driverOptions), written };
+}
+
+/** Write each group's rows with its own values: how many were written, or the first answer that is no count. */
+async function writeGroups(w: PredicateWrite, groups: PredicateWriteGroup[], driverOptions: DriverOptions | undefined): Promise<unknown> {
+  let count = 0;
+  for (const group of groups) {
+    const ast = group.expect ? holdingLinks(w.ast, group.expect) : w.ast;
+    const answer = await writeInSlices({ ...w, ast, write: (reach, options) => w.write(reach, options, group) }, group.rows, driverOptions);
+    if (typeof answer !== 'number') return answer;
+    count += answer;
+  }
+  return count;
 }
 
 /** Write `rows` and no other, `idLimit` at a time: how many were written, or the first answer that is no count. */

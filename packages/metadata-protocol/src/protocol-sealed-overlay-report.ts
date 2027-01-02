@@ -58,14 +58,24 @@
  * `app`, `dataset`, `book`, `skill`; on a host-config kernel also the types
  * above that allow no runtime creation) keeps the remedy it had, word for
  * word.
+ *
+ * ## A row beside a package's stored row of the name is not told to delete
+ *
+ * [#48176] Where a package holds a stored row of the same name, such as the
+ * customization in a `.custom` package, "delete the stored row" can be read
+ * as, or reach, that row. A package-less row beside one
+ * ({@link packagesStoringRowBeside}) is told it needs no delete, and the line
+ * names the package whose row is to be left alone.
  */
 
 import { pairOf } from '@objectstack/metadata-core';
 import { isOverridableMetadataType } from '@objectstack/spec/kernel';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isWritablePackage } from './package-writability.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import { boundPackageOf } from './protocol-package-bindings.js';
 import { refusesPackagelessRemoval } from './protocol-packageless-removal-verdict.js';
 import type { ProtocolHost } from './protocol-host.js';
 
@@ -83,6 +93,25 @@ export interface SealedOverlayRow {
     basedOn?: string;
     /** Set when `deleteMetaItem` refuses the package-less delete of the row on this kernel ({@link refusesPackagelessRemoval}). */
     removalRefused?: true;
+    /** The packages that hold a stored row of the same name beside this package-less one, sorted ({@link packagesStoringRowBeside}). */
+    beside?: readonly string[];
+}
+
+/** The columns of a stored row {@link packagesStoringRowBeside} reads. */
+type StoredRowAddress = Readonly<Record<'type' | 'name' | 'package_id', unknown>>;
+
+/**
+ * The packages the other rows of `record`'s name are bound to, sorted, where
+ * `record` is bound to none; empty for a row bound to a package, which every
+ * door addresses by that package.
+ */
+export function packagesStoringRowBeside(records: readonly StoredRowAddress[], record: StoredRowAddress): string[] {
+    if (boundPackageOf(record.package_id) !== undefined) return [];
+    const type = pluralToSingular(String(record.type));
+    const beside = records
+        .filter((other) => other.name === record.name && pluralToSingular(String(other.type)) === type)
+        .flatMap((other) => boundPackageOf(other.package_id) ?? []);
+    return [...new Set(beside)].sort();
 }
 
 /**
@@ -138,7 +167,10 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         .join('; ');
     const paired = rows.filter((row) => typeof row.holder === 'string' && typeof row.pair === 'string');
     const refused = rows.filter((row) => !paired.includes(row) && row.removalRefused === true);
-    const others = rows.length - paired.length - refused.length;
+    const beside = rows.filter((row) => !paired.includes(row) && !refused.includes(row) && (row.beside?.length ?? 0) > 0);
+    // The package's own row of such a name, reported too, is the one the remedy says to leave.
+    const besideName = (row: SealedOverlayRow) => beside.some((other) => other.type === row.type && other.name === row.name);
+    const others = rows.filter((row) => !paired.includes(row) && !refused.includes(row) && !besideName(row)).length;
     const SAMPLE_PAIRED = 10;
     const pairedShown = paired.slice(0, SAMPLE_PAIRED).map((row) =>
         `${row.type} ${row.name} in ${row.pair} (overrides: { package: '${row.holder}'` +
@@ -156,8 +188,14 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         `stays at rest, served by no read; no delete is needed for it. To keep the change, re-express it as a new ` +
         `item under a new name (a linkage-free clone of the managed item), or ship it as a new version of the ` +
         `package that ships the name.`;
+    const besideShown = beside.slice(0, SAMPLE_PAIRED).map((row) => `${row.type} ${row.name} beside the row of ${row.beside!.join(' and ')}`);
+    const besideMore = beside.length > besideShown.length ? `; +${beside.length - besideShown.length} more` : '';
+    const besideRemedy = beside.length === 0 ? '' :
+        ` A row of no package whose name a package holds a stored row of as well needs no delete: ` +
+        `${besideShown.join('; ')}${besideMore}. It stays at rest, served by no read. Leave the package's row where ` +
+        `it is: it can be the customization in use. To keep the change of the old row, make it in the package's row.`;
     const othersRemedy = others === 0 ? '' :
-        `${paired.length + refused.length === 0 ? '' : ' For every other row:'} To keep ` +
+        `${paired.length + refused.length + beside.length === 0 ? '' : ' For every other row:'} To keep ` +
         `the change, re-express it as a new item under a new ` +
         `name (a linkage-free clone of the managed item), then delete the stored row; otherwise delete the ` +
         `stored row.`;
@@ -166,6 +204,6 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): 
         `overlay an item a managed package ships, on a type that is sealed against overlays (ADR-0131 D6): ` +
         `${detail}. No read serves them — the package's own definition is served. ` +
         `Each row is kept at rest, untouched (an object's table and its columns stay as they are).` +
-        `${pairedRemedy}${refusedRemedy}${othersRemedy}`,
+        `${pairedRemedy}${refusedRemedy}${besideRemedy}${othersRemedy}`,
     );
 }

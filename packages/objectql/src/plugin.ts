@@ -3699,7 +3699,7 @@ export class ObjectQLPlugin implements Plugin {
       if (notRead === undefined) return await this.savedRowsNotRead('protocol_does_not_say');
       return { state: errors > 0 || notRead.length > 0 ? 'record_not_read' : 'read', notRead, unservedObjects };
     } catch (e: unknown) {
-      // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
+      // Non-fatal: a first run may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
         error: e instanceof Error ? e.message : String(e),
       });

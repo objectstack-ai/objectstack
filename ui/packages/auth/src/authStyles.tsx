@@ -132,19 +132,22 @@ export function AuthMailIcon({ className }: { className?: string }) {
 
 /**
  * Decorative wrapper that renders the form title block:
- * optional icon disc + title + description, centered.
+ * optional icon disc + title + description, centered. `className` adds to the
+ * block's own classes, e.g. a start alignment from a breakpoint up.
  */
 export function AuthFormHeader({
   icon,
   title,
   description,
+  className,
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
   description?: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="flex flex-col items-center space-y-3 text-center">
+    <div className={`flex flex-col items-center space-y-3 text-center${className ? ` ${className}` : ''}`}>
       {icon && (
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/15">
           {icon}

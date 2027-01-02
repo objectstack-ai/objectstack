@@ -7,6 +7,9 @@
  * where a visitor accepts the terms, draws the same links from the same reader
  * instead of a copy (#25885).
  *
+ * With `showPoweredBy` it also names the product in the middle, for a page that
+ * draws no brand row above its card.
+ *
  * No version or environment pill: the runtime config the preview badge reads
  * (`GET /api/v1/runtime/config`) carries the platform stage and no product
  * version or environment label, so there is nothing to print (objectui#12600).
@@ -14,7 +17,8 @@
 
 import type { AuthPublicConfig } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { LocaleSwitcher } from '@object-ui/app-shell';
+import { cn } from '@object-ui/components';
+import { LocaleSwitcher, getProductName } from '@object-ui/app-shell';
 
 /**
  * Accept a legal-link URL from the server only as an absolute http(s) URL or a
@@ -42,7 +46,15 @@ export function readLegalLinks(cfg: AuthPublicConfig | null): { privacyUrl?: str
   return { privacyUrl: legalHref(features?.privacyUrl), termsUrl: legalHref(features?.termsUrl) };
 }
 
-export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; termsUrl?: string }) {
+export function AuthFooter({
+  privacyUrl,
+  termsUrl,
+  showPoweredBy = false,
+}: {
+  privacyUrl?: string;
+  termsUrl?: string;
+  showPoweredBy?: boolean;
+}) {
   const { t } = useObjectTranslation();
   // On a phone (below `sm`) each control here is a 44 px touch target.
   const linkClass =
@@ -50,14 +62,26 @@ export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; term
   return (
     <div
       data-testid="auth-footer"
-      className="flex min-h-8 items-center justify-between gap-3 px-1 text-xs text-muted-foreground"
+      className={cn(
+        'min-h-8 items-center gap-3 px-1 text-xs text-muted-foreground',
+        // Equal outer columns keep the product name centred under the card.
+        showPoweredBy ? 'grid grid-cols-[1fr_auto_1fr]' : 'flex justify-between',
+      )}
     >
       {/* LocaleSwitcher draws a 32 px icon button; grow it to 44 px on a phone. */}
       <div className="flex items-center max-sm:[&_button]:size-11">
         <LocaleSwitcher />
       </div>
+      {showPoweredBy ? (
+        <span data-testid="auth-footer-powered-by" className="text-center">
+          {t('auth.shell.poweredByProduct', {
+            product: getProductName(),
+            defaultValue: 'Powered by {{product}}',
+          })}
+        </span>
+      ) : null}
       {privacyUrl || termsUrl ? (
-        <span className="inline-flex items-center gap-2.5">
+        <span className="inline-flex items-center gap-2.5 justify-self-end">
           {privacyUrl ? (
             <a href={privacyUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
               {t('auth.login.footer.privacy', { defaultValue: 'Privacy' })}

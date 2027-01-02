@@ -33,7 +33,8 @@ import {
   type FilterBuilderRow,
 } from '@object-ui/components';
 import { fromDateTimeInputValue, toDateTimeInputValue, zonelessDateTimeAsUtc } from '@object-ui/core';
-import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
+import { countryChoices, getBadgeColorClasses, getBadgeHexAppearance, isCountryCodeField } from '@object-ui/fields';
+import { useDisplayLocale } from '@object-ui/i18n';
 import { ChevronLeft } from 'lucide-react';
 import { DATE_RANGE_PRESET_MACRO_WINDOWS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { DateRangePreset } from '@objectstack/spec/data';
@@ -41,9 +42,10 @@ import {
   comparedFieldLabel,
   isValuelessOperator,
   leavesOutEmptyLookup,
-  quickFilterFamily,
+  quickRowFamily,
   quickOperatorsForRow,
   seedValueFor,
+  valueForOperator,
   type ConditionField,
 } from './conditionModel';
 import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation } from './conditionTranslations';
@@ -93,7 +95,7 @@ function useDebounced(callback: (value: string) => void, delay: number) {
 
 export function FilterValuePanel({ field, fields = [], row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
   const { t } = useListConditionTranslation();
-  const family = quickFilterFamily(field);
+  const family = quickRowFamily(field, row);
   const operators = quickOperatorsForRow(field, row);
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
 
@@ -108,7 +110,7 @@ export function FilterValuePanel({ field, fields = [], row, onChange, onBack, te
   }
 
   const setOperator = (operator: string) =>
-    onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
+    onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: valueForOperator(field, row, operator) });
   const setValue = (value: FilterBuilderRow['value']) => onChange({ ...row, value });
 
   return (
@@ -198,7 +200,7 @@ function ValueBody({
   setValue,
   testId,
 }: {
-  family: ReturnType<typeof quickFilterFamily>;
+  family: ReturnType<typeof quickRowFamily>;
   field: ConditionField;
   row: FilterBuilderRow;
   setValue: (value: FilterBuilderRow['value']) => void;
@@ -249,7 +251,11 @@ function OptionValues({
   const [query, setQuery] = React.useState('');
   const options = field.options ?? [];
   const picked = asList(row.value).map(String);
-  const shown = query.trim()
+  const locale = useDisplayLocale();
+  // A country is plain text, found as the form's picker finds it: by its code,
+  // or its name in the reader's language or in English.
+  const country = isCountryCodeField(field);
+  const shown: NonNullable<ConditionField['options']> = country ? countryChoices(locale, query) : query.trim()
     ? options.filter((o) => o.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     : options;
   const multi = row.operator === 'in' || row.operator === 'not_in';
@@ -298,7 +304,7 @@ function OptionValues({
                   aria-label={option.label}
                 />
                 <span
-                  className={cn(
+                  className={country ? 'truncate' : cn(
                     'inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-xs',
                     hex ? hex.className : getBadgeColorClasses(option.color, option.value),
                   )}

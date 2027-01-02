@@ -757,7 +757,7 @@ export class RegistrationFacet {
    *
    * ## Duck-typed, and silent when the driver has no such seam
    *
-   * A driver with no media arm (memory, mongodb, a third-party one) exposes no
+   * A driver with no media arm (OData, a third-party one) exposes no
    * `setFileColumnsMovedResolver` and is left alone. That is not a degradation
    * to report: a driver that never asks the question keeps whatever encoding
    * it always had.
