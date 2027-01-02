@@ -534,7 +534,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
   /**
    * The saved datasets, each stripped of read decorations and parsed as the
    * REST door parses a saved dataset; one that fails the parse is left out (a
-   * query of it would be refused for every caller) and the service log says so.
+   * query of it would be refused) and the service log says so, in which language.
    */
   async function load(service: AnalyticsService, context: ExecutionContext | undefined): Promise<LoadedDatasets> {
     const source = await deps.loadDatasets(context);
@@ -551,7 +551,9 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
         datasets.push(parsed.data as Dataset);
         holdings.push({ packageId: listedHolder(item), name, dataset: parsed.data as Dataset });
       } else {
-        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message);
+        // The row carries its translations, so the refusal may be this language's alone.
+        const { locale } = await answerLocales(context);
+        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message, locale);
         holdings.push({ packageId: listedHolder(item), name });
       }
     }

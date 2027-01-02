@@ -298,6 +298,34 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
     expect(warn.mock.calls.filter((c) => String(c[0]).includes('dataset AI catalogue'))).toHaveLength(1);
   });
 
+  it('a dataset refused in one language is reported with that language, once per defect', async () => {
+    const { service, warn } = await bootWired();
+    // The es-ES label equals another member's synonym: the dataset as written parses, this reading does not.
+    const inSpanish = {
+      ...PIPELINE,
+      dimensions: PIPELINE.dimensions.map((d) => (d.name === 'region' ? { ...d, label: 'Sales' } : d)),
+    };
+    const toolsIn = (locale: string | undefined, rows: readonly unknown[]) =>
+      service.datasetTools({ loadDatasets: async () => rows, translationLocale: async () => locale });
+    const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"pipeline"'));
+
+    expect((await toolsIn('en', [PIPELINE]).listDatasets({}, ADMIN)).datasets.map((d) => d.name)).toEqual(['pipeline']);
+    expect(lines()).toEqual([]);
+
+    expect((await toolsIn('es-ES', [inSpanish]).listDatasets({}, ADMIN)).datasets).toEqual([]);
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain('"pipeline" as read in es-ES');
+    expect(lines()[0]).toContain('fix its es-ES translation');
+    expect(lines()[0]).not.toContain('every caller');
+
+    // The same defect in another language is the same line; another defect is its own.
+    await toolsIn('pt-BR', [inSpanish]).listDatasets({}, ADMIN);
+    expect(lines()).toHaveLength(1);
+    await toolsIn('pt-BR', [{ ...PIPELINE, object: 7 }]).listDatasets({}, ADMIN);
+    expect(lines()).toHaveLength(2);
+    expect(lines()[1]).toContain('as read in pt-BR');
+  });
+
   it('says which measures are a balance, and at which end of the period', async () => {
     const { service } = await bootWired();
     const stock = {

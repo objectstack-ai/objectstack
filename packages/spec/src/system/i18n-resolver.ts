@@ -97,6 +97,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 // The slot positions come through their zod-free twin (pinned equal to
 // `pageComponentSlotPositions()` by test), which keeps this whole module
 // zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
+import { DATASET_MEMBER_DESCRIPTION_MAX_LENGTH } from '../ui/dataset-member-description-limit.js';
 import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { localeChain } from './locale-chain.js';
@@ -2867,6 +2868,12 @@ function lookupDatasetAttr(
  * member's `label`, and since ADR-0149 D1 its `description` (a business
  * definition, display text like the label; its `synonyms` are match input and
  * have no key).
+ *
+ * A translated `description` over the limit `DatasetSchema` holds a member
+ * description to is read as no entry: the next locale of the chain answers,
+ * else the description as written. The served dataset is parsed again before a
+ * query runs, so the long text would take every number of the dataset away from
+ * the readers of that one language.
  */
 function lookupDatasetMemberAttr(
   bundle: TranslationBundle | undefined,
@@ -2880,7 +2887,9 @@ function lookupDatasetMemberAttr(
   for (const code of localeChain(opts)) {
     const candidate =
       pickData(bundle, code)?.datasets?.[datasetName]?.[group]?.[memberName]?.[attr];
-    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+    if (typeof candidate !== 'string' || candidate.length === 0) continue;
+    if (attr === 'description' && candidate.length > DATASET_MEMBER_DESCRIPTION_MAX_LENGTH) continue;
+    return candidate;
   }
   return undefined;
 }
