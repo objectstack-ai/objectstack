@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { isManifestPackageId } from '../kernel/address-grammar';
 import { CUSTOMIZATION_PACKAGE_SUFFIX } from '../kernel/customization-package-suffix';
 import { SettingsManifestSchema, SpecifierSchema, type SettingsManifest } from './settings-manifest.zod';
 
@@ -222,6 +223,10 @@ export interface AppSettingsFinding {
  */
 export function appSettingsIdFindings(packageId: unknown): AppSettingsFinding[] {
   if (typeof packageId !== 'string') return [];
+  // The namespace is made from the id, and is its own only under this grammar.
+  if (!isManifestPackageId(packageId)) {
+    return [{ path: [], message: 'The id of a package with `settings` must follow the grammar for package ids.' }];
+  }
   const findings: AppSettingsFinding[] = [];
   if (packageId.endsWith(CUSTOMIZATION_PACKAGE_SUFFIX)) {
     findings.push({ path: [], message: 'A customization package cannot declare `settings`. Declare them in the app.' });

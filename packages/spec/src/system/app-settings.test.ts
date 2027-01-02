@@ -102,6 +102,14 @@ describe('where settings may stand', () => {
     expect(appSettingsFindings('com.example.help.custom', undefined)).toEqual([]);
   });
 
+  it('refuses an id outside the grammar for package ids', () => {
+    for (const id of ['com.example.Help', 'com.example.help_desk', 'help']) {
+      expect(appSettingsFindings(id, settings).map((f) => f.message), id)
+        .toEqual(['The id of a package with `settings` must follow the grammar for package ids.']);
+      expect(appSettingsFindings(id, undefined), id).toEqual([]);
+    }
+  });
+
   it('refuses an app that does not name the release it needs', () => {
     expect(() => defineStack({
       manifest: { id: 'com.example.help', name: 'x', version: '1.0.0', type: 'app', namespace: 'hd', settings },

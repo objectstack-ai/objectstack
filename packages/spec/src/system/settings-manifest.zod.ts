@@ -940,8 +940,9 @@ export const ResolvedSettingValueSchema = lazySchema(() => z.object({
   lockedReason: z.string().optional().describe('Reason for the lock (UI tooltip)'),
 
   /**
-   * The value as it was saved or set, when the declaration no longer admits
-   * it: an app's new version narrowed the limits or changed the type. `value`
+   * The value as it was saved, when the declaration no longer admits it: an
+   * app's new version narrowed the limits or changed the type. Never set for a
+   * value that a variable pins. `value`
    * is what counts instead. Absent when the two are the same.
    */
   outdatedValue: z.unknown().optional()
