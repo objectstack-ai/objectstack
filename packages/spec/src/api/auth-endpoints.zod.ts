@@ -527,9 +527,9 @@ export type OrganizationEditionChoice = z.input<typeof OrganizationEditionChoice
 /** Post-parse shape of {@link OrganizationEditionChoice} — defaults applied, transforms run (ADR-0122). */
 export type OrganizationEditionChoiceParsed = z.infer<typeof OrganizationEditionChoiceSchema>;
 export type SignUpOfferText = z.input<typeof SignUpOfferTextSchema>;
-export type SignUpOfferApplication = z.input<typeof SignUpOfferApplicationSchema>;
 /** Post-parse shape of {@link SignUpOfferText} — defaults applied, transforms run (ADR-0122). */
 export type SignUpOfferTextParsed = z.infer<typeof SignUpOfferTextSchema>;
+export type SignUpOfferApplication = z.input<typeof SignUpOfferApplicationSchema>;
 export type EmailPasswordConfigPublic = z.input<typeof EmailPasswordConfigPublicSchema>;
 export type AuthFeaturesConfig = z.input<typeof AuthFeaturesConfigSchema>;
 /** Post-parse shape of {@link AuthFeaturesConfig} — defaults applied, transforms run (ADR-0122). */
