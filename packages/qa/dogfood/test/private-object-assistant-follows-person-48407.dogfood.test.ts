@@ -247,6 +247,11 @@ describe('an assistant follows its person onto a private business object', () =>
   const clear = async () => {
     for (const name of [LINE, SECRET_LINE, ROOM, LEAVE]) await ql.delete(name, { where: {}, multi: true, context: SYS });
   };
+  const idOf = async (email: string) => String(rowsOf(await ql.find('sys_user', { where: { email }, context: SYS }))[0]?.id);
+  const keyFor = async (token: string, name: string) => {
+    const made: any = await (await stack.apiAs(token, 'POST', '/keys', { name })).json();
+    return { 'x-api-key': String(made?.data?.key) };
+  };
   const groundFor = async (person: string): Promise<Ground> => {
     await clear();
     const me = { owner_id: ids[person], created_by: ids[person] };
@@ -288,11 +293,6 @@ describe('an assistant follows its person onto a private business object', () =>
     ql = await stack.kernel.getServiceAsync('objectql');
     const adminToken = await stack.signIn();
     org = String(rowsOf(await ql.find('sys_organization', { context: SYS }))[0]?.id);
-    const idOf = async (email: string) => String(rowsOf(await ql.find('sys_user', { where: { email }, context: SYS }))[0]?.id);
-    const keyFor = async (token: string, name: string) => {
-      const made: any = await (await stack.apiAs(token, 'POST', '/keys', { name })).json();
-      return { 'x-api-key': String(made?.data?.key) };
-    };
     const signedIn = async (who: { email: string; password: string }, scope: string) => ({ Authorization: `Bearer ${await connect(stack, who, scope)}` });
     for (const person of ['holder', 'reader', 'viewall', 'member', 'other']) {
       const who = login(person);
@@ -358,6 +358,19 @@ describe('an assistant follows its person onto a private business object', () =>
       expect(await call(key[person]!, 'update_record', transfer), `${person}'s key`).toBe('ok');
     }
   });
+
+  it('the private-object rule applies to agent principals only', async () => {
+    const who = login('carrier');
+    const token = await stack.signUp(who.email, who.password);
+    const carrier = await idOf(who.email);
+    for (const name of ['apf_member', 'mcp_agent_data_write']) await put('sys_user_permission_set', { user_id: carrier, permission_set: name });
+    const own = await keyFor(token, 'carrier');
+    await groundFor('holder');
+    expect(await call(own, 'query_records', { objectName: LINE }), 'the set is in force').toBe('ok');
+    expect(await call(own, 'query_records', { objectName: LEAVE })).toBe(DENIED);
+    expect(await call(own, 'create_record', { objectName: LEAVE, data: { title: 'new' } })).toBe(DENIED);
+    expect(await call(assistant.holder!, 'query_records', { objectName: LEAVE }, titles), 'an assistant, beside it').toBe('mine +reason');
+  }, 30_000);
 
   it('read consent reads as the person and writes nothing', async () => {
     const { mine, room } = await groundFor('holder');

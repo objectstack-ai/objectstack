@@ -210,8 +210,8 @@ export function crudBucketForOperation(operation: string): CrudBucket | null {
  *    super-user bypass bits (`viewAllRecords`/`modifyAllRecords` — the Salesforce
  *    "View/Modify All Data" power). A plain `'*': {allowRead:true}` does NOT cover
  *    a private object; access then requires an explicit per-object grant;
- *  - [#48407] a browser-signed-in assistant's ceiling set is the exception:
- *    its plain `'*'` covers a private business object, and the person's own
+ *  - [#48407] the ceiling set of an assistant acting for a person is the
+ *    exception: its plain `'*'` covers a private business object, and the person's own
  *    grant, asked beside it, decides ({@link agentCeilingCoversPrivate}).
  */
 function resolveObjectPermission(

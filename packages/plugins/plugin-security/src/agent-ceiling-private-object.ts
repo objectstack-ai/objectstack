@@ -16,8 +16,12 @@
  * under write consent. It grants nothing by itself. Every gate asks the
  * person's own sets beside it (ADR-0090 D10), and there D2 is unchanged.
  *
- * The sets are recognised by name. No person or account can hold one
- * (`agent-ceiling-grant-refusal.ts`) and no other set may take its name.
+ * The private-object rule applies to agent principals only. Sets are resolved
+ * per request in one place (`resolvePermissionSetsForContextUnmemoized`), and
+ * only there, for an agent acting on behalf of a person, are its ceiling sets
+ * marked ({@link markAgentCeilings}). The mark is on the resolved copy: the
+ * same set resolved for any other request carries none, and D2 holds for it.
+ * A copy that loses the mark on its way to the evaluator opens nothing.
  *
  * ## What stays closed
  *
@@ -41,11 +45,34 @@ function isBusinessObject(objectName: string, readObject: ReadObjectDeclaration 
   return !!declared && !isPlatformObjectSchema(declared);
 }
 
-/** Does this set's plain `'*'` cover the private object `objectName`? Only a ceiling set's does, and only on a business object. */
+/** The marked copies, and the copy each resolved set has: one each, so a set keeps its identity across calls. */
+const MARKED = new WeakSet<PermissionSet>();
+const COPIES = new WeakMap<PermissionSet, PermissionSet>();
+
+/** Is this request an agent's, made on behalf of a person? */
+export function isDelegatedAgent(context: any): boolean {
+  return context?.principalKind === 'agent' && !!context?.onBehalfOf?.userId;
+}
+
+/** The sets resolved for a delegated agent ({@link isDelegatedAgent}), its ceiling sets marked as such. The sets handed in are never changed. */
+export function markAgentCeilings(sets: readonly PermissionSet[]): PermissionSet[] {
+  return sets.map((set) => {
+    if (!AGENT_CEILING_SETS.has(set.name)) return set;
+    let copy = COPIES.get(set);
+    if (!copy) {
+      copy = { ...set };
+      COPIES.set(set, copy);
+      MARKED.add(copy);
+    }
+    return copy;
+  });
+}
+
+/** Does this set's plain `'*'` cover the private object `objectName`? Only a delegated agent's ceiling set does, and only on a business object. */
 export function agentCeilingCoversPrivate(
   ps: PermissionSet,
   objectName: string,
   readObject?: ReadObjectDeclaration,
 ): boolean {
-  return AGENT_CEILING_SETS.has(ps.name) && isBusinessObject(objectName, readObject);
+  return MARKED.has(ps) && isBusinessObject(objectName, readObject);
 }
