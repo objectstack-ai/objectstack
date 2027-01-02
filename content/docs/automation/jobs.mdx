@@ -185,10 +185,19 @@ one job with one run, never one run for each organization. Daylight saving time
 is followed, as with a named zone.
 
 A changed setting applies from the next run on, on every server, with no restart.
-The job's record shows the real zone. Only the day of the change can differ: if
-9:00 has already passed in the new zone, that day's run may not happen, and if it is
-still to come after the job ran in the old one, the job runs a second time that
-day. Neither is made up for or held back.
+The job's record shows the real zone. Runs can differ around the change itself: the
+clock jumps by the hours between the two zones, and every due time inside those
+hours can be missed, where the clock jumps ahead, or come again, where it goes
+back. For a daily job that is at most one run; an hourly one in a window of the
+day can lose or repeat several. Another change on the same day can do it again.
+Nothing is made up for or held back.
+
+With more than one organization, the job has to name
+[the organization it runs as](#the-organization-a-job-runs-as). Under the `isolated`
+tenancy posture one that names none is not scheduled at all. Under `single` it runs in
+the install's one organization's zone; no organization's zone is ever picked from
+several, so without exactly one it runs in the deployment's default zone, or UTC. So
+does a job that names an organization with no time zone set, or one that does not exist.
 
 A scheduled flow takes the same value in its start node's `schedule`.
 

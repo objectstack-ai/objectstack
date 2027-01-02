@@ -79,7 +79,7 @@ describe("a job's timezone: 'organization'", () => {
     ql = kernel.getService<ObjectQL>('objectql');
   }
 
-  async function arm(name: string, organization: string): Promise<void> {
+  async function arm(name: string, organization?: string): Promise<void> {
     const job = defineJob({
       name, organization, handler: 'noop', schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' },
     });
@@ -105,6 +105,22 @@ describe("a job's timezone: 'organization'", () => {
     await vi.waitFor(async () => expect(await rowZone('zone_first')).toBe('Europe/Berlin'));
     expect([await timerZone('zone_first'), await timerZone('zone_second')]).toEqual(['Europe/Berlin', 'Asia/Tokyo']);
     expect(await rowZone('zone_second')).toBe('Asia/Tokyo');
+  }, 60_000);
+
+  it('takes no organization\'s zone on a guess: one with no row, and none named among several, run in the default', async () => {
+    await setZone('Asia/Shanghai', ORG);
+    await setZone('Asia/Tokyo', OTHER_ORG);
+    await arm('zone_no_row', 'org_that_is_not_there');
+    await arm('zone_undeclared');
+    expect([await timerZone('zone_no_row'), await timerZone('zone_undeclared')]).toEqual(['UTC', 'UTC']);
+    expect([await rowZone('zone_no_row'), await rowZone('zone_undeclared')]).toEqual(['UTC', 'UTC']);
+  }, 60_000);
+
+  it('is the one organization\'s zone where the job names none and there is only one', async () => {
+    await ql.delete('sys_organization', { where: { id: OTHER_ORG }, ...SYSTEM });
+    await setZone('Asia/Shanghai', ORG);
+    await arm('zone_only_one');
+    expect([await timerZone('zone_only_one'), await rowZone('zone_only_one')]).toEqual(['Asia/Shanghai', 'Asia/Shanghai']);
   }, 60_000);
 
   it('is UTC where no zone was ever set, follows the first one that is, and has it again after a restart', async () => {
