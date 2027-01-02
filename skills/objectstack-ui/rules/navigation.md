@@ -15,11 +15,13 @@ Audiences sharing a product stay `requiredPermissions`-gated groups
 
 - **Label**: what people do there (`HR`, `Sales`); the brand stays on the
   package.
-- **One entry per object**; its views switch on the list. A view is an entry
-  only as another person's daily work whose menu lacks the object. Different
+- **One entry per object**; its views switch on the list: a "My" and an "All"
+  list are two views, not two entries. A view is an entry only as another
+  person's daily work whose menu lacks the object. Different
   views for different people: two entries, one label, opposite `visible`.
 - **None for a child object** reached from its parent's record page, **nor for
-  what Home has**: approvals, notifications, tasks.
+  the platform's** approvals, notifications and tasks (`sys_task`): Home and
+  the workbench menu have them. An app's own task object keeps its entry.
 - **Groups**: none under about six entries; then one per business area, not
   per module, never for one entry.
 - **Colour**: give every object a `color`, one per business family
@@ -103,13 +105,13 @@ export default defineStack({
   tiles, App Switcher and `app:launcher` block: `GET /api/v1/me/apps` drops it,
   `/api/v1/meta/app` still serves it and its URL still opens. Not an access
   gate. Held sets merge per app, highest wins: `hidden` < `default_off` <
-  `visible` < `default_on`, so the set everyone holds must carry no
+  `visible` < `default_on`, so the set everyone holds carries no
   `tabPermissions` entry for it.
 - **Access.** App `requiredPermissions: ['crm.access']` plus `systemPermissions:
   ['crm.access']` on the holders' permission set. Nobody else is served the app
-  (by name: `403`), admins included until a set grants them the capability.
+  (by name: `403`), admins included until a set grants it.
 - **Everyone.** App `hidden: true` keeps it off the App Switcher, still
-  routable and permission-checked; the shell surfaces it (e.g. `account`) from
+  routable, permission-checked; the shell surfaces it (e.g. `account`) from
   the avatar menu.
 - **First app, per position.** `tabPermissions` `'default_on'` on a set the
   position distributes: holders sign in to it, at any width, ahead of their
@@ -178,22 +180,22 @@ export const TaskWorkbenchPage = definePage({
 ## Record Presentation — surface, width & columns are auto-derived
 
 An object's New / Edit / detail is built from its `fieldGroups`, never a `form` item:
-you do **not** author its surface, overlay width or column count (bar a group's
-record-page `columns` ceiling), all derived from the client's screen.
+you author no surface, overlay width or column count (bar a group's
+record-page `columns` ceiling): the client's screen derives them.
 
-- **Surface.** On an object's list the record's name opens the **page**, the
-  hover icon beside it the **drawer** ([Record Page](./record-page.md) §5–6). Create /
-  edit opens in a **modal**, or the full-page route when the object declares `editMode: 'page'`.
-- **Field width.** **Omit it** (`auto` sizes by widget type × current columns —
-  textarea / rich-text / file take the row). Both keys are valid: `colSpan`
-  (1–4) is clamped to the current column count, grid-aligned at every width;
-  `span: 'full'` resolves to the form grid's full column count, but the shipped
+- **Surface.** On a list the record's name opens the **page**, the
+  hover icon the **drawer** ([Record Page](./record-page.md) §5–6). Create /
+  edit opens in a **modal**, or the full page when the object declares `editMode: 'page'`.
+- **Field width.** **Omit it** (`auto` sizes by widget type × current columns:
+  textarea / rich-text / file take the row). Both keys work: `colSpan`
+  (1–4) is clamped to the column count, grid-aligned at every width;
+  `span: 'full'` is the form grid's full column count, but the
   renderer emits it at the widest tier only (a 3-column form: one cell of two
   in a modal).
-- **Column count.** On those forms, not authored: the grid follows its **real
-  rendered width**, 1 column in a narrow drawer to 4 on a wide page. On a named or
-  public form, per section: `columns: 2` (1–4; 1 on phones). A form's own `columns` is not read by the form page.
-- **`sections` are the escape hatch — reach for them last.** New and Edit
+- **Column count.** Not authored on those forms: the grid follows its **rendered
+  width**, 1 column in a narrow drawer to 4 on a wide page. On a named or
+  public form, per section: `columns: 2` (1–4; 1 on phones). The form page ignores a form's own `columns`.
+- **`sections` come last.** New and Edit
   never read them ([Forms](./list-views.md#forms)); a named or
   public form and a page's `record:details` or form block do. The ladder:
   (1) **derive** — declare `fieldGroups`, author no `sections`;
@@ -201,5 +203,5 @@ record-page `columns` ceiling), all derived from the client's screen.
   `{ group: 'contact_info' }`,
   inheriting its members, label and presentation (restating a group's key is
   refused); (3) **enumerate** — `{ label, fields: [...] }` only for a
-  named-customer requirement a group reference cannot express (a cross-group
-  combination, a wizard's steps, public forms), with the reason in a comment.
+  named-customer requirement no group reference expresses (a cross-group
+  combination, a wizard's steps, public forms), the reason in a comment.

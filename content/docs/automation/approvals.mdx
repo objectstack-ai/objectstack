@@ -1261,9 +1261,11 @@ What to know before you set it:
 
 ### Mount the approvals inbox in your app
 
-Approvals are cross-cutting: people approve expenses inside the expenses app,
-not by leaving for a platform app. Add one navigation entry to any app you ship
-and that app gets the full inbox:
+An app needs no approvals entry of its own. Every signed-in person's Home
+shows the requests waiting for them under **Approvals** and opens the full
+inbox from there, so an entry in each app only repeats it. Add one when the
+people who work in an app ask for it, for example where approving is most of
+what they do there. One navigation entry gives that app the full inbox:
 
 ```ts
 // my-app.app.ts
