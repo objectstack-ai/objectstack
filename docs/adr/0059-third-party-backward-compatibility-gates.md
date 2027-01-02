@@ -1,6 +1,6 @@
 # ADR-0059: Third-party backward compatibility is proven by layered gates, not by in-repo consumers
 
-**Status**: Accepted (2026-06-21)
+**Status**: Accepted (2026-06-21) · **Amended** (2027-01-02, [#48396](https://github.com/objectstack-ai/objectstack/issues/48396), PR [#48437](https://github.com/objectstack-ai/objectstack/pull/48437) — **the live gate of §3 is removed**, by the maintainer's ruling 「删掉试跑」 of that day: no step of a release runs a real, separately written app any more, and the Release workflow runs none of this record's gates. The two frozen gates are unchanged. This text is accepted by the merge that lands it. See the 2027-01-02 note under §3.)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0054](./0054-runtime-proof-for-authorable-surface.md) (prove-it-runs for the authorable surface), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove)
 **Consumers**: `@objectstack/spec` (the public API surface + `api-surface.json` snapshot), `@objectstack/downstream-contract` (the frozen fixture), the TypeScript Type Check + Test Core CI gates, the Release workflow, spec authors, platform contributors, and every third party consuming a published release.
@@ -37,7 +37,7 @@ spec:
 | load-time | `objectstack validate` | a consumer's *own* metadata parses against the spec, regardless of authoring style | the **third party's** CI (the authoritative self-gate) |
 | framework · depth | `@objectstack/downstream-contract` | exercised exports still **accept** real third-party metadata | every PR |
 | framework · breadth | `packages/spec/api-surface.json` snapshot | the whole public export set still **exists** (no silent removal/rename) | every PR |
-| framework · live | the pre-publish hotcrm smoke | a real, independently-authored consumer still type-checks + validates | the Release workflow, pre-publish |
+| framework · live | the pre-publish hotcrm smoke | a real, independently-authored consumer still type-checks + validates | the Release workflow, pre-publish *(Amended 2027-01-02, [#48396](https://github.com/objectstack-ai/objectstack/issues/48396), PR [#48437](https://github.com/objectstack-ai/objectstack/pull/48437): this layer is removed, and no release runs it. See the 2027-01-02 note under §3.)* |
 
 ## Context
 
@@ -103,6 +103,24 @@ the same check earlier and into the editor; it does not replace it.
   it against the **published** packages, overlays the about-to-publish spec, and
   runs hotcrm's own `typecheck` + `validate`. A red blocks the publish.
 
+  > **⚠️ Amended 2027-01-02 ([#48396](https://github.com/objectstack-ai/objectstack/issues/48396),
+  > PR [#48437](https://github.com/objectstack-ai/objectstack/pull/48437)).** This gate is
+  > removed, so this section has two gates now, both frozen and in this repository.
+  > The maintainer chose 「删掉试跑」 on a decision card at 2027-01-02T12:55Z, in the
+  > project of the seat that built #48396; the card asked
+  > 「发版时的 HotCRM 试跑，还要不要留？」. PR #48437 records that choice, and deleted the
+  > step of the Release workflow and its script (merge `2223c421cb`). By then the gate
+  > blocked no publish: [#25770](https://github.com/objectstack-ai/objectstack/issues/25770)
+  > (D10 = A, 2026-10-25) had ruled that it stays advisory and runs against hotcrm's
+  > latest release, not a pinned tag. The ruling of 2027-01-02 ends that posture.
+  > **What is given up**: no step of a release runs a real, separately written app any
+  > more. Depth and breadth still look for this kind of break on every pull request,
+  > and they block; neither is an app written outside this repository. The deletion
+  > is ruled and merged. The text of this record's notes of this date is proposed on
+  > [#48447](https://github.com/objectstack-ai/objectstack/issues/48447), and is accepted or
+  > struck by the maintainer's approval and the merge that lands it (Prime Directive
+  > #14).
+
 ### 4. The freeze contract
 
 The downstream-contract fixtures and the api-surface snapshot are **frozen**:
@@ -137,6 +155,13 @@ This is what makes the witnesses real: they do not co-evolve silently.
 
 - A backward-compat break for a lagging third party is caught at PR time (depth +
   breadth) or pre-publish (live), not after release.
+
+  > **⚠️ Amended 2027-01-02 ([#48396](https://github.com/objectstack-ai/objectstack/issues/48396),
+  > PR [#48437](https://github.com/objectstack-ai/objectstack/pull/48437)).** "or pre-publish
+  > (live)" no longer holds: the live gate is removed. A break that both frozen gates
+  > miss is not caught by this record's gates before release. See the 2027-01-02 note
+  > under §3.
+
 - The public surface of `@objectstack/spec` cannot change silently — every
   add/remove is recorded and reviewed.
 - One canonical authoring form, which is also the form the AI corpus teaches.
@@ -150,3 +175,8 @@ This is what makes the witnesses real: they do not co-evolve silently.
 - The live hotcrm gate couples the Release workflow to one external repo; it is
   release-only and pinned to a tag (`HOTCRM_REF`) to bound that coupling, and a
   hotcrm-side break can be worked around by re-pinning.
+
+  > **⚠️ Amended 2027-01-02 ([#48396](https://github.com/objectstack-ai/objectstack/issues/48396),
+  > PR [#48437](https://github.com/objectstack-ai/objectstack/pull/48437)).** This cost went
+  > with the gate: the Release workflow reads no other repository now. See the
+  > 2027-01-02 note under §3.
