@@ -736,6 +736,7 @@ export {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
 } from './validate-searchable-fields.js';
 export type {
   SearchableFieldFinding,

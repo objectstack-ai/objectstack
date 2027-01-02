@@ -221,8 +221,8 @@ dropping the extra name.
 
 So field **type** decides only in the second row. On an object that declares
 `searchableFields: ['subject', 'account_id']`, a view narrowing to
-`['account_id']` — a lookup — is **accepted** and scanned (a `$contains` over
-the stored id: narrow, but the engine executes it); on that same object,
+`['account_id']` — a lookup — is **accepted** and scanned (an `$icontains` over
+the stored id, never the account's name, so `os validate` warns of it); on that same object,
 narrowing to a `text` column the object left out is **refused**. Judge every
 entry against the object's allowed set, never against the type list.
 
@@ -244,12 +244,14 @@ all.
 | What you write on the view | `os validate` | Toolbar search at runtime |
 | :--- | :--- | :--- |
 | a subset of the allowed set | clean | scans exactly those columns |
+| a linked field (`lookup`, `master_detail`, `user`, `tree`) inside the allowed set | `searchable-field-by-record-id` (warning) | scans the linked record's stored ID; its name finds nothing |
 | key omitted, or `searchableFields: []` | clean | scans the object's full allowed set — `400 INVALID_FIELD` when that set is empty |
 | a renamed / mistyped column, or a dotted path | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 | a virtual `formula` column — no stored column to scan | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
-Both diagnostics are **errors**, not warnings — `os validate` fails the build.
+`searchable-field-unknown` and `searchable-field-unsearchable` are **errors** —
+`os validate` fails the build. `searchable-field-by-record-id` is a **warning**.
 The object's own set, and the stored-mirror prescription, are covered under
 [Global search](/docs/data-modeling/schema-design#global-search--searchable--searchablefields).
 
