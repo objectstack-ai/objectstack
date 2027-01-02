@@ -173,24 +173,24 @@ describe('the calendar a call counts with (ADR-0157 D2, D8)', () => {
   });
 
   it.each([null, '', '  '])('a code field that holds %j counts with the default, in all three functions', (code) => {
-    const ctx = { record: { code }, workCalendars: { default: cn, byCode: { bare } } };
-    expect(iso(value("addWorkingDays('2026-09-30', 1, record.code)", ctx))).toBe('2026-10-08T00:00:00.000Z');
-    expect(value("workingDaysBetween('2026-09-30', '2026-10-08', record.code)", ctx)).toBe(value("workingDaysBetween('2026-09-30', '2026-10-08')", ctx));
-    expect(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20, record.code)", ctx))).toBe(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20)", ctx)));
+    const ctx = { record: { cal: code }, workCalendars: { default: cn, byCode: { bare } } };
+    expect(iso(value("addWorkingDays('2026-09-30', 1, record.cal)", ctx))).toBe('2026-10-08T00:00:00.000Z');
+    expect(value("workingDaysBetween('2026-09-30', '2026-10-08', record.cal)", ctx)).toBe(value("workingDaysBetween('2026-09-30', '2026-10-08')", ctx));
+    expect(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20, record.cal)", ctx))).toBe(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20)", ctx)));
   });
 
   it('a code field names its calendar; one the evaluation was not given refuses, the default standing beside it', () => {
     const workCalendars = { default: bare, byCode: { cn_mainland: cn } };
-    const source = "addWorkingDays('2026-09-30', 1, record.code)";
-    expect(iso(value(source, { record: { code: 'cn_mainland' }, workCalendars }))).toBe('2026-10-08T00:00:00.000Z');
-    const r = run(source, { record: { code: 'mars' }, workCalendars });
+    const source = "addWorkingDays('2026-09-30', 1, record.cal)";
+    expect(iso(value(source, { record: { cal: 'cn_mainland' }, workCalendars }))).toBe('2026-10-08T00:00:00.000Z');
+    const r = run(source, { record: { cal: 'mars' }, workCalendars });
     expect(!r.ok && r.error.message).toContain("names the working calendar 'mars'");
-    expect(run(source, { record: { code: 7 }, workCalendars }).ok).toBe(false);
+    expect(run(source, { record: { cal: 7 }, workCalendars }).ok).toBe(false);
   });
 
   it('the error names the code no calendar has, and only then', () => {
     const faultOf = (calendar: unknown) => {
-      const r = run("addWorkingDays('2026-12-30', 5, record.code)", { record: { code: 'mars' }, workCalendars: { byCode: { mars: calendar } } as never });
+      const r = run("addWorkingDays('2026-12-30', 5, record.cal)", { record: { cal: 'mars' }, workCalendars: { byCode: { mars: calendar } } as never });
       return r.ok ? undefined : r.error;
     };
     expect(faultOf(new WorkCalendarUnresolvedError('not_found', 'mars'))).toMatchObject({ kind: 'runtime', unknownCalendar: 'mars' });
