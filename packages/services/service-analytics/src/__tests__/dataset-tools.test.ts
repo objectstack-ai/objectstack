@@ -1740,6 +1740,16 @@ describe('[#35005] list_datasets nextStep — a grouping or time word with a can
       'zh-TW': '如果某個詞是你從使用者寫的更長詞組裡截出來的，或是你改寫過的，就不要就它提問，改用使用者原話裡的完整詞組（不是整句問題）再呼叫一次 list_datasets。',
       'ja-JP': 'ユーザーが書いたより長い語句から切り出した語や、言い換えた語については確認せず、ユーザーが書いたとおりの語句（質問文全体ではなく）でもう一度だけ list_datasets を呼び出してください。',
     };
+    /**
+     * [#48225] Right after it, the example of a phrase with its quantity word
+     * inside, in every language: a client that names none reads the English one.
+     */
+    const QUANTITY_PHRASE: Record<string, readonly string[]> = {
+      en: ['for 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」', 'from the verb to the noun after 多少, in one piece as written, without the subject or 还 in front.'],
+      'zh-CN': ['用户问「公司还欠供应商多少货款？」，就传「欠供应商多少货款」，不要只传「货款」', '从动词到「多少」后面的名词，照原文连成一段，不带前面的主语和「还」。'],
+      'zh-TW': ['使用者問「公司還欠供應商多少貨款？」，就傳「欠供應商多少貨款」，不要只傳「貨款」', '從動詞到「多少」後面的名詞，照原文連成一段，不帶前面的主詞和「還」。'],
+      'ja-JP': ['「公司还欠供应商多少货款？」なら、「货款」だけではなく「欠供应商多少货款」を送ってください', '書かれたとおり一続きにし、前にある主語と「还」は含めません。'],
+    };
     /** What conditions each question: the word is the user's own. */
     const USERS_OWN: Record<string, readonly [alone: string, beside: string]> = {
       en: ['For a word that is the user\'s own, ask the user which one they mean', 'that is the user\'s own, ask the user which one is meant'],
@@ -1755,7 +1765,10 @@ describe('[#35005] list_datasets nextStep — a grouping or time word with a can
       for (const [note, question] of cases) {
         const resend = note.indexOf(OWN_PHRASE_FIRST[loc(ctx)]);
         expect(resend, `${loc(ctx)} ⇒ re-send sentence`).toBeGreaterThan(-1);
-        expect(note.indexOf(question), `${loc(ctx)} ⇒ the conditioned question follows it`).toBeGreaterThan(resend);
+        const [example, extent] = QUANTITY_PHRASE[loc(ctx)].map((part) => note.indexOf(part));
+        expect(example, `${loc(ctx)} ⇒ the example follows it`).toBeGreaterThan(resend);
+        expect(extent, `${loc(ctx)} ⇒ and how far the phrase runs`).toBeGreaterThan(example);
+        expect(note.indexOf(question), `${loc(ctx)} ⇒ the conditioned question follows both`).toBeGreaterThan(extent);
       }
       // The answer is what it was: the word is still a candidate, never a match, and the case does not move.
       expect(alone.nextStep).toMatchObject({ decision: 'candidates_only', terms: ['销售'] });

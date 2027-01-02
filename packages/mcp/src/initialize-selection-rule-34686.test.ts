@@ -313,6 +313,27 @@ describe('[#35005] initialize instructions — the ask-back is scoped in the sam
 });
 
 /**
+ * [#48225] A Chinese question puts its quantity word inside the phrase, and a
+ * client that sent the noun after it alone was asked back: both doors say by
+ * the same example how much is one phrase, where the words are asked for.
+ */
+describe('[#48225] initialize instructions — a phrase with its quantity word, in the same words as list_datasets', () => {
+  const QUANTITY_PHRASE =
+    'For 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」: keep verb and noun around 多少, not subject or 还.';
+
+  it('both doors carry the sentence, after the one that asks for whole phrases and before what a match is', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const text = await instructionsOf(runtime, makeBridge());
+    const list = getDatasetToolDefinitions().find((d) => d.name === LIST_DATASETS_TOOL_NAME)!;
+    for (const door of [text, list.description]) {
+      const at = door.indexOf(QUANTITY_PHRASE);
+      expect(at).toBeGreaterThan(door.indexOf('whole as the user wrote it'));
+      expect(door.indexOf('name, label or synonym')).toBeGreaterThan(at);
+    }
+  });
+});
+
+/**
  * [#47771] What a person may see is more than what is theirs: a manager who
  * asked for "my" figure was given the sum of everybody they can see. The rule
  * and each tool that computes or lists say that the question needs a filter

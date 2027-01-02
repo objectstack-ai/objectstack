@@ -121,6 +121,16 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
 const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
 
 /**
+ * [#48225] How much of a question with a quantity word inside it is one phrase,
+ * by one example, in the words both doors carry: `list_datasets`' description
+ * and the MCP `initialize` rule (`DATASET_SELECTION_RULE`, `@objectstack/mcp`),
+ * pinned equal there. `nextStep`'s re-send sentence says it again
+ * (`ownPhraseFirst`, `dataset-next-step.ts`).
+ */
+const DATASET_QUANTITY_PHRASE_SENTENCE =
+  'For 「公司还欠供应商多少货款？」 send 「欠供应商多少货款」, not 「货款」: keep verb and noun around 多少, not subject or 还.';
+
+/**
  * [ADR-0149 D3, amendment note of 2026-12-01] The rule for a word that names
  * the field a filtered measure candidate aggregates, in the words both doors
  * carry: `list_datasets`' description and the MCP `initialize` rule
@@ -147,15 +157,15 @@ const DATASET_GROUPING_TERM_SENTENCE =
 const LIST_DATASETS_DESCRIPTION =
   'List the governed business datasets this caller may query: each dataset\'s dimensions (what an answer can be '
   + 'grouped by) and measures (the numbers it can answer), with their business definitions and synonyms. Pass '
-  + '`terms` — the question\'s business phrases, each copied whole as the user wrote it ("number of deals", not '
-  + '"deals" or a word of your own) — and each dataset reports which of them equal a '
+  + '`terms`: the question\'s business phrases, each copied whole as the user wrote it ("number of deals", not '
+  + '"deals" or a word of your own). ' + DATASET_QUANTITY_PHRASE_SENTENCE + ' Each dataset reports which of them equal a '
   + 'member\'s name, label or synonym (`matches`). Selection rule: a word for a thing measured that matches exactly '
   + 'one measure wins, so answer through `query_dataset` with that dataset and measure, and cite the answer\'s '
   + '`provenance` as its source; two such words are two metrics, so compute both. One word matching several '
   + 'measures (in one dataset or two): ask the user which one is meant, listing each candidate\'s label, dataset '
   + 'label and description; never pick one. A word that matched nothing may have `candidates`, members offered as '
-  + 'possible readings. A word with a measure among its candidates: ask the same way, listing each one\'s label, '
-  + 'dataset label and description; never pick one, and never treat a candidate as a match. Only the user\'s own '
+  + 'possible readings. A word with a measure among its candidates: ask the same way, '
+  + 'and never treat a candidate as a match. Only the user\'s own '
   + 'word is asked about: one you cut out of a longer phrase of the question, or reworded, is sent to '
   + '`list_datasets` once more as the user wrote it instead, never the whole question. '
   + DATASET_GROUPING_TERM_SENTENCE + ' A word whose candidates '
@@ -171,8 +181,7 @@ const LIST_DATASETS_DESCRIPTION =
   + 'in (`decision`), the words it is about (`terms`) and what to do, already written (`note`); follow `note`, which '
   + 'with one_measure also names the words left out with their candidates or possible groupings, and with '
   + 'candidates_only names the unknown and grouping-only words left out. When '
-  + `the words are in different cases it reports the first of ${DATASET_NEXT_STEP_PRECEDENCE.join(', ')}, so a word `
-  + 'matching only a dimension never outranks a measure match.';
+  + `the words are in different cases it reports the first of ${DATASET_NEXT_STEP_PRECEDENCE.join(', ')}.`;
 
 /**
  * [#47771] What a question about the asker's own records needs, where a client
