@@ -195,6 +195,9 @@ const FLOW_STEP_INSTEAD: Readonly<Record<string, string>> = {
   'calendar.read':
     'For one date, give the record a field whose formula calls `addWorkingDays` or `workingDaysBetween`, and pass its '
     + 'value in `inputs`. To plan many dates, read the working days in an action or a job.',
+  'settings.read':
+    'Read the settings in a hook, an action or a job that runs before the flow needs the value, and store the value in a '
+    + 'field the flow reads.',
 };
 
 /** The refusal for a capability that a `script` step's `body` may not name. */

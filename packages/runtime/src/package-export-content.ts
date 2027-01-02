@@ -318,6 +318,9 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     // Menu entries, as an app's own `navigation` is; a managed install merges
     // them into the apps they name.
     navigationContributions: DECLARED,
+    // Labels, switches and numbers with their limits: what the app declares,
+    // never a value an organization saved. A managed install registers the page.
+    settings: DECLARED,
 
     // Code, or a description of a file that holds code. `main` and
     // `runtimeModule` are paths, and `integrity` is computed from the files.

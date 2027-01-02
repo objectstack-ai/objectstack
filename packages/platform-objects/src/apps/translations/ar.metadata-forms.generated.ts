@@ -4245,7 +4245,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "القدرات",
-        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read أو notification.send."
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read أو notification.send أو settings.read."
       },
       "body.memoryMb": {
         label: "حد الذاكرة (ميغابايت)",

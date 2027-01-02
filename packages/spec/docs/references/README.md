@@ -21,4 +21,4 @@ Zod sources and JSON Schema, at the version your project uses.
 | [QA Protocol](qa/README.md) | 1 | Declarative test suites — scenarios, steps, actions and assertions. |
 | [Shared Protocol](shared/README.md) | 10 | Primitives used across every protocol — identifiers, HTTP, expressions, error maps, enums. |
 | [Studio Protocol](studio/README.md) | 3 | Studio designer metadata — the authoring surfaces for the protocols above. |
-| [System Protocol](system/README.md) | 40 | The runtime environment — logging, jobs, cache, metrics, notifications, i18n and compliance. |
+| [System Protocol](system/README.md) | 41 | The runtime environment — logging, jobs, cache, metrics, notifications, i18n and compliance. |

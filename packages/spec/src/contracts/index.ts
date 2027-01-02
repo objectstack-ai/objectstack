@@ -64,6 +64,8 @@ export * from './ownership-queue-service.js';
 export * from './position-company-holders-service.js';
 // [ADR-0157 D1/D2] The working-calendar service (registered as `work-calendar`).
 export * from './work-calendar-service.js';
+// The settings of an app package, read for one organization (on the `settings` service).
+export * from './app-settings-reader.js';
 // The screen watermark's switch (registered as `screen-watermark`; the open edition registers none).
 export * from './screen-watermark-service.js';
 // [ADR-0117 D9] How many companies one organization may have (registered as `multi-company-gate`; the open edition registers none).

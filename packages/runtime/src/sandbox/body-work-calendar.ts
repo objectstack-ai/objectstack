@@ -30,15 +30,8 @@
  * ## Where it does not read
  *
  * The service reads the calendar through the engine when it holds none yet.
- * Two places cannot wait for that read, and are refused at once instead of
- * waiting until the body's time ends:
- *
- *  - beside a transaction the read cannot join: it would ask the driver for a
- *    second connection, which a SQLite database does not have while the
- *    transaction holds the one it has. (Inside `ctx.api.transaction` of the
- *    body itself the sandbox refuses the call, `quickjs-runner.ts`.)
- *  - in a hook that fires on a read of a platform table: a hook on `*` also
- *    fires on the service's own read of the calendar, and would wait for itself.
+ * Two places cannot wait for that read and are refused at once
+ * (`refuseWhereReadCannotBeAwaited`, `body-doors.ts`).
  */
 
 import { isWorkingDay, isWorkCalendarRefusal } from '@objectstack/formula';
@@ -51,22 +44,18 @@ import {
   type BodyWorkingDaysInput,
 } from '@objectstack/spec/data';
 import { WORK_CALENDAR_SERVICE, type IWorkCalendarService } from '@objectstack/spec/contracts';
-import { doorError, kernelService, parseInput, type BodyDoorTransaction } from './body-doors.js';
+import { doorError, kernelService, parseInput, refuseWhereReadCannotBeAwaited, type ReadingDoorPlace } from './body-doors.js';
 import type { MaintainedSpan } from './maintained-span.js';
 
 const DOOR = 'ctx.workCalendar.workingDays';
 const DAY_MS = 86_400_000;
 
 /** What the body runner hands {@link buildWorkCalendarDoor} for one invocation. */
-export interface WorkCalendarDoorOptions {
+export interface WorkCalendarDoorOptions extends ReadingDoorPlace {
   /** Kernel service lookup, read at call time; `undefined` when the runner was built without one. */
   getService?: (name: string) => unknown;
   /** The organization whose calendar is read, as the host resolved it; `undefined` when the call has none. */
   organizationId: string | undefined;
-  /** Where the write that runs this body stands with respect to a transaction, read at call time. */
-  openTransaction: () => BodyDoorTransaction;
-  /** Does this body run in, or under, a hook that fires on a read of a platform table? */
-  underPlatformRead: boolean;
 }
 
 /** The host seam installed on the body's `ctx`. */
@@ -96,24 +85,6 @@ function daysOfSpan({ from, through }: BodyWorkingDaysInput): string[] {
   return Array.from({ length }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
 }
 
-/** Refuse where the calendar's own read could not be waited for (see the module note). */
-function refuseWhereNoRead(opts: WorkCalendarDoorOptions): void {
-  if (opts.openTransaction().kind === 'separate') {
-    throw doorError(
-      'RESOURCE_CONFLICT',
-      `${DOOR} cannot be called here: this body runs inside a transaction that the calendar's read cannot join. ` +
-        'Read the working days before the transaction starts.',
-    );
-  }
-  if (opts.underPlatformRead) {
-    throw doorError(
-      'RESOURCE_CONFLICT',
-      `${DOOR} cannot be called from a hook that fires on a read of a platform table: ` +
-        "reading the calendar is such a read, so the hook would wait for itself. Name the hook's own objects in `object`.",
-    );
-  }
-}
-
 /** The refusal of D8 with its two bounds named as the answer names them; any other error as it is. */
 function withMaintainedSpan(err: unknown): unknown {
   if (!isWorkCalendarRefusal(err) || err.code !== WORK_CALENDAR_NOT_MAINTAINED_CODE) return err;
@@ -127,7 +98,7 @@ export function buildWorkCalendarDoor(opts: WorkCalendarDoorOptions): WorkCalend
     async workingDays(input: unknown) {
       const { from, through, calendar } = parseInput<BodyWorkingDaysInput>(BodyWorkingDaysInputSchema as any, input, DOOR);
       const span = daysOfSpan({ from, through });
-      refuseWhereNoRead(opts);
+      refuseWhereReadCannotBeAwaited(DOOR, { reads: 'the calendar', answer: 'the working days' }, opts);
       const service = kernelService<IWorkCalendarService>(opts.getService, WORK_CALENDAR_SERVICE);
       if (!service || typeof service.resolve !== 'function') {
         throw doorError('NOT_IMPLEMENTED', `${DOOR}: this deployment has no working-calendar service.`);

@@ -108,7 +108,7 @@
  *   - `email.send`: `ctx.email.send(…)`; `activity.append`:
  *     `ctx.activity.append(…)`; `calendar.read`:
  *     `ctx.workCalendar.workingDays(…)`; `notification.send`:
- *     `ctx.notification.send(…)`.
+ *     `ctx.notification.send(…)`; `settings.read`: `ctx.settings.read()`.
  *
  * Ids: an action body's missing `api.write` keeps its own id and words
  * ({@link ACTION_BODY_WRITE_CAPABILITY_UNDECLARED}); every other token on an
@@ -232,6 +232,7 @@ export const SANDBOX_CAPABILITY_GATES: readonly SandboxCapabilityGate[] = [
   { token: 'activity.append', member: 'activity', shape: 'member-leaf', leaves: ['append'], kinds: ['action', 'hook'] },
   { token: 'calendar.read', member: 'workCalendar', shape: 'member-leaf', leaves: ['workingDays'], kinds: ['action', 'hook'] },
   { token: 'notification.send', member: 'notification', shape: 'member-leaf', leaves: ['send'], kinds: ['action', 'hook'] },
+  { token: 'settings.read', member: 'settings', shape: 'member-leaf', leaves: ['read'], kinds: ['action', 'hook'] },
   // `ctx.title` is built only where the host builds its seam: hook bodies.
   { token: 'api.read', member: 'title', shape: 'called-with-argument', leaves: [], kinds: ['hook'] },
 ];

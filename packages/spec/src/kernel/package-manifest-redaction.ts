@@ -56,7 +56,7 @@ type Dict = Record<string, unknown>;
 export const PACKAGE_MANIFEST_SERVED_KEYS: readonly string[] = [
   'id', 'namespace', 'defaultDatasource', 'version', 'type', 'scope', 'installModes', 'syncable', 'name', 'description',
   'permissions', 'objects', 'datasources', 'dependencies', 'contributes', 'data', 'capabilities',
-  'navigationContributions', 'engine', 'engines', 'runtime', 'packaging', 'main', 'integrity', 'functions',
+  'navigationContributions', 'settings', 'engine', 'engines', 'runtime', 'packaging', 'main', 'integrity', 'functions',
   'datasourceMapping', 'translations', 'objectExtensions', 'picklists', 'picklistExtensions', 'apps', 'views',
   'forms', 'pages', 'dashboards', 'reports', 'datasets', 'actions', 'flows', 'jobs', 'emailTemplates', 'docs',
   'books', 'positions', 'positionExtensions', 'permissionExtensions', 'sharingRules', 'queues',

@@ -257,8 +257,8 @@ const BODY_GATES_PARAGRAPH =
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
   '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send`, ' +
-  '`ctx.activity.append(…)` behind `activity.append`, `ctx.workCalendar.workingDays(…)` behind `calendar.read` and ' +
-  '`ctx.notification.send(…)` behind `notification.send`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  '`ctx.activity.append(…)` behind `activity.append`, `ctx.workCalendar.workingDays(…)` behind `calendar.read`, ' +
+  '`ctx.notification.send(…)` behind `notification.send` and `ctx.settings.read()` behind `settings.read`. A `find` or `findOne` with `lockRows: true` holds its ' +
   'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
   'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
   'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
@@ -710,8 +710,8 @@ export const FLOW_SCRIPT_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'A `script` step computes a value and returns it. Its `body` may write to the log (`log`) and make an id ' +
       '(`crypto.uuid`), each named in `body.capabilities`; the sandbox refuses a call that is not named there, ' +
       'at every run that reaches it, and the step fails.',
-    'The step has no access to records, mail, activity, notifications or the working calendar, so naming `api.read`, `api.write`, ' +
-      '`email.send`, `activity.append`, `calendar.read` or `notification.send` is refused as well. The other steps of the flow do that work: read a record with ' +
+    'The step has no access to records, mail, activity, notifications, the working calendar or the app\'s settings, so naming `api.read`, `api.write`, ' +
+      '`email.send`, `activity.append`, `calendar.read`, `notification.send` or `settings.read` is refused as well. The other steps of the flow do that work: read a record with ' +
       '`get_record` before the script and pass its value in `inputs`, write the returned value with ' +
       '`create_record` or `update_record`, and send a message with `notify`.',
   ],

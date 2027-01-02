@@ -411,7 +411,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#setDefaultActionRunner`; the method's docblock there is its contract. */
-  static setDefaultActionRunner(this: Pick<HooksAndFunctionsHost, '_defaultActionRunner' | 'logger'>, runner: (actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined): boolean {
+  static setDefaultActionRunner(this: Pick<HooksAndFunctionsHost, '_defaultActionRunner' | 'logger'>, runner: (actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined): boolean {
     if (this._defaultActionRunner) {
       this.logger.debug('Default action runner already installed — keeping the first');
       return false;
@@ -421,7 +421,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#getDefaultActionRunner`; the method's docblock there is its contract. */
-  static getDefaultActionRunner(this: Pick<HooksAndFunctionsHost, '_defaultActionRunner'>): ((actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined) | undefined {
+  static getDefaultActionRunner(this: Pick<HooksAndFunctionsHost, '_defaultActionRunner'>): ((actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined) | undefined {
     return this._defaultActionRunner;
   }
 

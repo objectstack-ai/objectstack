@@ -368,6 +368,10 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + 'only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use '
     + 'the default one.',
   ),
+  settings: ManifestSchema.shape.settings.describe(
+    'The settings page the package declares: its switches and numbers with their limits and defaults. Never a value an '
+    + 'organization saved.',
+  ),
   engines: ManifestSchema.shape.engines.describe(
     'The protocol and platform versions the package supports, as its manifest declares them. An install checks them '
     + 'before it loads the package.',

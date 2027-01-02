@@ -5568,7 +5568,10 @@ export class ObjectQLPlugin implements Plugin {
       }
       let handler: any;
       try {
-        handler = runner(action);
+        // A declared override customizes its base's action, so its body reads the base's settings.
+        handler = this.declaredActionOverrides.has(action)
+          ? runner(action, { overrideOf: action.overrides?.package })
+          : runner(action);
       } catch (e: any) {
         ctx.logger.warn('[ObjectQLPlugin] default action runner rejected an authored action', {
           action: action.name,

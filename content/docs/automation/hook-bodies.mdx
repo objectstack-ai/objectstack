@@ -115,6 +115,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
 | `ctx.workCalendar.workingDays({ from, through, calendar? })` | The working days of a span on the organization's working calendar, holidays out and make-up working days in. Hook, action and job bodies. See [Planning many dates](#planning-many-dates--ctxworkcalendar). | `calendar.read` |
 | `ctx.notification.send({ recipients, title, message })` | Sends one notification to the in-app inbox of people of the caller's organization, to the same audiences a flow's `notify` step has: a user id, `position:NAME` (whoever holds the position now), `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or `queue_of:OBJECT:ID`. Answers `{ id, delivered, enqueued, failed }`. Hook, action and job bodies. It commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. See [Telling people](#telling-people--ctxnotificationsend). | `notification.send` |
+| `ctx.settings.read()` | The settings this app declares, as the organization set them: one value for each declared key. Hook, action and job bodies. See [The app's own settings](#the-apps-own-settings--ctxsettings). | `settings.read` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
 
 ### A restore from the recycle bin — `beforeRestore` and `afterRestore`
@@ -202,6 +203,20 @@ For stock, points or a balance, pass the amount and not a result the body worked
 ```js
 await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
 ```
+
+### The app's own settings — `ctx.settings`
+
+An app package can [declare settings](/docs/plugins/app-settings): switches and numbers that each organization sets under **Setup**. Its bodies read them with `ctx.settings.read()`, under the `settings.read` capability (`os build` infers it from the call):
+
+```js
+const { auto_close, auto_close_days } = await ctx.settings.read();
+```
+
+The answer has every key the package declares, with the saved value or the declared default. The call takes no argument: a body reads the page of the package that ships it, never another package's. An action of an app that an administrator customized reads the page of that app. Any other body written in Studio belongs to no installed app, and the call is refused there.
+
+The organization is the caller's in an action, the record's own in a hook, and the one the job declares in a job. Where there are several organizations and the call belongs to none of them, or a batch hook has records of several, it is refused with `VALIDATION_ERROR` and never answered with the defaults. The reader needs no right to open **Setup**.
+
+Read the settings before `ctx.api.transaction(…)`; inside it the call is refused with `RESOURCE_CONFLICT`.
 
 ### The organization's currency — `ctx.currency`
 
@@ -887,6 +902,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 | `ctx.activity.append`, or an `append(…)` call on a local alias of `ctx.activity` (`const a = ctx.activity; a.append(…)`, `const { activity } = ctx; activity.append(…)`) | `activity.append` |
 | `ctx.workCalendar.workingDays`, or a `workingDays(…)` call on a local alias of `ctx.workCalendar` (`const w = ctx.workCalendar; w.workingDays(…)`, `const { workCalendar } = ctx; workCalendar.workingDays(…)`) | `calendar.read` |
 | `ctx.notification.send`, or a `send(…)` call on a local alias of `ctx.notification` (`const n = ctx.notification; n.send(…)`, `const { notification } = ctx; notification.send(…)`) | `notification.send` |
+| `ctx.settings.read`, or a `read(…)` call on a local alias of `ctx.settings` (`const s = ctx.settings; s.read()`, `const { settings } = ctx; settings.read()`) | `settings.read` |
 | `*.title(<argument>)` — the related-record form only; bare `ctx.title()` names this record and needs no token. On a hook, also a call with an argument on a local alias of `ctx.title` (`const t = ctx.title; t('account_id')`, `const { title } = ctx; title('account_id')`) | `api.read` |
 
 A local alias counts in two shapes only: a name bound to the member itself (`const l = ctx.log`), or a plain name destructured off `ctx` (`const { log } = ctx`, `const { log: l } = ctx`). In both, and in each `ctx.` pattern above, `ctx` stands for a context root, a name the body holds the whole context under. The build reads these roots: `ctx` itself; a local bound once to it (`const c = ctx`); on a hook, the handler's parameter when it is named otherwise (`async (c) => { const l = c.log; l.info(…) }`) or the rest element of a destructured one, and on an action the target's second parameter when it is named otherwise (`async (input, c) => …`) or the rest element of a destructured one; and a local bound once to that parameter. The publish check reads `ctx` and a local bound once to it, which covers a renamed hook or action context parameter too, since the build lowers it to a body opening with `var c = ctx;`. An alias name must be declared once and never assigned again. A renamed root (any root but `ctx` itself) that is assigned again roots no alias; a local bound to a local root, a destructure with a default, an alias of a member alias, and a field read that is not a call (`const f = l.info`) infer nothing.

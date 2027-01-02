@@ -73,6 +73,7 @@ describe('HookBody', () => {
         'activity.append',
         'calendar.read',
         'notification.send',
+        'settings.read',
       ]);
       expect(HookBodyCapability.options).not.toContain('crypto.hash');
     });

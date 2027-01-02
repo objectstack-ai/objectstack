@@ -4245,7 +4245,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Funktionen",
-        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read oder notification.send."
+        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read, notification.send oder settings.read."
       },
       "body.memoryMb": {
         label: "Speicherlimit (MB)",

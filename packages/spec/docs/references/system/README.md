@@ -57,6 +57,7 @@ stay there).
 
 ## More
 
+- [App Settings](app-settings.md) — `packages/spec/src/system/app-settings.zod.ts`
 - [Demo Staff](demo-staff.md) — `packages/spec/src/system/demo-staff.zod.ts`
 - [Dev Login](dev-login.md) — `packages/spec/src/system/dev-login.zod.ts`
 - [Fate Supplement](fate-supplement.md) — `packages/spec/src/system/fate-supplement.zod.ts`

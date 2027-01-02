@@ -831,7 +831,7 @@ export class ObjectQL implements IObjectQLEngine {
   /** Default hook body-runner — see {@link setDefaultBodyRunner}. */
   private _defaultBodyRunner?: any;
   /** Default action body-runner factory — see {@link setDefaultActionRunner}. */
-  private _defaultActionRunner?: (actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined;
+  private _defaultActionRunner?: (actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined;
 
   /**
    * Install a default body-runner used when `bindHooks` is called without
@@ -878,13 +878,13 @@ export class ObjectQL implements IObjectQLEngine {
    * @returns `true` when this call installed the runner, `false` when one was
    * already present (kept unchanged).
    */
-  setDefaultActionRunner(runner: (actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined): boolean {
+  setDefaultActionRunner(runner: (actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined): boolean {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.setDefaultActionRunner.call(hooksAndFunctionsHost.of(this), runner);
   }
 
   /** The installed default action-runner factory, if any. */
-  getDefaultActionRunner(): ((actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined) | undefined {
+  getDefaultActionRunner(): ((actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined) | undefined {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.getDefaultActionRunner.call(hooksAndFunctionsHost.of(this));
   }

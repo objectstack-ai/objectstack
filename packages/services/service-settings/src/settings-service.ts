@@ -1,7 +1,14 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { FieldError } from '@objectstack/spec/api';
+import {
+  APP_SETTINGS_NAMESPACE_PREFIX,
+  appSettingsManifestOf,
+  appSettingsNamespace,
+} from '@objectstack/spec/system';
 import type {
+  AppSettingParsed,
+  AppSettingsParsed,
   SettingsManifest,
   ResolvedSettingValue,
   SettingsNamespacePayload,
@@ -19,7 +26,8 @@ import {
   firstMapShapeMiss,
   mapMissSentence,
 } from './map-shape.js';
-import type { IPubSub } from '@objectstack/spec/contracts';
+import type { AppSettingsQuery, IAppSettingsReader, IPubSub } from '@objectstack/spec/contracts';
+import { countedAppSetting, isOfAppSettingType } from './app-setting-value.js';
 import { assertWriteServed, rowsInForce } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
@@ -915,6 +923,8 @@ function declaredTypeOf(manifest: SettingsManifest, key: string): string {
 
 interface RegisteredManifest {
   manifest: SettingsManifest;
+  /** The declaration of the app package this page belongs to, its settings by key; absent on a platform page. */
+  app?: { settings: AppSettingsParsed; byKey: ReadonlyMap<string, AppSettingParsed> };
   /** Resolved specifier scopes for fast lookup. */
   scopes: Map<string, SpecifierScope>;
   /** Specifiers marked encrypted (or implicit for `password`). */
@@ -1012,7 +1022,7 @@ export function bindSettingsReads(service: SettingsService, ...bind: BindArgumen
  * Concrete SettingsService. See `src/settings-service.types.ts` for
  * the supporting types and `README.md` for the high-level contract.
  */
-export class SettingsService {
+export class SettingsService implements IAppSettingsReader {
   /**
    * [#46460] The sentence of the engine's `ERR_HOME_CURRENCY_UNSET` refusal for
    * a person. No currency is stored by a guess any more, so that refusal is
@@ -1602,6 +1612,9 @@ export class SettingsService {
    * The prefix is compared in any letter case (#40923): a store whose text
    * comparison ignores case (MySQL's default collation) would address the
    * record's row from a manifest spelled `INTERNAL:auth` all the same.
+   *
+   * So is {@link APP_SETTINGS_NAMESPACE_PREFIX}, the namespaces of app
+   * packages: those pages come in through {@link serveAppSettings} only.
    */
   registerManifest(manifest: SettingsManifest): void {
     if (typeof manifest?.namespace === 'string'
@@ -1611,6 +1624,72 @@ export class SettingsService {
           + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}' prefix, which holds platform records and takes no manifest.`,
       );
     }
+    if (typeof manifest?.namespace === 'string'
+      && manifest.namespace.toLowerCase().startsWith(APP_SETTINGS_NAMESPACE_PREFIX)) {
+      throw new Error(
+        `SettingsService.registerManifest: '${manifest.namespace}' is under the reserved `
+          + `'${APP_SETTINGS_NAMESPACE_PREFIX}' prefix, which holds the settings that app packages declare `
+          + 'in `manifest.settings`. Name the namespace otherwise.',
+      );
+    }
+    this.enterManifest(manifest);
+  }
+
+  /**
+   * Take the page of an app out of service. Saved values stay, and count again
+   * once the page is back. The pages of the platform and of plugins stay as
+   * long as the server runs.
+   */
+  unregisterManifest(namespace: string): void {
+    if (!namespace.toLowerCase().startsWith(APP_SETTINGS_NAMESPACE_PREFIX)) {
+      throw new Error(
+        `SettingsService.unregisterManifest: '${namespace}' is not the page of an app, and only the page of an app `
+          + 'can be taken out while the server runs.',
+      );
+    }
+    this.registry.delete(namespace);
+  }
+
+  /** The settings a served app page was declared with, or `undefined` when the package has none in service. */
+  appSettingsOf(packageId: string): AppSettingsParsed | undefined {
+    return this.registry.get(appSettingsNamespace(packageId))?.app?.settings;
+  }
+
+  /**
+   * Serve the settings page of an app package, or, without `settings`, take it
+   * out of service. The namespace and the rights are the platform's
+   * ({@link appSettingsManifestOf}).
+   */
+  serveAppSettings(packageId: string, settings: AppSettingsParsed | undefined): void {
+    if (settings === undefined) this.unregisterManifest(appSettingsNamespace(packageId));
+    else this.enterManifest(appSettingsManifestOf(packageId, settings), settings);
+  }
+
+  /** {@link IAppSettingsReader.readAppSettings}: what `ctx.settings.read()` answers a script. */
+  async readAppSettings({ packageId, organizationId }: AppSettingsQuery): Promise<Record<string, boolean | number>> {
+    const namespace = appSettingsNamespace(packageId);
+    const app = this.registry.get(namespace)?.app;
+    if (!app) {
+      throw Object.assign(new Error(`The package '${packageId}' declares no settings (\`manifest.settings\`).`), {
+        code: 'RESOURCE_NOT_FOUND', status: 404, statusCode: 404,
+      });
+    }
+    const ctx: SettingsContext = { tenantId: organizationId };
+    // Never the defaults instead: an organization that switched something off would be treated as if it had not.
+    if ((await this.organizationReachOf(ctx)).kind === 'unowned') {
+      throw Object.assign(
+        new Error(
+          `The settings of '${packageId}' have one value for each organization, and this call belongs to none. `
+            + 'Run the script for one organization.',
+        ),
+        { code: 'VALIDATION_ERROR', status: 400, statusCode: 400 },
+      );
+    }
+    const values = await this.getMany(namespace, [...app.byKey.keys()], ctx);
+    return Object.fromEntries(Object.entries(values).map(([key, { value }]) => [key, value as boolean | number]));
+  }
+
+  private enterManifest(manifest: SettingsManifest, app?: AppSettingsParsed): void {
     const scopes = new Map<string, SpecifierScope>();
     const encryptedKeys = new Set<string>();
     const defaults = new Map<string, unknown>();
@@ -1669,6 +1748,7 @@ export class SettingsService {
     const actions = prev?.actions ?? new Map<string, SettingsActionHandler>();
     this.registry.set(manifest.namespace, {
       manifest,
+      ...(app ? { app: { settings: app, byKey: new Map(app.specifiers.map((setting) => [setting.key, setting])) } } : {}),
       scopes,
       encryptedKeys,
       defaults,
@@ -1783,6 +1863,17 @@ export class SettingsService {
       envRaw,
       this.defaultOf(reg, key) ?? (NUMERIC_TYPES.has(declaredTypeOf(reg.manifest, key)) ? 0 : undefined),
     );
+
+    // An app's scripts are promised the declared type, so text that is no number is not in force.
+    const setting = reg.app?.byKey.get(key);
+    if (setting && !isOfAppSettingType(setting, value)) {
+      this.reportRejectedEnvOverride(reg, namespace, key, envName, value, {
+        what: `is not a ${setting.type} for`,
+        detail: `Allowed values: ${setting.type === 'toggle' ? 'true or false' : 'a number'}.`,
+        fix: setting.type === 'toggle' ? 'true or false' : 'a number',
+      });
+      return null;
+    }
 
     // Families are judged in the SAME order `validatePatch` judges them —
     // options (when no domain is declared) → pattern → valueDomain → bounds —
@@ -3070,8 +3161,16 @@ export class SettingsService {
     // The rung keeps its entry with a `null` value, as a cleared row's does:
     // its lock still counts, and `getWithRow` matches entries to rows by index.
     const domainBearing = reg.valueDomains.has(key);
+    // An app's setting answers what the stored value counts as now (`app-setting-value.ts`).
+    const setting = reg.app?.byKey.get(key);
+    let outdatedValue: unknown;
     const valueOf = async (row: SettingsRow): Promise<unknown> => {
       const value = await materialise(row);
+      if (setting && value !== null && value !== undefined) {
+        const counted = countedAppSetting(setting, value);
+        if (counted !== value) outdatedValue ??= value;
+        return counted;
+      }
       return domainBearing && typeof value === 'string' && value.trim() === '' ? null : value;
     };
     const chain: NonNullable<ResolvedSettingValue['cascadeChain']> = [];
@@ -3139,6 +3238,7 @@ export class SettingsService {
       locked: !!lockedEntry,
       lockedReason: lockedEntry?.lockedReason,
       cascadeChain: chain,
+      ...(outdatedValue !== undefined ? { outdatedValue } : {}),
     };
   }
 
@@ -4142,6 +4242,17 @@ export class SettingsService {
       const empty =
         value === null || typeof value === 'undefined' ||
         (typeof value === 'string' && value.trim() === '');
+
+      const setting = reg.app?.byKey.get(key);
+      if (setting && !empty && !isOfAppSettingType(setting, value)) {
+        errors.push({
+          field: key,
+          code: 'invalid_type',
+          message: `${label} must be ${setting.type === 'toggle' ? 'on or off' : 'a number'}.`,
+          label,
+        });
+        continue;
+      }
 
       if (spec.required === true && empty) {
         errors.push({

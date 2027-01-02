@@ -324,7 +324,7 @@ describe('planUnmanagedImport — what the body alone answers', () => {
         });
     });
 
-    for (const key of ['functions', 'onEnable', 'plugins', 'main', 'objectExtensions', 'navigationContributions', 'packages', 'not_a_package_key']) {
+    for (const key of ['functions', 'onEnable', 'plugins', 'main', 'objectExtensions', 'navigationContributions', 'settings', 'packages', 'not_a_package_key']) {
         it(`refuses a body carrying \`${key}\` with UNMANAGED_INSTALL_UNCOPYABLE / 422, naming the key`, () => {
             let err: any;
             try { plan(crmBody({ [key]: key === 'onEnable' ? 'hook' : [{}] })); } catch (e) { err = e; }

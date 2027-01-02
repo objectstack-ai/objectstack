@@ -46,6 +46,7 @@ const result = ResolvedSettingValueSchema.parse(data);
 | **source** | `Enum<'env' \| 'global' \| 'tenant' \| 'user' \| 'default'>` | ✅ | Resolution source |
 | **locked** | `boolean` | ✅ | Cannot be overridden from UI |
 | **lockedReason** | `string` | optional | Reason for the lock (UI tooltip) |
+| **outdatedValue** | `any` | optional | The saved value the declaration no longer admits; `value` is what counts instead |
 | **cascadeChain** | `{ scope: Enum<'env' \| 'global' \| 'tenant' \| 'user' \| 'default'>; value: any; locked?: boolean; lockedReason?: string; … }[]` | optional | Full cascade trace (env → global → tenant → user → default) |
 
 
@@ -166,6 +167,7 @@ const result = ResolvedSettingValueSchema.parse(data);
 | **source** | `Enum<'env' \| 'global' \| 'tenant' \| 'user' \| 'default'>` | ✅ | Resolution source |
 | **locked** | `boolean` | ✅ | Cannot be overridden from UI |
 | **lockedReason** | `string` | optional | Reason for the lock (UI tooltip) |
+| **outdatedValue** | `any` | optional | The saved value the declaration no longer admits; `value` is what counts instead |
 | **cascadeChain** | `{ scope: Enum<'env' \| 'global' \| 'tenant' \| 'user' \| 'default'>; value: any; locked?: boolean; lockedReason?: string; … }[]` | optional | Full cascade trace (env → global → tenant → user → default) |
 
 ### Nested Shape: `SettingsNamespacePayload.live[string]`

@@ -286,6 +286,11 @@ describe('capability inference follows the rebound names', () => {
       async (ctx: any) => { await ctx.notification.send({ recipients: 'position:p', title: 't' }); },
     ],
     [
+      'settings.read through a destructured member',
+      async ({ settings }: any) => { await settings.read(); },
+      async (ctx: any) => { await ctx.settings.read(); },
+    ],
+    [
       'notification.send through a destructured member',
       async ({ notification }: any) => { await notification.send({ recipients: 'position:p', title: 't' }); },
       async (ctx: any) => { await ctx.notification.send({ recipients: 'position:p', title: 't' }); },

@@ -120,6 +120,42 @@ export interface BodyDoorTransaction {
   handle?: unknown;
 }
 
+/** What a door that reads the database needs to know before it asks. */
+export interface ReadingDoorPlace {
+  /** Where the write that runs this body stands with respect to a transaction, read at call time. */
+  openTransaction: () => BodyDoorTransaction;
+  /** Does this body run in, or under, a hook that fires on a read of a platform table? */
+  underPlatformRead: boolean;
+}
+
+/**
+ * Refuse a door's read at the two places that could not wait for it, instead
+ * of waiting until the body's time ends:
+ *
+ *  - beside a transaction the read cannot join: it would ask the driver for a
+ *    second connection, which a SQLite database does not have while the
+ *    transaction holds the one it has. (Inside `ctx.api.transaction` of the
+ *    body itself the sandbox refuses the call, `quickjs-runner.ts`.)
+ *  - in a hook that fires on a read of a platform table: a hook on `*` also
+ *    fires on the door's own read, and would wait for itself.
+ */
+export function refuseWhereReadCannotBeAwaited(door: string, of: { reads: string; answer: string }, place: ReadingDoorPlace): void {
+  if (place.openTransaction().kind === 'separate') {
+    throw doorError(
+      'RESOURCE_CONFLICT',
+      `${door} cannot be called here: this body runs inside a transaction that ${of.reads}'s read cannot join. ` +
+        `Read ${of.answer} before the transaction starts.`,
+    );
+  }
+  if (place.underPlatformRead) {
+    throw doorError(
+      'RESOURCE_CONFLICT',
+      `${door} cannot be called from a hook that fires on a read of a platform table: ` +
+        `reading ${of.reads} is such a read, so the hook would wait for itself. Name the hook's own objects in \`object\`.`,
+    );
+  }
+}
+
 /** The host seams installed on the body's `ctx`. */
 export interface BodyDoors {
   email: { send(input: unknown): Promise<{ id: string; status: string }> };

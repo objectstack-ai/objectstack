@@ -102,6 +102,9 @@ export const UNMANAGED_INSTALL_KEY_DISPOSITIONS: Readonly<Record<string, Unmanag
   permissionExtensions: 'uncopyable',
   navigationContributions: 'uncopyable',
   contributes: 'uncopyable',
+  // The page is registered for a package the platform loads, and its scripts
+  // read it by that package's id; an environment's own package has neither.
+  settings: 'uncopyable',
 
   // ── The artifact, not one package ──
   packages: 'envelope',
@@ -168,4 +171,15 @@ export function unmanagedInstallValueCarries(value: unknown): boolean {
   if (typeof value === 'string') return value.length > 0;
   if (typeof value === 'object') return Object.keys(value as object).length > 0;
   return true;
+}
+
+/**
+ * Why an unmanaged install cannot copy an `uncopyable` key, for the sentence
+ * either refusal says: at authoring (`stack.zod.ts`) and at install
+ * (`package-unmanaged-install.ts`).
+ */
+export function uncopyableKeyReason(key: string): string {
+  return key === 'settings'
+    ? 'it is the settings page of an installed app, and an editable copy has none'
+    : 'it extends items another package owns, and the environment ledger has no row for that';
 }

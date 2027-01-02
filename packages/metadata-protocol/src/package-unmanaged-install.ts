@@ -110,6 +110,7 @@ import {
     manifestIdRefusal,
     deriveNamespaceFromPackageId,
     UNMANAGED_INSTALL_KEY_DISPOSITIONS,
+    uncopyableKeyReason,
     unmanagedInstallValueCarries,
     MetadataProtectionFields,
     validateObjectNamespacePrefix,
@@ -487,7 +488,7 @@ export function planUnmanagedImport(
             case 'uncopyable':
                 findings.push({
                     key,
-                    reason: 'it extends items another package owns, and the environment ledger has no row for that',
+                    reason: uncopyableKeyReason(key),
                 });
                 break;
             case 'envelope':

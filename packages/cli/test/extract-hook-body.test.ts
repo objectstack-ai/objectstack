@@ -358,18 +358,20 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook uuid').capabilities).toContain('crypto.uuid');
   });
 
-  it('infers email.send, activity.append, calendar.read and notification.send from the platform door calls', () => {
+  it('infers email.send, activity.append, calendar.read, notification.send and settings.read from the platform door calls', () => {
     const fn = async (ctx: any) => {
       await ctx.email.send({ to: 'pat@example.test', subject: 'Hi', text: 'x' });
       await ctx.activity.append({ object: 'crm_contact', recordId: 'c1', type: 'completed', summary: 'x' });
       await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
       await ctx.notification.send({ recipients: 'position:support', title: 'x' });
+      await ctx.settings.read();
     };
     const caps = extractHookBody(fn, 'hook doors').capabilities;
     expect(caps).toContain('email.send');
     expect(caps).toContain('activity.append');
     expect(caps).toContain('calendar.read');
     expect(caps).toContain('notification.send');
+    expect(caps).toContain('settings.read');
     expect(caps).not.toContain('api.write');
   });
 

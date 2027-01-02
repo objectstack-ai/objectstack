@@ -294,6 +294,7 @@
     "kernel/Manifest:permissions",
     "kernel/Manifest:runtime",
     "kernel/Manifest:scope",
+    "kernel/Manifest:settings",
     "kernel/Manifest:syncable",
     "kernel/Manifest:type",
     "kernel/Manifest:version",

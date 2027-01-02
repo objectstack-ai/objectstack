@@ -4245,7 +4245,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capacités",
-        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read ou notification.send."
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read, notification.send ou settings.read."
       },
       "body.memoryMb": {
         label: "Limite de mémoire (Mo)",
