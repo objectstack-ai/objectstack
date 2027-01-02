@@ -55,6 +55,8 @@ export interface MessagingServiceSurface {
          * flow-produced notification.
          */
         organizationId?: string;
+        /** The package the flow is shipped in, which a `queue:NAME` recipient is read from (ADR-0150 D3). */
+        callerPackageId?: string;
         channels?: string[];
     }): Promise<{
         notificationId: string;
@@ -528,7 +530,8 @@ interface AddressedRecipient {
  * `a@b.c` and `user:a@b.c` (and `user:user:a@b.c`, whose remainder is itself
  * address-shaped) reach the mail as an address. `role:`, `team:` and the
  * `org:` namespace (`org:members`, the emitting organization's members;
- * any other `org:` value resolves to nobody) yield user ids. `owner_of:`
+ * any other `org:` value resolves to nobody) yield user ids, as `queue:` and
+ * `queue_of:` do (the members of an ownership queue). `owner_of:`
  * reads a stored owner field, which record writes put there, not the
  * expression, so it is not screened.
  */
@@ -537,7 +540,7 @@ function mailedAddressOf(recipient: string): string | undefined {
         const rest = recipient.slice('user:'.length);
         return readsAsAddress(rest) ? rest : undefined;
     }
-    if (/^(role|team|owner_of|org):/.test(recipient)) return undefined;
+    if (/^(role|team|owner_of|org|queue|queue_of):/.test(recipient)) return undefined;
     return readsAsAddress(recipient) ? recipient : undefined;
 }
 
@@ -1266,6 +1269,12 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 ? null
                 : deferredNameCallerPackage(engine, context, (callerPackageId) =>
                     resolveTemplateName(referencedTemplate, callerPackageId));
+            // [ADR-0150 D3] A `queue:NAME` recipient is read from the package
+            // that ships the flow, as a `queue` approver's name is; a flow no
+            // package ships reads it environment-wide.
+            const queueCallerPackageId = recipients.some((recipient) => recipient.trim().startsWith('queue:'))
+                ? deferredNameCallerPackage(engine, context, () => undefined)
+                : null;
             const templateData = cfg.templateData
                 ? resolveValueSlotMap(engine, cfg.templateData, variables, 'templateData', context)
                 : undefined;
@@ -1455,6 +1464,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                     // `EmitInput.organizationId` is optional, and the engine
                     // decides the owner of an emit that carries none (above).
                     ...(organizationId ? { organizationId } : {}),
+                    ...(queueCallerPackageId ? { callerPackageId: queueCallerPackageId } : {}),
                 };
                 // [#25990] A written-out address only the email channel can
                 // deliver is emitted apart, on that channel alone, so no other

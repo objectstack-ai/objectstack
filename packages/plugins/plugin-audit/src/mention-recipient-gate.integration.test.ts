@@ -413,7 +413,7 @@ describe('@mention notifications reach only mentioned users who can read the com
     });
 
     it('treats an audience expansion as no mention at all', async () => {
-      expect(audiences(await comment(openTask, ['role:member', `team:t1`, `owner_of:${TASK}:${openTask}`]))).toEqual([]);
+      expect(audiences(await comment(openTask, ['role:member', `team:t1`, `owner_of:${TASK}:${openTask}`, 'queue:intake', `queue_of:${TASK}:${openTask}`]))).toEqual([]);
     });
 
     it('treats the organization-wide audience as no mention at all, on a record every member can read', async () => {
@@ -695,14 +695,14 @@ describe('@mention notifications reach only mentioned users who can read the com
       const commentId = String((await post(openTask, [])).id);
       const warned: Array<{ message: string; meta?: Record<string, unknown> }> = [];
       const admitted = await admitMentionRecipients(gate(warned), {
-        mentions: ['org:members', 'user:org:members', 'org:anything', CAROL.id],
+        mentions: ['org:members', 'user:org:members', 'queue:intake', CAROL.id],
         threadId: `${TASK}:${openTask}`,
         actorId: ALICE.id,
         organizationId: ORG_A,
         commentId,
       });
       expect(admitted).toEqual([CAROL.id]);
-      // The prefix list answers, as it does for role:/team:/owner_of: — not
+      // The prefix list answers, as it does for role:/team:/owner_of:/queue: — not
       // the per-recipient read, which would name the entry as a user id.
       expect(warned.map((w) => w.meta)).toEqual([
         { reason: 'not_a_user', commentId },

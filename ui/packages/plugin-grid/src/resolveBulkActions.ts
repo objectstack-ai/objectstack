@@ -92,7 +92,7 @@
 
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
 import { actionRendersAt, readActionLayoutArm } from '@object-ui/types';
-import type { ActionParamDef } from '@object-ui/core';
+import { evalRowPredicate, type ActionParamDef } from '@object-ui/core';
 // The ONE action-param resolver, shared with app-shell's single-record dialog
 // (objectui#12105). ⛔ Never re-implement any of its field lookup here.
 import {
@@ -139,6 +139,46 @@ const UNRESOLVED_FIELD_KEY = 'unresolvedField';
 export function unresolvedFieldOf(param: BulkActionParam): string | undefined {
   const value = param[UNRESOLVED_FIELD_KEY];
   return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * The plugin-grid-local hand-off key for a promoted param's own `visible`
+ * predicate (objectstack#48007), undeclared for the reason
+ * {@link UNRESOLVED_FIELD_KEY} is. ⛔ Not spelled `visible`: the spec refuses
+ * that key on an authored bulk param, and reading it here would give the
+ * refused spelling a reader.
+ */
+const PROMOTED_VISIBLE_KEY = 'promotedVisible';
+
+/**
+ * The params of `def` its dialog asks for: every one whose `visible` is not
+ * false (objectstack#48007). Judged as the single-record dialog judges it
+ * (app-shell's `filterVisibleParams`): over the host scope and no row, and a
+ * predicate that cannot be evaluated SHOWS its param and is reported once.
+ *
+ * `preflight` is null on an action that declares one. This dialog makes no
+ * preflight read, and null is what the protocol binds while there is no
+ * answer, so `has(preflight.x)` is false here rather than a fault.
+ */
+export function visibleBulkParams(
+  def: BulkActionDef | null | undefined,
+  scope: Record<string, unknown>,
+): BulkActionParam[] {
+  const params = def?.params ?? [];
+  const judged = (def?.actionDef as { preflight?: unknown } | undefined)?.preflight
+    ? { ...scope, preflight: null }
+    : scope;
+  return params.filter((param) => {
+    const visible = param[PROMOTED_VISIBLE_KEY];
+    if (typeof visible !== 'string') return true;
+    return evalRowPredicate(visible, null, {
+      fallback: true,
+      scope: judged,
+      rowless: true,
+      warnOnError: true,
+      label: `param "${param.name}" of action "${def?.label ?? def?.name}"`,
+    });
+  });
 }
 
 /**
@@ -196,6 +236,7 @@ function toBulkParam(resolved: ActionParamDef): BulkActionParam | null {
     ...(resolved.accept !== undefined && { accept: resolved.accept }),
     ...(resolved.maxSize !== undefined && { maxSize: resolved.maxSize }),
     ...borrowedFieldSettings(resolved),
+    ...(resolved.visible !== undefined && { [PROMOTED_VISIBLE_KEY]: resolved.visible }),
     ...(resolved.unresolvedField !== undefined && { [UNRESOLVED_FIELD_KEY]: resolved.unresolvedField }),
   };
 }
