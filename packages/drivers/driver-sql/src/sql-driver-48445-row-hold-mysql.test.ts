@@ -9,7 +9,8 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DriverRowHold } from '@objectstack/spec/contracts';
+import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
+import type { DriverOptions } from '@objectstack/spec/data';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { LOCK_TABLE_ROWS, OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE } from './sql-driver-object-lock-mysql.js';
@@ -21,7 +22,7 @@ const SHAPE = { name: T, fields: { status: { type: 'string' } } } as any;
 const SETTLE_MS = 400;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const knexOf = (driver: SqlDriver): Knex => (driver as any).knex;
-const byId = (id: unknown) => ({ where: { id }, fields: ['id'] }) as any;
+const byId = (id: unknown) => ({ where: { id }, fields: ['id'] }) as DriverQuery;
 
 describe('[#48445] the lock row of a record', () => {
   // Servers of two releases must lock the same row: these values may never change.
@@ -45,8 +46,8 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
     open.push([driver, trx]);
     return trx;
   };
-  const take = (driver: SqlDriver, hold: DriverRowHold, query: any, transaction: unknown, more: object = {}) =>
-    driver.rowHoldFor(T, hold)!(query, { transaction, ...more } as any);
+  const take = (driver: SqlDriver, hold: DriverRowHold, query: DriverQuery, transaction: unknown, more: DriverOptions = {}) =>
+    driver.rowHoldFor(T, hold)!(query, { transaction, ...more });
   const watch = <R>(asked: Promise<R>) => {
     const watched = { asked, ended: false };
     asked.catch(() => {}).finally(() => { watched.ended = true; });
