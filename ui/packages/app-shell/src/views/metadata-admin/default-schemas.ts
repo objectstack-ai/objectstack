@@ -394,10 +394,10 @@ export function registerDefaultMetadataSchemas(): void {
 
   // objectstack#40935 — a skill is written in one sitting: its instructions
   // are what an `ask` skill tells the agent, so the create form offers every
-  // row the edit form does. `SkillSchema` declares `instructions`, `context`,
-  // `answersFrom` and `triggerConditions` optional, so the required-fields
-  // default would keep the AI Instructions and Triggers sections off the
-  // create form. The served form's collapsed Triggers section stays collapsed.
+  // row the edit form does. `SkillSchema` declares `instructions`,
+  // `optionalTools`, `context`, `answersFrom` and `triggerConditions` optional,
+  // so the required-fields default would keep the AI Instructions and Triggers
+  // sections off the create form. The served form's collapsed Triggers section stays collapsed.
   // `tools` is a create row but `SkillSchema` requires the array, so the create
   // body starts from the spec seed's empty list (`metadata-create-seeds.ts`):
   // without it a save made before `/meta/types` serves the seed omits `tools`
@@ -413,6 +413,7 @@ export function registerDefaultMetadataSchemas(): void {
       'surface',
       'instructions',
       'tools',
+      'optionalTools',
       'context',
       'answersFrom',
       'triggerConditions',
