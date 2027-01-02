@@ -59,11 +59,11 @@
       "title": "Showcase boots clean: health + ready 200, no degraded startup banners, console + app metadata served",
       "since": "v15",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P0",
       "surface": "mixed",
       "preconditions": [
-        "the run's own boot per dogfood-verification §0: own free port (not 3000, not one a tracked .claude/launch.json entry holds, checked with lsof), own file DB (--seed-admin -d file:/tmp/<run>/data.db)"
+        "the run's own boot per dogfood-verification §0: own free port (not 3000, not one a tracked .claude/launch.json entry holds, checked with lsof), own file DB (--seed-admin -d file:/tmp/<run>/data.db), or, on a run over Postgres or MySQL, its own empty database there (-d <url>)"
       ],
       "steps": [
         "boot examples/app-showcase via `objectstack dev --ui --seed-admin -p <port> -d file:/tmp/<run>/data.db`",
@@ -72,7 +72,7 @@
         "read the FULL boot log: capture the Flows: banner, any ⚠ lines, any ERROR-level lines, and the seed outcome. ⚠️ at the default log level (warn) SeedLoader prints NO success line, so a grep for one finds nothing on a healthy boot. Read the ready banner's `Seeds:` row instead — it is immune to the level (packages/runtime/src/seed-summary.ts), e.g. `Seeds:   com.example.showcase 138 rows`, and turns yellow with ⚠ and an `N ok / M errors` or `lost links` count when rows were dropped. `--log-level info` additionally prints `[Seeder] Seed loading complete {inserted, updated, skipped, errored}`; a load that dropped records logs `[Seeder] Seed loading completed with N dropped record(s)…` at warn and is visible at either level. `os dev` compiles before it serves (the default since #26130), and the compile prints its author-time lint findings first, a warning as a ⚠ line and an information finding as an ℹ line, with one closing count for each (`⚠ 28 author-time warning(s)` and `ℹ 15 author-time note(s)` on the stock showcase at 2c2da1e1; before #44318 every finding was a ⚠ line and one summary line counted them all, `⚠ 44 author-time warning(s)` in QA run #38417, at ff69bcab, with examples/app-showcase/test/author-time-advisories.test.ts green; it was 30 after #32168 brought QA run #32135's 76 down. That test allow-lists every finding `validate --json` reports, each with the reason it stays, and fails on a new one; a checkout whose Console is not built prints one more, the `sdui/jsx-parse-level-only` info notice that the JSX component check had no manifest to run against, which reports the build state rather than the app): they are build advisories, not boot lines, so start the ⚠ read at the server's startup, after the compile output. Only a compiling boot prints them: they come from the `compile` subprocess `os dev` spawns before it serves, and `--no-compile` skips that subprocess (packages/cli/src/commands/dev.ts, the needsCompile branch), so a `--no-compile` boot, the shape QA runners use over a prebuilt artifact, prints none of the 44, and their absence there is not a finding. ⚠️ /api/v1/health answers 200 as soon as the port is bound, BEFORE the ready banner (`Flows:`, `Seeds:`) is printed (packages/cli/src/commands/serve.ts prints the banner after the bind), so a log cut at the health-green line can stop short of the very lines this step reads: capture the boot log to its own file, wait for the banner's last line (`Press Ctrl+C to stop`), and end the boot window at the first NON-health request the run issues",
         "GET /_console/ and confirm the console shell HTML is served (200, text/html)",
         "GET /api/v1/meta/app?id=showcase_app and capture the merged app/nav metadata (?id= matches the App document's NAME, never the package id — ?id=com.example.showcase answers an empty items array, which reads exactly like missing metadata)",
-        "cross-check the nav payload: the grp_data group lists the seeded objects (showcase_project, showcase_task, showcase_account, showcase_contact, showcase_invoice, showcase_field_zoo, …)"
+        "cross-check the nav payload: the grp_data group lists the seeded objects (showcase_project, showcase_task, showcase_account, showcase_contact, showcase_invoice, showcase_field_zoo, …) and, beside the 12 objects, one page entry, nav_employees"
       ],
       "acceptance": [
         {
@@ -218,7 +218,8 @@
           "date": "2026-12-29",
           "change": "package-authored scheduled work runs by default (#46522): acceptance[2].verify says a stock boot prints no deployment-policy line, only a boot that switched scheduled work off does. No clause changed, not re-run",
           "ref": "#46522"
-        }
+        },
+        { "revision": 19, "date": "2027-01-02", "change": "preconditions[0] and steps[6]: a run over a server database takes an empty one instead of the file, and grp_data also holds a page entry. QA records #46601 and #46602 named them. No clause changed. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -226,14 +227,14 @@
       "title": "Seed integrity: row counts match the authored seed, values land verbatim, replay is idempotent",
       "since": "v15",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P0",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a FRESH boot on its own port and a new file DB so first-boot seed behavior is what is measured, then a restart against the SAME DB for the idempotence clause"
+          "a FRESH boot on its own port and a new file DB (on a run over Postgres or MySQL, an empty database there) so first-boot seed behavior is what is measured, then a restart against the SAME DB for the idempotence clause"
         ]
       },
       "steps": [
@@ -277,7 +278,7 @@
         }
       ],
       "negative": [
-        "a count of 0 on any nav-visible object is a FAIL against the seed, never 'feature has nothing to show' (seed-data-thin trap: check row counts vs the built artifact, read the boot log)",
+        "a count of 0 on any nav-visible object that a dataset of the seed module fills is a FAIL against the seed, never 'feature has nothing to show'. showcase_cascade is the one nav-visible object no dataset fills, so its 0 is as authored; any other nav-visible object at 0 is a finding (seed-data-thin trap: check row counts vs the built artifact, read the boot log)",
         "counts that GROW on restart are a FAIL of replay idempotence (the externalId match) even though every row individually looks valid"
       ],
       "traps": ["seed-data-thin", "single-datapoint"],
@@ -332,7 +333,8 @@
           "date": "2026-12-28",
           "change": "steps[1]'s baseline re-counted and steps[4]'s banner example follows: showcase_category authors 9 rows, not 4 (the product branch Goods > Widgets > Deluxe Widgets, Goods > Gadgets, and Services), so the total is 146, not 141, over the same 20 datasets. Counted by importing examples/app-showcase/src/data/seed/index.ts and summing each records array. No clause changed",
           "ref": "#46446"
-        }
+        },
+        { "revision": 10, "date": "2027-01-02", "change": "fixtures.requires[0] and negative[0]: showcase_cascade is in the menu and no dataset authors a row for it, so its 0 rows failed the clause on a correct seed. Every other nav-visible object is held as before. QA records #46602 and #46627 named it. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -340,7 +342,7 @@
       "title": "Seeded admin signs in through the console; the session survives reload and re-authenticates cleanly after expiry",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P0",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -358,7 +360,7 @@
         {
           "clause": "login succeeds and lands in the console shell, not the login form: in an app, at every width, by the landing order — the declared default app, else the first app a held set marks default_on, else the reader's last app, else the workbench, else the first visible product app (ui/apps/console/src/components/RootLandingRedirect.tsx#resolveLandingPath, objectstack#39872; /_console/home redirects the same way, HomeRoute in ui/apps/console/src/App.tsx). A fresh sign-in on a stock showcase boot has no last app, so it lands on the Workbench (/_console/apps/com.objectstack.workbench/…, on a phone the workbench home entry), not on the Showcase app, drawn with the app's sidebar nav and the avatar menu",
           "oracle": "screenshot",
-          "verify": "the post-login screenshot shows the authed shell (sidebar, avatar menu) and the URL reads /_console/apps/APP/… — APP is com.objectstack.workbench on a fresh stock boot — not /_console/login and not /_console/home. The shell draws no `header` element: find the top bar by its controls (the avatar menu trigger), never by a header tag, or a working shell reads as missing (QA runs #41870 and #41871, at ce0c0e20)",
+          "verify": "the post-login screenshot shows the authed shell (sidebar, avatar menu) and the URL reads /_console/apps/APP/… — APP is com.objectstack.workbench on a fresh stock boot; that needs an account that has opened no app yet, so a fresh database, since a later sign-in lands on the last app — not /_console/login and not /_console/home. The shell draws no `header` element: find the top bar by its controls (the avatar menu trigger), never by a header tag, or a working shell reads as missing (QA runs #41870 and #41871, at ce0c0e20)",
           "evidence": "screenshot"
         },
         {
@@ -404,7 +406,8 @@
         { "revision": 5, "date": "2026-11-10", "change": "steps[4], steps[5] and acceptance[3] name both expiry legs. Checklist-accuracy finding of QA run #32135 (at ff04ad81; card #32168): after the server-side sign-out, an in-app navigation and a full reload behave differently — the reload returned to /_console/login?redirect=…, the in-app navigation kept the signed-in shell over 'Page Not Found' (the product defect #32138) — and steps[4] said only 'an authed navigation/API call', so a run could score the clause on whichever leg it happened to drive. Each leg is now driven and screenshotted, and the clause holds only when both return to login. Not loosened: the reload leg passing no longer stands for the in-app one", "ref": "#32168" },
         { "revision": 6, "date": "2026-11-29", "change": "acceptance[0] (clause and verify) and steps[4] re-pointed (stale text, card #38426; QA run #38417, at ff69bcab, its clause-0 note). Since objectstack#36732 retired the platform home page from 768 px up, a desktop sign-in lands in an app (RootLandingRedirect.tsx resolveDesktopLandingPath; on a fresh stock showcase boot the Showcase app, with its sidebar), not on /_console/home with the launcher and no sidebar, which /home itself now redirects away from on a desktop. steps[4]'s in-app leg clicks a sidebar link to another page, since Home has no tiles to click. No clause weakened: the clause still holds only on the authed shell, never the login form. Read from source at base 0c1b2ffe; no product change", "ref": "#38426" },
         { "revision": 7, "date": "2026-12-19", "change": "acceptance[0]: a fresh sign-in lands on the Workbench, by resolveLandingPath's order at every width (the desktop-only resolveDesktopLandingPath the clause cited is gone), not on the Showcase app; the shell has no `header` element to assert. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (RootLandingRedirect.tsx resolveLandingPath, App.tsx HomeRoute). Parked on #41775 by comment 7828266788", "ref": "#41775" },
-        { "revision": 8, "date": "2026-12-22", "change": "steps[4]: a sign-out sent from inside the page can move the page before the click, so it is sent from outside the browser. QA record #42740 read it. Not re-run", "ref": "#42853" }
+        { "revision": 8, "date": "2026-12-22", "change": "steps[4]: a sign-out sent from inside the page can move the page before the click, so it is sent from outside the browser. QA record #42740 read it. Not re-run", "ref": "#42853" },
+        { "revision": 9, "date": "2027-01-02", "change": "acceptance[0].verify: says that the Workbench landing needs an account with no last app. The clause already named the order. From QA record #46602. Not re-run", "ref": "#46637" }
       ]
     },
     {
@@ -412,7 +415,7 @@
       "title": "Every showcase nav surface renders without page errors, and failures surface the error boundary — never a blank page",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -423,9 +426,9 @@
         ]
       },
       "steps": [
-        "run the pinned suite: pnpm -C examples/app-showcase test:smoke e2e/showcase-smoke.spec.ts (the SURFACES array in e2e/showcase-smoke.spec.ts — 50 entries, which cover all 50 served showcase_app nav leaves: pages, object lists, the three filter slices, the tabular view, dashboards, reports, the report index (nav_report_index, …/reports), the view-gallery pages). On a shared box pass SMOKE_API_URL=http://localhost:<free port>: the config signs in, drives every page and boots `serve --dev -p <that port>` from that one URL, and reuses whatever already answers it — on the default port 3000 that can be somebody else's server. Where the browser cache holds a different chromium build than @playwright/test resolves (RUNNER.md Environment facts), pass OS_TEST_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium. Name the spec: the config's testDir is ./e2e (examples/app-showcase/playwright.config.ts), so a bare `test:smoke` also collects bulk-capability-gate.spec.ts and detail-shapes.spec.ts beside the pin (QA run #25812), and their results are not this item's",
+        "run the pinned suite: pnpm -C examples/app-showcase test:smoke e2e/showcase-smoke.spec.ts (the SURFACES array in e2e/showcase-smoke.spec.ts — 51 entries, which cover 51 of the 52 served showcase_app nav leaves, all but nav_employees: pages, object lists, the three filter slices, the tabular view, dashboards, reports, the report index (nav_report_index, …/reports), the view-gallery pages). On a shared box pass SMOKE_API_URL=http://localhost:<free port>: the config signs in, drives every page and boots `serve --dev -p <that port>` from that one URL, and reuses whatever already answers it — on the default port 3000 that can be somebody else's server. Where the browser cache holds a different chromium build than @playwright/test resolves (RUNNER.md Environment facts), pass OS_TEST_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium. Name the spec: the config's testDir is ./e2e (examples/app-showcase/playwright.config.ts), so a bare `test:smoke` also collects bulk-capability-gate.spec.ts and detail-shapes.spec.ts beside the pin (QA run #25812), and their results are not this item's",
         "GET /api/v1/meta/app?id=showcase_app and extract every nav destination from the response (?id= matches the app NAME; the package-id spelling returns an empty items array and would yield zero destinations)",
-        "diff the served nav destinations against the SURFACES array; hand-walk any destination the suite does not cover (screenshot first, then DOM). The console draws no nav destination of its own: the report index (…/reports) renders only where an app's navigation declares a `report` entry with no `reportName` (showcase: nav_report_index in the Reports group), so it is served in meta/app and falls inside that diff like any other entry. #27525 retired the sidebar's injected 'All reports' row (objectui#13020) that QA run #25812 walked as the 50th surface. The served nav has 50 leaves (examples/app-showcase/src/ui/apps/index.ts: 25 pages, 17 objects, 5 reports, 3 dashboards) and SURFACES holds all 50, nav_report_index included (#28653), so on a current tree the diff is empty and no surface is hand-walked; a leaf the nav gains without a SURFACES entry is the hand-walk until the suite gains it. A diff of the served entry ids reads 51: the 50 leaves plus the nav_sep_reports separator, which draws no surface (QA run #28545)",
+        "diff the served nav destinations against the SURFACES array; hand-walk any destination the suite does not cover (screenshot first, then DOM). The console draws no nav destination of its own: the report index (…/reports) renders only where an app's navigation declares a `report` entry with no `reportName` (showcase: nav_report_index in the Reports group), so it is served in meta/app and falls inside that diff like any other entry. #27525 retired the sidebar's injected 'All reports' row (objectui#13020) that QA run #25812 walked as the 50th surface. The served nav has 52 leaves (examples/app-showcase/src/ui/apps/index.ts: 26 pages, 17 objects, 6 reports, 3 dashboards) and SURFACES holds 51 of them, nav_report_index included (#28653), so on a current tree the diff is one leaf, nav_employees (page/showcase_employees, #44272), which is hand-walked; a leaf the nav gains without a SURFACES entry is the hand-walk until the suite gains it. A diff of the served entry ids reads 53: the 52 leaves plus the nav_sep_reports separator, which draws no surface (QA run #28545)",
         "on each hand-walked surface: wait for render, screenshot, then check for pageerror / empty <main> / placeholder leaks ('no actions configured')",
         "chart surfaces (the chart:true entries in SURFACES — Delivery Operations, Chart Gallery, Command Center, Revenue Pulse, Hours by Status (Chart)): the suite now POLLS boundingBox against a bounded deadline (SURFACE_BUDGET_MS in the spec) instead of reading it once after a fixed wait, so a chart red here is a real finding and not the measurement window — #7569 measured the difference: 3 fresh loads each drew 5 real charts, and polling every 400 ms returned null ONLY at t = 1.5 s, the old fixed measurement instant and exactly the recharts ResponsiveContainer initial-layout window, then non-null on all 19 later samples. Read WHICH assertion failed: 'no chart SVG laid out' means the box stayed null for the whole budget; a width/height failure means the chart laid out but collapsed (#2616 D). If you hand-walk a chart surface outside the suite, poll the same way — never sleep-then-read-once",
         "probe the failure path: navigate to a nonexistent route under the app (/_console/apps/com.example.showcase/object_that_does_not_exist); screenshot what renders",
@@ -512,7 +515,8 @@
           "date": "2026-11-01",
           "change": "the pin caught up with the standing hand-walk revision 9 named: SURFACES in showcase-smoke.spec.ts gained an entry for nav_report_index (…/reports, the app's report index, opened by a `report` entry with no `reportName`), under the same render checks as every other entry, and no entry was removed. steps[0] now says SURFACES covers all 50 served showcase_app nav leaves, and steps[2] drops the standing hand-walk of /reports: on a current tree the served-vs-SURFACES diff is empty. No clause changed. Counts read from source at base e170d42438 (apps/index.ts: 50 leaves; SURFACES: 50)",
           "ref": "#28653"
-        }
+        },
+        { "revision": 11, "date": "2027-01-02", "change": "steps[0] and steps[2]: the served nav has 52 leaves and the suite holds 51; nav_employees is the one it does not cover, so it is walked by hand. QA records #46601, #46602 and #46627 read 51 and 50, before a sixth report joined both. No clause changed. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -718,7 +722,7 @@
       "title": "The built-in apps a stock boot REGISTERS (Setup / Account) render every merged-nav destination; app-level and entry-level gates are enforced, not errored — and Studio's deliberate absence is asserted, never hunted",
       "since": "v15",
       "status": "active",
-      "revision": 27,
+      "revision": 28,
       "priority": "P0",
       "surface": "browser",
       "personas": [
@@ -738,12 +742,12 @@
         ]
       },
       "steps": [
-        "as admin, GET /api/v1/meta/app?id=setup and extract every merged nav destination — Setup is a SHELL of empty group anchors (packages/platform-objects/src/apps/setup.app.ts: group_users_org/access_sharing/apps_ai/routing_approvals/audit_data/company/currency_units/notifications/login_security/integrations_dev, with the System Overview entry nav_system_overview pinned above them) filled by SETUP_NAV_CONTRIBUTIONS (setup-nav.contributions.ts) plus capability-plugin contributions (plugin-security Positions/Permission Sets, plugin-sharing Sharing Rules/Record Shares, plugin-approvals, plugin-webhooks)",
+        "as admin, GET /api/v1/meta/app?id=setup and extract every merged nav destination — Setup is a SHELL of empty group anchors (packages/platform-objects/src/apps/setup.app.ts: group_users_org/access_sharing/apps_ai/routing_approvals/audit_data/company/notifications/login_security/integrations_dev, with the System Overview entry nav_system_overview pinned above them) filled by SETUP_NAV_CONTRIBUTIONS (setup-nav.contributions.ts) plus capability-plugin contributions (plugin-security Positions/Permission Sets, plugin-sharing Sharing Rules/Record Shares, plugin-approvals, plugin-webhooks)",
         "GET /api/v1/meta/app with NO query first and record the names actually served — a stock boot answers exactly showcase_app, setup, account and workbench (the workbench is where a fresh sign-in lands, platform-core.console-login; this item does not walk its pages). Then GET /api/v1/meta/app?id=account (account.app.ts — Profile + Inbox/Security/Developer groups). ⚠️ GET /api/v1/meta/app?id=studio answers 200 {\"items\":[]} on every stock boot and that is the expected result (knownGap): record the absence as an assertion and move on — do NOT install @objectstack/studio to make the step runnable",
         "as admin, hand-walk each destination in each app. At a window narrower than 1280 px a browser with no choice kept opens Setup and Account with the sidebar collapsed, and from 1280 px expanded (ui/packages/app-shell/src/layout/consoleSidebarRail.ts CONSOLE_SIDEBAR_RAIL_BELOW_WIDTH, ruling 7069868269 on objectstack#36112); a reader's own collapse or expand is kept per browser, on each side of that width. Collapsed, the sidebar is hidden, with no icon column (ruling 6973617688 on objectstack#35062): press the expand button at the page header's left edge, or press Ctrl/⌘+B, which does the same (ruling 7074574380 on objectstack#36112), to put it back beside the page before expanding any group — or rest the pointer on the window's left edge to float the full menu over the page; the float folds back after each chosen entry, so float it again for the next destination. EXPAND every nav group first: some render collapsed by default — a group that declares `expanded: false`, as Account's Developer group does (packages/platform-objects/src/apps/setup.app.ts, account.app.ts), and QA run #24557 found Setup's Configuration group collapsed as well — so a walk that never expands them never reaches their entries. Then navigate, wait for render, SCREENSHOT FIRST, then read the DOM — assert no pageerror, no 'failed to load', no blank <main>, no 'no actions configured' placeholder",
-        "Setup detail: confirm each settings URL entry (nav_settings_* → /apps/setup/system/settings/<namespace>) opens the settings namespace form — the 12 namespaces of a stock single-posture showcase boot, localization/company/branding/auth/access_policy/calendar_feeds/mail/sms/storage/ai/lifecycle/knowledge: the nav_settings_* entries of packages/platform-objects/src/apps/setup-nav.contributions.ts, plus nav_settings_branding, which packages/services/service-settings/src/settings-service-plugin.ts contributes only where no organization wall stands (Knowledge, nav_settings_knowledge, is contributed by packages/services/service-knowledge/src/knowledge-settings-contribution.ts only where the knowledge service is mounted, and the showcase mounts it: KnowledgeServicePlugin in examples/app-showcase/objectstack.config.ts, ADR-0161 K4; QA run #38417, at ff69bcab, read all 11 namespaces), and Users / Organization / Business Units / Teams / Sessions / OAuth Applications render. User preferences and identity links are not Setup destinations: open a user's record page, /_console/apps/setup/sys_user/record/ID (a row click on the Users list opens a side panel at ?recordId=, which is not that page: take the id from the row or the panel), and confirm the user page's Preferences and Linked Accounts tabs (packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage) render that user's rows",
+        "Setup detail: confirm each settings URL entry (nav_settings_* → /apps/setup/system/settings/<namespace>) opens the settings namespace form — the 12 of a stock single-posture showcase boot's 13 namespaces that have a menu entry, localization/company/branding/auth/access_policy/calendar_feeds/mail/sms/storage/ai/lifecycle/knowledge: the nav_settings_* entries of packages/platform-objects/src/apps/setup-nav.contributions.ts, plus nav_settings_branding, which packages/services/service-settings/src/settings-service-plugin.ts contributes only where no organization wall stands (Knowledge, nav_settings_knowledge, is contributed by packages/services/service-knowledge/src/knowledge-settings-contribution.ts only where the knowledge service is mounted, and the showcase mounts it: KnowledgeServicePlugin in examples/app-showcase/objectstack.config.ts, ADR-0161 K4; QA run #38417, at ff69bcab, read all 11 namespaces; the thirteenth, failing_jobs, left the menu with #47925 and opens from the Failing Jobs button on the Job Runs list: open it from there), and Users / Organization / Business Units / Teams / Sessions / OAuth Applications render. User preferences and identity links are not Setup destinations: open a user's record page, /_console/apps/setup/sys_user/record/ID (a row click on the Users list opens a side panel at ?recordId=, which is not that page: take the id from the row or the panel), and confirm the user page's Preferences and Linked Accounts tabs (packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage) render that user's rows",
         "Studio detail is NOT walked from here — the app is not registered on a stock boot (knownGap), so there is no merged nav to render. Its metadata:resource lists and component surfaces (App Builder, All Metadata Types, Packages, API Console, Flow Runs, and the form designer on the form list) are reached through the console surface at /_console/studio/<pkg> and are covered by area studio-authoring. What THIS item asserts about Studio is the absence itself, per clause 6",
-        "Account detail: confirm Profile (account:profile_card), Preferences (nav_account_preferences, the account:preferences_card page: this account's language, this browser's theme and announcement switches; #39902, after the reading below, so a stock boot now shows one more Account destination than it records), Notification Settings (nav_account_notification_settings), Linked Accounts (nav_account_linked, the account:linked_accounts page; objectstack#41397), Active Sessions (sys_session/mine), API Keys (sys_api_key/mine), OAuth Applications (sys_oauth_application/mine) Connect an Agent (nav_connect_agent), Out of Office (nav_account_approval_delegations, which packages/plugins/plugin-approvals/src/approvals-plugin.ts contributes into the Inbox group) and Authorized AI Assistants (nav_authorized_assistants, which packages/plugins/plugin-auth/src/authorized-assistants-ui.ts contributes into the Security group) each render — 11 Account sidebar destinations and 56 Setup destinations for the admin on a stock single-org showcase boot (QA records #42725, #42739 and #42740; 10 and 54 in QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read 10 Account and 55 Setup served, before Mobile App left). Recount both from the served payload each run. The Account ten are packages/platform-objects/src/apps/account.app.ts's sidebar entries less nav_account_memberships (gated on the org-scoping service, absent single-org), plus Connect an Agent (nav_connect_agent, packages/mcp/src/connect-ui.ts, the AI Assistant group's one entry, grp_account_ai_assistant), Out of Office and Authorized AI Assistants. Notifications (nav_account_notifications) and Approvals (nav_account_approvals) left Account in objectstack#39886 (the bell and the workbench own those pages): their absence is expected, and an Account entry for either is a FAIL. Mobile App (nav_account_mobile_app) is withdrawn until the mobile app is published (#39903): its absence is expected, while the page stays registered at …/component/account/mobile_app. The served Account tree also carries grp_account_menu (#39901), the avatar menu's rows (My Organizations, Create Organization, Account Settings, Setup), which the sidebar deliberately does not draw: they are walked from the account menu, not counted as sidebar destinations, so the served leaves no longer match the sidebar one for one. Setup's 56 include the knowledge service's two entries, nav_settings_knowledge and nav_knowledge_sync_states (packages/services/service-knowledge), now that the showcase mounts that service. Earlier readings: 46 read from source after #33933 took Knowledge (nav_settings_knowledge) out of the stock Setup tree (47 before it, after objectstack#34724 retired Setup › Packaged Actions, nav_packaged_actions, whose switch moved onto the action in Studio); QA runs #32953 (at 5fb79bc0) and #33087 (at 8e3d4a54) read 48 before objectstack#34724 (GET /api/v1/meta/app leaves, which match the nav source minus its gates). QA run #29877 read 46 at 589049b0, before Access policy (nav_settings_access_policy, the access_policy namespace) joined the Configuration group. Since QA run #28545's reading Setup's Packaged automation page retired under ADR-0146 D11, leaving Packaged Actions (nav_packaged_actions, automation:packaged-actions; #28785, itself retired by objectstack#34724), and its unfiltered Packages entry moved to Studio (#29547) (47 for #28927, 50 at eeec88d1 for QA run #28545, 48 re-measured at 3fd80337 for #28338, QA run #27481 read 44 and 8, QA run #24557 read 42 at 5b14b7f3, 45 on 2026-10-01, and #9453 recorded 43 and 7). Recount from the payload each run",
+        "Account detail: confirm Profile (account:profile_card), Preferences (nav_account_preferences, the account:preferences_card page: this account's language, this browser's theme and announcement switches; #39902, after the reading below, so a stock boot now shows one more Account destination than it records), Notification Settings (nav_account_notification_settings), Linked Accounts (nav_account_linked, the account:linked_accounts page; objectstack#41397), Active Sessions (sys_session/mine), Calendar Feeds (nav_account_calendar_feeds), API Keys (sys_api_key/mine), OAuth Applications (sys_oauth_application/mine) Connect an Agent (nav_connect_agent), Out of Office (nav_account_approval_delegations, which packages/plugins/plugin-approvals/src/approvals-plugin.ts contributes into the Inbox group) and Authorized AI Assistants (nav_authorized_assistants, which packages/plugins/plugin-auth/src/authorized-assistants-ui.ts contributes into the Security group) each render — 11 Account sidebar destinations and 55 Setup destinations (54 in nine groups, and System Overview) for the admin on a stock single-org showcase boot (read at main 85d19209 on 2027-01-02, after #47925 took Queue Members, Failing Jobs and Standard Unit Decimals out of the menu and put each behind a button of its list; 11 and 58 in QA records #46574, #46601 and #46602; 11 and 56 in #42725, #42739 and #42740; 10 and 54 in QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read 10 Account and 55 Setup served, before Mobile App left). Recount both from the served payload each run. The Account entries are packages/platform-objects/src/apps/account.app.ts's sidebar entries less nav_account_memberships (gated on the org-scoping service, absent single-org), plus Connect an Agent (nav_connect_agent, packages/mcp/src/connect-ui.ts, the AI Assistant group's one entry, grp_account_ai_assistant), Out of Office and Authorized AI Assistants. Notifications (nav_account_notifications) and Approvals (nav_account_approvals) left Account in objectstack#39886 (the bell and the workbench own those pages): their absence is expected, and an Account entry for either is a FAIL. Mobile App (nav_account_mobile_app) is withdrawn until the mobile app is published (#39903): its absence is expected, while the page stays registered at …/component/account/mobile_app. The served Account tree also carries grp_account_menu (#39901), the avatar menu's rows (My Organizations, Create Organization, Account Settings, Setup), which the sidebar deliberately does not draw: they are walked from the account menu, not counted as sidebar destinations, so the served leaves no longer match the sidebar one for one. Setup's 55 include the knowledge service's two entries, nav_settings_knowledge and nav_knowledge_sync_states (packages/services/service-knowledge), now that the showcase mounts that service. Earlier readings: 46 read from source after #33933 took Knowledge (nav_settings_knowledge) out of the stock Setup tree (47 before it, after objectstack#34724 retired Setup › Packaged Actions, nav_packaged_actions, whose switch moved onto the action in Studio); QA runs #32953 (at 5fb79bc0) and #33087 (at 8e3d4a54) read 48 before objectstack#34724 (GET /api/v1/meta/app leaves, which match the nav source minus its gates). QA run #29877 read 46 at 589049b0, before Access policy (nav_settings_access_policy, the access_policy namespace) joined the Configuration group. Since QA run #28545's reading Setup's Packaged automation page retired under ADR-0146 D11, leaving Packaged Actions (nav_packaged_actions, automation:packaged-actions; #28785, itself retired by objectstack#34724), and its unfiltered Packages entry moved to Studio (#29547) (47 for #28927, 50 at eeec88d1 for QA run #28545, 48 re-measured at 3fd80337 for #28338, QA run #27481 read 44 and 8, QA run #24557 read 42 at 5b14b7f3, 45 on 2026-10-01, and #9453 recorded 43 and 7). Recount from the payload each run",
         "confirm the gated entries resolve to ABSENT-not-erroring for the admin: nav_organizations (requiresService org-scoping) is absent in single-org mode; nav_jwks Signing Keys is ABSENT for EVERY persona, admin included — the entry was removed in #7544 because sys_jwks declares apiEnabled:false, so its list answers OBJECT_API_DISABLED (404) for all callers and no permission gate could prune it; SSO Providers is absent unless OS_SSO_ENABLED (knownGap)",
         "sign in as the plain member: attempt to open Setup (app name setup) — capture the app-level refusal (App.requiredPermissions setup.access); open Account (declares no requiredPermissions) — capture it opening. Studio is not part of this comparison: it is absent for EVERY persona including the admin, so a member failing to reach it proves nothing about the gate (the same reasoning #7544 applied to nav_jwks)",
         "as the member, GET /api/v1/meta/app for a reachable app and confirm every manage_platform_settings-gated entry (API Keys, the manage_platform_settings settings URLs) is ABSENT from the member's payload — the server prunes, the client does not merely hide. JWKS is deliberately NOT in this list any more: it is absent for admins too, so finding it absent for a member proves nothing about the gate (#7544)",
@@ -940,7 +944,8 @@
         { "revision": 24, "date": "2026-12-08", "change": "steps Account list and acceptance verify re-pointed: objectstack#39886 removed Account's Notifications (nav_account_notifications) and Approvals (nav_account_approvals) entries, so the stock single-org reading is 8 Account sidebar destinations, not 9, and the presence-gate example names nav_account_notification_settings in place of nav_account_approvals", "ref": "#39886" },
         { "revision": 25, "date": "2026-12-15", "change": "steps Account list re-pointed: the Account app's Linked Accounts entry (nav_account_linked) opens the account:linked_accounts console page instead of the sys_account list (ADR-0166 D5); it keeps its id, label, icon and requiresObject gate, so the destination count is unchanged. No clause changed", "ref": "#41397" },
         { "revision": 26, "date": "2026-12-19", "change": "fixtures.requires[0] and steps[1]: a stock GET /api/v1/meta/app serves four apps, the workbench beside showcase_app, setup and account; steps[5]: Account draws 10 sidebar destinations (Out of Office and Authorized AI Assistants named beside Connect an Agent) and Setup serves 54 leaves, per QA runs #41870 and #41871, at ce0c0e20; knownGaps[2] no longer says the QA sandbox always denies the marketplace host; acceptance[4] cites the 10 vs 10 control of those runs. Re-read against main at 4cbf301e (dev-plugin.ts and serve.ts app-package loops, account.app.ts, approvals-plugin.ts, authorized-assistants-ui.ts); the 54 is the runs' reading, not re-measured here. Parked on #41775 by comment 7828266788", "ref": "#41775" },
-        { "revision": 27, "date": "2026-12-22", "change": "steps[3], steps[5] and steps[2] re-counted: 56 Setup and 11 Account sidebar destinations and 12 settings namespaces, calendar_feeds the new one; Setup has no Advanced group. QA records #42725 and #42740 counted them, #42739 too. Not re-run", "ref": "#42853" }
+        { "revision": 27, "date": "2026-12-22", "change": "steps[3], steps[5] and steps[2] re-counted: 56 Setup and 11 Account sidebar destinations and 12 settings namespaces, calendar_feeds the new one; Setup has no Advanced group. QA records #42725 and #42740 counted them, #42739 too. Not re-run", "ref": "#42853" },
+        { "revision": 28, "date": "2027-01-02", "change": "steps[0], steps[3] and steps[5]: 55 Setup destinations in nine groups, not 56 in ten, and 13 settings namespaces, of which 12 have a menu entry (#47925); Calendar Feeds is named among the 11 Account entries. No clause changed. Every destination was counted from the served payload, not walked. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -948,7 +953,7 @@
       "title": "Settings hub round-trip: a value saves, PERSISTS, reaches an observable consumer, audits, env-locks, tests honestly, and stores secrets as handles served MASKED — anonymous denied",
       "since": "v15",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -958,7 +963,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the 12 settings namespaces a stock showcase boot serves: the 10 in builtinSettingsManifests (packages/services/service-settings/src/manifests: localization, company, branding, auth, access_policy, calendar_feeds, mail, sms, storage, ai; access_policy is tenant-scoped, ADR-0069) PLUS lifecycle (5 specifiers), which is NOT in that aggregate — ObjectQLPlugin registers it at kernel:ready whenever a SettingsService is present (packages/objectql/src/lifecycle/lifecycle-settings.ts). The twelfth is knowledge, contributed by service-knowledge, which the showcase mounts. The stock showcase also env-pins one key: examples/app-showcase/.env sets OS_LOCALIZATION_CURRENCY=USD, so on every stock boot localization.currency reads source 'env', locked, the console shows Locked by env on Default currency, and a PUT of currency answers 409 SETTINGS_LOCKED. That is the env lock working (steps' env-lock leg), not leakage from the runner's shell; keep currency out of the round-trip and source-badge legs",
+          "the 13 settings namespaces a stock showcase boot serves: the 10 in builtinSettingsManifests (packages/services/service-settings/src/manifests: localization, company, branding, auth, access_policy, calendar_feeds, mail, sms, storage, ai; access_policy is tenant-scoped, ADR-0069) PLUS lifecycle (5 specifiers), which is NOT in that aggregate — ObjectQLPlugin registers it at kernel:ready whenever a SettingsService is present (packages/objectql/src/lifecycle/lifecycle-settings.ts). The twelfth is knowledge, contributed by service-knowledge, which the showcase mounts. The thirteenth is failing_jobs (packages/services/service-job/src/failing-job-settings.ts), which the durable job service contributes; it has no Setup menu entry and opens from the Failing Jobs button of the Job Runs list (#47925). The stock showcase also env-pins one key: examples/app-showcase/.env sets OS_LOCALIZATION_CURRENCY=USD, so on every stock boot localization.currency reads source 'env', locked, the console shows Locked by env on Default currency, and a PUT of currency answers 409 SETTINGS_LOCKED. That is the env lock working (steps' env-lock leg), not leakage from the runner's shell; keep currency out of the round-trip and source-badge legs",
           "the settings service wired with a data engine so it swaps from in-memory to the sys_setting table, and with the sys_secret store + auditWriter (SettingsServicePlugin binds these on kernel:ready; the showcase stack mounts the engine)"
         ],
         "knownGaps": [
@@ -966,7 +971,7 @@
         ]
       },
       "steps": [
-        "as admin, GET /api/settings — capture the visible manifests (the 12 namespaces above; service-knowledge contributes knowledge, with the ai embedder_* keys, only where it is mounted, as the showcase does; the route is the SettingsService REST surface in settings-routes.ts)",
+        "as admin, GET /api/settings — capture the visible manifests (the 13 namespaces above; service-knowledge contributes knowledge, with the ai embedder_* keys, only where it is mounted, as the showcase does; the route is the SettingsService REST surface in settings-routes.ts)",
         "pick localization (an OBSERVABLE-CONSUMER namespace — packages/core/src/security/resolve-authz-context.ts reads localization.timezone/locale/currency onto ExecutionContext). GET /api/settings/localization — capture {manifest, values}; note the timezone value and its source. On a fresh database the timezone reads UTC with source 'default' and the currency holds no stored row, on an `os dev --seed-admin` boot as on any other: the dev admin seed writes no localization setting (ruling record 7359875657 on #39043; packages/plugins/plugin-auth/src/auth-plugin.ts), so the first-run checklist offers the browser's zone and currency there. Source reads 'tenant' before any PUT only where an administrator already saved the key",
         "change it: PUT /api/settings/localization { timezone: 'Asia/Tokyo' }; re-read GET /api/settings/localization and confirm the value persists and source is the scope, 'tenant' (localization scope is 'tenant'): on a fresh database the source flips from 'default'; where steps[1] already read 'tenant', the value is what round-trips. For the console badge (steps[5]) pick a localization key this run has not saved (e.g. default_country), so its source starts at 'default'",
         "prove EFFECT (not just the saved form): re-derive an ExecutionContext-dependent output and confirm it now resolves against the saved zone, not UTC. Two stock consumers serve: GET /api/v1/auth/me/localization (the resolved timezone the session carries), and a datetime the console renders — e.g. showcase_field_zoo's f_datetime on its record page, which shifts by exactly the zone offset. ⛔ The analytics date bucket has no stock observable (the only date-typed time dimension is due_date, and the seeded admin holds no export grant), so do not reach for it. If no localization effect is observable at all, fall back to branding.workspace_name visible in the console shell — but never tick effect off the form alone",
@@ -1055,7 +1060,7 @@
           "evidence": "the two 401 bodies"
         },
         {
-          "clause": "each of the 12 namespaces resolves GET /api/settings/:ns with its manifest + values — no namespace 500s or serves an empty manifest",
+          "clause": "each of the 13 namespaces resolves GET /api/settings/:ns with its manifest + values — no namespace 500s or serves an empty manifest",
           "oracle": "api",
           "verify": "one GET per variant in variants[]; each returns {manifest, values} with the manifest's specifiers",
           "evidence": "the per-namespace responses"
@@ -1077,10 +1082,13 @@
         "branding",
         "auth",
         "access_policy",
+        "calendar_feeds",
         "mail",
         "sms",
         "storage",
         "ai",
+        "knowledge",
+        "failing_jobs",
         "lifecycle"
       ],
       "traps": ["stale-console-bundle", "dispatcher-vs-hono-route"],
@@ -1136,7 +1144,8 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[0], steps[0] and acceptance[12]: a stock showcase boot serves 12 settings namespaces. calendar_feeds joined builtinSettingsManifests (packages/services/service-settings/src/manifests/index.ts), and knowledge is served because the showcase mounts service-knowledge. QA record #42739 read it. Not re-run",
           "ref": "#42853"
-        }
+        },
+        { "revision": 12, "date": "2027-01-02", "change": "fixtures.requires[0], steps[0], acceptance[12] and variants: a stock showcase serves 13 settings namespaces; failing_jobs is the new one. variants also gains calendar_feeds and knowledge, which the 12 already counted. QA record #46574 named it. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -1253,10 +1262,10 @@
     },
     {
       "id": "platform-core.notification-center",
-      "title": "Notification center (the home key and the home's Notifications entry on a desktop, the bell in a narrower window: the inbox page, or the panel on a phone): badge counts distinct unread topics + pending approvals, repeats coalesce, per-group and global mark-read drop the badge",
+      "title": "Notification center (the home key and the home's Notifications entry on a desktop, the bell in a narrower window: the inbox page, and, on a phone, the bottom bar's page or the bell's panel): badge counts distinct unread topics + pending approvals, repeats coalesce, per-group and global mark-read drop the badge",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1275,11 +1284,11 @@
         "open the console as admin; the bell's feed polls `sys_inbox_message` joined with `sys_notification_receipt` through the data API (objectui packages/app-shell/src/hooks/sharedUserFeeds.ts at the console pin), not GET /api/v1/notifications?view=mine — capture the initial inbox rows from those two reads. The approvals addend comes from a third poll, GET /api/v1/approvals/requests?status=pending&approverId=<the user's id, email and position:<p> identities>&limit=5, whose `total` is the count (useSharedPendingApprovalRequests in the same file), not from a sys_approval_request read",
         "read the bell badge at 900 px, and from 1024 px up, where no bell is drawn, the two counts of the home key's tooltip (data-testid home-key); their sum must equal distinct unread TOPICS (one topic, title and linked record or request) + pending approvals, NOT raw row count (#2765) — the recurring digest producing many identical rows must not inflate it to 9+ off one topic",
         "cross-check: count distinct unread groups from the payload by topic, title and the record or request action_url names (groupNotifications in inboxGrouping.ts) + pendingApprovalsCount and confirm it equals the rendered totalBadge",
-        "open the inbox: from 1024 px up by the home key and then the home menu's Notifications entry, from 768 to 1023 px by the bell, both on the full-page inbox (#36741), and at phone width (390 px) by the bell on the panel (data-testid inbox-panel). On each confirm THREE tabs render: Notifications / Approvals / Activity",
+        "open the inbox: from 1024 px up by the home key and then the home menu's Notifications entry, from 768 to 1023 px by the bell, both on the full-page inbox (#36741), and at phone width (390 px) through both doors: the bottom bar's Notifications on the app's home (the same full page, data-testid inbox-page), and the bell on a page that keeps the top bar's controls, such as a report or a settings page, which opens the panel (data-testid inbox-panel); an object list draws no bell there. On each confirm THREE tabs render: Notifications / Approvals / Activity",
         "confirm coalescing: repeats of the same topic and title about one record collapse into ONE expandable group with a ×N count pill; click the chevron to expand and reveal the members. The mention on the other record is its own row, opens that record, and stays unread when the first record's mentions are opened",
-        "per-group mark-read: click a group's 'Mark read' → capture POST /api/v1/notifications/read {ids:[...]} on the wire (ONE request for the whole group, not N); the group's unread dot clears and the badge drops by one topic. ⚠️ Mark a group that nothing is still adding to (the mentions on one record, or a topic raised a fixed number of times), never the live showcase_scheduled_digest group: unless the boot switched scheduled work off, the digest lands a fresh unread row every minute, and one landing between the mark-read and the badge read re-opens the group, so the badge does not drop and a correct mark-read reads as a FAIL",
+        "per-group mark-read: on the panel click a group's 'Mark all of this type read'; on the full page, which has no such button, open the group, which marks it (ui/packages/app-shell/src/views/inbox/InboxPage.tsx) → capture POST /api/v1/notifications/read {ids:[...]} on the wire (ONE request for the whole group, not N); the group's unread dot clears and the badge drops by one topic. ⚠️ Mark a group that nothing is still adding to (the mentions on one record, or a topic raised a fixed number of times), never the live showcase_scheduled_digest group: unless the boot switched scheduled work off, the digest lands a fresh unread row every minute, and one landing between the mark-read and the badge read re-opens the group, so the badge does not drop and a correct mark-read reads as a FAIL",
         "global mark-all-read: click 'Mark all read' → capture POST /api/v1/notifications/read/all; the notifications portion of the badge and of the home key's tooltip drops to 0 without a reload; the approvals portion is unaffected, and the key's dot goes out only when both are 0",
-        "Approvals tab: confirm it shows the pending count, lists the pending requests, which can be decided in place (#34589), and links to the app's system/approvals page with 'View approvals' (ui/packages/app-shell/src/layout/InboxPopover.tsx) — and pendingApprovalsCount equals the `total` of the bell's own approvals read (step 0). There is no door for the my_pending view's count (GET /api/v1/meta/view/sys_approval_request.my_pending answers 404 and ?view=my_pending on the data list door 400 INVALID_FIELD), so cross-check it with the my_pending view's filter replayed over the data API",
+        "Approvals tab: confirm it shows the pending count, lists the pending requests, which can be decided in place (#34589), and links to the approvals page: 'View approvals' on the panel (ui/packages/app-shell/src/layout/InboxPopover.tsx), 'All approvals' on the full page (ui/packages/app-shell/src/views/inbox/InboxPage.tsx) — and pendingApprovalsCount equals the `total` of the bell's own approvals read (step 0). There is no door for the my_pending view's count (GET /api/v1/meta/view/sys_approval_request.my_pending answers 404 and ?view=my_pending on the data list door 400 INVALID_FIELD), so cross-check it with the my_pending view's filter replayed over the data API",
         "persistence: reload; read-state persists — the marked rows read read: true in the post-reload GET /notifications (sys_notification_receipt upsert, ADR-0030); a row that flips back is either synthetic (its sys_inbox_message row has no notification_id — knownGap) or the receipt bug"
       ],
       "acceptance": [
@@ -1292,7 +1301,7 @@
         {
           "clause": "three tabs render (Notifications / Approvals / Activity)",
           "oracle": "screenshot",
-          "verify": "the inbox page (desktop) and the panel (phone) each show all three tabs",
+          "verify": "the inbox page (desktop, and a phone's bottom bar) and the panel (a phone's bell) each show all three tabs",
           "evidence": "the inbox page's and the panel's screenshots"
         },
         {
@@ -1314,9 +1323,9 @@
           "evidence": "the captured POST + badge"
         },
         {
-          "clause": "the Approvals tab shows the pending count with a 'View approvals' link (a count and a link, not a list) and pendingApprovalsCount equals the pending approvals waiting on the user",
+          "clause": "the Approvals tab shows the pending count, lists the pending requests with Approve and Reject, and links to the approvals page, and pendingApprovalsCount equals the pending approvals waiting on the user",
           "oracle": "dom",
-          "verify": "the tab's count and its 'View approvals' link target + the count vs the `total` of GET /api/v1/approvals/requests?status=pending&approverId=<identities> (the read the bell polls, ui/packages/app-shell/src/hooks/sharedUserFeeds.ts#useSharedPendingApprovalRequests), cross-checked against the my_pending view's filter replayed over the data API",
+          "verify": "the tab's count, its listed requests and its link's target ('View approvals' on the panel, 'All approvals' on the page) + the count vs the `total` of GET /api/v1/approvals/requests?status=pending&approverId=<identities> (the read the bell polls, ui/packages/app-shell/src/hooks/sharedUserFeeds.ts#useSharedPendingApprovalRequests), cross-checked against the my_pending view's filter replayed over the data API",
           "evidence": "the tab + the count comparison"
         },
         {
@@ -1392,7 +1401,8 @@
           "date": "2026-12-29",
           "change": "package-authored scheduled work runs by default (#46522): the digest fixture fires on a stock boot; fixtures.requires[0] and the per-group mark-read step say so. No clause changed, not re-run",
           "ref": "#46522"
-        }
+        },
+        { "revision": 12, "date": "2027-01-02", "change": "title, steps[3], steps[5], steps[7], acceptance[1].verify and acceptance[5] (clause, verify): a phone has two doors, the bottom bar's full page and the bell's panel; the full page marks a group read by opening it and has no button for it; the Approvals tab lists the requests and decides them in place (#34589), so 'a count and a link, not a list' was behind. QA record #46574 named it. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -1400,7 +1410,7 @@
       "title": "Shell nav personalization: sidebar collapse, pins and the user's pinned order, favorites and recents each persist and stay navigable across reload; the header's crumbs follow the route and rebuild on reload; the authored menu keeps the app's order",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1417,7 +1427,7 @@
         "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites rows UnifiedSidebar draws after them. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<app>:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
         "favorites star/unstar: favorite a record with the star button in its record header (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; the same star removes it",
         "recents: visit several records/objects/dashboards (useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter), then open the Workbench. At 768 to 1023 px its sidebar's Recent section (collapsed by default, top 5) lists them all; from 1024 px up its home's Recent block lists the records and dashboards and leaves the objects and their list views out. Reload — recents survive. At 768 px or wider the showcase app's own sidebar draws no Recent section",
-        "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
+        "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it; open an object list (…/showcase_task): the top bar names it, as the page's own title ([data-testid=phone-page-bar-title], ui/packages/app-shell/src/layout/PhonePageBar.tsx), and the page header under it draws no second title. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
         "authored menu (any viewport): the app's own menu — every row outside the Pinned section — offers no reorder: no drag grip, no aria-roledescription=\"sortable\", no aria-describedby=\"nav-pinned\" (the pinned list's DndContext id, which names dnd-kit's drag instructions) and no cursor-grab on its links, and dragging a menu row moves nothing (a browser's native link-drag ghost is not a reorder). Its order is the app's authored navigation order: each level sorted by order, lower first, ties in authored array order (objectui packages/layout/src/navOrder.ts byNavOrder). Then plant the retired per-user key — localStorage objectui-nav-order-<app name> holding a JSON map of __root__ and each group id to that level's ids reversed, the shape the retired useNavOrder read — and reload: the menu order does not change, because UnifiedSidebar no longer reads the key",
         "record which persistence each feature uses: pins and their order, favorites and recents are UserDataAdapter-backed (cross-device sync; pins, their order and favorites are one sys_user_preference row, key ui.favorites), collapse is local (cookie sidebar_state)"
       ],
@@ -1453,9 +1463,9 @@
           "evidence": "visit sequence + post-reload recents"
         },
         {
-          "clause": "the header's crumbs follow the route type: a report route draws exactly one crumb after the app pill and its PREVIEW chip — the report's label, no 「Reports」 type crumb — and a system/* route draws 'System' then its section; an object route (its list, a view, a record) draws NO crumb after the chip, its page header being the one place the page is named; every route's crumbs rebuild from the route after reload",
+          "clause": "the header's crumbs follow the route type: a report route draws exactly one crumb after the app pill and its PREVIEW chip — the report's label, no 「Reports」 type crumb — and a system/* route draws 'System' then its section; an object route (its list, a view, a record) draws NO crumb, and the page is named in one place: a record in its page header, a list in the top bar's own page title; every route's crumbs rebuild from the route after reload",
           "oracle": "screenshot",
-          "verify": "a settled screenshot of the header on each of the three routes (report, system/settings, a record) at a viewport 640 to 767 px wide, then read the bar's left group after the PREVIEW chip: report → one text crumb equal to the report's label; system/settings → 'System', 'Settings'; record → no separator and no crumb, while the record's page header shows its title. Reload each and read again — identical. The report and system reads are the control that the probe sees crumbs at all. Source: objectui packages/app-shell/src/layout/AppHeader.tsx at the console pin (its module doc, and the extraSegments block with its 'Plain text: none of them links' render note)",
+          "verify": "a settled screenshot of the header on each of the four routes (report, system/settings, a record, an object list) at a viewport 640 to 767 px wide, then read the bar's left group after the PREVIEW chip: report → one text crumb equal to the report's label; system/settings → 'System', 'Settings'; record → no separator and no crumb, while the record's page header shows its title; the list → exactly one visible h1 on the page, the top bar's. Reload each and read again — identical. The report and system reads are the control that the probe sees crumbs at all. Source: objectui packages/app-shell/src/layout/AppHeader.tsx at the console pin (its module doc, and the extraSegments block with its 'Plain text: none of them links' render note)",
           "evidence": "per-route crumb labels after the chip, before and after reload, + the record page header's title"
         },
         {
@@ -1470,7 +1480,7 @@
         "a pin, the pinned order, a favorite or a recent that does NOT survive reload is a FAIL of its persistence contract",
         "on the authored menu (every row outside the Pinned section, any viewport) a drag grip, an aria-roledescription=\"sortable\" element, dnd-kit's drag-instructions aria-describedby, a grab cursor, a drag that moves a row, or an order other than the app's authored order (with or without a stored objectui-nav-order-<app name> key) is a FAIL: arranging the menu is Studio's work, not the end user's",
         "a phone viewport (under 768px) draws no Pinned section (UnifiedSidebar enablePinning={!isMobile}): its absence there is expected, not a FAIL of the pinned order",
-        "a crumb after the chip on an object route (its list, a view or a record — the page named a second time), a 「Reports」 or 「Dashboards」 type crumb, or a report or system route that draws no crumb, is a FAIL of the header contract; a crumb that is not a link is NOT a fail — the crumbs are plain text by design (objectui#12461)",
+        "a crumb after the chip on an object route (its list, a view or a record — the page named a second time), a list named both in the top bar and in its page header, a 「Reports」 or 「Dashboards」 type crumb, or a report or system route that draws no crumb, is a FAIL of the header contract; a crumb that is not a link is NOT a fail — the crumbs are plain text by design (objectui#12461)",
         "transitional emptiness right after navigation (empty nav/recents) must be ruled out by the screenshot-first protocol before any persistence FAIL is recorded"
       ],
       "traps": ["hydration-race", "shared-browser-tab", "stale-console-bundle", "automation-input"],
@@ -1515,7 +1525,8 @@
           "change": "steps[1], steps[2], acceptance[1], acceptance[2], source: a pin's id names its app, nav:<app>:<navId> (one stored as nav:<navId> before keeps that id), and the workbench sidebar's Favorites list every app's pins (ui/packages/app-shell/src/layout/workbenchMenuFavorites.tsx). Not re-run",
           "ref": "#47342"
         },
-        { "revision": 7, "date": "2027-01-01", "change": "the recents step, clause and source follow the console: from 768 px up no app's sidebar but the Workbench's draws a Recent section (#47339), and the Workbench home's Recent leaves objects and list views out (#47340). The step visited entities and read the showcase app's sidebar, which now has no such section. The persistence contract is unchanged", "ref": "#47339" }
+        { "revision": 7, "date": "2027-01-01", "change": "the recents step, clause and source follow the console: from 768 px up no app's sidebar but the Workbench's draws a Recent section (#47339), and the Workbench home's Recent leaves objects and list views out (#47340). The step visited entities and read the showcase app's sidebar, which now has no such section. The persistence contract is unchanged", "ref": "#47339" },
+        { "revision": 8, "date": "2027-01-02", "change": "steps[5], acceptance[5] (clause, verify) and negative[4]: the object list is read too. The clause already covered it, no step opened it, and QA record #46574 found it named twice there (#46632, fixed). Under 768 px the top bar holds the list's title, so that is where the page is named. Read live on a showcase booted from main 85d19209, 2027-01-02.", "ref": "#46637" }
       ]
     },
     {
@@ -2125,10 +2136,10 @@
     },
     {
       "id": "platform-core.activation-ledger-row-contract",
-      "title": "sys_metadata_activation row contract: reads open / generic-data-API writes 405, one row per (metadata_type, package_id, name) with NO tenant column on the table at all, re-enable updates never deletes, and rows exist ONLY for the metadata types a shipped door writes — flow, action, position, permission, sharing_rule, webhook, queue, assignment_rule (the ADR-0126 scope wall, as ADR-0131 D2, D3 and D6 and ADR-0142 D1 and D5 widen it)",
+      "title": "sys_metadata_activation row contract: reads open / generic-data-API writes 405, one row per (metadata_type, package_id, name) with NO tenant column on the table at all, re-enable updates never deletes, and rows exist ONLY for the metadata types a shipped door writes — flow, action, position, permission, sharing_rule, webhook, queue, assignment_rule, agent (the ADR-0126 scope wall, as ADR-0131 D2, D3 and D6, ADR-0142 D1 and D5 and ADR-0164 widen it)",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P2",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -2179,7 +2190,7 @@
           "evidence": "the before/after row listings keyed by id"
         },
         {
-          "clause": "the scope wall: after exercising every shipped switch, rows exist ONLY for metadata_type ∈ {'flow','action','position','permission','sharing_rule','webhook','queue','assignment_rule'} — hand-enumerated, because no pinnable enum exists (the column is untyped Field.text; the values are string literals at the flow and action stores and the catalog door's closed :type set). Position and permission rows belong here since ADR-0131 D3 moved those two kinds' on/off switch off the catalog row into this ledger (written by POST /api/v1/security/_activation/:type/:name, read by readDisabledCatalogNames), superseding the #12159 'permission rides its own active field' ruling; sharing_rule rows belong here since ADR-0131 D6 charts a package-declared sharing rule under regime C and the same door writes them; webhook rows belong here since ADR-0131 D2/D6 put a stack-declared webhook under regime C and the same door writes them; queue and assignment_rule rows belong here since ADR-0142 D1/D5 put a declared ownership queue and a declared assignment rule under the same door, and a stock showcase run writes neither because the showcase declares none. A hook/capability (or any other) row is a FAIL of the model (ADR-0126 §3: hook reclassified code-only by amendment ruling 1; a capability is code-only with no switch), and the catalog door refuses every other :type, and the audience anchors, with a 400 that writes nothing",
+          "clause": "the scope wall: after exercising every shipped switch, rows exist ONLY for metadata_type ∈ {'flow','action','position','permission','sharing_rule','webhook','queue','assignment_rule','agent'} — hand-enumerated, because no pinnable enum exists (the column is untyped Field.text; the values are string literals at the flow and action stores and the catalog door's closed :type set). Position and permission rows belong here since ADR-0131 D3 moved those two kinds' on/off switch off the catalog row into this ledger (written by POST /api/v1/security/_activation/:type/:name, read by readDisabledCatalogNames), superseding the #12159 'permission rides its own active field' ruling; sharing_rule rows belong here since ADR-0131 D6 charts a package-declared sharing rule under regime C and the same door writes them; webhook rows belong here since ADR-0131 D2/D6 put a stack-declared webhook under regime C and the same door writes them; queue and assignment_rule rows belong here since ADR-0142 D1/D5 put a declared ownership queue and a declared assignment rule under the same door, and agent rows belong here since the same door switches a declared agent; a stock showcase run writes none of these three because the showcase declares none. A hook/capability (or any other) row is a FAIL of the model (ADR-0126 §3: hook reclassified code-only by amendment ruling 1; a capability is code-only with no switch), and the catalog door refuses every other :type, and the audience anchors, with a 400 that writes nothing",
           "oracle": "api",
           "verify": "distinct metadata_type over the full table equals exactly the six values the stock switches write (steps[2]; the wall's other three are queue, assignment_rule and agent); the capability-type and audience-anchor door probes each answer 400 and the ledger's row count is unchanged after them; re-derive the writer list (the METADATA_TYPE literals and the `new ObjectStoreMetadataActivationStore(` call sites) first, per knownGaps — a new LEGITIMATE writer means this item needs a revision, a value outside the nine, or a stock run leaving a value outside the six, means the wall fell",
           "evidence": "the distinct-set query result + the two door refusals with the unchanged row count + the writer-grep excerpt"
@@ -2197,7 +2208,7 @@
         "a row deleted by re-enable is a FAIL of §6 wall 3 even though every door answered 200 — the wire looks identical either way, only the row read tells them apart",
         "two contradictory active rows accepted for one artifact is a FAIL — for a packaged item, of the unique:'global' index over (metadata_type, package_id, name); for an item no package holds, of uniq_sys_metadata_activation_packageless, which the boot builds and whose build is refused, and logged, while duplicates exist. ⛔ Do not diagnose it as the #5030 NULL-distinct tenant hole: this table has no tenant column. A duplicate accepted among package-less rows means the partial index is missing: read the boot log for its build line first",
         "treating this item's variants as a pinned enum is a mis-read: they are hand-enumerated and un-pinned by construction — a stale value list over a tree that grew a new writer is a checklist defect, not a platform one; revise the item",
-        "a catalog-door write for a :type other than position, permission, sharing_rule, webhook, queue or assignment_rule (capability, hook, …), or for an audience anchor (everyone, guest), that answers 2xx or leaves a ledger row is a FAIL of the door's closed :type set — it would switch off something the regime gives no switch"
+        "a catalog-door write for a :type other than position, permission, sharing_rule, webhook, queue, assignment_rule or agent (capability, hook, …), or for an audience anchor (everyone, guest), that answers 2xx or leaves a ledger row is a FAIL of the door's closed :type set — it would switch off something the regime gives no switch"
       ],
       "variants": [
         "metadata_type 'flow' — written by ObjectStoreFlowActivationStore (packages/services/service-automation/src/flow-activation-store.ts)",
@@ -2207,7 +2218,7 @@
         "metadata_type 'sharing_rule' — the same door, for a package-declared sharing rule (ADR-0131 D6 regime C; catalog-activation.ts SHARING_RULE_ACTIVATION_SUBJECT, read from the sharing-rule service rather than the security catalog)",
         "metadata_type 'webhook' — the same door, for a stack-declared webhook (ADR-0131 D2/D6 regime C; catalog-activation.ts WEBHOOK_ACTIVATION_SUBJECT, read from the declared-webhook reader declaredWebhooks rather than the security catalog), read back by plugin-webhooks (declared-webhooks.ts readWebhookActivation)",
         "metadata_type 'queue' — the same door, for a declared ownership queue (ADR-0142 D1; catalog-activation.ts QUEUE_ACTIVATION_SUBJECT). Not exercised on stock showcase, which declares no queue",
-        "metadata_type 'assignment_rule' — the same door, for a declared assignment rule (ADR-0142 D5; catalog-activation.ts ASSIGNMENT_RULE_ACTIVATION_SUBJECT). Not exercised on stock showcase, which declares none"
+        "metadata_type 'assignment_rule' and metadata_type 'agent' — the same door, for a declared assignment rule (ADR-0142 D5; catalog-activation.ts ASSIGNMENT_RULE_ACTIVATION_SUBJECT) and for a declared agent. Neither is exercised on stock showcase, which declares none"
       ],
       "traps": ["destructive-in-place", "absence-inference"],
       "automated": {
@@ -2294,6 +2305,12 @@
           "date": "2026-12-22",
           "change": "fixtures.knownGaps[0], steps[2], acceptance[4].verify and source[6]: the catalog door switches a seventh type, agent, so the wall is nine values (packages/runtime/src/domains/catalog-activation.ts CATALOG_ACTIVATION_SUBJECTS). The six values the stock switches write are unchanged. QA record #42739 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 12,
+          "date": "2027-01-02",
+          "change": "title, acceptance[4].clause, negative[5] and variants: agent is the seventh type the catalog door switches. Revision 11 said so in the steps and the verify, and the clause and the negative still left it out, so a declared agent's switch read as a FAIL. Read in packages/runtime/src/domains/catalog-activation.ts. QA record #46627 named it. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -2789,7 +2806,7 @@
       "title": "Docs portal render: /docs lists the installed corpus, a doc body renders with working intra-corpus links, a flat-doc URL redirects to its canonical in-book path, the per-app index scopes to one package, and a lesser persona's rendered tree equals the API's pruned subset — never a blank region",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2810,7 +2827,7 @@
         "open a doc through the tree (BookSidebar → /docs/<book-slug>/<name>): the body renders; click an intra-corpus cross-reference — it resolves inside the portal viewer, not to a 404 or an external route",
         "flat-doc permalink: navigate to /docs/<doc-name> (one segment, not a book slug) — DocsSlug redirects to the canonical /docs/<home-book>/<name> (every doc has a home book; identity stays single-coordinate per ADR-0046 §4/§6)",
         "app-scoped index: open /apps/<packageId>/docs — AppDocsIndex lists ONLY that package's docs (grouping derives the package from the name's namespace prefix, doc-groups.ts), one card per book; with ONE book, the showcase's case, it renders no listing and redirects straight into that book's reader (/apps/<packageId>/docs/<book-slug>, ui/apps/console/src/pages/AppDocsIndex.tsx; QA run #33853 landed on /apps/<packageId>/docs/manual/showcase_index), so read the package's listing off that reader's book sidebar; open one through it (/apps/<packageId>/docs/<name>)",
-        "as the plain member: open the top-bar Help menu (the '?' button, aria-label 'Help & Documentation' — AppHeader) and confirm it offers 'All documentation' (→ /docs). This menu is the documentation entry every persona has: /home has no sidebar for anyone (HomeLayout deliberately omits it), and UnifiedSidebar — whose home navigation carries a Documentation item — is mounted only inside ConsoleLayout, which sets the app context. Follow the entry to /docs and capture the rendered tree",
+        "as the plain member: in an app, at 768 px or wider, open the Help menu in the page header (the '?' button, data-testid shell-page-actions-help — ui/packages/app-shell/src/layout/ShellPageActions.tsx; no app page draws a top bar at that width, and the Workbench home draws no Help) and confirm it offers 'All documentation' (→ /docs). This menu is the documentation entry every persona has: /home redirects to an app, and UnifiedSidebar — whose home navigation carries a Documentation item — is mounted only inside ConsoleLayout, which sets the app context. Follow the entry to /docs and capture the rendered tree",
         "UI-mirror diff: fetch the book tree(s) via the API as the SAME member and diff the member's RENDERED entries against the API's pruned subset — equal sets; then open every entry the member's tree offers: each resolves, none errors (the UI half of platform-core.docs-audience-gate clause 3 — a nav entry that refuses on click is the exact defect the per-entry filter exists to prevent)",
         "screenshot-first throughout: any empty region is re-checked on a settled reload before being read as missing"
       ],
@@ -2840,7 +2857,7 @@
           "evidence": "the listing diff + the opened doc"
         },
         {
-          "clause": "the Documentation entry (top-bar Help menu -> All documentation -> /docs) is offered to every persona, and the member's rendered /docs tree equals the member's API-pruned subset with every entry opening without 401/403.",
+          "clause": "the Documentation entry (an app page's Help menu -> All documentation -> /docs) is offered to every persona, and the member's rendered /docs tree equals the member's API-pruned subset with every entry opening without 401/403.",
           "oracle": "dom",
           "verify": "the member's opened Help menu (screenshot first) offers All documentation and it navigates to /docs; the member's rendered-tree vs member-API diff is empty; every member-visible entry opens without a 401/403 (run in the member's own session — auth-state-leak)",
           "evidence": "member Help-menu screenshot + the equal-set diff + per-entry open statuses"
@@ -2863,7 +2880,7 @@
         "objectui apps/console/src/App.tsx (/docs → DocsLayout with index/:slug/:slug/:name children) + AppContent.tsx, its systemRoutes (app-scoped /apps/:packageId/docs — AppDocsIndex + the same DocsLayout children)",
         "objectui apps/console/src/pages/{DocsLayout,DocsIndex,DocsSlug,BookSidebar,AppDocsIndex}.tsx (DocsSlug: a non-book segment is a flat doc name, redirected to /docs/<home-book>/<name>)",
         "objectui apps/console/src/pages/doc-groups.ts (grouping by namespace prefix — the package is derived from the doc name, ADR-0046)",
-        "objectui packages/app-shell/src/layout/AppHeader.tsx (the Help & Documentation menu: 'All documentation' → /docs for every persona, plus a contextual \"This app's docs\" entry when the current app ships docs) + packages/app-shell/src/console/home/HomeLayout.tsx (/home deliberately omits the sidebar). UnifiedSidebar's home navigation also lists Documentation, but it renders only inside ConsoleLayout, which sets the app context, so it is not the entry this item scores",
+        "ui/packages/app-shell/src/layout/HelpMenu.tsx (the Help & Documentation menu, placed in the page header by ShellPageActions.tsx from 768 px up: 'All documentation' → /docs for every persona, plus a contextual \"This app's docs\" entry when the current app ships docs) + packages/app-shell/src/console/home/HomeLayout.tsx (/home deliberately omits the sidebar). UnifiedSidebar's home navigation also lists Documentation, but it renders only inside ConsoleLayout, which sets the app context, so it is not the entry this item scores",
         "ADR-0046 §6 (documentation spine; §6.2.1 derived membership; §6.4 implicit per-package book), ADR-0048 (package container docs)",
         "platform-core.docs-audience-gate (the API-side gate this item's clause 4 mirrors — its clause 3 is the server half of the same contract)"
       ],
@@ -2891,6 +2908,12 @@
           "date": "2026-11-15",
           "change": "steps[3] names the one-book redirect (row 108 of ledger 6896511848 on #33761; QA run #33853 at a557fa38): AppDocsIndex renders a card per book and, with one book, navigates straight into that book's reader, so the listing a run diffs is the reader's book sidebar. No clause changed. Read from source at base 0ac112fc",
           "ref": "#34004"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-02",
+          "change": "steps[4], acceptance[4] and source: from 768 px up the Help menu sits in the page header, where there is no top bar. QA record #46574 named it. Read live on a showcase booted from main 85d19209, 2027-01-02.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3160,7 +3183,7 @@
       "title": "Shell-hard-coded Administration targets + the retired System hub: every Administration target URL resolves to a real page (no RouteNotFound, no RecordDetailView for an object named 'system'), /apps/:app/system lands on the settings hub in one hop and every hub entry resolves, the five legacy system/* URLs redirect (users and organizations to their object routes, roles, positions and permissions to Setup's access directory page), and a member's shell offers no Administration entry",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3174,7 +3197,7 @@
         ],
         "knownGaps": [
           "the pinning suites (objectui apps/console/src/__tests__/AppContent.systemHubRoutes.test.tsx and AppContent.legacyRedirects.test.tsx) are in this checkout at ui/apps/console/src/__tests__/AppContent.systemHubRoutes.test.tsx and ui/apps/console/src/__tests__/AppContent.legacyRedirects.test.tsx: run them at the run's own framework SHA and cite their output. They mount the route table in a MemoryRouter with the page bodies stubbed (vi.mock), so they score the routing layer only — which URL resolves or redirects where (RUNNER rule 6, a pin scores only the layer it drives); that each target lands on a live, rendering page with the server's data stays the browser walk below",
-          "the Administration cluster has NO rendering surface at the pin: UnifiedSidebar's home navigation (base Home + Documentation, and the isWorkspaceAdmin-gated sys-administration group) is mounted only inside ConsoleLayout, which sets the app context, and /home renders HomeLayout, which deliberately omits the sidebar. So the cluster's 8 entries are walked as target URLs (the same URLs other producers emit — the zero-app empty state's System Settings button, the home Quick Action, legacy bookmarks), never as clicks; a run that hunts for the cluster in a sidebar reads its absence as a defect (#21782 VF4)"
+          "the Administration cluster has NO rendering surface at the pin: UnifiedSidebar's home navigation (base Home + Documentation, and the isWorkspaceAdmin-gated sys-administration group) is mounted only inside ConsoleLayout, which sets the app context, and /home redirects to the reader's landing app (ui/apps/console/src/components/RootLandingRedirect.tsx#resolveLandingPath), drawing HomeLayout, which deliberately omits the sidebar, only for a reader with no app to land in. So the cluster's 8 entries are walked as target URLs (the same URLs other producers emit — the zero-app empty state's System Settings button, the home Quick Action, legacy bookmarks), never as clicks; a run that hunts for the cluster in a sidebar reads its absence as a defect (#21782 VF4)"
         ]
       },
       "steps": [
@@ -3182,7 +3205,7 @@
         "navigate to EVERY target URL directly: each lands on a real page — screenshot first, then assert no RouteNotFound, no 'No Apps Configured' empty state, and above all no RecordDetailView rendering for an object literally named 'system' (the historical failure: short words fell through to the record-id tail — objectui#3655's two measured landings)",
         "open /apps/setup/system: besides the console's app-id canonicalisation hop, which rewrites the alias /apps/setup/… to the package-id address /apps/com.objectstack.setup/… (canonicalAppPathname, ui/packages/app-shell/src/utils/appRoute.ts, #26183), it redirects in ONE hop to …/system/settings (SystemLandingRedirect — the SystemHubPage card wall, its cards and count badges, was retired by objectui#3743, carried out in objectui#10507), where SettingsHub lists the settings manifests the server returns for this user; click every hub entry the same way. The ungated bare system/ai-approvals route is ai.console-ai-surface-gating's subject, not this walk's",
         "legacy redirects: navigate directly to /apps/setup/system/users, …/organizations, …/roles, …/positions, …/permissions. users and organizations redirect to their object routes per the #3655 map (users→sys_user, organizations→sys_organization list). roles, positions and permissions redirect in ONE hop to Setup's access directory page in its environment scope (SystemCatalogRedirect → setupMetadataStudioPath with Setup access, #37565; positions and permission sets are registry items, ADR-0131 D3): roles→/apps/setup/component/security/access-directory/position?scope=environment [ADR-0090 D3 rename — 'Roles' and 'Positions' are one surface], positions→the same, permissions→/apps/setup/component/security/access-directory/permission?scope=environment [#3655 decision A: the permission-set surface]. Each landing page renders",
-        "as the plain member, open /home and one app: the shell offers no Administration entry anywhere — /home has no sidebar (HomeLayout omits it) and the top-bar Help menu offers documentation only; the server-side half (Setup app refusal for the member) is platform-core.builtin-apps-nav-render clause 2/3 — cross-reference, do not re-score here"
+        "as the plain member, open /home, which redirects to the Workbench or the app last used, and one app: the shell offers no Administration entry anywhere, and the app's Help menu (from 768 px up the '?' in the page header; on a phone the last row of the app's menu on its home page; the Workbench home draws none) offers documentation only; the server-side half (Setup app refusal for the member) is platform-core.builtin-apps-nav-render clause 2/3 — cross-reference, do not re-score here"
       ],
       "acceptance": [
         {
@@ -3204,9 +3227,9 @@
           "evidence": "the five redirect traces + landings"
         },
         {
-          "clause": "a member's shell offers no Administration entry anywhere (no /home sidebar — HomeLayout omits it; the Help menu offers documentation entries and About, plus Keyboard shortcuts inside an app — nothing that administers); the server refusal is proven by the builtin-apps item.",
+          "clause": "a member's shell offers no Administration entry anywhere (neither the Workbench that /home lands on nor an app; the Help menu offers documentation entries and About, plus Keyboard shortcuts inside an app — nothing that administers); the server refusal is proven by the builtin-apps item.",
           "oracle": "dom",
-          "verify": "the member's /home and one app shell, in the member's own session (wrong-persona): screenshot, then DOM — no Administration entry in any chrome region, and the Help menu lists documentation entries and About — on /home exactly All documentation, Online documentation, About, and inside an app also the app's own docs entry and Keyboard shortcuts, which AppHeader.tsx draws only in an app — and no administration entry (objectui packages/app-shell/src/layout/AppHeader.tsx at the console pin)",
+          "verify": "the page /home lands on and one app shell, in the member's own session (wrong-persona): screenshot, then DOM — no Administration entry in any chrome region, and the app's Help menu lists exactly This app's docs (where the app ships docs), All documentation, Keyboard shortcuts, Online documentation and About, and no administration entry (ui/packages/app-shell/src/layout/HelpMenu.tsx)",
           "evidence": "the member screenshots + DOM excerpt"
         }
       ],
@@ -3271,6 +3294,12 @@
           "date": "2026-12-22",
           "change": "title, steps[3], acceptance[2] and source[2]: for a reader who may open Setup, roles, positions and permissions land on Setup's access directory page (/component/security/access-directory/TYPE?scope=environment, #37565, ui/apps/console/src/AppContent.tsx SystemCatalogRedirect), not on Studio's catalog, which stays the landing for one who may not. QA record #42739 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 9,
+          "date": "2027-01-02",
+          "change": "fixtures.knownGaps[1], steps[4] and acceptance[3] (clause, verify): /home redirects to the landing app, so its Help list has no surface; the Help menu is read in an app. QA record #46574 named it. Read live on a showcase booted from main 85d19209, 2027-01-02.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3675,10 +3704,10 @@
     },
     {
       "id": "platform-core.console-installability-indicators",
-      "title": "Console installability + connectivity indicators: the PWA manifest is a runtime-branded blob injected at boot, the offline pill appears on connectivity loss and clears on restore, the connection status chip shows transient/error states honestly — and NO service worker is registered on a stock console (caching is opt-in via useETagCache)",
+      "title": "Console installability + connectivity indicators: the PWA manifest is a runtime-branded blob injected at boot, the offline pill appears on connectivity loss and clears on restore, the connection status chip shows transient/error states honestly — and the one service worker registered is the Console's own, which keeps the app shell for an offline start and never an API answer",
       "since": "v16",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -3687,11 +3716,11 @@
         "requires": ["a stock console boot; a driver that can emulate network loss (CDP offline emulation) for the offline-pill cells"]
       },
       "steps": [
-        "after console load, read document.head: exactly one link[rel=manifest] whose href is a blob: URL (the static /manifest.json link is REMOVED and replaced at boot); fetch the blob from page context and parse it — name/short_name/description/theme_color carry the runtime branding (the values GET /api/v1/runtime/config served), icons point at the branded favicon",
+        "after console load, read document.head: exactly one link[rel=manifest] whose href is a blob: URL (the static /manifest.json link is REMOVED and replaced at boot); read it with CDP Page.getAppManifest and parse its data (a fetch of the blob from page context fails: the page's content policy names no blob: in connect-src, packages/cli/src/utils/console.ts#consoleContentSecurityPolicy) — name/short_name/description/theme_color carry the runtime branding (the values GET /api/v1/runtime/config served), icons point at the branded favicon",
         "confirm the branded favicon: the #favicon link's href/type follow the runtime config's faviconUrl",
         "emulate offline: the banner over the content reads 'Offline' (data-testid console-connection-banner, gated on useOffline().isOnline; below 768 px the top bar draws an Offline pill instead); screenshot; restore connectivity: it clears",
         "connection status: on an app surface with the server up, confirm nothing is drawn for it; then stop the backend briefly (or emulate request failure) and confirm the banner reads Reconnecting…, Disconnected or Connection Error and stays while that is true",
-        "service-worker honesty: in page context run navigator.serviceWorker.getRegistrations() → EMPTY on a stock console (no SW is registered anywhere in the boot path; ETag caching is an opt-in hook, useETagCache, which no stock surface arms) — assert the absence so no run or doc claims offline-first caching the product does not ship"
+        "service worker: in page context run navigator.serviceWorker.getRegistrations() → exactly one, scope /_console/, script /_console/service-worker.js (#29155; a production build only, and none inside the mobile shell: ui/apps/console/src/main.tsx#syncServiceWorker). List the keys of every cache (caches.keys(), then cache.keys()): no URL under /api/. Then emulate offline and reload: the Console shell is drawn, not the browser's error page, and a data call fails. ETag caching stays an opt-in hook, useETagCache, which no stock surface arms"
       ],
       "acceptance": [
         {
@@ -3713,16 +3742,16 @@
           "evidence": "the state screenshots (or the explicit skip note)"
         },
         {
-          "clause": "NO service worker on stock: getRegistrations() is empty — the honesty assertion that keeps 'installable PWA' claims scoped to what ships (a manifest and indicators, not offline caching)",
+          "clause": "one service worker on stock, the Console's own, scoped to /_console/: it serves the app shell when the network is gone and never stores an API answer — the honesty assertion that keeps offline claims scoped to what ships (the shell starts offline, the data does not)",
           "oracle": "dom",
-          "verify": "the in-page getRegistrations() result on a settled stock console",
-          "evidence": "the empty registrations read"
+          "verify": "the in-page getRegistrations() result on a settled stock console (one entry, the scope and script of steps[4]), the cache listing with 0 URLs under /api/, and the offline reload showing the Console shell while an API request rejects",
+          "evidence": "the registrations read, the cache counts and the offline screenshot"
         }
       ],
       "negative": [
         "a static unbranded /manifest.json surviving as the effective manifest (white-label deployments would install under the framework's name) is a FAIL of the injection",
         "an offline notice that never clears after restore, or never appears when offline, fails its respective direction — test both",
-        "a service worker found registered on stock is a CHANGE to the shipped posture, not automatically a bug — capture and file for a maintainer decision rather than ticking or failing",
+        "a second service worker, a worker scoped outside /_console/, or an API answer in any cache is a FAIL: #29155 ships one worker for the app shell, with API requests network-only",
         "reading the offline notice's absence immediately after the emulation toggle is a race — settle first (the hook listens to browser online/offline events)"
       ],
       "traps": ["absence-inference", "hydration-race", "stale-console-bundle"],
@@ -3730,7 +3759,7 @@
         "objectui apps/console/src/main.tsx (branded favicon swap; generatePWAManifest from runtime branding → blob URL; the static manifest link removed and replaced)",
         "objectui packages/app-shell/src/layout/AppHeader.tsx (useOffline), (the Offline pill + the ConnectionStatus mount)",
         "objectui packages/app-shell/src/layout/ConnectionStatus.tsx (the five states; connected auto-hides after 2s; error/reconnecting prominent)",
-        "objectui packages/react/src/hooks/useETagCache.ts (the OPT-IN caching hook — serviceWorkerUrl config exists but nothing stock arms it; the basis of the no-SW assertion)",
+        "ui/apps/console/src/main.tsx#syncServiceWorker (the Console's app-shell worker, #29155), pinned by ui/e2e/console-service-worker.spec.ts; objectui packages/react/src/hooks/useETagCache.ts (the OPT-IN caching hook — serviceWorkerUrl config exists but nothing stock arms it; not the Console's worker)",
         "platform-core.runtime-config-boot-read (the branding source these indicators consume)"
       ],
       "history": [
@@ -3745,6 +3774,12 @@
           "date": "2026-12-22",
           "change": "steps[2], steps[3], acceptance[1], acceptance[2]: from 768 px up the Offline pill and the connection chip left with the top bar (#36112) and one banner over the content says both (ui/packages/app-shell/src/layout/ConnectionBanner.tsx); it is silent while connected, and no 'Connected' flash is drawn at any width (ConnectionStatus.tsx). QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-02",
+          "change": "title, steps[4], acceptance[3], negative[2] and source: the Console registers its own service worker by design since #29155 (2026-11-02), so 'getRegistrations() is empty' failed on a correct product, and QA records #42801 and #46574 skipped the clause. It now asks for what #29155 promises: one worker under /_console/, no API answer cached, an offline start that draws the shell. steps[0]: the blob manifest is read through CDP. Read live on a showcase booted from main 85d19209, 2027-01-02.",
+          "ref": "#46637"
         }
       ]
     },
@@ -4567,7 +4602,7 @@
       "title": "A deployment's whole ontology exports in one read and installs again on a fresh boot: GET /api/v1/packages/export answers every package the deployment's code does not register, once each and dependencies first, each entry equal to that package's own export, and os package export writes them as installable directories",
       "since": "v18.3",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -4580,7 +4615,7 @@
         "requires": [
           "TWO boots, each from its own scratch copy of the showcase on its own port and DB (dogfood §0): install-local writes .objectstack/installed-packages/ under the server's working directory, so two boots on one tree would share the installed set (RUNNER environment facts on install isolation). The source boot holds the fixture below; the target boot starts stock and receives the export",
           "the source's ontology, the table of QA run #29870: (a) an authored package with an object, a flow and a connector whose auth carries a header or env map, written with POST /api/v1/packages, ?package= drafts and POST …/publish-drafts; (b) the showcase's pair, from POST /api/v1/packages/com.example.showcase/ensure-customization, holding an object_extension that adds a __c field; (c) one package installed through POST /api/v1/marketplace/install-local; (d) a second authored package that depends on (a), published and then disabled",
-          "the CLI on PATH (os) for the export and install legs, pointed at each boot with --url"
+          "the CLI on PATH (os) for the export and install legs, pointed at each boot with --url. os package export takes a token (--token, OS_TOKEN or a stored os login) and no email or password"
         ]
       },
       "steps": [
@@ -4673,6 +4708,12 @@
           "date": "2026-11-14",
           "change": "acceptance[5].verify re-pointed (under-specified clause reading, card #33330, row 112 of the #32908 close-out ledger; QA run #33048 comment 6846028996 on #32908). The export's manifest (packages/runtime/src/domains/packages.ts) carries items, namespace and dependencies but no activation switch and no engines key, so a source-disabled package serves on the target, and each install logs protocol-handshake.ts's no-range WARN. Both are now named as expected so neither reads as a mismatch or as the clause's withheld-map WARN. The clause sentence is unchanged. Read from source at base 87330e89, not driven live",
           "ref": "#33330"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-02",
+          "change": "fixtures.requires[2]: os package export signs in with a token only (packages/cli/src/commands/package/export.ts). QA record #46627 named it. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -4681,14 +4722,14 @@
       "title": "Packages that share a namespace keep each behavioural name unique across it: a second co-owner holding a sharing rule, queue, assignment rule, hook, job, app, page, dashboard, report, book, cube or tool name is refused at os validate, os build and install, while base, system and sys are exempt",
       "since": "v18.4",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["developer at the CLI", "admin (the seeded admin): the install leg"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "two scratch packages that both declare namespace qa_n (ids com.qa.n-one and com.qa.n-two), each holding a page qa_board; com.qa.n-two is built twice for the install leg, once with no dependencies and once declaring com.qa.n-one in manifest.dependencies (a declared dependency co-owns the namespace, ADR-0141 D5); two more scratch packages with FRESH ids (com.qa.b-one and com.qa.b-two), both declaring namespace base and each holding a page qa_board, for the shareable-namespace leg (rebuilding com.qa.n-one in base reuses an installed id, so its install is an upgrade of com.qa.n-one that moves it into base, not a second co-owner); and a defineStack with packages[] whose residual top-level items hold a page qa_board under the same namespace as one of its packages",
+          "two scratch packages that both declare namespace qa_n (ids com.qa.n-one and com.qa.n-two), each holding a page qa_board; com.qa.n-two is built twice for the install leg, once with no dependencies and once declaring com.qa.n-one in manifest.dependencies (a declared dependency co-owns the namespace, ADR-0141 D5); two more scratch packages with FRESH ids (com.qa.b-one and com.qa.b-two), both declaring namespace base and each holding a page qa_board, for the shareable-namespace leg (rebuilding com.qa.n-one in base reuses an installed id, so its install is an upgrade of com.qa.n-one that moves it into base, not a second co-owner); and one defineStack({ … packages: [ … ] }) call, never a spread of an already composed stack, which the stack schema refuses, whose residual top-level items hold a page qa_board under the same namespace as one of its packages",
           "a boot of the showcase with com.qa.n-one installed"
         ]
       },
@@ -4779,6 +4820,12 @@
           "date": "2026-12-22",
           "change": "steps[3], acceptance[3], fixtures.requires[0] and the title's reading: base, system and sys are the platform's own namespaces, so the install door refuses them 400 before any co-owner judgement (packages/metadata-core/src/platform-reserved-markers.ts). The 'not judged' half is read at os validate, the one door that reaches it. QA record #42739 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-02",
+          "change": "fixtures.requires[0]: the packages[] fixture has to be built by defineStack itself; a spread of a composed stack is refused before the step under test. From QA record #46574. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -5448,7 +5495,7 @@
       "title": "Under declared replicas on Redis a settings change made through one replica takes effect on the others without a restart (the settings lane)",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5472,7 +5519,7 @@
       "steps": [
         "redis-cli SUBSCRIBE os:ps:settings.changed in a side shell",
         "on replica A as admin, GET /api/settings/auth, then PUT /api/settings/auth raising password_min_length above the current value",
-        "on replica B, without restarting it, attempt a sign-up (on an invitation, as search:qa-contributor-bound-member step 1 does) with a password one character shorter than the new minimum",
+        "on replica B, without restarting it, attempt a sign-up (on an invitation, as search:qa-contributor-bound-member step 1 does, with its id as invitationId in the sign-up body: without it the answer is 403, before the password is judged) with a password one character shorter than the new minimum",
         "put password_min_length back"
       ],
       "acceptance": [
@@ -5519,6 +5566,12 @@
           "date": "2026-12-22",
           "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42801 drove this item's clauses on it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-02",
+          "change": "steps[2]: the invited sign-up names its invitation in the body, or it is refused 403 and the clause measures nothing. QA record #46627 named it. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -5738,7 +5791,7 @@
       "title": "Reverting one package commit stops and asks when an item was changed since the commit: 409 with the items, who and when, nothing written; the caller keeps the later edits or reverts them too, and a commit with no such item still reverts in one call",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -5750,7 +5803,7 @@
         "requires": [
           "a writable probe package created in the run (POST /api/v1/packages with a manifest of type app and a namespace), the same class of fixture platform-core.package-lifecycle-enable-disable uses; the showcase's own code package is read-only",
           "one dashboard in it, published twice (a draft PUT /api/v1/meta/dashboard/NAME?mode=draft&package=ID, then POST /api/v1/packages/ID/publish-drafts, twice with another label): the second publish is the commit to revert",
-          "for the dialog: the probe package's app open in the console while it is not published, where the bar offers the commit history and its Revert button"
+          "for the dialog: the probe package's app open in the console while it is not published: its 'not published yet' bar is the one place that opens the commit history (History, ui/packages/app-shell/src/preview/UnpublishedAppBar.tsx); and a commit of TWO items, one of which is edited later: for a commit whose every item was changed since, the dialog offers only Revert everything and Cancel, because keeping them all would revert nothing"
         ],
         "knownGaps": [
           "the revert of a commit that moved an item into a package is scored by its own card (#44491), not here"
@@ -5761,7 +5814,7 @@
         "POST the same revert with {\"laterEdits\": \"keep\", \"findingSet\": the token of the refusal}; read the answer, the dashboard and the commits",
         "POST it again with {\"laterEdits\": \"replace\"}; read the answer, the dashboard and the commits",
         "control: publish the dashboard once more and revert that newest commit with an empty body, nobody saving in between",
-        "in the console open the commit history of the probe app, make a later edit as in step 1 and press Revert on the commit; read the dialog, then cancel",
+        "in the console open the commit history of the probe app, make a later edit as in step 1 to one item of the two-item commit and press Revert on that commit; read the dialog, then cancel",
         "run the pins"
       ],
       "acceptance": [
@@ -5792,7 +5845,7 @@
         {
           "clause": "the console asks before it reverts: the dialog names the item, the person and the time, and offers to keep the later edits, to revert everything, or to cancel",
           "oracle": "screenshot",
-          "verify": "the dialog lists the dashboard with the second author's name and the time of the save and shows the three choices; cancel closes it and the dashboard is unchanged (ui/packages/app-shell/src/preview/CommitTimeline.tsx#CommitTimeline)",
+          "verify": "the dialog lists the dashboard with the second author's name and the time of the save and shows the three choices on the two-item commit (a one-item commit shows two, by design); cancel closes it and the dashboard is unchanged (ui/packages/app-shell/src/preview/CommitTimeline.tsx#CommitTimeline)",
           "evidence": "one line on what the dialog showed, and the dashboard read after the cancel"
         },
         {
@@ -5827,6 +5880,12 @@
           "date": "2026-12-24",
           "change": "initial: the question a revert asks had no item. The HTTP door is read from its pin, which boots the showcase and drives the door; the dialog from its component pin, and once in a browser on a seeded server for its screenshots (1280 and 390 wide)",
           "ref": "#44256"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-02",
+          "change": "fixtures.requires[2], steps[4] and acceptance[4].verify: the three choices need a commit of two items with one changed since (ui/packages/app-shell/src/preview/CommitTimeline.tsx, keepsSomething); on the one-item commit of the other steps the dialog rightly shows two. QA record #46627 named it. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
