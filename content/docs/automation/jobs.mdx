@@ -195,9 +195,8 @@ Nothing is made up for or held back.
 With more than one organization, the job has to name
 [the organization it runs as](#the-organization-a-job-runs-as). Under the `isolated`
 tenancy posture one that names none is not scheduled at all. Under `single` it runs in
-the install's one organization's zone; no organization's zone is ever picked from
-several, so without exactly one it runs in the deployment's default zone, or UTC. So
-does a job that names an organization with no time zone set, or one that does not exist.
+the install's one organization's zone. In every other case no organization's zone is
+picked for it, and it runs in the deployment's default zone, or UTC. So does a job that names an organization with no time zone set, or one that does not exist.
 
 A scheduled flow takes the same value in its start node's `schedule`.
 

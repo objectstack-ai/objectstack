@@ -21,11 +21,12 @@
  *  - Half a minute after a read that failed. Until then the job keeps the zone
  *    it has.
  *
- * ## What a change does to the day it is made on
+ * ## What a change does to the runs around it
  *
  * The job is due at its next time on the NEW clock, and nothing is made up for.
- * A zone further east may already be past today's time, and then today has no
- * run; one further west may reach it once more, and then today has two.
+ * In a zone further east the clock jumps ahead, and every due time inside the
+ * hours it jumps is missed; in one further west it goes back, and every due time
+ * inside those hours comes again. Each further change does the same.
  */
 
 import { AsyncResource } from 'node:async_hooks';
