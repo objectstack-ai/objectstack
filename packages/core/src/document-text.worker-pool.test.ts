@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -16,7 +17,8 @@ import {
   type ExtractedContent,
   type ExtractionWorkerEntry,
 } from './document-text.js';
-import { extractionWorkerPoolStats } from './document-text-pool.js';
+import { extractionWorkerPoolStats, type ExtractionWorkerMessage } from './document-text-pool.js';
+import { documentTextState } from './document-text-state.js';
 
 /**
  * [#31828] The shared document extractor (`@objectstack/core/document-text`)
@@ -150,6 +152,7 @@ describe('the document extractor reads PDF and Word text on a worker pool, off t
     configureExtractionWorkerEntry(SOURCE_WORKER);
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     configureExtractionWorkerEntry(undefined);
     configureReadFileExtraction(DEFAULTS);
@@ -266,13 +269,28 @@ describe('the document extractor reads PDF and Word text on a worker pool, off t
   });
 
   it('a worker past its wall-clock ceiling is terminated: the pages it sent back are the answer, and the next call gets a fresh worker', async () => {
-    // Ceiling = 5 x 40 ms. Page 2 alone takes far longer, and a page is never
-    // cut by the budget (it is checked between pages), so only the ceiling
-    // can stop this read.
+    // [#48552] Where the read stops is decided by what the worker has sent
+    // back, never by how fast, or how loaded, this machine is. This thread's
+    // timers are the test's, so the ceiling (5 x 40 ms) passes when page 1 has
+    // arrived and not before. The worker's CPU clock stands still, so a slow
+    // page 1 cannot spend the budget and only the ceiling can stop this read.
+    // The worker itself is the real one, busy inside page 2 when it is ended.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    configureExtractionWorkerEntry(steppingThreadCpuWorker(0));
     configureReadFileExtraction({ cpuBudgetMs: 40, maxConcurrent: 1 });
     await pdfRead(minimalPdf('Small'), 'small.pdf'); // warm the one worker
     expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
-    const stopped = await pdfRead(heavyPdf(3, (page) => (page === 2 ? 600_000 : 0)), 'stuck.pdf');
+    const worker = documentTextState.idle[0];
+    const exited = once(worker, 'exit');
+    const pageOneArrived = new Promise<void>((resolve) => {
+      worker.on('message', (message: ExtractionWorkerMessage) => {
+        if (message.type === 'progress' && message.progress.kind === 'pdf-page') resolve();
+      });
+    });
+    const reading = pdfRead(heavyPdf(3, (page) => (page === 2 ? 600_000 : 0)), 'stuck.pdf');
+    await pageOneArrived;
+    vi.advanceTimersByTime(5 * 40);
+    const stopped = await reading;
     expect(stopped).toEqual({
       kind: 'text',
       format: 'application/pdf',
@@ -281,8 +299,9 @@ describe('the document extractor reads PDF and Word text on a worker pool, off t
       note: 'Reading stopped at the CPU-time budget for one file (40 ms) after page 1 of 3, so the text is partial. '
         + 'Download the file with the link for the rest.',
     });
-    // The overrun worker is gone, not back in the pool.
+    // The overrun worker is gone, not back in the pool: its thread has ended.
     expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 0 });
+    await exited;
 
     await expect(pdfRead(minimalPdf('Served next'), 'small.pdf')).resolves.toMatchObject({ text: 'Served next' });
     expect(extractionWorkerPoolStats()).toEqual({ started: 2, idle: 1 });
