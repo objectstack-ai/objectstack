@@ -254,7 +254,7 @@ function OptionValues({
   // A country is plain text, found as the form's picker finds it: by its code,
   // or its name in the reader's language or in English.
   const country = isCountryCodeField(field);
-  const shown = country ? countryChoices(locale, query) : query.trim()
+  const shown: NonNullable<ConditionField['options']> = country ? countryChoices(locale, query) : query.trim()
     ? options.filter((o) => o.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     : options;
   const multi = row.operator === 'in' || row.operator === 'not_in';
