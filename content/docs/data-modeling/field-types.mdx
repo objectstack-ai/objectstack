@@ -1027,6 +1027,8 @@ The form picks the country from the ISO 3166-1 list, searchable and named in the
 - A country the list does not have can be typed. It is stored in `country`, without a `countryCode`.
 - Clearing the country removes both keys.
 - Stored addresses are not rewritten. An address with only `country` is shown as stored, and so is one whose `country` is neither the code nor the English name of its `countryCode`.
+- `countryCode` must be an ISO 3166-1 alpha-2 code in capitals. Every write that puts another value there is refused with the field code `value_domain`, and the message names the part: `UK`, `fr`, `FRA`. An address without a code is accepted. An import whose file holds such values translates them with a [`valueMap`](/docs/data-modeling/import-mappings), for example `UK` to `GB`.
+- A wrong code stored before stays as it is, and the record stays editable, its address too. Only a new wrong code is refused. An update of many records by a condition is refused whatever they hold.
 - The server does not compare the two keys, so an API client or an import that writes both keeps them in step itself.
 
 A `text` field with `valueDomain: 'iso_3166_alpha2'` is picked from the same list. It stores the code only, and takes no value outside the list.

@@ -1566,7 +1566,7 @@ export class UpdateFacet {
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true, storedRow: priorRecord }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
