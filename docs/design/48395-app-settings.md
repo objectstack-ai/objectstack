@@ -15,7 +15,7 @@ Most of the page exists already. In the run, a package with one switch and one n
 
 ## 1. What an author writes
 
-File `src/hotservice.settings.ts`, handed to `defineStack({ settings })`. One object for each package, because a package has one page.
+File `src/hotservice.settings.ts`, handed to `defineStack({ settings })`. One object for each package, because a package has one page. An app made of several packages (`packages[]`) may have one page for each of them. A customization package (`<app>.custom`) may not carry the key.
 
 ```ts
 export const hotServiceSettings = defineAppSettings({
@@ -63,11 +63,15 @@ The author writes no namespace. The platform makes it from the package id: `app_
 - **An app and a platform plugin** cannot meet either. `registerManifest` refuses a namespace that starts with `app_` from anybody but the package registration. No plugin in this repository uses one.
 - **The variable** of a key is `OS_APP_COM_EXAMPLE_HOT__SERVICE__AUTO_CLOSE_DAYS`, which is no variable of the platform's own. Two apps never share one either: the `_` at the end of the namespace puts `__` before the key, and a key of an app may not contain `__`. Without that, key `crm_days` of `com.example` and key `days` of `com.example.crm` would read the same variable.
 
-What is refused, and when: a wrong declaration (unknown key, a key with `__` in its name, no default, a default outside its limits, the same key twice) at `os validate` and `os build`, at the install, and at the start from an artifact. There is no name conflict left to refuse.
+What is refused, and when: a wrong declaration (unknown key, a key with `__` in its name, no default, a default outside its limits, the same key twice, a name over 64 characters) at `os validate` and `os build`, at the install, and at the start from an artifact. The 64 characters are what `sys_setting.namespace` holds; they leave 59 for the package id, where a hyphen counts twice. Without the check the page would stand and no value could be saved. There is no name conflict left to refuse.
 
 ## 3. How the declaration arrives
 
-Every way ends in `ObjectQL.registerApp`, which tells its listeners once the package stands (`packages/objectql/src/engine-registration.ts:416`, `onPackageInstalled` in `registry.ts:2155`). The settings plugin subscribes in its `start()` (`settings-service-plugin.ts:340`), takes the packages that are there already, and then follows the notices of install, uninstall, enable and disable. It registers through `SettingsService.registerManifest` (`settings-service.ts:1606`). A registration that is rolled back must take the page back too (`recordRestoreOnRefusal`).
+Every way ends in `ObjectQL.registerApp`, which tells its listeners once the package stands (`packages/objectql/src/engine-registration.ts:416`, `onPackageInstalled` in `registry.ts:2155`). The settings plugin subscribes in its `start()` (`settings-service-plugin.ts:340`), takes the packages that are there already, and then follows the notices of install, uninstall, enable and disable. It registers through `SettingsService.registerManifest` (`settings-service.ts:1606`). Three things to build there:
+
+- **Taking a page away.** `SettingsService` can only add a manifest today. It gets the counterpart `unregisterManifest`, for uninstall, for disable, and for an update that drops the key.
+- **A registration that is rolled back** must take the page back too (`recordRestoreOnRefusal`).
+- **The notice is only a hint.** It may name an id without a package record, or a package that is switched off. So the listener reads the record, and registers a page only for a package that is there and enabled.
 
 | Way in | Path to `registerApp` | Checked |
 |---|---|---|
@@ -96,7 +100,7 @@ If 1 to 3 are "yes", the cloud has nothing to build and only takes the new relea
 |---|---|---|
 | Uninstall | goes at once | stay, unused (open point 2) |
 | Install again | comes back | count again (ran: 21 was still there) |
-| Disable | hidden while the app is off; an installed app cannot be switched off today (422), only a package one owns | stay |
+| Disable | hidden while the package is off, also after a restart. An installed app itself cannot be switched off today (422); a module of it can, and so can a package one owns | stay |
 | Update | the new declaration | stay (ran: update on a running server, and a new version at a restart) |
 
 What an update finds, with what the platform does today and what the design does:
@@ -105,12 +109,19 @@ What an update finds, with what the platform does today and what the design does
 |---|---|---|
 | A key goes away | the row stays, unused | the same; if the key comes back, it counts again |
 | A key is renamed | a new key at its default | the same in the first version; carrying the value over belongs to upgrade scripts (#48137) |
-| Limits get narrower than the saved value (14 saved, maximum now 10) | 14 is still handed out | the nearest limit, 10 (open point 3) |
+| Limits get narrower than the saved value (14 saved, maximum now 10) | 14 is still handed out | the nearest allowed value, 10 (open point 3) |
 | The type changes (14 saved, now a switch) | 14 is still handed out | the default |
 
-The saved row is never rewritten by an update. The judgement is made in the one resolver, for app namespaces, so page and body read the same value. The page says beside the field what is saved and why it does not count, until somebody saves a new value. In the run, another key of the page could be saved meanwhile.
+"Nearest allowed" means inside `min` and `max` and on the grid of `step`, counted from `min` (or 0) as at a save. Halfway between two, the lower one counts. So a saved 14 under a new `step` of 5 from 1 becomes 16.
 
-An editable copy of an app has a package id of its own, so it has its own page and starts from the defaults (read).
+The saved row is never rewritten by an update. The judgement is made in the one resolver, for app namespaces, so page and body read the same value. Its answer names this state beside "saved" and "default", and carries the saved value too. The page says beside the field what is saved and why it does not count, until somebody saves a new value. In the run, another key of the page could be saved meanwhile.
+
+**Editable copies: refused in the first version (read).** A copy (`installModes: unmanaged`, or a duplicate) is written item by item and never goes through `registerApp`, so it would get no page while its copied hooks still ask for the values. Therefore:
+
+- `settings` gets the class `uncopyable` in `UNMANAGED_INSTALL_KEY_DISPOSITIONS`. `os validate` then refuses an app that has settings and allows `unmanaged`, and the install refuses it with the same sentence.
+- The duplicate refuses a source that carries `settings`, before it writes anything.
+
+An app is `managed` unless it says otherwise, and HotService is. Giving copies a page of their own can follow as its own card; it only widens.
 
 ## 5. Who sees and changes them
 
@@ -131,7 +142,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 - **Answer:** an object with every key that the app declares: the saved value, or the default where nobody saved one. Never `undefined`.
 - **Whose organization:** the platform decides, the body cannot name one. An action: the caller's. A job: the job's. A hook: the record's own, by the rule of the working calendar (`body-runner.ts:1712`); a batch over several organizations is refused.
 - **No organization:** with one organization in the installation, the platform takes that one. With several, the call is refused with a sentence. It does not fall back to the default, because a company that switched something off would be treated as if it had not.
-- **Only its own:** the call takes no argument. The platform knows which package shipped the body and reads that namespace. A body written in the environment belongs to no app, and gets a refusal that says so.
+- **Only its own:** the call takes no argument. The platform knows which package shipped the body and reads that namespace. This holds between an app and its modules too: a hook in a module reads the module's page, not the app's. So a setting stands in the package whose code reads it. Reading the page of a package one depends on can be added later, as an argument. A body written in the environment belongs to no app, and gets a refusal that says so.
 - **Writing:** none. Only the page writes.
 - **Transactions:** as the working calendar: read before `ctx.api.transaction`; beside a transaction that the read cannot join it is refused at once.
 
@@ -167,7 +178,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 | # | What | Files | Size | `Clause-②` | Review |
 |---|---|---|---|---|---|
 | 1 | A dated note in ADR-0007: an app package declares one page, its namespace comes from the package id, and a saved value outside the declaration is judged in the resolver | `docs/adr/0007-…md` | S, 30 lines | no | Contract review, then the maintainer lands it |
-| 2 | The key, the registration with install, update and uninstall, and `ctx.settings.read()`. Useful alone: set under "All settings", read by the app | `packages/spec` (schema, package body, capability, generated lists), `service-settings`, `runtime/src/sandbox`, `cli` (build, inferred capability), `lint`, docs, changeset | L, about 1,300 lines | yes (widening), with a narrowing part: `app_` is reserved | L1 and contract review; `Metadata-protocol: added` |
+| 2 | The key, the registration with install, update, disable and uninstall, `unregisterManifest`, the refusal of copies, the judged value with its state, and `ctx.settings.read()`. Useful alone: set under "All settings", read by the app | `packages/spec` (schema, package body, capability, generated lists), `service-settings`, `metadata-protocol` (duplicate), `runtime/src/sandbox`, `cli` (build, inferred capability), `lint`, docs, changeset | L, about 1,450 lines | no (narrowing): `app_` is reserved, which refuses a namespace accepted before | L1, contract review, dogfood run; `Metadata-protocol: added` |
 | 3 | The menu entry, the words of an app in every language, the section "Apps", the note beside a value that no longer counts, `os i18n check` | `packages/spec` (translation), `service-i18n`, `service-settings`, `platform-objects`, `cli`, `ui/apps/console`, `ui/packages/i18n` | M, about 700 lines | yes (widening) | L1, contract review, browser check |
 | 4 | Only if the answers in section 3 ask for it: the cloud half | cloud repository | not known | not known | its own card |
 
