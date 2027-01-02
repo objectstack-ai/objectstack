@@ -140,6 +140,11 @@ count until a shared `cache` service is registered. Key rules, multi-node
 and per-class budgets:
 [HARDENING.md § Rate limiting](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#rate-limiting).
 
+A start from a built artifact alone (`os start --artifact`, or the container
+image) applies the `server` block compiled into that artifact, and no command
+option overrides it. The networks it names can state any client address, so
+read the block of an app somebody else built before you run it.
+
 A server you build with `@objectstack/hono`'s `createHonoApp` takes the same
 budget on that app: `createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`,
 `budget` and `trustProxy` in the shapes above. A budget handed only to the

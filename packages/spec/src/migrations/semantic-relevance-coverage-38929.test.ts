@@ -336,6 +336,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the objects it stores',
   },
+  '19:dataset-outside-closure-refused-at-publish': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the charts and reports it stores',
+  },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the webhooks it stores',
@@ -489,6 +493,7 @@ const FIELD = [
 const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'grid-column-condition-root-refused',
+  'grid-column-cell-rule-unknown-field-refused',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
   'placing-group-entry-and-total-columns-plain-child-field',
@@ -570,7 +575,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', validations: [{ name: 'v' }] }] },
     entries: VALIDATION,
   },
-  { site: 'pages[] components (the columns of a line grid)', stack: { pages: [{ name: 'p' }] }, entries: ['grid-column-condition-root-refused'] },
+  { site: 'pages[] components (the columns of a line grid)', stack: { pages: [{ name: 'p' }] }, entries: ['grid-column-condition-root-refused', 'grid-column-cell-rule-unknown-field-refused'] },
   { site: 'pages[] components (the node\'s own keys)', stack: { pages: [{ name: 'p' }] }, entries: ['page-component-events-retired'] },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: ['address-part-read-refused', 'system-work-names-the-organization-day', ...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused', 'injected-column-field-type-judged'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused', 'view-container-bound-by-its-list-views'] },
@@ -579,7 +584,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'pages[] components',
     stack: { pages: [{ name: 'p' }] },
-    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'optional-value-as-function-argument-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'option-label-four-more-positions-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'page-tree-tab-and-edit-form-link-unknown-refused', 'react-chart-dataset-binding-unknown-refused', 'sort-by-a-dotted-path-refused', 'display-condition-never-evaluates-refused', 'page-tab-condition-never-evaluates-refused'],
+    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'optional-value-as-function-argument-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'option-label-four-more-positions-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'page-tree-tab-and-edit-form-link-unknown-refused', 'page-grid-tab-and-search-field-unknown-refused', 'react-chart-dataset-binding-unknown-refused', 'sort-by-a-dotted-path-refused', 'display-condition-never-evaluates-refused', 'page-tab-condition-never-evaluates-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'dashboard-global-filter-default-placeholder-refused', 'dashboard-compare-date-key-undeclared-refused', 'ui-dashboard-widget-duplicate-id-refused', 'ui-dashboard-date-filter-field-not-date-refused', 'ui-dashboard-number-filter-field-not-numeric-refused', 'ui-dashboard-text-filter-field-holds-no-text-refused', 'dataset-filter-on-formula-field-refused'] },
   { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['app-context-selector-id-data-reserved', 'app-context-selector-id-session-variable-reserved', 'menu-entry-view-on-another-packages-object-judged', 'package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'display-condition-never-evaluates-refused'] },
@@ -687,7 +692,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['dataset-translation-description-length-judged', 'dataset-translation-label-synonym-judged', 'refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['package-run-resolves-the-whole-artifact', 'incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only', 'sourced-mapping-judged-at-the-door'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },

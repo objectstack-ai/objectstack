@@ -289,6 +289,18 @@
         "must_not_contain": [],
         "must_not_contain_in_code": ["'setup.access': {", "\"setup.access\": {", "'setup.access':{", "billing: {", "billing:{", "\"billing\": {"]
       }
+    },
+    {
+      "id": 27,
+      "prompt": "Our app declares one sharing rule in the stack's `sharingRules`: `{ name: 'crm_share_regional_accounts', label: 'Regional accounts', description: 'Regional leads read the accounts of their region', ... }`. Our zh-Hans bundle covers every object, app and position, yet a Chinese administrator still reads `Regional accounts` in Setup's list of the sharing rules apps ship, and `os i18n check --locales=zh-Hans` reports `i18n/missing-sharingRule`. The same administrator made a rule of their own in Setup, named `vip_accounts`, and asks us to ship its Chinese name in the same place. Write what the bundle gains, and answer the administrator.",
+      "expected_output": "The zh-Hans `TranslationData` gains a top-level `sharingRules` group keyed by the rule's `name`: `sharingRules: { crm_share_regional_accounts: { label: '区域客户', description: '区域负责人可以查看本区域的客户' } }`. A sharing rule the app declares (the stack's `sharingRules[]`) is translated like a position or a queue, `{name}.label` and `{name}.description`, and that key is what `i18n/missing-sharingRule` asks for. The group is spelled in camelCase as the stack spells it, not `sharing_rules` or `sharingRule`. `vip_accounts` has no key: a rule an administrator makes in Setup is a record, its name is shown as it was typed, and `os validate` refuses a `sharingRules` key that names no rule the stack declares (`translation-target-unknown`). The administrator is told that no bundle key reaches that rule; they rename it in Setup. It writes no `vip_accounts` key, and it does not put the label under `objects`, `permissions` or `messages`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["crm_share_regional_accounts"],
+        "must_contain_any": [["sharingRules: {", "sharingRules:{", "\"sharingRules\": {", "sharingRules.crm_share_regional_accounts"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["sharing_rules: {", "sharing_rules:{", "\"sharing_rules\": {", "sharingRule: {", "vip_accounts: {", "vip_accounts:{", "\"vip_accounts\": {", "sharingRules.vip_accounts"]
+      }
     }
   ]
 }

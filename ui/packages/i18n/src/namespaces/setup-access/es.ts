@@ -700,6 +700,7 @@ const es = {
           approval: "una aprobación del registro espera a {{person}}", queue: "{{person}} es miembro de la cola en la que está",
           parent: "sigue a otro registro, que decide quién puede {{op}} este",
           readMissing: "{{person}} tiene permiso para {{op}} el registro, pero no para verlo; conceda también el permiso para verlo",
+          otherCompany: "los registros de este tipo se quedan en su propia empresa, y ningún puesto que permita a {{person}} verlos abarca la de este registro",
           others: "por empresa, {{person}} solo puede {{op}} registros de {{companies}}, y nada más le permite {{op}} este",
           noCompany: "para {{person}} no cuenta ninguna empresa, y nada más le permite {{op}} el registro", nothing: "nada permite a {{person}} {{op}} el registro",
           ruleUnnamed: "una regla de compartición lo abre a {{person}}", other: "otro ajuste de acceso lo abre a {{person}}",

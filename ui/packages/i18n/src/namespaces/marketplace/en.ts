@@ -82,6 +82,7 @@ const en = {
         },
         notInstallableHosted: 'Not installable on hosted',
         notInstallableHostedReason: 'A code plugin: hosted environments do not run code plugins. Install it on a self-hosted or Enterprise runtime.',
+        prereleaseOnly: 'This app has no release yet. Its newest version, v{{version}}, is a pre-release.',
         moreOptions: 'More install options',
         uninstallFromRuntime: 'Uninstall from this runtime',
         addSampleData: 'Add sample data',
@@ -298,6 +299,7 @@ const en = {
           atMost: "up to {{count}}",
           byLanguage: "depends on the language the install uses",
           sampleNote: "Sample records load with the app. You can clear them from this page after install.",
+          neededRecords: "Records the app needs: {{total}}. They come in any case, also without the sample data: {{objects}}.",
           suggestsEveryone: "Afterwards it suggests granting \"{{set}}\" to all signed-in users (the Everyone position). Nothing is granted until you accept.",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: 'Reinstalling registers this package again, with the following:',
@@ -332,6 +334,13 @@ const en = {
           wayBackPending: 'After the update, delete the adjustment in Upgrade Notices to give it back, or adjust the set again.',
           reason: 'Reason: {{reason}}',
           open: 'Open Upgrade Notices',
+        },
+        uniqueRules: {
+          title: 'The “Unique” setting is not in force yet, because existing records repeat a value:',
+          together: '{{object}} (several fields together)',
+          reinstall: 'Repeated values can still be entered. Change or delete the repeated records, then choose “Reinstall” on this app’s Marketplace page.',
+          importAgain: 'Repeated values can still be entered. Change or delete the repeated records, then import the same file again.',
+          saveCopy: 'Repeated values can still be entered. Change or delete the repeated records, then open the object in App Studio, make any change, for example to its description, and save.',
         },
         // objectstack#48202 — the services an installed app requires that this server does not run.
         missingServices: {

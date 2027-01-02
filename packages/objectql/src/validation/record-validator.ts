@@ -1765,11 +1765,13 @@ function validateOne(
     // so an author who set it bought a narrower write contract and no visible
     // change. `min` / `max` and the finite-number check above still apply to
     // `currency` unchanged.
-    // ⛔ Not replaced by a read of any other key: a currency's write
-    // allowance stays unconstrained (ruling 乙, today's contract) — a currency
-    // write carries whatever decimals it carries, exactly as it always has on
-    // a currency field that declared no `scale`. Enforcing a currency width on
-    // writes (the first ruling's B′) was offered and NOT taken.
+    // ⛔ Not replaced here by a read of any other key: a currency write
+    // carries whatever decimals it carries (ruling 乙), unless the field
+    // declares `currencyConfig.maxDecimals: 'currency'` (record 8296609929 on
+    // #48129, which changes both rulings for such a field only). That one is
+    // judged by `currency-decimals.ts`, after this function: the limit is the
+    // currency's, which may stand on the stored row, a parent record or the
+    // organization, and this function reads none of them.
     //
     // `scaleAllowance` keeps the allowance this branch APPLIED (or `undefined`
     // when it applies none), because the `precision` count below is taken at

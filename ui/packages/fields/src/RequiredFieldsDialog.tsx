@@ -48,6 +48,10 @@
  * this dialog cannot decide a value is "empty" in a way the server would
  * disagree with (a `false` boolean and a `0` are values, not absences).
  *
+ * An amount with more decimal places than its currency has is refused the same
+ * way a missing value is: under its field, on Save, with nothing sent and the
+ * typed amount kept (`amountRefusals`, objectstack#48064).
+ *
  * ## Copy
  *
  * Through `useSafeTranslate` — the per-call `tt(key, fallback)` channel — so a
@@ -83,8 +87,9 @@ import {
   serverFaultMessage,
   notExecutedSaveMessage,
 } from '@object-ui/react';
-import { useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 import { isMissingForRequired, missingRequiredParts } from '@object-ui/core';
+import { amountRefusals } from './currencyPlaces.js';
 import { FieldEditWidget } from './FieldEditWidget.js';
 import type { RequiredWhenPromptField } from './requiredWhenPrompt.js';
 
@@ -173,6 +178,7 @@ export function RequiredFieldsDialog({
 }: RequiredFieldsDialogProps): React.ReactElement {
   const tt = useSafeTranslate();
   const { t } = useObjectTranslation();
+  const { currency: tenantCurrency } = useLocalization();
   // Each change is its own collection, and that is enforced by MOUNTING rather
   // than by a reset effect: hosts render this component only while a change is
   // pending, so cancelling or saving unmounts it and the next change starts
@@ -214,6 +220,15 @@ export function RequiredFieldsDialog({
   const judged = shown.find((f) => f.record)?.record;
   const liveRecord = React.useMemo(() => ({ ...judged, ...values }), [judged, values]);
 
+  const refusedAmounts = amountRefusals({
+    fields: Object.fromEntries(shown.map((f) => [f.name, f.def])),
+    changes: Object.fromEntries(shown.map((f) => [f.name, values[f.name]])),
+    saved: judged,
+    tenantCurrency,
+    labelOf: (name) => shown.find((f) => f.name === name)?.label ?? name,
+    t,
+  });
+
   const presentRefusal = (err: unknown) => {
     // The environment was still starting and executed nothing
     // (objectstack#43218): the values stay, and the foot says so as a warning.
@@ -247,7 +262,7 @@ export function RequiredFieldsDialog({
 
   const handleSubmit = async () => {
     if (busy) return;
-    if (missing.length > 0) {
+    if (missing.length > 0 || refusedAmounts) {
       setShowErrors(true);
       return;
     }
@@ -315,7 +330,7 @@ export function RequiredFieldsDialog({
         <div className="flex flex-col gap-4 py-2">
           {shown.map((f) => {
             const message = serverErrors[f.name]
-              ?? (showErrors && isIncomplete(f) ? tt('common.required', 'Required') : undefined);
+              ?? (showErrors ? (isIncomplete(f) ? tt('common.required', 'Required') : refusedAmounts?.[f.name]) : undefined);
             // The address control writes this dialog's own verdict under the
             // inputs it is about; a server reason still shows below it.
             const shownByControl = !serverErrors[f.name] && !!requiredPartsOf(f)?.length;

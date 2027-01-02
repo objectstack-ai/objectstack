@@ -26,6 +26,7 @@ import { gradePersonaRun, type FigureReading, type HiddenScope, type PersonaRunG
 import type { CheckResult } from './scenario-score.js';
 import { scoreScenarioArtifact, type ScenarioArtifactScore } from './scenario-tags.js';
 
+export * from './app-answer.js';
 export type { BuildLabels } from './build-labels.js';
 export * from './scenario-dataset-grade.js';
 export * from './scenario-graph.js';

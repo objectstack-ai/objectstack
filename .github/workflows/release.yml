@@ -1721,7 +1721,7 @@ jobs:
     # newest completed `schedule` or `push` runs of `CI` and `Lint & Type
     # Check` whose head is the version commit or a first-parent ancestor of it
     # must both have concluded `success` (a run that somebody cancelled carries
-    # no verdict; a scheduled run that a job's own time limit cut off is not
+    # no verdict; a run that a job's own time limit cut off is not
     # green). While a run's second or later try is under way the gate refuses,
     # and after a cancelled one the newest try that answered decides. A CI push
     # run that borrowed the merge queue's verdict (#31519) is read with the queue
@@ -1751,7 +1751,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, and a
-      # cancelled scheduled run's jobs; `contents: read` is the checkout.
+      # cancelled run's jobs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run
       contents: read
@@ -2522,7 +2522,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, a cancelled
-      # scheduled run's jobs, and the stable-lane read of this workflow's own
+      # run's jobs, and the stable-lane read of this workflow's own
       # runs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run

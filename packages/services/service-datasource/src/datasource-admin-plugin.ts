@@ -28,7 +28,7 @@ import type { Logger } from './logger.js';
 import { connectionTestFailureOf } from './connection-test-copy.js';
 import { resolveTursoUrl } from './turso-driver-config.js';
 import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
+import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, declaredUserMessage, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
 import { datasourceFileSaveGate, type DatasourceSaveGateContext } from './datasource-file-save-gate.js';
@@ -614,11 +614,13 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // the probe costs nothing; on a host where they differ the verdict
       // describes the loader set, which can only WITHHOLD a completeness claim,
       // never manufacture one.
-      countBoundObjectsDiagnosed: async (datasource) => {
+      countBoundObjectsDiagnosed: async (datasource, leaving) => {
         const metadata = metadataOf();
         // [#30444] The names ride on the same filtered listing as the count,
         // so a refusal's message and its `details` describe one read.
-        const bound = await boundTo(datasource);
+        const registry = safeGetService<PlacementEngineLike>(ctx, 'objectql')?.registry;
+        const bound = (await boundTo(datasource)).filter(({ name }) =>
+          !leaving?.includes(registry?.getObjectOwner?.(String(name))?.packageId ?? ''));
         const count = bound.length;
         const names = bound
           .map((o) => o.name)
@@ -808,6 +810,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     if (placement) ctx.hook('kernel:ready', () => placement.settle());
     this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
+    this.guardPackageUninstall(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
   }
 
@@ -848,6 +851,73 @@ export class DatasourceAdminServicePlugin implements Plugin {
     }>(ctx, 'protocol');
     if (typeof protocol?.registerMutationProjector !== 'function') return;
     protocol.registerMutationProjector(DS_META_TYPE, (evt) => this.applyMetadataDoorWrite(ctx, evt));
+  }
+
+  /**
+   * [#48030, #48048] An uninstall removes the datasources its package stored or
+   * declares in code, and the objects of other packages on them lose their
+   * database. So every uninstall door asks the guard of this plugin's own delete
+   * (`removalRefusal`) before it removes anything.
+   *
+   * Every uninstall is asked, so a read that fails here answers `503
+   * SERVICE_UNAVAILABLE` for a package without a datasource too: the answer the
+   * uninstall gives when its own read of the store fails. A read that an app
+   * hook refused in its own words (`userMessage`) keeps its refusal.
+   */
+  private guardPackageUninstall(ctx: PluginContext): void {
+    const protocol = safeGetService<{
+      registerUninstallGuard?(
+        name: string,
+        guard: (args: { packageId: string; leaving?: readonly string[] }) => Promise<{ code: string; status: number; message: string } | undefined>,
+      ): void;
+    }>(ctx, 'protocol');
+    if (typeof protocol?.registerUninstallGuard !== 'function') return;
+    const judge = async ({ packageId, leaving = [packageId] }: { packageId: string; leaving?: readonly string[] }) => {
+      const rows = await findEnvironmentRows(safeGetService<DataEngineLike>(ctx, 'data'));
+      const declared = ((await safeGetService<MetadataServiceLike>(ctx, 'metadata')?.list('datasource')) ?? []) as
+        Array<{ name?: unknown; _packageId?: unknown }>;
+      const names = new Set([
+        ...rows.filter((row) => row.package_id === packageId),
+        ...declared.filter((item) => item._packageId === packageId),
+      ].map(({ name }) => name));
+      for (const name of names) {
+        if (typeof name !== 'string') continue;
+        // A stored row that stays still defines the name.
+        if (rows.some((row) => row.name === name && !leaving.includes(String(row.package_id)))) continue;
+        const refusal = await this.service?.removalRefusal(name, leaving);
+        if (!refusal) continue;
+        const { objects } = (refusal as { details?: { objects?: string[] } }).details ?? {};
+        return {
+          code: refusal.code,
+          status: refusal.status,
+          message: `Package '${packageId}' cannot be uninstalled, because its datasource '${name}' goes with it. ${refusal.message}`
+            + (objects?.length ? ` The objects: ${this.ownedNames(ctx, objects)}.` : ''),
+        };
+      }
+      return undefined;
+    };
+    protocol.registerUninstallGuard('service-datasource.held-datasources', async (args) => {
+      try {
+        return await judge(args);
+      } catch (cause) {
+        if (declaredUserMessage(cause) !== undefined) throw cause;
+        throw Object.assign(
+          new Error(`Package '${args.packageId}' cannot be uninstalled now: it could not be read which datasources go with it and `
+            + 'which objects are on them. Nothing was removed. Retry once the metadata database is reachable.'),
+          { code: 'SERVICE_UNAVAILABLE', status: 503, cause },
+        );
+      }
+    });
+  }
+
+  /** `'account' of package 'com.example.crm'` for each, the first ten. */
+  private ownedNames(ctx: PluginContext, objects: readonly string[]): string {
+    const registry = safeGetService<PlacementEngineLike>(ctx, 'objectql')?.registry;
+    const shown = objects.slice(0, 10).map((object) => {
+      const owner = registry?.getObjectOwner?.(object)?.packageId;
+      return owner === undefined ? `'${object}'` : `'${object}' of package '${owner}'`;
+    });
+    return shown.join(', ') + (objects.length > 10 ? ` and ${objects.length - 10} more` : '');
   }
 
   /**

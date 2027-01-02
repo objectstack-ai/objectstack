@@ -25,7 +25,7 @@
 // package's `src/**` test files ARE there. So the zero is the `include` line
 // and not a probe that sees nothing, and the contrast is inside this one
 // package: tests under `src` always compiled, tests under `test/` never did.
-// The directional control is `packages/drivers/driver-memory`, whose tsconfig
+// The directional control was `packages/drivers/driver-memory` (deleted since, #47616), whose tsconfig
 // carries no test exclusion: the same probe puts **40 of its 40** test files in
 // the program. Under this file the count is **115 of 115** (1416 files total).
 // `pnpm --filter @objectstack/cli typecheck` exiting 0 was a true sentence

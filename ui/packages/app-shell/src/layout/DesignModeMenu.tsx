@@ -422,7 +422,7 @@ export default function DesignModeMenu({ app, areaId = null, onAreas, onPickArea
         defaultValue: "Someone published this app's menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.",
       }),
       translationPendingDraft: t('designMode.menu.translationPendingDraft', {
-        defaultValue: "This app's menu names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.",
+        defaultValue: "This app's names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.",
       }),
     }),
     [t],

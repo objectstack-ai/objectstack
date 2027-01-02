@@ -25,7 +25,7 @@
 //
 // STRICTNESS IS INHERITED and deliberately not relaxed: `strict`,
 // `esModuleInterop` and the NodeNext module semantics all come from
-// `tsconfig.json`, which -- unlike its `driver-memory` twin -- extends nothing
+// `tsconfig.json`, which extends nothing
 // and is self-contained. The manifest type-checks clean under them: it enters
 // with ZERO recorded debt, and there is no ledger here to record any in.
 {

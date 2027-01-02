@@ -569,11 +569,12 @@ const ExplainCompanySchema = lazySchema(() => z.object({
 const ExplainReasonSchema = lazySchema(() => z.object({
   kind: z.enum([
     'owner', 'default_everyone', 'default_own_company', 'scope', 'view_all',
-    'share', 'sharing_rule', 'approval', 'queue', 'parent', 'read_missing', 'none',
+    'share', 'sharing_rule', 'approval', 'queue', 'parent', 'other_company', 'read_missing', 'none',
   ]).describe(
     "What the row rules came to, about the record alone: an export or a transfer also takes a right of its own, which the 'object_crud' layer reports. 'owner': the person owns the record. 'default_everyone' and 'default_own_company': the object's default visibility opens it, to everyone or to the people of the record's company. " +
     "'scope': the record scope of a permission set. 'view_all': View All, or Modify All for a write. 'share': a share made by hand or for a team. 'sharing_rule': a sharing rule. " +
     "'approval': a pending approval step waits on the person. 'queue': the person is a member of the queue the record sits in. 'parent': the record follows another record, and that one decides, whether it lets the person do it or refuses. " +
+    "'other_company': refused, although the person can read the record it follows: the object keeps such records to their own company (sharing.controlledByParent.withinRecordCompany), the posts that give the person the read of the object do not reach this one's, and the person does not own it. " +
     "'read_missing': refused, although one of these ways to write covers the record: the person cannot read it, and a write takes both. 'none': none of these lets the person do it.",
   ),
   permissionSets: z.array(z.string()).optional()

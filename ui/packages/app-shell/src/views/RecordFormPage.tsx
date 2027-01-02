@@ -20,6 +20,8 @@
  *     fetches the existing record (in edit mode) via `dataSource.findOne`,
  *     so this page does not need to manage its own loading state for
  *     record data.
+ *   - In edit mode, publishes the record's name to the top bar
+ *     (`useEditedRecordTitle`, objectstack#47969), as the record page does.
  *   - On success / cancel, navigates back when an earlier entry of THIS
  *     console session is behind the page, otherwise goes to the parent route
  *     (record detail in edit mode, object list in create mode). Cancel never
@@ -55,7 +57,10 @@ import { toast } from 'sonner';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
-import { claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim } from '@object-ui/react';
+import { claimAnswerWarnings, toastRecordSave, useSettledSchema, type AnswerWarningClaim } from '@object-ui/react';
+import { buildExpandFields, declaredNameField, recordTitleResolver, titleReferenceObject, withoutDeniedFields } from '@object-ui/core';
+import { usePermissions } from '@object-ui/permissions';
+import { useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { SkeletonDetail } from '../skeletons/index.js';
@@ -79,6 +84,48 @@ export interface RecordFormPageProps {
    * (`useMetadata().objects`), as it did before.
    */
   objects?: readonly any[];
+}
+
+/**
+ * objectstack#47969 — what the top bar calls the record being edited, or
+ * `undefined` while it is read, when the read fails, and with no `recordId`
+ * (a create): the bar then keeps its own fallback. A name that is another
+ * record's is that record's name, never its stored id (`recordTitleResolver`).
+ */
+function useEditedRecordTitle(
+  objectDef: any,
+  recordId: string | undefined,
+  dataSource: ReturnType<typeof useAdapter>,
+): string | undefined {
+  const perms = usePermissions();
+  const objectName: string | undefined = objectDef?.name;
+  const nameField = declaredNameField(objectDef);
+  const nameTarget = useSettledSchema<any>(recordId ? titleReferenceObject(objectDef, nameField) : '', dataSource);
+  // Only the references the name is made of: a `titleFormat` may draw any.
+  const references = buildExpandFields(objectDef?.fields, objectDef?.titleFormat ? undefined : [nameField ?? '']);
+  const expandKey = references.join(',');
+  const recordKey = `${objectName}:${recordId}`;
+  const [held, setHeld] = useState<{ key: string; record: Record<string, unknown> } | undefined>();
+  useEffect(() => {
+    if (!dataSource || !objectName || !recordId) return;
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const params = expandKey ? { $expand: expandKey.split(',') } : undefined;
+        const record = await dataSource.findOne(objectName, recordId, params) as Record<string, unknown> | null;
+        if (!cancelled && record) setHeld({ key: recordKey, record });
+      } catch { /* the form reads the record too, and reports the failure */ }
+    };
+    void read();
+    return () => { cancelled = true; };
+  }, [dataSource, objectName, recordId, recordKey, expandKey]);
+
+  if (!recordId || held?.key !== recordKey || !nameTarget.ready) return undefined;
+  // The record page's rule: a field the policy denies names nothing, unless
+  // the server served the row through a door the policy does not describe.
+  const servedPastPolicy = !!objectName && perms.isLoaded && !perms.check(objectName, 'read').allowed;
+  const readable = servedPastPolicy ? held.record : withoutDeniedFields(held.record, perms, objectName);
+  return recordTitleResolver(objectDef, { nameTargetDef: nameTarget.def, fallback: '' })(readable) || undefined;
 }
 
 /**
@@ -186,6 +233,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     () => objects.find((o: any) => o.name === objectName),
     [objects, objectName],
   );
+  useRecordBreadcrumbTitle(useEditedRecordTitle(objectDef, mode === 'edit' ? recordId : undefined, dataSource));
 
   const baseUrl = `/apps/${appName}`;
   const objectListUrl = `${baseUrl}/${objectName}`;

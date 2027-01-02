@@ -5965,6 +5965,43 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         expect(activePages(rows)).toHaveLength(1);
     });
 
+    // #46918 — a grid that groups its rows draws tabs and a search box; one that does not draws neither.
+    const gridList = (properties: Record<string, unknown>) => ({ type: 'list-view', properties: {
+        data: { provider: 'object', object: OBJECT }, columns: ['subject'], ...properties,
+    } });
+    const GROUPED = { grouping: { fields: [{ field: 'subject' }] } };
+    const openTab = (field: string, isDefault: boolean) => ({ userFilters: { element: 'tabs', tabs: [
+        { name: 'open', label: 'Open', isDefault, filter: [{ field, operator: 'equals', value: 'x' }] },
+    ] } });
+    const TAB_PATH = 'userFilters.tabs[0].filter[0].field';
+
+    it.each<[string, (field: string) => Record<string, unknown>, string]>([
+        ['a tab filter of a grouped grid', (field) => ({ ...GROUPED, ...openTab(field, false) }), TAB_PATH],
+        ['a search field of a grouped grid', (field) => ({ ...GROUPED, searchableFields: [field] }), 'searchableFields[0]'],
+    ])('refuses %s at the save and in os validate, and accepts a declared field in both', async (_slot, properties, path) => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, gridList(properties('subjcet'))).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({ rule: 'page-field-unknown', severity: 'error', path: `${AT}.${path}` })]);
+        expect(activePages(rows)).toEqual([]);
+        expect(validated(gridList(properties('subjcet')))).toEqual([['error', `${AT}.${path}`]]);
+
+        const good = await savePage(protocol, gridList(properties('subject')));
+        expect(good).toMatchObject({ success: true });
+        expect('advisories' in good, JSON.stringify(good.advisories)).toBe(false);
+        expect(validated(gridList(properties('subject')))).toEqual([]);
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+        ['the default tab of an ungrouped grid', openTab('subjcet', true), TAB_PATH],
+        ['the search fields of an ungrouped grid', { searchableFields: ['subjcet'] }, 'searchableFields[0]'],
+    ])('saves %s, and returns the advisory', async (_slot, properties, path) => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, gridList(properties));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([['page-field-unknown', 'warning', `${AT}.${path}`]]);
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
     it('saves the same link on a form that creates, and returns the advisory', async () => {
         const { protocol, rows } = host();
         const result = await savePage(protocol, linesForm('subjcet', { mode: 'create' }));

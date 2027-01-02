@@ -173,6 +173,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import {
+  amountRefusals,
   getCellRenderer,
   getLazyFieldWidget,
   fileIdOf,
@@ -563,6 +564,12 @@ function paramLimitNumbers(param: ActionParamDef, key: string): { min?: number; 
     : { min: param.min, max: param.max };
 }
 
+/**
+ * The mark of an amount with more decimal places than its currency has. Its
+ * sentence is `amountRefusals`' own, not a key of this dialog.
+ */
+const REFUSED_AMOUNT = 'refusedAmount';
+
 /** Whether a param value counts as not given — the required check's rule. */
 function isMissingValue(value: unknown): boolean {
   if (value === undefined || value === null) return true;
@@ -874,6 +881,7 @@ function paramNeedsDependentValues(widgetType: string): boolean {
 
 export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProps) {
   const { t, language } = useObjectTranslation();
+  const { currency: tenantCurrency } = useLocalization();
   const [values, setValues] = useState<Record<string, any>>({});
   // Whether `values` belongs to this opening yet (the reset effect sets it):
   // the preflight read waits for it, so it never reads with the last
@@ -889,8 +897,8 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // an arriving answer against.
   const currentReadUrl = useRef<string | null>(null);
   // Each failing param's message, as an i18n key (`actionDialog.requiredError`
-  // or a format rule's key), rendered with the param's label.
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // a format rule's key, or `REFUSED_AMOUNT`), rendered with the param's label.
+  const [marks, setErrors] = useState<Record<string, string>>({});
   // Params whose upload widget (file/image/avatar) is mid-upload. Confirm stays
   // disabled while any is in flight so a param can't be submitted before its
   // fileId resolves (the value is only the fileId once the upload settles).
@@ -1169,6 +1177,23 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     ]));
   }, [offeredParams, dialogParams]);
 
+  // The amounts the person typed that have more decimal places than their
+  // currency has (objectstack#48064). One the dialog opened with, or draws
+  // locked, is not theirs to correct; one not asked for now is not sent.
+  const typedParams = dialogParams.filter((p) => !p.carryOver && !p.unresolvedField);
+  const refusedAmounts = amountRefusals({
+    fields: Object.fromEntries(typedParams.map((p) => [p.name, paramToField(p)])),
+    changes: Object.fromEntries(typedParams.map((p) => [p.name, askedValues[p.name]])),
+    saved: { ...askedValues, ...Object.fromEntries(typedParams.map((p) => [p.name, p.defaultValue])) },
+    tenantCurrency,
+    labelOf: (name) => pickLocalized(typedParams.find((p) => p.name === name)?.label, language) || name,
+    t,
+  });
+  // Another currency picked in the dialog can make a marked amount right.
+  const errors = Object.fromEntries(
+    Object.entries(marks).filter(([name, key]) => key !== REFUSED_AMOUNT || refusedAmounts?.[name]),
+  );
+
   const preflightView: PreflightView | null = (() => {
     if (!preflightCompanion) return null;
     if (!preflightCompanion.judged.ok) return { status: 'refused', detail: preflightCompanion.judged.refusal };
@@ -1215,6 +1240,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const brokenRule = paramFormatErrorKey(param, value) ?? paramLimitErrorKey(param, value);
       if (brokenRule) newErrors[param.name] = brokenRule;
     }
+    for (const name of Object.keys(refusedAmounts ?? {})) newErrors[name] ??= REFUSED_AMOUNT;
     // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
     // The pair is found by its widget hints, which `dialogParams` no longer
     // carries: read the declared params, of those asked for now.
@@ -1283,6 +1309,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   const returnFocus = useActionDialogReturnFocus(state.open);
   const errorText = (param: ActionParamDef): string | undefined => {
     const key = errors[param.name];
+    if (key === REFUSED_AMOUNT) return refusedAmounts?.[param.name];
     return key ? t(key, { label: param.label, field: param.label, ...paramLimitNumbers(param, key) }) : undefined;
   };
 

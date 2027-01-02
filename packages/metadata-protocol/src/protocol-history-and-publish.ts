@@ -81,7 +81,7 @@ import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredE
 import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
-import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
+import { jobNotScheduledAdvisory, jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -703,6 +703,9 @@ export class ProtocolHistoryAndPublishFacet {
         // the storage notice: the object is published, not served.
         if (effects.registryRefused) response.advisories = [...(response.advisories ?? []), effects.registryRefused];
         if (effects.storageRefused) response.advisories = [...(response.advisories ?? []), effects.storageRefused];
+        // [#48223] A job that is stored and not scheduled says so here, as the batch does on the job's element.
+        const schedule = jobNotScheduledAdvisory(singularType, request.name, effects.projectionApplied, result.item.body, request.userTextLocales ?? []);
+        if (schedule) response.advisories = [...(response.advisories ?? []), schedule];
         // [#10219] LAST, and awaited: tell the host that ONE item went live, so
         // it can announce `metadata:reloaded` and boot-cached consumers re-sync
         // without a restart — the parity the batch door has had since #2576.
@@ -3197,7 +3200,7 @@ export class ProtocolHistoryAndPublishFacet {
                     storageRefusedObjects.add(p.d.name);
                 }
                 // [ADR-0153 D11] What became of a published job's schedule rides its element too.
-                const schedule = jobScheduleAdvisory(p.singularType, p.d.name, eff.projectionApplied);
+                const schedule = jobScheduleAdvisory(p.singularType, p.d.name, eff.projectionApplied, p.body, request.userTextLocales ?? []);
                 if (schedule) element.advisories = [...(element.advisories ?? []), schedule];
                 if (eff.materializeApplied) {
                     materialize.any = true;

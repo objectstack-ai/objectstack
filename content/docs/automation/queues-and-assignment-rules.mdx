@@ -167,7 +167,7 @@ The same queue name works in three more places, each resolving to the queue's me
 
 - **An approval node's approver** — `{ type: 'queue', value: 'support_intake' }` puts the queue's members on the slate at node entry; see [Approval chains](/docs/automation/approvals).
 - **A sharing rule's recipient** — `sharedWith: { type: 'queue', value: 'support_intake' }` shares the rule's matching records with the queue's members, re-materialised as membership moves; see [Sharing rules](/docs/permissions/sharing-rules#recipient-types).
-- **A `notify` step's recipient** — `queue:support_intake` sends the message to the queue's members; see [Tell the people who staff the queue](#tell-the-people-who-staff-the-queue).
+- **A `notify` step's recipient** — `queue:support_intake` sends the message to the queue's members, and a script body's [`ctx.notification.send`](/docs/automation/hook-bodies#telling-people--ctxnotificationsend) takes the same recipient; see [Tell the people who staff the queue](#tell-the-people-who-staff-the-queue).
 
 In the Console all three pickers list the declared queues and the organization's own `sys_queue` records together. Note what a sharing rule does **not** do: naming a queue as a recipient shares *the rule's records* with *the queue's people*. It does not make records sit in the queue; only the `queue` column does that.
 

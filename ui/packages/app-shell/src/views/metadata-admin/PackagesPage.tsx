@@ -111,6 +111,7 @@ import { useDependencyMissingText } from '../../console/marketplace/dependencyMi
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
 import { FlowAddressesNote, type InstallAdvisories } from '../../console/marketplace/FlowAddressesNote.js';
+import { hasUnenforcedUniqueRules, UniqueRulesNote } from '../../console/marketplace/UniqueRulesNote.js';
 import { MissingCapabilitiesNote } from '../../console/marketplace/MissingCapabilitiesNote.js';
 import { missingCapabilitiesOf, type MissingCapabilities } from '../../console/marketplace/missingCapabilities.js';
 import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
@@ -518,16 +519,27 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
 }
 
 /**
- * The services an imported package requires that this server does not run
- * (objectstack#48202), and the addresses it opens to callers who are not signed
- * in, or `null` when the runtime could not read them (objectstack#43415). The notes' words are the lazy `marketplace` namespace's,
- * so they draw once that is ready. One that cannot be fetched says so and offers
- * to try again: a note is never dropped in silence.
+ * The notes of an import whose words are the lazy `marketplace` namespace's:
+ * the services the package requires that this server does not run
+ * (objectstack#48202), the unique rules the import left off
+ * (objectstack#47640), and the addresses the package opens to callers who are
+ * not signed in, or `null` when the runtime could not read them
+ * (objectstack#43415). They draw once the namespace is ready. One that cannot
+ * be fetched says so and offers to try again: a note is never dropped in
+ * silence.
  */
-function ImportedNotes({ openAddresses, missing }: { openAddresses: OpenAddress[] | null | undefined; missing: MissingCapabilities | undefined }) {
+function ImportedNotes({ openAddresses, missing, advisories }: { openAddresses: OpenAddress[] | null | undefined; missing: MissingCapabilities | undefined; advisories: InstallAdvisories | undefined }) {
   const { t: translate } = useObjectTranslation();
   const namespace = useMarketplaceNamespace();
-  if (namespace.status === 'ready') return <><MissingCapabilitiesNote missing={missing} /><OpenAddressesNote source={{ openAddresses }} /></>;
+  if (namespace.status === 'ready') {
+    return (
+      <>
+        <MissingCapabilitiesNote missing={missing} />
+        <UniqueRulesNote advisories={advisories} remedy="importAgain" />
+        <OpenAddressesNote source={{ openAddresses }} />
+      </>
+    );
+  }
   if (namespace.status === 'loading') return <Skeleton className="mt-2 h-10 w-full" />;
   return (
     <div className="mt-2 flex items-center gap-2 text-foreground">
@@ -1118,7 +1130,7 @@ export function PackagesPage() {
   // (objectstack#30326) — imported, its platform protocol range unchecked.
   // `openAddresses`: the addresses the answer says the package opens to callers
   // who are not signed in, `null` when it could not read them (objectstack#43415).
-  // `advisories`: the answer's own list, read for the flows whose short address the import ended (objectstack#44414).
+  // `advisories`: the answer's own list, read for the flows whose short address the import ended (objectstack#44414) and the unique rules it left off (objectstack#47640).
   const [importMsg, setImportMsg] = React.useState<{
     kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[] | null;
     advisories?: InstallAdvisories;
@@ -1537,8 +1549,8 @@ export function PackagesPage() {
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
           <FlowAddressesNote advisories={importMsg.advisories} />
-          {importMsg.openAddresses !== undefined || importMsg.missingCapabilities
-            ? <ImportedNotes openAddresses={importMsg.openAddresses} missing={importMsg.missingCapabilities} /> : null}
+          {importMsg.openAddresses !== undefined || importMsg.missingCapabilities || hasUnenforcedUniqueRules(importMsg.advisories)
+            ? <ImportedNotes openAddresses={importMsg.openAddresses} missing={importMsg.missingCapabilities} advisories={importMsg.advisories} /> : null}
         </div>
       )}
 

@@ -260,7 +260,7 @@ export async function controlledByParentReadFilter(
   permissionSets: PermissionSet[],
   delegatorSets: PermissionSet[] | null,
 ): Promise<Record<string, unknown> | null> {
-  const derived = this.computeControlledByParentFilter(object, operation, context, permissionSets);
+  const derived = await this.computeControlledByParentFilter(object, operation, context, permissionSets);
   // Not derived from a master, or a derivation refused whole (no resolvable
   // master, a cycle, a chain past the bound): the declared shape is the defect
   // and it stays denied, the vouched record too.

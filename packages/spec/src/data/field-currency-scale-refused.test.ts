@@ -8,7 +8,9 @@
  * setting): delete the key; the currency's CLDR fraction digits decide its
  * display, and its write allowance stays unconstrained. It names no other key
  * to carry the value, and the remedy pins below hold both halves: the ruled
- * wording is present, and the retired pointer is absent.
+ * wording is present, and the retired pointer is absent. Record 8296609929 (#48129)
+ * adds one pointer: a field that wants the limit declares
+ * `currencyConfig.maxDecimals`, which takes no number.
  *
  * On a currency field the key was offered by the field designer, never read by
  * the amount's cell, and still enforced on writes by `packages/objectql`'s
@@ -45,13 +47,14 @@ function scaleIssues(result: { success: boolean; error?: { issues: Issue[] } }):
  * The ruled remedy, held on the message itself: the wording is the contract
  * here (ruling 乙 rules the prescription, not only the refusal), so the pin
  * reads the first sentence verbatim, the two ruled clauses, and the ABSENCE of
- * any key the author could be sent to instead.
+ * any key the author could be sent to with the number. `maxDecimals` takes none.
  */
 function expectRuledRemedy(message: string): void {
   expect(message.startsWith('`scale` is not valid on a `currency` field — delete the key.')).toBe(true);
   expect(message).toContain('the currency\'s CLDR fraction digits (2 for USD, 0 for JPY, 3 for KWD) decide how the amount displays');
   expect(message).toContain('the field\'s write allowance stays unconstrained');
-  expect(message).not.toMatch(/currencyConfig|precision/);
+  expect(message).not.toMatch(/currencyConfig(?!\.maxDecimals: 'currency'`)|precision/);
+  expect(message).toContain('to refuse an amount with more decimals than its currency has, declare `currencyConfig.maxDecimals: \'currency\'`');
 }
 
 describe('`scale` on a `currency` field is refused at parse', () => {
@@ -139,7 +142,8 @@ describe('CONTROLS: what the refusal must leave alone', () => {
     expect(description).toContain('Applies to `number`, `percent`, `rating` and `slider`');
     expect(description).toContain('REFUSED on a `currency` field — delete it there');
     expect(description).toContain('the currency\'s CLDR fraction digits decide how the amount displays');
-    expect(description).not.toContain('currencyConfig');
+    expect(description).toContain('stay unconstrained unless `currencyConfig.maxDecimals` is `currency`');
+    expect(description).not.toMatch(/currencyConfig(?!\.maxDecimals`)/);
   });
 });
 

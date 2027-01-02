@@ -131,7 +131,8 @@ export type ConnectorPullRefusalReason =
      * reads, or the position the last run committed could not be read. Or at a
      * window's end, or after a connector source's last page: the position
      * reached could not be stored, so the rows written before stay written and
-     * the next run reads again from the last position stored.
+     * the next run reads again from the last position stored, or from the
+     * start where none is held.
      */
     | 'run_record_unavailable';
 
