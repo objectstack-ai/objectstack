@@ -576,8 +576,8 @@ Where the records are is asked when the server starts. Until that has an answer,
 could not be read, requests to the package's objects get `503 ERR_DATASOURCE_UNAVAILABLE`, and
 nothing is read from or written to either database. When it is the named datasource that could not be
 read, an object with records in the main database is still served from there, and only the objects
-whose place is not known get the `503`. The server asks again on a later request, so this ends without
-a restart.
+whose place is not known get the `503`. The server asks again on a later request to any object of the
+package that is refused or served from the main database, so this ends without a restart.
 
 To make such a package use its datasource, stop every server process, move the records there,
 remove them from the main database, and start again. A process that still runs would go on saving
