@@ -99,7 +99,7 @@ describe('a script body reads the working days of a span', () => {
         const source = `const answer = await (async () => {${ask(input)}})();
           await ctx.api.object('bwc_order').insert({ title: 'job', organization_id: '${organization ?? 'org_none'}', planned: JSON.stringify(answer) });`;
         await jobBodyRunnerFactory(runner, opts as any)({ name: 'nightly', organization, body: body(source) } as any)!({} as any);
-        const [row] = (await e.find('bwc_order', { where: { title: 'job' } }, { context: { isSystem: true } } as any)) as Array<{ planned: string }>;
+        const [row] = (await e.find('bwc_order', { where: { title: 'job' } }, { context: { isSystem: true } })) as Array<{ planned: string }>;
         return JSON.parse(row!.planned) as Answer;
       },
       hook(events: string[], input: string, more: Record<string, unknown> = {}): Answer[] {
@@ -126,7 +126,7 @@ describe('a script body reads the working days of a span', () => {
     // adr0112-ok: D6b — a calendar's persisted `code` column, not an error code
     const expected = { code: 'standard', maintained_from: '2027-01-01', maintained_through: '2027-12-31', days: OCTOBER_DAYS };
     // CONTROL: the member may not read the calendar's own records.
-    await expect(t.e.find('sys_work_calendar', {}, { context: ann } as any)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    await expect(t.e.find('sys_work_calendar', {}, { context: ann })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     expect(await t.action(ask(OCTOBER))).toEqual(expected);
     const answers = t.hook(['afterInsert'], OCTOBER);
     await t.e.insert('bwc_order', { title: 'x' }, { context: ann } as any);
@@ -268,7 +268,7 @@ describe('a script body reads the working days of a span', () => {
     expect(beside).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409, message: expect.stringContaining('cannot join') });
 
     const everywhere = t.hook(['beforeFind'], OCTOBER, { name: 'on_any', object: '*' });
-    await t.e.find('sys_work_calendar', {}, { context: { isSystem: true } } as any);
+    await t.e.find('sys_work_calendar', {}, { context: { isSystem: true } });
     expect(everywhere).toEqual([expect.objectContaining({ code: 'RESOURCE_CONFLICT', message: expect.stringContaining('wait for itself') })]);
   });
 
