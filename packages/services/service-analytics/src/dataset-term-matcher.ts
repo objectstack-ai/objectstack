@@ -16,7 +16,9 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * compared after {@link normalizeDatasetTerm} — the one normalization the
  * dataset schema's own vocabulary validation uses (NFKC, case-fold, trim,
  * collapse whitespace, `_` and `-` folded to a space) — and EQUALITY is a hit.
- * A substring, a stem or a near neighbour is not a hit. The match targets are
+ * A term with no such hit in any listed dataset is compared once more, with
+ * 多少 and 的 taken off both sides ({@link bareForm}), and equality is again a
+ * hit: 欠我多少报销款 is the declared 欠我的报销款. A substring, a stem or a near neighbour is not a hit. The match targets are
  * the member's `name`, its `label` in every locale of an inline map, plus the
  * one translation-bundle label resolved for the caller's locale, and each of
  * its `synonyms`; a word in another language hits only as an authored synonym
@@ -41,7 +43,8 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * offered for a clarifying question. It never changes what a hit is. Which
  * members are near enough to offer is the executor's rule (the note of
  * 2026-11-17): containment of the term on whole words ({@link containsWords};
- * inside a word only in the scripts that do not space their words), and, for a
+ * inside a word only in the scripts that do not space their words), as written
+ * or without 多少 and 的, and, for a
  * term near nothing, of the same phrase without its total words ("total", 合计), its joining words and
  * what follows "by", "per"…, put to measures only. Nothing else is taken off:
  * a phrase that keeps another word beside its noun ("overdue balance") is
@@ -66,17 +69,49 @@ export interface MatchableMember {
 }
 
 /**
- * Which of `member`'s words `normalizedTerm` equals, or `undefined`. One
+ * The shortest word, in code points after normalization, that takes part in a
+ * near comparison, on either side, and the shortest term the second comparison
+ * reads. One code point (`a`, `营`) is contained in too many words to say
+ * anything about any of them.
+ */
+export const DATASET_TERM_NEAR_MIN_CODE_POINTS = 2;
+
+const codePoints = (s: string): number => [...s].length;
+
+/**
+ * A normalized string without 多少 and 的, the two words a Chinese question
+ * puts inside a phrase without changing what it names: 欠我多少报销款 and
+ * 欠我的报销款 are both 欠我报销款. A closed list of two (ruling record
+ * 8300029900): 几 is not in it, because it needs a measure word after it
+ * (欠我几笔报销款) and says which ones in 前几名. Both can also sit inside another
+ * word (目的地), so the form is only ever compared with the same form of the
+ * other side. Repeated until nothing comes off: 多的少 is not left as 多少.
+ */
+function bareForm(normalized: string): string {
+  let bare = normalized;
+  for (let before = ''; before !== bare;) {
+    before = bare;
+    bare = bare.replace(/多少|的/g, '');
+  }
+  return bare.replace(/\s+/g, ' ').trim();
+}
+
+/** A word as one comparison reads it: normalized, and without 多少 and 的 for the second. */
+type WordForm = (word: string) => string;
+const bareWord: WordForm = (word) => bareForm(normalizeDatasetTerm(word));
+
+/**
+ * Which of `member`'s words `term` equals, each read in `form`, or `undefined`. One
  * member answers once: `name` before `label` before `synonym`, so a word that
  * is both the member's name and one of its synonyms is reported as `name`.
  */
-function matchedOn(normalizedTerm: string, member: MatchableMember): DatasetTermMatchedOn | undefined {
-  if (normalizeDatasetTerm(member.name) === normalizedTerm) return 'name';
+function matchedOn(term: string, member: MatchableMember, form: WordForm): DatasetTermMatchedOn | undefined {
+  if (form(member.name) === term) return 'name';
   for (const label of labelTargets(member.label)) {
-    if (normalizeDatasetTerm(label) === normalizedTerm) return 'label';
+    if (form(label) === term) return 'label';
   }
   for (const synonym of member.synonyms ?? []) {
-    if (typeof synonym === 'string' && normalizeDatasetTerm(synonym) === normalizedTerm) return 'synonym';
+    if (typeof synonym === 'string' && form(synonym) === term) return 'synonym';
   }
   return undefined;
 }
@@ -90,28 +125,68 @@ function labelTargets(label: unknown): string[] {
   return [];
 }
 
+/** The members of one dataset a term is matched against, in declaration order. */
+export interface MatchableMembers {
+  readonly dimensions: readonly MatchableMember[];
+  readonly measures: readonly MatchableMember[];
+}
+
 /**
- * Every (term, member) hit over the members given — the members the caller
- * was ADMITTED to see, never a withheld one (matching a withheld member would
- * disclose it). Terms in the caller's order, then dimensions before measures
- * in declaration order. A term that normalizes to nothing matches nothing.
+ * The comparison that decides `term`'s hits over every dataset given, or
+ * `undefined` when it has none: equality as written and, only when no member
+ * of any of them is equal, equality of the {@link bareForm}s, for a term of
+ * which at least {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points stay. A
+ * term that carries neither word is compared the second time too, because the
+ * declared word may: 欠员工报销款 is the declared 欠员工的报销款.
  */
-export function matchDatasetTerms(
+function hitTest(
+  term: string,
+  datasets: readonly MatchableMembers[],
+): ((member: MatchableMember) => DatasetTermMatchedOn | undefined) | undefined {
+  const normalized = normalizeDatasetTerm(term);
+  if (normalized === '') return undefined;
+  const hitsAny = (test: (member: MatchableMember) => unknown): boolean =>
+    datasets.some((d) => d.dimensions.some(test) || d.measures.some(test));
+  const exact = (member: MatchableMember) => matchedOn(normalized, member, normalizeDatasetTerm);
+  if (hitsAny(exact)) return exact;
+  const bare = bareForm(normalized);
+  if (codePoints(bare) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return undefined;
+  const second = (member: MatchableMember) => matchedOn(bare, member, bareWord);
+  return hitsAny(second) ? second : undefined;
+}
+
+/**
+ * Every (term, member) hit, one list per dataset given, in the order given:
+ * the datasets one answer lists, all of them, because which comparison a term
+ * is decided by is settled over all of them ({@link hitTest}). Only the
+ * members the caller was ADMITTED to see are passed in, never a withheld one
+ * (matching a withheld member would disclose it). Each list holds the terms in
+ * the caller's order, then dimensions before measures in declaration order. A
+ * term that normalizes to nothing matches nothing.
+ */
+export function matchListedDatasetTerms(
   terms: readonly string[],
-  members: { readonly dimensions: readonly MatchableMember[]; readonly measures: readonly MatchableMember[] },
-): DatasetTermMatch[] {
-  const matches: DatasetTermMatch[] = [];
+  datasets: readonly MatchableMembers[],
+): DatasetTermMatch[][] {
+  const matches: DatasetTermMatch[][] = datasets.map(() => []);
   for (const term of terms) {
-    const normalized = normalizeDatasetTerm(term);
-    if (normalized === '') continue;
-    for (const [kind, list] of [['dimensions', members.dimensions], ['measures', members.measures]] as const) {
-      for (const member of list) {
-        const on = matchedOn(normalized, member);
-        if (on) matches.push({ term, member: `${kind}.${member.name}`, matchedOn: on });
+    const test = hitTest(term, datasets);
+    if (test === undefined) continue;
+    datasets.forEach((dataset, i) => {
+      for (const kind of ['dimensions', 'measures'] as const) {
+        for (const member of dataset[kind]) {
+          const on = test(member);
+          if (on) matches[i].push({ term, member: `${kind}.${member.name}`, matchedOn: on });
+        }
       }
-    }
+    });
   }
   return matches;
+}
+
+/** {@link matchListedDatasetTerms} over ONE dataset. Several are never matched one by one: pass them together. */
+export function matchDatasetTerms(terms: readonly string[], members: MatchableMembers): DatasetTermMatch[] {
+  return matchListedDatasetTerms(terms, [members])[0];
 }
 
 /**
@@ -183,15 +258,6 @@ export interface DatasetTermNamedField {
   readonly measures: readonly { readonly dataset: string; readonly member: string }[];
 }
 
-/**
- * The shortest word, in code points after normalization, that takes part in a
- * near comparison, on either side. One code point (`a`, `营`) is contained in
- * too many words to say anything about any of them.
- */
-export const DATASET_TERM_NEAR_MIN_CODE_POINTS = 2;
-
-const codePoints = (s: string): number => [...s].length;
-
 /** Every match target a member carries: its name, each label locale, each string synonym. */
 function targetsOf(member: MatchableMember): string[] {
   return [
@@ -259,8 +325,10 @@ function containsWords(text: string, words: string): boolean {
 }
 
 /**
- * Whether `member` is NEAR `normalizedTerm`: after the one normalization, one
- * of its match targets contains the term, or the term contains the target, on
+ * Whether `member` is NEAR `normalizedTerm`, as both are written or with 多少
+ * and 的 taken off both ({@link bareForm}), so 多少报销款 is offered what 报销款
+ * is. Near: one
+ * of its match targets, after the one normalization, contains the term, or the term contains the target, on
  * whole words ({@link containsWords}), both at least
  * {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points long. `金额` is near
  * `合同金额` and `合同金额` is near `金额`. No edit distance, stem or embedding: a
@@ -268,12 +336,19 @@ function containsWords(text: string, words: string): boolean {
  * and every consumer gets the same answer.
  */
 function isNear(normalizedTerm: string, member: MatchableMember): boolean {
-  for (const target of targetsOf(member)) {
+  const bareTerm = bareForm(normalizedTerm);
+  return targetsOf(member).some((target) => {
     const t = normalizeDatasetTerm(target);
-    if (codePoints(t) < DATASET_TERM_NEAR_MIN_CODE_POINTS) continue;
-    if (containsWords(t, normalizedTerm) || containsWords(normalizedTerm, t)) return true;
-  }
-  return false;
+    return holds(t, normalizedTerm) || holds(normalizedTerm, t)
+      || holds(bareForm(t), bareTerm) || holds(bareTerm, bareForm(t));
+  });
+}
+
+/** Whether `text` contains `words` ({@link containsWords}), both long enough for a near comparison. */
+function holds(text: string, words: string): boolean {
+  return codePoints(text) >= DATASET_TERM_NEAR_MIN_CODE_POINTS
+    && codePoints(words) >= DATASET_TERM_NEAR_MIN_CODE_POINTS
+    && containsWords(text, words);
 }
 
 /**
@@ -367,7 +442,7 @@ function strippedPhrase(normalizedTerm: string): string | undefined {
  * host-side read is narrowed to before {@link readDatasetTerms} runs (a
  * measure near no term sent is never a candidate, so its field is never
  * tested). It answers for the term and for its stripped phrase
- * ({@link strippedPhrase}), because which of the two readings a term takes is
+ * ({@link strippedPhrase}, of the term without 多少 and 的), because which of the two readings a term takes is
  * decided over every member listed, which one member cannot see: a measure
  * near the stripped phrase only is read and may then go unoffered, and no
  * measure that is offered goes unread.
@@ -376,7 +451,7 @@ export function isNearDatasetTerm(term: string, member: MatchableMember): boolea
   const normalized = normalizeDatasetTerm(term);
   if (codePoints(normalized) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return false;
   if (isNear(normalized, member)) return true;
-  const stripped = strippedPhrase(normalized);
+  const stripped = strippedPhrase(bareForm(normalized));
   return stripped !== undefined && isNear(stripped, member);
 }
 
@@ -386,12 +461,17 @@ export function isNearDatasetTerm(term: string, member: MatchableMember): boolea
  * (the authored one and the bundle one for the answer's locale), or its name,
  * both sides normalized as rule 1 normalizes. The containment runs one way,
  * the term inside the label or the name, on whole words as near is
- * ({@link containsWords}): "count" does not name the field "account". A test
- * put to a candidate, never a hit.
+ * ({@link containsWords}): "count" does not name the field "account". Read as
+ * written and without 多少 and 的, as near is. A test put to a candidate, never
+ * a hit.
  */
 function namesField(normalizedTerm: string, field: AggregatedField): boolean {
   const targets = [field.name, ...field.labels];
-  return targets.some((target) => containsWords(normalizeDatasetTerm(target), normalizedTerm));
+  const bareTerm = bareForm(normalizedTerm);
+  return targets.some((target) => {
+    const t = normalizeDatasetTerm(target);
+    return holds(t, normalizedTerm) || holds(bareForm(t), bareTerm);
+  });
 }
 
 /** What {@link readDatasetTerms} answers: the candidates, and the terms answered by a named field. */
@@ -410,11 +490,13 @@ export interface DatasetTermReading {
  *   an `internal`-field member or an unadmitted dataset is never passed in,
  *   so it is never offered and every pointer names a member the same answer
  *   lists.
- * - Only for a term with NO hit in any dataset given, judged by the same
- *   equality {@link matchDatasetTerms} reports as `matches`: a candidate is
+ * - Only for a term with NO hit in any dataset given, judged by the same two
+ *   comparisons {@link matchListedDatasetTerms} reports as `matches`
+ *   ({@link hitTest}): a candidate is
  *   never a hit, and a term with a hit anywhere has no candidate.
  * - Near is {@link isNear}: containment either way after normalization, on
- *   whole words, both sides at least two code points. A term near no member of any dataset
+ *   whole words, both sides at least two code points, as written or without
+ *   多少 and 的. A term near no member of any dataset
  *   given is read a second time, as its stripped phrase
  *   ({@link strippedPhrase}): a MEASURE near that phrase is near the term.
  *   The phrase names the thing measured, so the second reading offers no
@@ -459,9 +541,7 @@ export function readDatasetTerms(
     seen.add(term);
     const normalized = normalizeDatasetTerm(term);
     if (codePoints(normalized) < DATASET_TERM_NEAR_MIN_CODE_POINTS) continue;
-    const hit = datasets.some((d) =>
-      [...d.dimensions, ...d.measures].some((m) => matchedOn(normalized, m) !== undefined));
-    if (hit) continue;
+    if (hitTest(term, datasets) !== undefined) continue;
     // The whole near set, in listing order, uncapped: near the term itself,
     // or, when the term is near no member at all, the MEASURES near its
     // stripped phrase. That phrase names the thing measured, so a dimension
@@ -489,7 +569,7 @@ export function readDatasetTerms(
     };
     let near = nearSet((member) => isNear(normalized, member), true);
     if (near.length === 0) {
-      const stripped = strippedPhrase(normalized);
+      const stripped = strippedPhrase(bareForm(normalized));
       if (stripped !== undefined) near = nearSet((member) => isNear(stripped, member), false);
     }
     // The take-out, over the uncapped set: only when every field the term

@@ -36,7 +36,7 @@ import {
 } from './dataset-declared-members.js';
 import {
   isNearDatasetTerm,
-  matchDatasetTerms,
+  matchListedDatasetTerms,
   readDatasetTerms,
   type AggregatedField,
   type CandidateDataset,
@@ -734,7 +734,6 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
           ...(m.synonyms && m.synonyms.length > 0 ? { synonyms: [...m.synonyms] } : {}),
         } as DatasetToolCatalogMeasure)),
       };
-      if (terms !== undefined) entry.matches = matchDatasetTerms(terms, { dimensions, measures });
       entries.push(entry);
       listed.push({
         name: dataset.name,
@@ -743,6 +742,12 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
           ? await Promise.all(measures.map((m) => candidateMeasure(m, dataset.object, terms, locale, context, fieldLabelReads)))
           : measures,
       });
+    }
+    // Matched over the whole list: a term's second comparison (without 多少 and
+    // 的) runs only when it equals no member of ANY listed dataset.
+    if (terms !== undefined) {
+      const matches = matchListedDatasetTerms(terms, listed);
+      entries.forEach((entry, i) => { entry.matches = matches[i]; });
     }
     // Terms with no hit in any listed entry get the near members, or nothing:
     // the key is absent rather than an empty list. [ADR-0149 D3, note of
