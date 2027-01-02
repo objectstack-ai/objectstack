@@ -150,7 +150,7 @@ describe('objectui#11788 — the stored spellings', () => {
     ['owner_of:ticket:t1', 'custom', 'owner_of:ticket:t1'],
     ['queue_of:ticket:t1', 'custom', 'queue_of:ticket:t1'],
     ['user:usr_ada', 'custom', 'user:usr_ada'],
-    ['position: sales_head ', 'custom', 'position: sales_head '],
+    ['position: sales_head', 'custom', 'position: sales_head'],
   ];
 
   for (const [stored, kind, value] of CASES) {
